@@ -19,24 +19,7 @@ import {
   type FlatPageItem,
   type ThemeMode,
 } from '../ui/platform';
-
-function highlightSnippet(text: string, query: string): Array<{ text: string; match: boolean }> {
-  const terms = query
-    .trim()
-    .split(/\s+/)
-    .filter((t) => t.length >= 2)
-    .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  if (terms.length === 0) return [{ text, match: false }];
-
-  const regex = new RegExp(`(${terms.join('|')})`, 'gi');
-  const parts = text.split(regex);
-  return parts
-    .filter((p) => p.length > 0)
-    .map((part) => ({
-      text: part,
-      match: terms.some((t) => new RegExp(`^${t}$`, 'i').test(part)),
-    }));
-}
+import { buildMatcher, filterHits, highlightParts } from '../ui/search-filter';
 
 type EmptyCommandEntry =
   | { kind: 'page'; item: FlatPageItem }
@@ -81,9 +64,13 @@ export function SearchModal({
 
   const [query, setQuery] = useState('');
   const [caseSensitive, setCaseSensitive] = useState(false);
+  const [useRegex, setUseRegex] = useState(false);
+  const [wholeWord, setWholeWord] = useState(false);
   const [includeRaw, setIncludeRaw] = useState(false);
   const [rawHits, setRawHits] = useState<SearchHit[]>([]);
   const [loading, setLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
 
   useNativeDialog(dialogRef, open, onClose);
@@ -99,31 +86,43 @@ export function SearchModal({
     if (!open) return;
     if (!query.trim()) {
       setRawHits([]);
+      setSearchError(null);
       setActiveIndex(0);
       return;
     }
+    let cancelled = false;
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
         const res = await api.search(query, { include_raw: includeRaw });
+        if (cancelled) return;
         setRawHits(res.hits);
+        setSearchError(null);
         setActiveIndex(0);
-      } catch {
+      } catch (err) {
+        if (cancelled) return;
         setRawHits([]);
+        setSearchError(
+          err instanceof TypeError
+            ? 'Search can’t reach the server. Check your connection and try again.'
+            : 'Search failed on the server. Try again in a moment.',
+        );
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }, 120);
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [query, includeRaw, open]);
 
-  const hits = useMemo(() => {
-    if (!caseSensitive || !query.trim()) return rawHits;
-    const terms = query.trim().split(/\s+/).filter(Boolean);
-    return rawHits.filter((h) =>
-      terms.every((t) => h.title.includes(t) || h.snippet.includes(t) || h.heading_path.includes(t)),
-    );
-  }, [rawHits, caseSensitive, query]);
+  const toggles = useMemo(
+    () => ({ caseSensitive, regex: useRegex, wholeWord }),
+    [caseSensitive, useRegex, wholeWord],
+  );
+  const matcher = useMemo(() => buildMatcher(query, toggles), [query, toggles]);
+  const hits = useMemo(() => filterHits(rawHits, matcher), [rawHits, matcher]);
 
   const emptyEntries = useMemo<EmptyCommandEntry[]>(() => {
     const pageEntries: EmptyCommandEntry[] = pages.slice(0, 6).map((item) => ({
@@ -210,6 +209,14 @@ export function SearchModal({
     return hits.map((hit) => ({ kind: 'hit', hit }));
   }, [query, emptyEntries, hits]);
 
+  const optionId = (idx: number) => `search-option-${idx}`;
+
+  useEffect(() => {
+    if (!open) return;
+    const el = document.getElementById(optionId(activeIndex));
+    el?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex, open, entries.length]);
+
   const runEntry = (entry: CommandEntry) => {
     if (entry.kind === 'page') {
       onSelectPage(entry.item.path);
@@ -240,6 +247,14 @@ export function SearchModal({
         <input
           ref={inputRef}
           type="text"
+          role="combobox"
+          aria-label="Search pages or run a command"
+          aria-expanded={entries.length > 0}
+          aria-controls="search-results"
+          aria-autocomplete="list"
+          aria-activedescendant={entries[activeIndex] ? optionId(activeIndex) : undefined}
+          autoComplete="off"
+          spellCheck={false}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -249,6 +264,12 @@ export function SearchModal({
             } else if (e.key === 'ArrowUp' && entries.length > 0) {
               e.preventDefault();
               setActiveIndex((i) => (i - 1 + entries.length) % entries.length);
+            } else if (e.key === 'Home' && entries.length > 0 && !query) {
+              e.preventDefault();
+              setActiveIndex(0);
+            } else if (e.key === 'End' && entries.length > 0 && !query) {
+              e.preventDefault();
+              setActiveIndex(entries.length - 1);
             } else if (e.key === 'Enter' && entries[activeIndex]) {
               e.preventDefault();
               runEntry(entries[activeIndex]!);
@@ -264,6 +285,7 @@ export function SearchModal({
             aria-pressed={caseSensitive}
             onClick={() => setCaseSensitive((c) => !c)}
             title="Match case"
+            aria-label="Match case"
             className={`px-2 py-1 text-[11px] font-mono rounded-md border transition cursor-pointer ${
               caseSensitive
                 ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
@@ -275,9 +297,40 @@ export function SearchModal({
 
           <button
             type="button"
+            aria-pressed={wholeWord}
+            onClick={() => setWholeWord((w) => !w)}
+            title="Match whole words"
+            aria-label="Match whole words"
+            className={`px-2 py-1 text-[11px] font-mono rounded-md border transition cursor-pointer ${
+              wholeWord
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
+                : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-default)]'
+            }`}
+          >
+            W
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={useRegex}
+            onClick={() => setUseRegex((r) => !r)}
+            title="Use regular expression"
+            aria-label="Use regular expression"
+            className={`px-2 py-1 text-[11px] font-mono rounded-md border transition cursor-pointer ${
+              useRegex
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
+                : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-default)]'
+            }`}
+          >
+            .*
+          </button>
+
+          <button
+            type="button"
             aria-pressed={includeRaw}
             onClick={() => setIncludeRaw((r) => !r)}
             title="Include raw captures"
+            aria-label="Include raw captures"
             className={`px-2 py-1 text-[11px] font-mono rounded-md border transition cursor-pointer ${
               includeRaw
                 ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
@@ -299,23 +352,50 @@ export function SearchModal({
       </div>
 
       {/* Results & Quick Actions */}
-      <div className="max-h-[56dvh] overflow-y-auto app-scroll p-2 space-y-1 bg-[var(--bg-card)]">
+      <div
+        ref={listRef}
+        id="search-results"
+        role="listbox"
+        aria-label={query.trim() ? 'Search results' : 'Pages and commands'}
+        className="max-h-[56dvh] overflow-y-auto app-scroll p-2 space-y-1 bg-[var(--bg-card)]"
+      >
         {loading && (
-          <div className="px-3 py-8 text-xs text-[var(--ink-muted)] text-center">
+          <div role="status" className="px-3 py-8 text-xs text-[var(--ink-muted)] text-center">
             Searching documentation…
           </div>
         )}
 
-        {!loading && query.trim() && hits.length === 0 && (
-          <div className="px-3 py-8 text-xs text-[var(--ink-muted)] text-center">
-            No matching documents found for “{query}”.
+        {!loading && query.trim() && searchError && (
+          <div role="alert" className="px-3 py-8 text-xs text-[var(--status-red)] text-center">
+            {searchError}
+          </div>
+        )}
+
+        {!loading && query.trim() && !searchError && !matcher.ok && (
+          <div role="alert" className="px-3 py-8 text-xs text-[var(--status-amber)] text-center">
+            That regular expression isn’t valid: {matcher.error}
+          </div>
+        )}
+
+        {!loading && query.trim() && !searchError && matcher.ok && hits.length === 0 && (
+          <div role="status" className="px-3 py-8 text-center space-y-1">
+            <div className="text-xs text-[var(--ink-secondary)]">
+              Nothing matches “{query}”.
+            </div>
+            <div className="text-[11.5px] text-[var(--ink-muted)]">
+              {rawHits.length > 0 && matcher.active
+                ? `${rawHits.length} page${rawHits.length === 1 ? '' : 's'} matched before the Aa, W or .* filters. Turn one off to see them.`
+                : includeRaw
+                  ? 'Try fewer or different words.'
+                  : 'Try fewer words, or include raw captures with /raw/.'}
+            </div>
           </div>
         )}
 
         {!loading && !query.trim() && (
           <>
             {pages.length > 0 && (
-              <div className="px-2.5 pt-1 pb-1 text-[11px] font-medium text-[var(--ink-faint)]">
+              <div role="presentation" className="px-2.5 pt-1 pb-1 text-[11px] font-medium text-[var(--ink-muted)]">
                 Pages
               </div>
             )}
@@ -325,14 +405,18 @@ export function SearchModal({
                 entry.kind === 'action' && (idx === 0 || emptyEntries[idx - 1]?.kind !== 'action');
 
               return (
-                <div key={entry.kind === 'page' ? entry.item.path : entry.id}>
+                <div role="presentation" key={entry.kind === 'page' ? entry.item.path : entry.id}>
                   {isFirstAction && (
-                    <div className="px-2.5 pt-2.5 pb-1 text-[11px] font-medium text-[var(--ink-faint)]">
+                    <div role="presentation" className="px-2.5 pt-2.5 pb-1 text-[11px] font-medium text-[var(--ink-muted)]">
                       Quick actions
                     </div>
                   )}
                   <button
                     type="button"
+                    id={optionId(idx)}
+                    role="option"
+                    aria-selected={isSelected}
+                    tabIndex={-1}
                     onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => runEntry(entry)}
                     className={`w-full text-left px-3 py-2 rounded-lg flex items-center justify-between gap-3 transition-colors cursor-pointer ${
@@ -382,11 +466,16 @@ export function SearchModal({
           query.trim() &&
           hits.map((hit, idx) => {
             const isSelected = idx === activeIndex;
-            const snippetParts = highlightSnippet(hit.snippet, query);
+            const snippetParts = highlightParts(hit.snippet, query, toggles);
             return (
               <button
                 key={`${hit.page_path}:${hit.heading_path}`}
                 type="button"
+                id={optionId(idx)}
+                role="option"
+                aria-selected={isSelected}
+                aria-disabled={hit.is_raw || undefined}
+                tabIndex={-1}
                 onMouseEnter={() => setActiveIndex(idx)}
                 onClick={() => selectHitIfValid(hit)}
                 className={`w-full text-left px-3 py-2.5 rounded-lg transition-colors cursor-pointer ${
@@ -409,7 +498,7 @@ export function SearchModal({
                     </span>
                   </div>
                   <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] shrink-0">
-                    {formatSpaceName(hit.workspace)}
+                    {hit.is_raw ? 'Raw capture · read only' : formatSpaceName(hit.workspace)}
                   </span>
                 </div>
                 <p className="text-xs text-[var(--ink-secondary)] line-clamp-2 pl-6">

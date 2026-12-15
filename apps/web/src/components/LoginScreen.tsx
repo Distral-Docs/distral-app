@@ -29,7 +29,13 @@ export function LoginScreen({
       }
       onLoggedIn();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Sign-in failed');
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : err instanceof TypeError
+            ? 'Can’t reach the server. Check your connection and try again.'
+            : 'Sign-in failed',
+      );
     } finally {
       setBusy(false);
     }

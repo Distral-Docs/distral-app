@@ -321,7 +321,7 @@ export function ContextDrawer({
                       <ArrowLeft className="w-3 h-3 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
                       <span className="truncate">{formatSpaceName(formatPageSlug(bl.source_path))}</span>
                       {relationLabel(bl.link_type) && (
-                        <span className="ml-auto shrink-0 text-[10.5px] text-[var(--ink-faint)]">
+                        <span className="ml-auto shrink-0 text-[10.5px] text-[var(--ink-muted)]">
                           {relationLabel(bl.link_type)} this
                         </span>
                       )}
@@ -348,7 +348,7 @@ export function ContextDrawer({
                           />
                           <span className="truncate">{formatSpaceName(formatPageSlug(targetWiki))}</span>
                           {relationLabel(l.link_type) && (
-                            <span className="ml-auto shrink-0 text-[10.5px] text-[var(--ink-faint)]">
+                            <span className="ml-auto shrink-0 text-[10.5px] text-[var(--ink-muted)]">
                               {relationLabel(l.link_type)}
                             </span>
                           )}
@@ -530,7 +530,7 @@ export function ContextDrawer({
                         {cmt.author}
                       </span>
                     </div>
-                    <span className="text-[10.5px] text-[var(--ink-faint)] tabular shrink-0">
+                    <span className="text-[10.5px] text-[var(--ink-muted)] tabular shrink-0">
                       {formatShortDate(cmt.created_at)}
                     </span>
                   </div>
