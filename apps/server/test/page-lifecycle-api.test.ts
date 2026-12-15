@@ -1,0 +1,111 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createDistralApp, type DistralAppInstance } from '../src/app.js';
+import { loadServerConfig } from '../src/config.js';
+import { createPat } from '../src/auth/tokens.js';
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  while (cleanups.length) await cleanups.pop()!();
+});
+
+async function boot(): Promise<DistralAppInstance> {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'distral-lifecycle-api-'));
+  cleanups.push(() => fs.rm(dataDir, { recursive: true, force: true }));
+  const app = await createDistralApp(
+    loadServerConfig({
+      PORT: '0',
+      HOST: '127.0.0.1',
+      BASE_URL: 'http://127.0.0.1:3996',
+      DATA_DIR: dataDir,
+      LOCAL_ADMIN_USERNAME: 'admin',
+      LOCAL_ADMIN_PASSWORD: 'owner-password',
+      JWT_SECRET: 'lifecycle-api-test-jwt-secret-0123',
+    }),
+  );
+  cleanups.push(() => app.close());
+  return app;
+}
+
+async function owner(app: DistralAppInstance) {
+  const res = await app.app.request('/api/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'admin', password: 'owner-password' }),
+  });
+  return { cookie: res.headers.get('set-cookie')!.split(';')[0]!, 'content-type': 'application/json' };
+}
+
+const json = (headers: Record<string, string>, body: unknown) => ({
+  method: 'POST',
+  headers,
+  body: JSON.stringify(body),
+});
+
+describe('page move, delete and restore over the web API', () => {
+  it('moves, deletes to trash and restores; viewers may not', async () => {
+    const app = await boot();
+    const h = await owner(app);
+    const created = (await (
+      await app.app.request('/api/page', json(h, { page_path: 'wiki/eng/auth.md', title: 'Auth', content_markdown: 'Body' }))
+    ).json()) as { revision: string };
+    await app.app.request('/api/page', json(h, { page_path: 'wiki/eng/api.md', title: 'API', content_markdown: 'See [[eng/auth]]' }));
+
+    const moved = await app.app.request(
+      '/api/page/move',
+      json(h, { page_path: 'wiki/eng/auth.md', new_path: 'wiki/eng/login.md', expected_revision: created.revision }),
+    );
+    expect(moved.status).toBe(200);
+    const movedBody = (await moved.json()) as { revision: string; updated_references: Array<{ page_path: string }> };
+    expect(movedBody.updated_references.map((r) => r.page_path)).toEqual(['wiki/eng/api.md']);
+
+    // A stale revision is a conflict.
+    const stale = await app.app.request(
+      '/api/page/move',
+      json(h, { page_path: 'wiki/eng/login.md', title: 'X', expected_revision: created.revision }),
+    );
+    expect(stale.status).toBe(409);
+
+    // Viewers can't delete.
+    app.authStore.users.create({ subject: 'vi@example.com', email: 'vi@example.com', role: 'viewer', status: 'active' });
+    const { token } = createPat(app.authStore, {
+      label: 'viewer',
+      subject: 'vi@example.com',
+      scopes: ['knowledge:read', 'knowledge:write'],
+      workspaces: ['*'],
+      actorType: 'human',
+    });
+    const viewer = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const refused = await app.app.request(
+      '/api/page/delete',
+      json(viewer, { page_path: 'wiki/eng/login.md', expected_revision: movedBody.revision }),
+    );
+    expect(refused.status).toBe(403);
+
+    const del = await app.app.request(
+      '/api/page/delete',
+      json(h, { page_path: 'wiki/eng/login.md', expected_revision: movedBody.revision }),
+    );
+    expect(del.status).toBe(200);
+    const delBody = (await del.json()) as { trash_path: string; linked_from: string[] };
+    expect(delBody.linked_from).toEqual(['wiki/eng/api.md']);
+    expect((await app.app.request('/api/page?path=wiki/eng/login.md', { headers: h })).status).toBe(404);
+
+    const trash = (await (await app.app.request('/api/trash', { headers: h })).json()) as { items: Array<{ trash_path: string }> };
+    expect(trash.items.map((i) => i.trash_path)).toEqual([delBody.trash_path]);
+
+    const restored = await app.app.request('/api/trash/restore', json(h, { trash_path: delBody.trash_path }));
+    expect(restored.status).toBe(200);
+    expect((await app.app.request('/api/page?path=wiki/eng/login.md', { headers: h })).status).toBe(200);
+
+    // The activity feed shows the new operations.
+    const activity = (await (await app.app.request('/api/activity', { headers: h })).json()) as {
+      entries?: Array<{ operation: string }>;
+      items?: Array<{ operation: string }>;
+    };
+    const ops = (activity.entries ?? activity.items ?? []).map((e) => e.operation);
+    expect(ops).toEqual(expect.arrayContaining(['move', 'delete', 'restore']));
+  });
+});

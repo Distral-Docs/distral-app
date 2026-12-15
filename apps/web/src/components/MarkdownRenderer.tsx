@@ -1,8 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
 import { Check, Copy, Lock, Maximize2, X } from 'lucide-react';
-import { marked } from 'marked';
 import { useNativeDialog, type ThemeMode } from '../ui/platform';
+import { linkifyWikilinks, renderMarkdownHtml } from '../ui/markdown-render';
+import { parseUrl } from '../ui/routes';
 
 let lastMermaidTheme: ThemeMode | null = null;
 let renderSequence = 0;
@@ -120,13 +121,13 @@ function CodeBlock({
   }
 
   return (
-    <div className="my-5 rounded-xl border border-[var(--code-border)] bg-[var(--code-bg)] overflow-hidden shadow-[var(--shadow-xs)]">
-      <div className="flex items-center justify-between px-3.5 py-2 bg-[var(--code-header-bg)] border-b border-white/8 text-[11.5px]">
+    <div className="my-5 rounded-lg border border-[var(--code-border)] bg-[var(--code-bg)] overflow-hidden shadow-[var(--shadow-xs)]">
+      <div className="flex items-center justify-between px-3.5 py-2 bg-[var(--code-header-bg)] border-b border-white/8 text-2xs">
         <span className="font-mono text-[#9CA3AF]">{language || 'text'}</span>
         <button
           type="button"
           onClick={copyCode}
-          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[#D1D5DB] hover:text-white hover:bg-white/10 transition cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm text-[#D1D5DB] hover:text-white hover:bg-white/10 transition cursor-pointer"
         >
           {copied ? (
             <>
@@ -141,7 +142,7 @@ function CodeBlock({
           )}
         </button>
       </div>
-      <pre className="!my-0 !border-0 !rounded-none !bg-transparent px-4 py-3.5 overflow-x-auto text-[13px] font-mono text-[var(--code-ink)] leading-relaxed app-scroll">
+      <pre className="!my-0 !border-0 !rounded-none !bg-transparent px-4 py-3.5 overflow-x-auto text-sm font-mono text-[var(--code-ink)] leading-relaxed app-scroll">
         <code>{code}</code>
       </pre>
     </div>
@@ -198,9 +199,9 @@ function MermaidBlock({
 
   if (error) {
     return (
-      <div className="my-5 p-4 rounded-xl border border-[var(--status-red-border)] bg-[var(--status-red-bg)] text-xs text-[var(--status-red)]">
+      <div className="my-5 p-4 rounded-lg border border-[var(--status-red-border)] bg-[var(--status-red-bg)] text-xs text-[var(--status-red)]">
         <div className="font-semibold mb-2">Diagram syntax could not be rendered</div>
-        <pre className="!my-0 text-[11px] bg-[var(--bg-card)] text-[var(--ink-primary)] p-3 rounded-lg border border-[var(--border-subtle)] overflow-x-auto">
+        <pre className="!my-0 text-2xs bg-[var(--bg-card)] text-[var(--ink-primary)] p-3 rounded-sm border border-[var(--border-subtle)] overflow-x-auto">
           {chart}
         </pre>
       </div>
@@ -209,7 +210,7 @@ function MermaidBlock({
 
   return (
     <>
-      <figure className="group relative my-6 p-4 sm:p-6 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl shadow-[var(--shadow-xs)] overflow-x-auto">
+      <figure className="group relative my-6 p-4 sm:p-6 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg shadow-[var(--shadow-xs)] overflow-x-auto">
         <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
           <button
             type="button"
@@ -217,7 +218,7 @@ function MermaidBlock({
               await navigator.clipboard?.writeText(chart);
               onNotify?.('Mermaid source copied');
             }}
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-1 text-2xs font-medium rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] cursor-pointer"
           >
             <Copy className="w-3 h-3" aria-hidden="true" />
             <span>Copy</span>
@@ -227,7 +228,7 @@ function MermaidBlock({
             onClick={() => setExpanded(true)}
             aria-label="Expand diagram"
             title="Expand diagram"
-            className="p-1.5 rounded-md bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] cursor-pointer"
+            className="p-1.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] cursor-pointer"
           >
             <Maximize2 className="w-3 h-3" aria-hidden="true" />
           </button>
@@ -252,7 +253,7 @@ function MermaidBlock({
             type="button"
             onClick={() => setExpanded(false)}
             aria-label="Close diagram preview"
-            className="p-1 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -314,7 +315,7 @@ function escapeAttr(val: string): string {
 }
 
 function renderHtmlWithHeadingIds(md: string, headingCounts: Map<string, number>): string {
-  const rendered = marked.parse(md, { gfm: true, breaks: false, async: false }) as string;
+  const rendered = renderMarkdownHtml(md);
   const clean = DOMPurify.sanitize(rendered);
 
   const withHeadings = clean.replace(
@@ -348,6 +349,7 @@ function renderHtmlWithHeadingIds(md: string, headingCounts: Map<string, number>
 export function MarkdownRenderer({
   markdown,
   pageTitle,
+  pageTitles,
   theme = 'light',
   onWikilinkClick,
   onOpenSourceIndex,
@@ -355,6 +357,8 @@ export function MarkdownRenderer({
 }: {
   markdown: string;
   pageTitle?: string;
+  /** Page path to title, so `[[path]]` links show titles. */
+  pageTitles?: ReadonlyMap<string, string>;
   theme?: ThemeMode;
   onWikilinkClick?: (target: string) => void;
   onOpenSourceIndex?: (indexZeroBased: number) => void;
@@ -362,21 +366,9 @@ export function MarkdownRenderer({
 }) {
   const segments = useMemo(() => {
     const body = stripLeadingMatchingH1(markdown, pageTitle);
-    const linked = body.replace(
-      /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
-      (_full, target: string, label?: string) => {
-        const clean = target.trim();
-        const normalized = clean.startsWith('wiki/')
-          ? clean.endsWith('.md')
-            ? clean
-            : `${clean}.md`
-          : `wiki/${clean.endsWith('.md') ? clean : `${clean}.md`}`;
-        const text = (label ?? clean).trim();
-        return `[${text}](distral://${encodeURIComponent(normalized)})`;
-      },
-    );
+    const linked = linkifyWikilinks(body, pageTitles);
     return splitSegments(linked);
-  }, [markdown, pageTitle]);
+  }, [markdown, pageTitle, pageTitles]);
 
   const headingCounts = new Map<string, number>();
 
@@ -409,11 +401,16 @@ export function MarkdownRenderer({
         }
 
         const anchor = target.closest('a');
-        if (!anchor) return;
+        if (!anchor || !onWikilinkClick) return;
+        // Let modifier clicks open a new tab or window as usual.
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
         const href = anchor.getAttribute('href') || '';
-        if (href.startsWith('distral://')) {
+        if (!href.startsWith('/') || href.startsWith('//')) return;
+        const url = new URL(href, window.location.origin);
+        const route = parseUrl(url.pathname, url.search);
+        if (route.kind === 'page') {
           e.preventDefault();
-          onWikilinkClick?.(decodeURIComponent(href.slice('distral://'.length)));
+          onWikilinkClick(route.path);
         }
       }}
     >

@@ -66,7 +66,7 @@ export class OidcBridge {
     code: string;
     codeVerifier: string;
     expectedNonce: string;
-  }): Promise<{ subject: string; email?: string; emailVerified?: boolean }> {
+  }): Promise<{ subject: string; email?: string; emailVerified?: boolean; name?: string }> {
     const doc = await this.getDiscovery();
     const body = new URLSearchParams({
       grant_type: 'authorization_code',
@@ -110,6 +110,7 @@ export class OidcBridge {
         subject,
         email: typeof payload.email === 'string' ? payload.email : undefined,
         emailVerified: typeof payload.email_verified === 'boolean' ? payload.email_verified : undefined,
+        name: typeof payload.name === 'string' ? payload.name : undefined,
       };
     }
 
@@ -120,12 +121,17 @@ export class OidcBridge {
       if (!uiRes.ok) {
         throw new Error(`Upstream OIDC userinfo failed (${uiRes.status})`);
       }
-      const ui = (await uiRes.json()) as { sub?: string; email?: string; email_verified?: boolean };
+      const ui = (await uiRes.json()) as { sub?: string; email?: string; email_verified?: boolean; name?: string };
       const subject = String(ui.email ?? ui.sub ?? '');
       if (!subject) {
         throw new Error('Upstream OIDC userinfo missing sub/email');
       }
-      return { subject, email: ui.email, emailVerified: typeof ui.email_verified === 'boolean' ? ui.email_verified : undefined };
+      return {
+        subject,
+        email: ui.email,
+        emailVerified: typeof ui.email_verified === 'boolean' ? ui.email_verified : undefined,
+        name: typeof ui.name === 'string' ? ui.name : undefined,
+      };
     }
 
     throw new Error('Upstream OIDC response contained neither verifiable id_token nor userinfo');

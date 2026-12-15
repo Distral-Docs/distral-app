@@ -73,7 +73,7 @@ export function PagePicker({
   return (
     <div className="relative min-w-0 flex-1">
       <div
-        className={`flex items-center gap-1.5 rounded-lg border bg-[var(--bg-card)] px-2 py-1 focus-within:ring-2 focus-within:ring-[var(--accent-soft)] ${
+        className={`flex items-center gap-1.5 rounded-sm border bg-[var(--bg-card)] px-2 py-1 focus-within:ring-2 focus-within:ring-[var(--accent-soft)] ${
           invalid ? 'border-[var(--status-red-border)]' : 'border-[var(--border-subtle)] focus-within:border-[var(--accent)]'
         }`}
       >
@@ -121,7 +121,7 @@ export function PagePicker({
               setOpen(false);
             }
           }}
-          className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none"
+          className="min-w-0 flex-1 bg-transparent text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none"
         />
         {value ? (
           <button
@@ -131,7 +131,7 @@ export function PagePicker({
               inputRef.current?.focus();
             }}
             aria-label={`Clear ${label}`}
-            className="p-0.5 rounded text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+            className="p-0.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
@@ -140,14 +140,14 @@ export function PagePicker({
         )}
       </div>
       {!open && value && !selected && (
-        <p className="mt-1 text-[11px] font-mono text-[var(--ink-muted)] truncate">{value}</p>
+        <p className="mt-1 text-2xs font-mono text-[var(--ink-muted)] truncate">{value}</p>
       )}
       {open && results.length > 0 && (
         <ul
           id={listId}
           role="listbox"
           aria-label={label}
-          className="absolute z-30 mt-1 w-full min-w-[240px] max-h-64 overflow-auto app-scroll rounded-xl border border-[var(--border-default)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] p-1"
+          className="absolute z-30 mt-1 w-full min-w-[240px] max-h-64 overflow-auto app-scroll rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] p-1"
         >
           {results.map((p, i) => {
             const ok = pickable(p);
@@ -163,16 +163,16 @@ export function PagePicker({
                   choose(p);
                 }}
                 onMouseEnter={() => ok && setActive(i)}
-                className={`flex items-start gap-2 px-2.5 py-1.5 rounded-lg ${
+                className={`flex items-start gap-2 px-2.5 py-1.5 rounded-sm ${
                   ok ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'
                 } ${i === active && ok ? 'bg-[var(--accent-soft)]' : ''}`}
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[13px] font-medium text-[var(--ink-primary)] truncate">{p.title}</span>
-                  <span className="block text-[11px] font-mono text-[var(--ink-muted)] truncate">{p.path}</span>
+                  <span className="block text-sm font-medium text-[var(--ink-primary)] truncate">{p.title}</span>
+                  <span className="block text-2xs font-mono text-[var(--ink-muted)] truncate">{p.path}</span>
                 </span>
                 {p.page_type && (
-                  <span className="shrink-0 mt-0.5 text-[10.5px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-muted)]">
+                  <span className="shrink-0 mt-0.5 text-2xs px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-muted)]">
                     {ok ? p.page_type : `${p.page_type} · ${disallowedNote}`}
                   </span>
                 )}

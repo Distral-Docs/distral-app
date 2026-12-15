@@ -41,11 +41,19 @@ To delegate user login to an upstream OIDC Identity Provider instead of local cr
    # because otherwise every account at the provider (every Google user, say) could open your wiki.
    OIDC_ALLOWED_EMAILS=you@example.com
    OIDC_ALLOWED_DOMAINS=example.com
+   # Optional: the name on the sign-in button ("Continue with Acme SSO").
+   # Defaults to a known provider name (Google, Microsoft, Okta…) or the issuer's host name.
+   OIDC_PROVIDER_NAME=Acme SSO
+   # Optional: who is an owner, and what role everyone else gets the first time they sign in.
+   DISTRAL_OWNER_EMAILS=you@example.com
+   DISTRAL_DEFAULT_ROLE=editor
    ```
    `OIDC_ALLOW_ANY_USER=true` turns the allowlist off. Use it only when the provider itself limits who can sign in (a company Authentik or ZITADEL tenant, say). Accounts whose provider reports `email_verified: false` are always refused.
 3. Restart with `docker compose up -d`.
 
-After the provider signs someone in, Distral shows its own consent page naming the app that asked and the site the approval will be sent to, and issues nothing until they press **Allow**. Signing in to the provider proves who someone is; the consent page is where they say they meant to connect that app.
+**People** sign in to the web app with **Continue with <provider>** on the sign-in screen. The same callback URL serves both people and chatbots. The first time someone signs in, Distral creates their user: the first person (or anyone in `DISTRAL_OWNER_EMAILS`) becomes an owner, people with a pending invite get the invited role, and everyone else gets `DISTRAL_DEFAULT_ROLE`. Owners and admins manage members under **Members** in the sidebar. Signing in with an access token is still offered as a fallback, and a session opened that way has only that token's rights.
+
+**Chatbots** (Claude, ChatGPT) go through the same provider. After the provider signs someone in, Distral shows its own consent page naming the app that asked and the site the approval will be sent to, and issues nothing until they press **Allow**. Signing in to the provider proves who someone is; the consent page is where they say they meant to connect that app.
 
 ### Sign-in protections
 

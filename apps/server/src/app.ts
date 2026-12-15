@@ -18,6 +18,7 @@ import { AuthStore } from './auth/store.js';
 import { OidcBridge } from './auth/oidc.js';
 import { ClientMetadataResolver, type ClientMetadataFetcher } from './auth/client-metadata.js';
 import { createOAuthRoutes } from './auth/routes.js';
+import { ensureLocalAdminUser } from './auth/users.js';
 import {
   BASELINE_SECURITY_HEADERS,
   buildWebCsp,
@@ -27,7 +28,7 @@ import {
 import { createBearerAuthMiddleware } from './auth/middleware.js';
 import { createPat } from './auth/tokens.js';
 import { createMcpHandler } from './mcp/handler.js';
-import { createWebApiRoutes } from './web/api-routes.js';
+import { createWebApiRoutes, createWebSignInCompleter } from './web/api-routes.js';
 import { applyBodyLimits } from './limits.js';
 import { createFailedSignInCounter } from './auth/rate-limit.js';
 
@@ -121,6 +122,8 @@ export async function createDistralApp(
 
   const authStore = new AuthStore(config.authDbPath);
   authStore.init();
+  // In local mode the built-in admin account is the first owner.
+  if (config.authMode === 'local') ensureLocalAdminUser(authStore, config.localAdminUsername);
 
   if (config.bootstrapPat) {
     createPat(authStore, {
@@ -174,6 +177,7 @@ export async function createDistralApp(
       oidcBridge,
       failedPasswords: failedSignIns,
       clientMetadata: new ClientMetadataResolver(options.clientMetadataFetcher),
+      completeWebSignIn: createWebSignInCompleter({ config, authStore }),
     }),
   );
 

@@ -36,14 +36,35 @@ export interface StoredRawFile {
 }
 
 export interface CommitMetadata {
-  operation: 'init' | 'create' | 'update' | 'link' | 'supersede' | 'raw_capture' | 'verify' | 'asset_upload';
+  operation:
+    | 'init'
+    | 'create'
+    | 'update'
+    | 'link'
+    | 'supersede'
+    | 'raw_capture'
+    | 'verify'
+    | 'asset_upload'
+    | 'move'
+    | 'delete'
+    | 'restore';
   summary: string;
   actor: string;
   client: string;
+  /** The signed-in user or credential that made the change, when it differs from `actor`. */
+  subject?: string;
   pageIds: string[];
   intent?: string;
   sources?: SourceRef[];
 }
+
+/** A file to write, or (with `delete: true`) a tracked file to remove, in one commit. */
+export type FileChange =
+  | { relPath: string; content: string | Buffer; delete?: undefined }
+  | { relPath: string; delete: true };
+
+/** Pages in the trash live at trash/<trash id>/<original wiki path>. */
+export const TRASH_ROOT = 'trash';
 
 export interface RevisionSummary {
   commitSha: string;
@@ -571,14 +592,14 @@ export class GitKnowledgeStore {
    * Executes an atomic multi-file Git commit. Rolls back uncommitted changes on failure.
    */
   async commitFilesAtomic(
-    writes: Array<{ relPath: string; content: string | Buffer }>,
+    writes: FileChange[],
     meta: CommitMetadata,
   ): Promise<{ commitSha: string; changedFiles: string[] }> {
     return this.commitFilesInternal(writes, meta);
   }
 
   private async commitFilesInternal(
-    writes: Array<{ relPath: string; content: string | Buffer }>,
+    writes: FileChange[],
     meta: CommitMetadata,
   ): Promise<{ commitSha: string; changedFiles: string[] }> {
     if (writes.length === 0) {
@@ -590,6 +611,12 @@ export class GitKnowledgeStore {
       for (const write of writes) {
         const cleanRel = write.relPath.replace(/\\/g, '/').replace(/^\/+/, '');
         const absPath = this.resolveSafePath(cleanRel);
+        if (write.delete) {
+          await fs.rm(absPath, { force: true });
+          await this.removeEmptyParents(path.dirname(absPath));
+          touchedPaths.push(cleanRel);
+          continue;
+        }
         await fs.mkdir(path.dirname(absPath), { recursive: true });
         if (Buffer.isBuffer(write.content)) {
           await fs.writeFile(absPath, write.content);
@@ -602,7 +629,13 @@ export class GitKnowledgeStore {
       await this.git.add(touchedPaths);
 
       const status = await this.git.status();
-      if (status.staged.length === 0 && status.created.length === 0 && status.modified.length === 0) {
+      if (
+        status.staged.length === 0 &&
+        status.created.length === 0 &&
+        status.modified.length === 0 &&
+        status.deleted.length === 0 &&
+        status.renamed.length === 0
+      ) {
         const headSha = await this.getHeadSha();
         return { commitSha: headSha, changedFiles: touchedPaths };
       }
@@ -612,6 +645,9 @@ export class GitKnowledgeStore {
         `Distral-Actor: ${meta.actor}`,
         `Distral-Client: ${meta.client}`,
       ];
+      if (meta.subject && meta.subject !== meta.actor) {
+        trailerLines.push(`Distral-User: ${meta.subject.replace(/\r?\n/g, ' ')}`);
+      }
       for (const pageId of meta.pageIds) {
         trailerLines.push(`Distral-Page-Id: ${pageId}`);
       }
@@ -857,6 +893,63 @@ export class GitKnowledgeStore {
         pushedCommits: 0,
       };
     });
+  }
+
+  /** Removes folders left empty by a delete, stopping at the top-level folder. */
+  private async removeEmptyParents(absDir: string): Promise<void> {
+    let dir = absDir;
+    while (dir.startsWith(`${this.repoDir}${path.sep}`)) {
+      const rel = path.relative(this.repoDir, dir);
+      if (!rel.includes(path.sep)) return; // keep wiki/, trash/ themselves
+      const entries = await fs.readdir(dir).catch(() => null);
+      if (!entries || entries.length > 0) return;
+      await fs.rmdir(dir).catch(() => undefined);
+      dir = path.dirname(dir);
+    }
+  }
+
+  /** Every page file in the trash, as trash/<trash id>/wiki/....md paths. */
+  async listTrashFiles(): Promise<string[]> {
+    const absTrash = path.join(this.repoDir, TRASH_ROOT);
+    if (!(await this.pathExists(absTrash))) return [];
+    const files: string[] = [];
+    await this.walkMarkdownFiles(absTrash, TRASH_ROOT, files);
+    return files.sort();
+  }
+
+  /** Reads a trashed page. `trashPath` must be trash/<trash id>/wiki/....md. */
+  async readTrashedPage(trashPath: string): Promise<StoredPage> {
+    const clean = trashPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    const parts = clean.split('/');
+    if (
+      parts.length < 4 ||
+      parts[0] !== TRASH_ROOT ||
+      !/^[A-Za-z0-9-]{6,64}$/.test(parts[1] ?? '') ||
+      parts[2] !== 'wiki'
+    ) {
+      throw new ValidationError(`Invalid trash path "${trashPath}"`);
+    }
+    // Re-check the wiki part with the normal page rules.
+    const wikiPart = normalizeWikiPath(parts.slice(2).join('/'));
+    const relPath = `${TRASH_ROOT}/${parts[1]}/${wikiPart}`;
+    let raw: string;
+    try {
+      raw = await fs.readFile(this.resolveSafePath(relPath), 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new NotFoundError(`Not in the trash: ${relPath}`, { trash_path: relPath });
+      }
+      throw err;
+    }
+    const parsed = parseCanonicalMarkdown(raw);
+    return {
+      pagePath: relPath,
+      raw,
+      frontmatter: parsed.frontmatter,
+      body: parsed.body,
+      contentHash: sha256(raw),
+      revision: await this.getFileRevision(relPath),
+    };
   }
 
   private async walkMarkdownFiles(absDir: string, relPrefix: string, out: string[]): Promise<void> {

@@ -5,8 +5,27 @@ import { ScopeSchema, type Scope } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import { ClientMetadataResolver, isMetadataClientId } from './client-metadata.js';
 import type { OidcBridge } from './oidc.js';
+
+export type OidcIdentity = { subject: string; email?: string; emailVerified?: boolean; name?: string };
+
+/** Marks a pending upstream sign-in as a person signing in to the web app, not a chatbot connecting. */
+export const WEB_SIGN_IN_CLIENT_ID = 'distral-web-ui';
+/** People may take a while at their provider (MFA, picking an account). */
+const WEB_SIGN_IN_TTL_MS = 10 * 60 * 1000;
+
+/** Only same-site paths, so the sign-in can't be used to bounce people to another site. */
+/** Sends a person back to the sign-in screen with a message, instead of a JSON error page. */
+export function redirectWithSignInError(c: Context, message: string): Response {
+  return c.redirect(`/?sign_in_error=${encodeURIComponent(message)}`, 302);
+}
+
+export function safeReturnPath(raw: string | undefined): string {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\') || /[\r\n]/.test(raw)) return '/';
+  return raw;
+}
 import type { AuthStore } from './store.js';
 import { clientIp, createFailedSignInCounter, WindowCounter } from './rate-limit.js';
+import { ROLE_SCOPES, SignInRefusedError, userForSignIn } from './users.js';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
   AUTH_CODE_TTL_MS,
@@ -248,6 +267,8 @@ export function createOAuthRoutes(deps: {
   failedPasswords?: WindowCounter;
   /** Resolves HTTPS client_ids (Client ID Metadata Documents). Injectable for tests. */
   clientMetadata?: ClientMetadataResolver;
+  /** Finishes a person's sign-in to the web app after the provider sends them back (sets the session cookie). */
+  completeWebSignIn?: (c: Context, identity: OidcIdentity, returnTo: string) => Promise<Response>;
 }): Hono {
   const { config, store, oidcBridge } = deps;
   const clientMetadata = deps.clientMetadata ?? new ClientMetadataResolver();
@@ -636,6 +657,29 @@ export function createOAuthRoutes(deps: {
   });
 
   // GET /oauth/callback (upstream OIDC callback)
+  /** Start a person's sign-in to the web app with the OIDC provider. */
+  app.get('/oauth/web/start', async (c) => {
+    if (config.authMode !== 'oidc' || !oidcBridge) {
+      return c.json({ error: 'invalid_request', error_description: 'OIDC sign-in is not enabled on this server' }, 404);
+    }
+    const state = randomBytes(24).toString('base64url');
+    const nonce = randomBytes(24).toString('base64url');
+    const verifier = randomBytes(32).toString('base64url');
+    store.savePendingOidc({
+      state,
+      nonce,
+      oidc_code_verifier: verifier,
+      client_id: WEB_SIGN_IN_CLIENT_ID,
+      redirect_uri: safeReturnPath(c.req.query('return_to')),
+      client_state: null,
+      client_code_challenge: '',
+      scopes: [],
+      resource: '',
+      expires_at: Date.now() + WEB_SIGN_IN_TTL_MS,
+    });
+    return c.redirect(await oidcBridge.buildAuthorizationUrl({ state, nonce, codeVerifier: verifier }), 302);
+  });
+
   app.get('/oauth/callback', async (c) => {
     if (!oidcBridge) {
       return c.json({ error: 'invalid_request', error_description: 'OIDC not enabled' }, 400);
@@ -666,16 +710,41 @@ export function createOAuthRoutes(deps: {
         expectedNonce: pending.nonce,
       });
 
+      const isWebSignIn = pending.client_id === WEB_SIGN_IN_CLIENT_ID;
       if (!userAllowed(identity)) {
+        if (isWebSignIn) return redirectWithSignInError(c, 'This account is not allowed to use this Distral server.');
         return c.json(
           { error: 'access_denied', error_description: 'This account is not allowed to use this Distral server' },
           403,
         );
       }
+      if (isWebSignIn) {
+        if (!deps.completeWebSignIn) {
+          return redirectWithSignInError(c, 'Web sign-in is not available on this server.');
+        }
+        return deps.completeWebSignIn(c, identity, safeReturnPath(pending.redirect_uri));
+      }
       const client = store.getClient(pending.client_id);
       if (!client) {
         return c.json({ error: 'invalid_client', error_description: 'Unknown client_id' }, 400);
       }
+
+      // Create the user on first sign-in (or accept their invite), and never grant a chatbot
+      // more than the user's role allows.
+      let user;
+      try {
+        user = userForSignIn(
+          store,
+          { ...identity, displayName: identity.name },
+          { defaultRole: config.defaultRole, ownerEmails: config.ownerEmails },
+        );
+      } catch (err) {
+        if (err instanceof SignInRefusedError) {
+          return c.json({ error: 'access_denied', error_description: err.message }, 403);
+        }
+        throw err;
+      }
+      const grantedScopes = pending.scopes.filter((s) => ROLE_SCOPES[user.role].includes(s));
 
       // Signing in upstream proves who the user is, not that they meant to connect
       // this client. Ask them, showing where the code will be sent.
@@ -685,7 +754,7 @@ export function createOAuthRoutes(deps: {
         clientName: client.client_name,
         redirectUri: pending.redirect_uri,
         subject: identity.subject,
-        scopes: pending.scopes,
+        scopes: grantedScopes,
         codeChallenge: pending.client_code_challenge,
         resource: pending.resource,
         state: pending.client_state,
@@ -695,13 +764,17 @@ export function createOAuthRoutes(deps: {
         renderConsentPage({
           clientName: client.client_name,
           redirectUri: pending.redirect_uri,
-          scopes: pending.scopes,
+          scopes: grantedScopes,
           resource: pending.resource,
           subject: identity.subject,
           consentId,
         }),
       );
     } catch (err) {
+      if (pending.client_id === WEB_SIGN_IN_CLIENT_ID) {
+        console.error('[distral] web sign-in with the OIDC provider failed:', err);
+        return redirectWithSignInError(c, 'Signing in with your provider failed. Try again.');
+      }
       return c.json(
         {
           error: 'server_error',
