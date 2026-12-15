@@ -10,3 +10,4 @@ export * from './proposal-store.js';
 export * from './comment-store.js';
 export * from './import-triage.js';
 export * from './diff3.js';
+export * from './ontology.js';

@@ -76,6 +76,8 @@ export interface SearchIndex {
   getBacklinks(pagePath: string, pageId?: string): LinkRecord[];
   getOutgoingLinks(pagePath: string): LinkRecord[];
   findPageById(pageId: string): { path: string; workspace: string } | null;
+  /** Looks a page up by path or page id. */
+  findPage(ref: string): { path: string; page_id: string; workspace: string; page_type: string } | null;
   listIndexedPages(allowedWorkspaces: string[]): Array<{
     path: string;
     page_id: string;
@@ -280,6 +282,15 @@ export class SqliteSearchIndex implements SearchIndex {
     }
     if (params.frontmatter.superseded_by) {
       linkRows.push({ target: params.frontmatter.superseded_by, type: 'superseded_by' });
+    }
+    // Typed relations are stored as links named "rel:<relation>", so read_page lists
+    // them in outgoing_links and on the target page's backlinks.
+    for (const edge of params.frontmatter.relations ?? []) {
+      const key = `rel:${edge.rel}:${edge.to}`;
+      if (!links.has(key)) {
+        links.add(key);
+        linkRows.push({ target: edge.to, type: `rel:${edge.rel}` });
+      }
     }
     for (const wl of extractWikilinks(params.body)) {
       const key = `wikilink:${wl}`;
@@ -679,6 +690,23 @@ export class SqliteSearchIndex implements SearchIndex {
         'SELECT source_path, target_path, link_type FROM links WHERE source_path = ? ORDER BY link_type, target_path',
       )
       .all(normalized) as unknown as LinkRecord[];
+  }
+
+  findPage(ref: string): { path: string; page_id: string; workspace: string; page_type: string } | null {
+    const byId = this.db
+      .prepare('SELECT path, page_id, workspace, page_type FROM pages WHERE page_id = ? AND is_raw = 0 LIMIT 1')
+      .get(ref) as { path: string; page_id: string; workspace: string; page_type: string } | undefined;
+    if (byId) return byId;
+    let path: string;
+    try {
+      path = normalizeWikiPath(ref);
+    } catch {
+      return null;
+    }
+    const byPath = this.db
+      .prepare('SELECT path, page_id, workspace, page_type FROM pages WHERE path = ? AND is_raw = 0 LIMIT 1')
+      .get(path) as { path: string; page_id: string; workspace: string; page_type: string } | undefined;
+    return byPath ?? null;
   }
 
   findPageById(pageId: string): { path: string; workspace: string } | null {

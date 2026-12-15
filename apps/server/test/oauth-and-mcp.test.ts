@@ -266,6 +266,7 @@ describe('OAuth 2.1, OIDC Bridge, PATs & Streamable HTTP MCP Server (ATR-56)', (
       'capture_raw_source',
       'create_page',
       'get_revision',
+      'get_schema',
       'link_pages',
       'list_pages',
       'list_proposals',

@@ -1,12 +1,15 @@
 import YAML from 'yaml';
 import {
   AuthorizationError,
+  NotFoundError,
+  OntologySchema,
   PolicyError,
   TaxonomySchema,
   ValidationError,
   WorkspacePolicySchema,
   type AuthPrincipal,
   type AuthorizationBasis,
+  type Ontology,
   type Scope,
   type Taxonomy,
   type WorkspacePolicy,
@@ -30,6 +33,22 @@ export class PolicyEngine {
       throw new ValidationError('Invalid _schema/workspace-policy.yaml', {
         issues: res.error.issues,
       });
+    }
+    return res.data;
+  }
+
+  /** The typed ontology, or null when the repository has no _schema/ontology.yaml. */
+  async loadOntology(): Promise<Ontology | null> {
+    let raw: string;
+    try {
+      raw = await this.store.readRawRepoFile('_schema/ontology.yaml');
+    } catch (err) {
+      if (err instanceof NotFoundError) return null;
+      throw err;
+    }
+    const res = OntologySchema.safeParse(YAML.parse(raw));
+    if (!res.success) {
+      throw new ValidationError('Invalid _schema/ontology.yaml', { issues: res.error.issues });
     }
     return res.data;
   }

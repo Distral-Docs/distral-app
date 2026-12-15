@@ -36,6 +36,9 @@ export function ContextDrawer({
 }) {
   const { frontmatter, backlinks, outgoing_links } = page;
   const nonSourceLinks = outgoing_links.filter((l) => l.link_type !== 'source');
+  const properties = Object.entries(frontmatter.properties ?? {});
+  const relationLabel = (linkType: string) =>
+    linkType.startsWith('rel:') ? linkType.slice(4).replace(/_/g, ' ') : null;
   const [tab, setTab] = useState<'outline' | 'comments'>('outline');
   const [activeId, setActiveId] = useState<string | null>(headings[0]?.id ?? null);
 
@@ -245,6 +248,23 @@ export function ContextDrawer({
             </section>
           )}
 
+          {/* Typed properties from the ontology */}
+          {properties.length > 0 && (
+            <section>
+              <h3 className="text-[12px] font-semibold text-[var(--ink-primary)] mb-2.5">Properties</h3>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12px]">
+                {properties.map(([name, value]) => (
+                  <div key={name} className="contents">
+                    <dt className="text-[var(--ink-muted)]">{name.replace(/_/g, ' ')}</dt>
+                    <dd className="text-[var(--ink-primary)] font-medium truncate">
+                      {Array.isArray(value) ? value.join(', ') : String(value)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
+
           {/* Interactive Provenance & Citations */}
           {frontmatter.sources.length > 0 && (
             <section>
@@ -300,6 +320,11 @@ export function ContextDrawer({
                     >
                       <ArrowLeft className="w-3 h-3 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
                       <span className="truncate">{formatSpaceName(formatPageSlug(bl.source_path))}</span>
+                      {relationLabel(bl.link_type) && (
+                        <span className="ml-auto shrink-0 text-[10.5px] text-[var(--ink-faint)]">
+                          {relationLabel(bl.link_type)} this
+                        </span>
+                      )}
                     </button>
                   </li>
                 ))}
@@ -322,6 +347,11 @@ export function ContextDrawer({
                             aria-hidden="true"
                           />
                           <span className="truncate">{formatSpaceName(formatPageSlug(targetWiki))}</span>
+                          {relationLabel(l.link_type) && (
+                            <span className="ml-auto shrink-0 text-[10.5px] text-[var(--ink-faint)]">
+                              {relationLabel(l.link_type)}
+                            </span>
+                          )}
                         </button>
                       ) : (
                         <span className="flex items-center gap-1.5 py-1 text-[var(--ink-muted)] truncate">
