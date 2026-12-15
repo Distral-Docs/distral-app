@@ -5,7 +5,7 @@ import { formatShortDate } from '../ui/platform';
 import { DiffViewer } from './DiffViewer';
 
 /**
- * Whisper-quiet inline SBB route strip (`○──○──○──● 4 passes`) placed in the metadata bar.
+ * Whisper-quiet inline route strip (`○──○──○──● 4 passes`) placed in the metadata bar.
  */
 export function MiniTransitTrack({
   revisions,
@@ -56,7 +56,7 @@ export function MiniTransitTrack({
                 <span
                   className={`block w-2 h-2 rounded-full transition-colors ${
                     isHead
-                      ? 'bg-[var(--sbb-red)] ring-2 ring-[var(--sbb-red-soft)]'
+                      ? 'bg-[var(--signal-red)] ring-2 ring-[var(--signal-red-soft)]'
                       : 'border-[1.5px] border-[var(--ink-muted)] bg-[var(--bg-canvas)] hover:border-[var(--ink-primary)]'
                   }`}
                 />
@@ -156,7 +156,7 @@ export function TimeScrubBar({
         </button>
       </div>
 
-      {/* Horizontal SBB Railway Transit Line */}
+      {/* Horizontal transit line */}
       <div className="flex flex-wrap items-center gap-y-2 overflow-x-auto pb-1 app-scroll">
         {chronological.map((rev, idx) => {
           const isHead = rev.commitSha === currentRevision;
@@ -187,7 +187,7 @@ export function TimeScrubBar({
                     isOpen
                       ? 'bg-[var(--accent)] border-[var(--accent)]'
                       : isHead
-                        ? 'bg-[var(--sbb-red)] border-[var(--sbb-red)]'
+                        ? 'bg-[var(--signal-red)] border-[var(--signal-red)]'
                         : 'bg-[var(--bg-canvas)] border-[var(--ink-muted)] group-hover:border-[var(--ink-primary)]'
                   }`}
                 />

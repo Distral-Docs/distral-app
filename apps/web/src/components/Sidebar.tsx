@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import type { PageTreeNode } from '../api';
 import { formatPageSlug, formatSpaceName, useNativeDialog, type ThemeMode } from '../ui/platform';
-import { BrandMark } from './BrandMark';
+import { BrandWordmark } from './BrandMark';
 
 function SpaceBranch({
   nodes,
@@ -133,7 +133,7 @@ function SpaceBranch({
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="w-1.5 h-1.5 rounded-full bg-[var(--sbb-red)]"
+                    className="w-1.5 h-1.5 rounded-full bg-[var(--signal-red)]"
                   />
                 )}
               </span>
@@ -197,15 +197,12 @@ export function Sidebar({
   const rail = (
     <nav
       aria-label="Workspace navigation"
-      className="h-full flex flex-col bg-[var(--bg-sidebar)] border-t-2 border-t-[var(--sbb-red)] border-r border-[var(--border-subtle)] w-[256px] select-none"
+      className="h-full flex flex-col bg-[var(--bg-sidebar)] border-t-2 border-t-[var(--signal-red)] border-r border-[var(--border-subtle)] w-[256px] select-none"
     >
-      {/* SBB Swiss Header Lockup */}
+      {/* Swiss-style header lockup */}
       <div className="h-[52px] px-3.5 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          <BrandMark className="w-6 h-6 shrink-0" />
-          <span className="font-semibold text-[14.5px] tracking-[-0.02em] text-[var(--ink-primary)] truncate">
-            Distral
-          </span>
+          <BrandWordmark className="h-9" />
           <span className="text-[10.5px] font-mono uppercase tracking-[0.06em] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-muted)] border border-[var(--border-subtle)]">
             Canon
           </span>
@@ -272,7 +269,7 @@ export function Sidebar({
               {view === 'activity' && (
                 <span
                   aria-hidden="true"
-                  className="w-1.5 h-1.5 rounded-full bg-[var(--sbb-red)]"
+                  className="w-1.5 h-1.5 rounded-full bg-[var(--signal-red)]"
                 />
               )}
             </span>
@@ -299,7 +296,7 @@ export function Sidebar({
             {view === 'import' && (
               <span
                 aria-hidden="true"
-                className="w-1.5 h-1.5 rounded-full bg-[var(--sbb-red)]"
+                className="w-1.5 h-1.5 rounded-full bg-[var(--signal-red)]"
               />
             )}
           </button>
@@ -326,7 +323,7 @@ export function Sidebar({
             {view === 'graph' && (
               <span
                 aria-hidden="true"
-                className="w-1.5 h-1.5 rounded-full bg-[var(--sbb-red)]"
+                className="w-1.5 h-1.5 rounded-full bg-[var(--signal-red)]"
               />
             )}
           </button>

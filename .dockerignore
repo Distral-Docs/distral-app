@@ -11,3 +11,4 @@ data
 **/*.tsbuildinfo
 .DS_Store
 coverage
+brand

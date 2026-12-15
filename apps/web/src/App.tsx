@@ -927,7 +927,7 @@ export function App() {
                   </div>
                 ) : page ? (
                   <article className={mergeFlash ? 'tactile-merge-flash rounded-xl' : ''}>
-                    {/* SBB Signboard + High-Trust Wiki Header */}
+                    {/* Signboard + high-trust wiki header */}
                     <header className="mb-8 pb-6 border-b border-[var(--border-subtle)]">
                       <div className="flex items-center gap-2 mb-3">
                         <span className="inline-flex items-center px-1.5 py-0.5 rounded-[4px] bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-[10.5px] font-semibold uppercase tracking-[0.06em]">
@@ -1082,7 +1082,7 @@ export function App() {
                       onNotify={notify}
                     />
 
-                    {/* Document Footer + SBB Directional Platform Cards */}
+                    {/* Document footer + directional platform cards */}
                     <footer className="mt-14 pt-6 border-t border-[var(--border-subtle)] space-y-6">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
                         <button
