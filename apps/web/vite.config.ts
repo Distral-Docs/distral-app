@@ -15,8 +15,8 @@ export default defineConfig({
         name: 'Distral Docs',
         short_name: 'Distral',
         description: 'Persistent, model-agnostic canonical project wiki.',
-        theme_color: '#FCFBF9',
-        background_color: '#FCFBF9',
+        theme_color: '#FFFFFF',
+        background_color: '#FFFFFF',
         display: 'standalone',
         start_url: '/',
         icons: [
@@ -27,10 +27,20 @@ export default defineConfig({
         ],
       },
       workbox: {
-        navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//, /^\/mcp/, /^\/oauth\//, /^\/\.well-known\//, /^\/health/],
-        // Bundled fonts are cached on first use so the reader keeps its type offline.
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
+        globPatterns: ['**/*.{js,css,svg,png,woff2,webmanifest}'],
+        // Network-first for HTML navigations so deploys take effect immediately, while fonts remain CacheFirst.
         runtimeCaching: [
+          {
+            urlPattern: ({ request }) => request.mode === 'navigate',
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'distral-html',
+              networkTimeoutSeconds: 4,
+            },
+          },
           {
             urlPattern: ({ request }) => request.destination === 'font',
             handler: 'CacheFirst',

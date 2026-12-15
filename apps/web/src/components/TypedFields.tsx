@@ -198,11 +198,11 @@ export function TypedFields({
   return (
     <section
       aria-labelledby={`${uid}-heading`}
-      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-4 space-y-4"
+      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] p-4 sm:p-5 space-y-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
         <h2 id={`${uid}-heading`} className="text-[13px] font-semibold text-[var(--ink-primary)]">
-          {humanizeName(pageType)} details
+          {humanizeName(pageType)} properties &amp; relations
         </h2>
         <span aria-live="polite" className="text-[11.5px] text-[var(--ink-muted)]">
           {checking ? (

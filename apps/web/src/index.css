@@ -3,32 +3,33 @@
 :root {
   color-scheme: light;
 
-  --bg-canvas: #FCFBF9;
-  --bg-sidebar: #F3F4F6;
-  --bg-subtle: #EEEFF2;
+  /* Swiss Daylight — crisp pure reading paper paired with neutral alabaster rails */
+  --bg-canvas: #FFFFFF;
+  --bg-sidebar: #F6F7F9;
+  --bg-subtle: #F1F3F6;
   --bg-card: #FFFFFF;
-  --bg-hover: rgba(18, 19, 22, 0.045);
-  --bg-active: rgba(18, 19, 22, 0.075);
+  --bg-hover: rgba(15, 23, 42, 0.045);
+  --bg-active: rgba(15, 23, 42, 0.08);
 
-  --ink-primary: #121316;
-  --ink-body: #252830;
-  --ink-secondary: #474D59;
-  --ink-muted: #666D7A;
-  --ink-faint: #828996; /* ≥3:1 on every surface: icons, rules, placeholders. Text labels use --ink-muted (≥4.5:1). */
+  --ink-primary: #111318;
+  --ink-body: #262A34;
+  --ink-secondary: #4B5263;
+  --ink-muted: #666E80;
+  --ink-faint: #848C9C; /* ≥3:1 on every surface: icons, rules, placeholders. Text labels use --ink-muted (≥4.5:1). */
 
-  --border-subtle: #E5E7EC;
-  --border-default: #D4D8E0;
+  --border-subtle: #E5E8EF;
+  --border-default: #CFD5E1;
 
   /* SBB CFF FFS Signal Palette */
   --sbb-red: #EB0000;
   --sbb-red-soft: rgba(235, 0, 0, 0.08);
 
-  --accent: #143A8A;
-  --accent-hover: #0F2D6E;
-  --accent-soft: rgba(20, 58, 138, 0.085);
+  --accent: #1446A0;
+  --accent-hover: #0E357D;
+  --accent-soft: rgba(20, 70, 160, 0.09);
 
-  --sector-bg: #121316;
-  --sector-ink: #FCFBF9;
+  --sector-bg: #111318;
+  --sector-ink: #FFFFFF;
 
   --status-green: #047857;
   --status-green-bg: rgba(16, 185, 129, 0.1);
@@ -40,18 +41,18 @@
   --status-red-bg: rgba(239, 68, 68, 0.09);
   --status-red-border: rgba(239, 68, 68, 0.25);
 
-  --code-bg: #13151A;
-  --code-header-bg: #191C24;
-  --code-border: rgba(18, 19, 22, 0.14);
+  --code-bg: #14171E;
+  --code-header-bg: #1A1E27;
+  --code-border: rgba(15, 23, 42, 0.12);
   --code-ink: #E5E7EB;
 
-  --shadow-xs: 0 1px 2px rgba(18, 19, 22, 0.04);
-  --shadow-sm: 0 2px 6px -1px rgba(18, 19, 22, 0.06), 0 1px 2px -1px rgba(18, 19, 22, 0.04);
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05), 0 0 0 1px rgba(15, 23, 42, 0.03);
+  --shadow-sm: 0 3px 10px -2px rgba(15, 23, 42, 0.08), 0 1px 3px -1px rgba(15, 23, 42, 0.04);
   --shadow-dialog:
-    0 24px 54px -12px rgba(18, 19, 22, 0.22),
-    0 0 0 1px rgba(18, 19, 22, 0.06);
+    0 24px 54px -12px rgba(15, 23, 42, 0.2),
+    0 0 0 1px rgba(15, 23, 42, 0.06);
 
-  --scrollbar-thumb: rgba(18, 19, 22, 0.16);
+  --scrollbar-thumb: rgba(15, 23, 42, 0.16);
   --scrollbar-track: transparent;
 
   --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;

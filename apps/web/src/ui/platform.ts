@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import type { PageTreeNode } from '../api';
 
 export type ThemeMode = 'light' | 'dark';
@@ -29,7 +30,7 @@ export function useTheme() {
     document.documentElement.dataset.theme = theme;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', theme === 'dark' ? '#0E1014' : '#FCFBF9');
+      meta.setAttribute('content', theme === 'dark' ? '#0E1014' : '#FFFFFF');
     }
     try {
       localStorage.setItem('distral-theme', theme);
@@ -175,7 +176,13 @@ export function runViewTransition(updateDom: () => void, focusElementId?: string
   }
 
   const transition = doc.startViewTransition(() => {
-    updateDom();
+    try {
+      flushSync(() => {
+        updateDom();
+      });
+    } catch {
+      updateDom();
+    }
   });
   transition.finished.finally(focusTarget);
 }

@@ -103,6 +103,21 @@ export function LivingCanvas({
   const [slashIndex, setSlashIndex] = useState(0);
   const [editingMermaidId, setEditingMermaidId] = useState<string | null>(null);
   const [uploadingBlockId, setUploadingBlockId] = useState<string | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
+
+  const BLOCK_KIND_LABELS: Record<DocBlockKind, string> = {
+    heading: 'Heading',
+    paragraph: 'Text',
+    checklist: 'Checklist',
+    list: 'List',
+    table: 'Table',
+    blockquote: 'Callout',
+    code: 'Code',
+    mermaid: 'Diagram',
+    image: 'Image',
+    human_lock: 'Locked',
+    divider: 'Divider',
+  };
 
   const handleImageFileForBlock = async (blockId: string | null, file: File) => {
     if (!onUploadImage) return;
@@ -240,15 +255,26 @@ export function LivingCanvas({
     );
   };
 
+  const appendBlock = (kind: DocBlockKind) => {
+    commitBlocks([...blocks, createDefaultBlock(kind)]);
+  };
+
   return (
     <div
-      className="space-y-3"
+      className={`space-y-2 rounded-2xl transition-colors ${
+        isDragOver
+          ? 'ring-2 ring-[var(--accent)] ring-dashed bg-[var(--accent-soft)]/40 p-2'
+          : ''
+      }`}
       onDragOver={(e) => {
         if (onUploadImage && e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
+          setIsDragOver(true);
         }
       }}
+      onDragLeave={() => setIsDragOver(false)}
       onDrop={(e) => {
+        setIsDragOver(false);
         if (!onUploadImage) return;
         const file = Array.from(e.dataTransfer.files).find((f) => f.type.startsWith('image/'));
         if (file) {
@@ -268,13 +294,75 @@ export function LivingCanvas({
         }
       }}
     >
+      {/* Intuitive Visual Block Insertion Toolbar */}
+      <div
+        role="toolbar"
+        aria-label="Insert content block"
+        className="flex flex-wrap items-center gap-1 p-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/80"
+      >
+        <span className="px-2 text-[11px] font-medium text-[var(--ink-muted)] hidden sm:inline">
+          Insert:
+        </span>
+        {(
+          [
+            ['heading', 'Heading', Heading2],
+            ['paragraph', 'Text', Pilcrow],
+            ['checklist', 'Checklist', CheckSquare],
+            ['list', 'List', List],
+            ['table', 'Table', Table2],
+            ['blockquote', 'Callout', Quote],
+            ['code', 'Code', Code2],
+            ['mermaid', 'Diagram', GitBranch],
+            ['human_lock', 'Lock', Lock],
+          ] as const
+        ).map(([kind, label, Icon]) => (
+          <button
+            key={kind}
+            type="button"
+            onClick={() => appendBlock(kind)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] hover:shadow-[var(--shadow-xs)] transition cursor-pointer"
+          >
+            <Icon
+              className={`w-3.5 h-3.5 ${kind === 'human_lock' ? 'text-[var(--status-amber)]' : 'text-[var(--ink-muted)]'}`}
+              aria-hidden="true"
+            />
+            <span>{label}</span>
+          </button>
+        ))}
+        {onUploadImage ? (
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] hover:shadow-[var(--shadow-xs)] transition cursor-pointer">
+            <ImagePlus className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+            <span>{uploadingBlockId ? 'Uploading…' : 'Image'}</span>
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleImageFileForBlock(null, f);
+                e.target.value = '';
+              }}
+            />
+          </label>
+        ) : (
+          <button
+            type="button"
+            onClick={() => appendBlock('image')}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] hover:shadow-[var(--shadow-xs)] transition cursor-pointer"
+          >
+            <ImagePlus className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+            <span>Image</span>
+          </button>
+        )}
+      </div>
+
       {blocks.map((block, idx) => (
         <div
           key={block.id}
-          className="group relative pl-10 sm:pl-12 py-1 rounded-xl hover:bg-[var(--bg-hover)]/45 transition-colors"
+          className="group relative flex items-start gap-1.5 pr-2.5 py-2 rounded-xl border border-transparent hover:border-[var(--border-subtle)] focus-within:border-[var(--border-default)] focus-within:bg-[var(--bg-card)] focus-within:shadow-[var(--shadow-xs)] transition-all"
         >
-          {/* Whisper-Until-Hovered Block Gutter Controls */}
-          <div className="absolute left-1 top-2 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+          {/* Non-overlapping Left + Handle */}
+          <div className="w-7 shrink-0 pt-1 flex justify-center">
             <button
               type="button"
               onClick={() => {
@@ -287,66 +375,93 @@ export function LivingCanvas({
               }}
               title="Insert block below (/)"
               aria-label="Insert block below"
-              className="p-1 rounded text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] cursor-pointer"
+              className="p-1 rounded-md text-[var(--ink-faint)] opacity-45 group-hover:opacity-100 group-focus-within:opacity-100 hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
-            <button
-              type="button"
-              disabled={idx === 0}
-              onClick={() => moveBlock(block.id, -1)}
-              title="Move up"
-              aria-label="Move block up"
-              className="hidden sm:inline-flex p-1 rounded text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] disabled:opacity-25 cursor-pointer"
-            >
-              <ArrowUp className="w-3 h-3" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              disabled={idx === blocks.length - 1}
-              onClick={() => moveBlock(block.id, 1)}
-              title="Move down"
-              aria-label="Move block down"
-              className="hidden sm:inline-flex p-1 rounded text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] disabled:opacity-25 cursor-pointer"
-            >
-              <ArrowDown className="w-3 h-3" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={() => removeBlock(block.id)}
-              title="Delete block"
-              aria-label="Delete block"
-              className="p-1 rounded text-[var(--ink-muted)] hover:text-[var(--status-red)] hover:bg-[var(--status-red-bg)] cursor-pointer"
-            >
-              <Trash2 className="w-3 h-3" aria-hidden="true" />
-            </button>
           </div>
+
+          <div className="flex-1 min-w-0">
+            {/* Top-Right Block Controls (Zero text overlap) */}
+            <div className="float-right ml-2 mb-1 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-md bg-[var(--bg-subtle)]/90 border border-[var(--border-subtle)] opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+              <span className="px-1.5 text-[10px] font-mono uppercase tracking-[0.04em] text-[var(--ink-muted)] hidden sm:inline">
+                {BLOCK_KIND_LABELS[block.kind]}
+              </span>
+              <button
+                type="button"
+                disabled={idx === 0}
+                onClick={() => moveBlock(block.id, -1)}
+                title="Move up"
+                aria-label="Move block up"
+                className="p-1 rounded text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] disabled:opacity-25 cursor-pointer"
+              >
+                <ArrowUp className="w-3 h-3" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                disabled={idx === blocks.length - 1}
+                onClick={() => moveBlock(block.id, 1)}
+                title="Move down"
+                aria-label="Move block down"
+                className="p-1 rounded text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] disabled:opacity-25 cursor-pointer"
+              >
+                <ArrowDown className="w-3 h-3" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => removeBlock(block.id)}
+                title="Delete block"
+                aria-label="Delete block"
+                className="p-1 rounded text-[var(--ink-muted)] hover:text-[var(--status-red)] hover:bg-[var(--status-red-bg)] cursor-pointer"
+              >
+                <Trash2 className="w-3 h-3" aria-hidden="true" />
+              </button>
+            </div>
 
           {/* Block Body */}
           {block.kind === 'heading' && (
-            <div className="flex items-center gap-2">
-              <select
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+              <div
+                role="group"
                 aria-label="Heading level"
-                value={block.level}
-                onChange={(e) => {
-                  const lvl = Number(e.target.value) as 1 | 2 | 3;
-                  updateBlock(block.id, (b) => (b.kind === 'heading' ? { ...b, level: lvl } : b));
-                }}
-                className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-muted)] border border-[var(--border-subtle)] cursor-pointer shrink-0"
+                className="inline-flex rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-0.5 shrink-0"
               >
-                <option value={1}>H1</option>
-                <option value={2}>H2</option>
-                <option value={3}>H3</option>
-              </select>
-              <input
-                type="text"
+                {([1, 2, 3] as const).map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    aria-pressed={block.level === lvl}
+                    onClick={() =>
+                      updateBlock(block.id, (b) =>
+                        b.kind === 'heading' ? { ...b, level: lvl } : b,
+                      )
+                    }
+                    className={`px-1.5 py-0.5 text-[10.5px] font-mono rounded transition cursor-pointer ${
+                      block.level === lvl
+                        ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] font-semibold shadow-[var(--shadow-xs)]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    H{lvl}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                rows={1}
+                aria-label="Heading text"
                 value={block.text}
                 onChange={(e) =>
                   updateBlock(block.id, (b) =>
-                    b.kind === 'heading' ? { ...b, text: e.target.value } : b,
+                    b.kind === 'heading' ? { ...b, text: e.target.value.replace(/\r?\n/g, ' ') } : b,
                   )
                 }
-                className={`w-full bg-transparent text-[var(--ink-primary)] font-semibold focus:outline-none ${
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    insertBlockAt(block.id, 'paragraph', 'insert_after');
+                  }
+                }}
+                className={`field-compact w-full bg-transparent text-[var(--ink-primary)] font-semibold focus:outline-none resize-none overflow-hidden ${
                   block.level === 1
                     ? 'text-2xl tracking-[-0.025em]'
                     : block.level === 2
@@ -536,78 +651,80 @@ export function LivingCanvas({
           )}
 
           {block.kind === 'table' && (
-            <div className="my-2 border border-[var(--border-subtle)] border-t-2 border-t-[var(--ink-primary)] rounded-xl overflow-x-auto bg-[var(--bg-card)] shadow-[var(--shadow-xs)]">
-              <table className="w-full border-collapse text-[13px]">
-                <thead className="bg-[var(--bg-subtle)]">
-                  <tr>
-                    {block.headers.map((head, colIdx) => (
-                      <th key={colIdx} className="p-2 border-b border-[var(--border-subtle)]">
-                        <input
-                          type="text"
-                          value={head}
-                          aria-label={`Table header ${colIdx + 1}`}
-                          onChange={(e) =>
-                            updateBlock(block.id, (b) => {
-                              if (b.kind !== 'table') return b;
-                              const headers = b.headers.map((h, i) =>
-                                i === colIdx ? e.target.value : h,
-                              );
-                              return { ...b, headers };
-                            })
-                          }
-                          className="w-full bg-transparent font-semibold text-[var(--ink-secondary)] focus:outline-none"
-                        />
-                      </th>
-                    ))}
-                    <th className="w-8 border-b border-[var(--border-subtle)]" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {block.rows.map((row, rowIdx) => (
-                    <tr key={rowIdx}>
-                      {block.headers.map((_, colIdx) => (
-                        <td key={colIdx} className="p-2">
+            <div className="my-2 border border-[var(--border-subtle)] border-t-2 border-t-[var(--ink-primary)] rounded-xl overflow-hidden bg-[var(--bg-card)] shadow-[var(--shadow-xs)] clear-both">
+              <div className="overflow-x-auto app-scroll">
+                <table className="w-full min-w-[420px] border-collapse text-[13px]">
+                  <thead className="bg-[var(--bg-subtle)]">
+                    <tr>
+                      {block.headers.map((head, colIdx) => (
+                        <th key={colIdx} className="min-w-[120px] p-2 border-b border-[var(--border-subtle)]">
                           <input
                             type="text"
-                            value={row[colIdx] ?? ''}
-                            aria-label={`Row ${rowIdx + 1} Column ${colIdx + 1}`}
+                            value={head}
+                            aria-label={`Table header ${colIdx + 1}`}
                             onChange={(e) =>
                               updateBlock(block.id, (b) => {
                                 if (b.kind !== 'table') return b;
-                                const rows = b.rows.map((r, ri) =>
-                                  ri === rowIdx
-                                    ? r.map((c, ci) => (ci === colIdx ? e.target.value : c))
-                                    : r,
+                                const headers = b.headers.map((h, i) =>
+                                  i === colIdx ? e.target.value : h,
                                 );
-                                return { ...b, rows };
+                                return { ...b, headers };
                               })
                             }
-                            className="w-full bg-transparent text-[var(--ink-body)] focus:outline-none"
+                            className="w-full bg-transparent font-semibold text-[var(--ink-secondary)] focus:outline-none"
                           />
-                        </td>
+                        </th>
                       ))}
-                      <td className="p-1 text-center">
-                        {block.rows.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateBlock(block.id, (b) =>
-                                b.kind === 'table'
-                                  ? { ...b, rows: b.rows.filter((_, i) => i !== rowIdx) }
-                                  : b,
-                              )
-                            }
-                            title="Remove row"
-                            className="p-1 text-[var(--ink-faint)] hover:text-[var(--status-red)] cursor-pointer"
-                          >
-                            <Trash2 className="w-3 h-3" aria-hidden="true" />
-                          </button>
-                        )}
-                      </td>
+                      <th className="w-8 border-b border-[var(--border-subtle)]" />
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {block.rows.map((row, rowIdx) => (
+                      <tr key={rowIdx}>
+                        {block.headers.map((_, colIdx) => (
+                          <td key={colIdx} className="min-w-[120px] p-2">
+                            <input
+                              type="text"
+                              value={row[colIdx] ?? ''}
+                              aria-label={`Row ${rowIdx + 1} Column ${colIdx + 1}`}
+                              onChange={(e) =>
+                                updateBlock(block.id, (b) => {
+                                  if (b.kind !== 'table') return b;
+                                  const rows = b.rows.map((r, ri) =>
+                                    ri === rowIdx
+                                      ? r.map((c, ci) => (ci === colIdx ? e.target.value : c))
+                                      : r,
+                                  );
+                                  return { ...b, rows };
+                                })
+                              }
+                              className="w-full bg-transparent text-[var(--ink-body)] focus:outline-none"
+                            />
+                          </td>
+                        ))}
+                        <td className="p-1 text-center">
+                          {block.rows.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateBlock(block.id, (b) =>
+                                  b.kind === 'table'
+                                    ? { ...b, rows: b.rows.filter((_, i) => i !== rowIdx) }
+                                    : b,
+                                )
+                              }
+                              title="Remove row"
+                              className="p-1 text-[var(--ink-faint)] hover:text-[var(--status-red)] cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" aria-hidden="true" />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <div className="px-3 py-1.5 bg-[var(--bg-subtle)]/50 border-t border-[var(--border-subtle)] flex items-center gap-3 text-[11.5px] text-[var(--ink-muted)]">
                 <button
                   type="button"
@@ -815,51 +932,24 @@ export function LivingCanvas({
           {block.kind === 'divider' && <hr className="my-3 border-t border-[var(--border-subtle)]" />}
 
           {renderSlashMenu(block.id)}
+          </div>
         </div>
       ))}
 
       {/* Bottom Canvas Insert Trigger */}
-      <div className="pt-2 pl-10 sm:pl-12 flex flex-wrap items-center gap-2">
+      <div className="pt-2 pl-8 flex flex-wrap items-center gap-2 text-xs text-[var(--ink-muted)]">
         <button
           type="button"
-          onClick={() => commitBlocks([...blocks, createDefaultBlock('paragraph')])}
+          onClick={() => appendBlock('paragraph')}
           className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] transition cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Add paragraph</span>
         </button>
-        <button
-          type="button"
-          onClick={() => commitBlocks([...blocks, createDefaultBlock('table')])}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] transition cursor-pointer"
-        >
-          <Table2 className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Decision table</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => commitBlocks([...blocks, createDefaultBlock('checklist')])}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] transition cursor-pointer"
-        >
-          <CheckSquare className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Checklist</span>
-        </button>
-        {onUploadImage && (
-          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] transition cursor-pointer">
-            <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{uploadingBlockId ? 'Uploading…' : 'Image'}</span>
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
-              className="sr-only"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void handleImageFileForBlock(null, f);
-                e.target.value = '';
-              }}
-            />
-          </label>
-        )}
+        <span className="text-[11px] text-[var(--ink-faint)]">
+          Type <kbd className="font-mono px-1 py-0.5 rounded bg-[var(--bg-subtle)]">/</kbd> for blocks,{' '}
+          <kbd className="font-mono px-1 py-0.5 rounded bg-[var(--bg-subtle)]">[[</kbd> to link pages, or drop an image anywhere.
+        </span>
       </div>
     </div>
   );

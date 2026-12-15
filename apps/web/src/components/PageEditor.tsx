@@ -15,6 +15,7 @@ import {
   Lock,
   PencilLine,
   Save,
+  SlidersHorizontal,
   Table2,
   X,
 } from 'lucide-react';
@@ -117,6 +118,7 @@ export function PageEditor({
   const [properties, setProperties] = useState(initialFields.properties);
   const [relations, setRelations] = useState(initialFields.relations);
   const [reviewIntervalDays, setReviewIntervalDays] = useState(initialFields.reviewIntervalDays ?? '');
+  const [propertiesOpen, setPropertiesOpen] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const markdownFileInputRef = useRef<HTMLInputElement>(null);
   const [schema, setSchema] = useState<SchemaResponse | null>(null);
@@ -544,6 +546,9 @@ export function PageEditor({
   );
 
   const showTitleError = triedSave && titleMissing;
+  const activePropsCount =
+    Object.keys(properties).length + relations.filter((r) => r.rel && r.to).length;
+  const showPropertiesPanel = Boolean(schema && (propertiesOpen || issues.length > 0));
 
   return (
     <form
@@ -551,17 +556,17 @@ export function PageEditor({
       noValidate
       aria-label={mode === 'create' ? 'New page' : `Editing ${initialFields.title || 'page'}`}
       className={`${
-        editorView === 'split' || showTheirs ? 'max-w-[1180px]' : 'max-w-[780px]'
-      } mx-auto px-6 sm:px-10 py-8 space-y-6 transition-all`}
+        editorView === 'split' || showTheirs ? 'max-w-[1180px]' : 'max-w-[820px]'
+      } mx-auto px-5 sm:px-10 pt-0 pb-12 space-y-6 transition-all`}
     >
-      {/* Editor Mode Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border-subtle)]">
+      {/* Sticky Frosted Editor Action Bar */}
+      <div className="sticky top-0 z-10 -mx-5 sm:-mx-10 px-5 sm:px-10 py-3 bg-[var(--bg-canvas)]/92 backdrop-blur-md border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
         <div
           role="group"
           aria-label="Editor layout"
           className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5"
         >
-          {viewButton('canvas', 'Canvas', LayoutList)}
+          {viewButton('canvas', 'Visual', LayoutList)}
           {viewButton('markdown', 'Markdown', PencilLine)}
           {viewButton('split', 'Split', Columns2, 'hidden lg:inline-flex')}
         </div>
@@ -569,7 +574,7 @@ export function PageEditor({
         <div className="flex items-center gap-2">
           <span
             aria-live="polite"
-            className={`hidden sm:inline-flex items-center gap-1.5 text-[11.5px] ${
+            className={`hidden sm:inline-flex items-center gap-1.5 text-[11.5px] mr-1 ${
               dirty ? 'text-[var(--status-amber)]' : 'text-[var(--ink-muted)]'
             }`}
           >
@@ -686,8 +691,8 @@ export function PageEditor({
         </div>
       )}
 
-      {/* Title & Inline Property Pills */}
-      <div className="space-y-4">
+      {/* Title & Clean Inline Metadata Strip */}
+      <div className="space-y-4 pt-1">
         <div>
           <label htmlFor="editor-title" className="sr-only">
             Page title
@@ -706,20 +711,20 @@ export function PageEditor({
             required
             aria-invalid={showTitleError || undefined}
             aria-describedby={showTitleError ? 'editor-title-error' : undefined}
-            className="w-full text-[30px] sm:text-[34px] font-semibold tracking-[-0.03em] bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none"
+            className="w-full text-[30px] sm:text-[36px] font-semibold tracking-[-0.03em] leading-[1.15] bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none"
           />
           {showTitleError && (
-            <p id="editor-title-error" className="mt-1 text-xs text-[var(--status-red)]">
+            <p id="editor-title-error" className="mt-1.5 text-xs text-[var(--status-red)]">
               Add a title before saving.
             </p>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs pb-3 border-b border-[var(--border-subtle)]">
           {mode === 'create' && (
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2 w-full mb-1">
               <label
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border text-[var(--ink-muted)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)] ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border shadow-[var(--shadow-xs)] text-[var(--ink-muted)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)] ${
                   pathProblem && (pathTouched || triedSave)
                     ? 'border-[var(--status-red-border)]'
                     : 'border-[var(--border-subtle)] focus-within:border-[var(--accent)]'
@@ -743,7 +748,7 @@ export function PageEditor({
               </label>
               <span
                 id="editor-path-hint"
-                className={`px-1 text-[11px] ${
+                className={`text-[11px] ${
                   pathProblem && (pathTouched || triedSave)
                     ? 'text-[var(--status-red)]'
                     : 'text-[var(--ink-muted)]'
@@ -760,7 +765,7 @@ export function PageEditor({
             </div>
           )}
 
-          <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-muted)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] text-[var(--ink-muted)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
             <span className="font-medium">Type</span>
             <select
               value={pageType}
@@ -775,7 +780,7 @@ export function PageEditor({
             </select>
           </label>
 
-          <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-muted)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] text-[var(--ink-muted)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
             <span className="font-medium">Status</span>
             <select
               value={status}
@@ -790,7 +795,7 @@ export function PageEditor({
             </select>
           </label>
 
-          <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-muted)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] text-[var(--ink-muted)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
             <span className="font-medium">SLA</span>
             <select
               aria-label="Freshness review interval"
@@ -807,7 +812,7 @@ export function PageEditor({
             </select>
           </label>
 
-          <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-muted)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] text-[var(--ink-muted)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
             <span className="font-medium">Tags</span>
             <input
               type="text"
@@ -815,27 +820,41 @@ export function PageEditor({
               onChange={(e) => setTagsText(e.target.value)}
               placeholder="architecture, oauth"
               aria-describedby="editor-tags-hint"
-              className="bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none w-36"
+              className="bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none w-32 sm:w-40"
             />
             <span id="editor-tags-hint" className="sr-only">
               Separate tags with commas.
             </span>
           </label>
 
-          <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-muted)] flex-1 min-w-[200px] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
-            <span className="font-medium shrink-0">Note</span>
-            <input
-              type="text"
-              value={changeSummary}
-              onChange={(e) => setChangeSummary(e.target.value)}
-              placeholder="Describe what changed…"
-              className="bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none w-full"
-            />
-          </label>
+          {schema && (
+            <button
+              type="button"
+              aria-expanded={showPropertiesPanel}
+              onClick={() => setPropertiesOpen((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border shadow-[var(--shadow-xs)] font-medium transition cursor-pointer ${
+                issues.length > 0
+                  ? 'bg-[var(--status-red-bg)] border-[var(--status-red-border)] text-[var(--status-red)]'
+                  : showPropertiesPanel
+                    ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]'
+                    : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-default)]'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                Properties
+                {issues.length > 0
+                  ? ` (${issues.length} issue${issues.length === 1 ? '' : 's'})`
+                  : activePropsCount > 0
+                    ? ` (${activePropsCount})`
+                    : ''}
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
-      {schema && (
+      {showPropertiesPanel && schema && (
         <TypedFields
           ontology={ontology}
           pageType={pageType}
@@ -1008,14 +1027,28 @@ export function PageEditor({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-[11.5px] text-[var(--ink-muted)] border-t border-[var(--border-subtle)]">
-        <span>
-          {stats.words.toLocaleString()} {stats.words === 1 ? 'word' : 'words'}
-          {stats.minutes > 0 && ` · ${stats.minutes} min read`}
-        </span>
-        <span className="hidden sm:inline">
-          {MOD}S save · {MOD}B bold · {MOD}I italic · {MOD}K link · [[ link a page
-        </span>
+      {/* Bottom Commit Summary & Document Stats Bar */}
+      <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
+        <label className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] text-xs text-[var(--ink-muted)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
+          <span className="font-medium text-[var(--ink-secondary)] shrink-0">Commit note</span>
+          <input
+            type="text"
+            value={changeSummary}
+            onChange={(e) => setChangeSummary(e.target.value)}
+            placeholder="Summarize what changed for the Git history (optional)…"
+            className="bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none w-full"
+          />
+        </label>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--ink-muted)]">
+          <span>
+            {stats.words.toLocaleString()} {stats.words === 1 ? 'word' : 'words'}
+            {stats.minutes > 0 && ` · ${stats.minutes} min read`}
+          </span>
+          <span className="hidden sm:inline">
+            {MOD}S save · / insert block · [[ link a page
+          </span>
+        </div>
       </div>
     </form>
   );

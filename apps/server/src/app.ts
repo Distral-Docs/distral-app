@@ -185,7 +185,9 @@ export async function createDistralApp(
             'content-type': contentType,
             ...(rel.startsWith('assets/')
               ? { 'cache-control': 'public, max-age=31536000, immutable' }
-              : { 'cache-control': 'no-cache' }),
+              : rel === 'sw.js' || rel === 'registerSW.js'
+                ? { 'cache-control': 'no-cache, no-store, must-revalidate' }
+                : { 'cache-control': 'no-cache' }),
           },
         });
       }

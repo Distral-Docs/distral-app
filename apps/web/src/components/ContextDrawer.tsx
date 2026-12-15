@@ -173,7 +173,7 @@ export function ContextDrawer({
   return (
     <aside
       aria-label="Document outline, provenance & comments"
-      className="w-full xl:w-[272px] shrink-0 border-t xl:border-t-0 border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-6 xl:pl-2 xl:pr-6 py-7 xl:py-8 space-y-6 text-[12.5px] xl:overflow-y-auto app-scroll"
+      className="w-full xl:w-[276px] shrink-0 border-t xl:border-t-0 xl:border-l border-[var(--border-subtle)] bg-[var(--bg-canvas)] xl:bg-[var(--bg-sidebar)]/45 px-6 xl:px-5 py-7 xl:py-8 space-y-6 text-[12.5px] xl:overflow-y-auto app-scroll"
     >
       {/* Unified SBB Margin Mode Switcher */}
       <div

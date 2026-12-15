@@ -105,10 +105,10 @@ function SpaceBranch({
               type="button"
               onClick={() => onSelect(node.path)}
               aria-current={isActive ? 'page' : undefined}
-              className={`group w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-[7px] text-[13px] text-left transition-colors cursor-pointer ${
+              className={`group w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-[7px] text-[13px] text-left transition-all cursor-pointer border ${
                 isActive
-                  ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+                  ? 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium shadow-[var(--shadow-xs)]'
+                  : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
               }`}
             >
               <span className="flex items-center gap-2 min-w-0">
@@ -197,7 +197,7 @@ export function Sidebar({
   const rail = (
     <nav
       aria-label="Workspace navigation"
-      className="h-full flex flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] w-[256px] select-none"
+      className="h-full flex flex-col bg-[var(--bg-sidebar)] border-t-2 border-t-[var(--sbb-red)] border-r border-[var(--border-subtle)] w-[256px] select-none"
     >
       {/* SBB Swiss Header Lockup */}
       <div className="h-[52px] px-3.5 flex items-center justify-between shrink-0">
@@ -240,10 +240,10 @@ export function Sidebar({
           <button
             type="button"
             onClick={onOpenActivity}
-            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-[13px] rounded-[7px] transition-colors cursor-pointer ${
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-[13px] rounded-[7px] transition-all cursor-pointer border ${
               view === 'activity'
-                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
-                : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+                ? 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium shadow-[var(--shadow-xs)]'
+                : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
             }`}
           >
             <span className="flex items-center gap-2">
@@ -281,10 +281,10 @@ export function Sidebar({
           <button
             type="button"
             onClick={onOpenImport}
-            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-[13px] rounded-[7px] transition-colors cursor-pointer ${
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-[13px] rounded-[7px] transition-all cursor-pointer border ${
               view === 'import'
-                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
-                : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+                ? 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium shadow-[var(--shadow-xs)]'
+                : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
             }`}
           >
             <span className="flex items-center gap-2">
@@ -308,10 +308,10 @@ export function Sidebar({
             type="button"
             onClick={onOpenGraph}
             aria-current={view === 'graph' ? 'page' : undefined}
-            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-[13px] rounded-[7px] transition-colors cursor-pointer ${
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-[13px] rounded-[7px] transition-all cursor-pointer border ${
               view === 'graph'
-                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
-                : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+                ? 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium shadow-[var(--shadow-xs)]'
+                : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
             }`}
           >
             <span className="flex items-center gap-2">
@@ -343,8 +343,8 @@ export function Sidebar({
       </div>
 
       {/* Spaces Tree */}
-      <div className="flex-1 overflow-y-auto px-2.5 pt-2.5 pb-4 border-t border-[var(--border-subtle)] app-scroll">
-        <div className="px-2 mb-1.5 text-[11.5px] font-medium text-[var(--ink-muted)]">
+      <div className="flex-1 overflow-y-auto px-2.5 pt-3 pb-4 border-t border-[var(--border-subtle)] app-scroll">
+        <div className="px-2 mb-2 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-[var(--ink-muted)]">
           Spaces
         </div>
         {tree.length === 0 ? (
