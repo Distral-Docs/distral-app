@@ -15,7 +15,7 @@ export default defineConfig({
         name: 'Distral Docs',
         short_name: 'Distral',
         description: 'Persistent, model-agnostic canonical project wiki.',
-        theme_color: '#F4F5F7',
+        theme_color: '#FCFBF9',
         background_color: '#FCFBF9',
         display: 'standalone',
         start_url: '/',
@@ -30,7 +30,7 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//, /^\/mcp/, /^\/oauth\//, /^\/\.well-known\//],
+        navigateFallbackDenylist: [/^\/api\//, /^\/mcp/, /^\/oauth\//, /^\/\.well-known\//, /^\/health/],
       },
     }),
   ],

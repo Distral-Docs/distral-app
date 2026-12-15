@@ -93,6 +93,7 @@ export function ActivityInbox({
               <button
                 key={key}
                 type="button"
+                aria-pressed={filter === key}
                 onClick={() => setFilter(key)}
                 className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer ${
                   filter === key
@@ -135,8 +136,12 @@ export function ActivityInbox({
           </h2>
 
           {pending.length === 0 ? (
-            <div className="p-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-xs text-[var(--ink-muted)]">
-              Queue clear — no pending change proposals awaiting review.
+            <div className="p-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-[13px] text-[var(--ink-secondary)] space-y-1">
+              <div className="font-medium text-[var(--ink-primary)]">Nothing waits for your review.</div>
+              <div className="text-xs text-[var(--ink-muted)]">
+                When an agent’s edit touches a locked section or clashes with a recent change, it waits here
+                until you approve it or keep the current page.
+              </div>
             </div>
           ) : (
             <div className="space-y-4">
@@ -156,8 +161,19 @@ export function ActivityInbox({
                         </h3>
                       </div>
                       <div className="text-xs text-[var(--ink-muted)]">
-                        <span className="font-mono">{prop.target_path}</span> · {prop.created_by} ·{' '}
-                        {prop.provider_metadata.data_flow_disclosure}
+                        {prop.operation === 'create' ? (
+                          <span className="font-mono">{prop.target_path}</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onOpenPage(prop.target_path)}
+                            title="Open the current page"
+                            className="font-mono text-[var(--accent)] hover:underline cursor-pointer"
+                          >
+                            {prop.target_path}
+                          </button>
+                        )}{' '}
+                        · {prop.created_by} · {prop.provider_metadata.data_flow_disclosure}
                       </div>
                     </div>
 
@@ -166,19 +182,21 @@ export function ActivityInbox({
                         type="button"
                         disabled={busyId === prop.id}
                         onClick={() => resolve(prop.id, 'reject')}
+                        aria-label={`${prop.operation === 'create' ? 'Decline' : 'Keep the current page instead of'} the proposal for ${prop.target_path}`}
                         className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)] rounded-[7px] hover:opacity-90 disabled:opacity-50 cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Reject</span>
+                        <span>{prop.operation === 'create' ? 'Decline' : 'Keep current'}</span>
                       </button>
                       <button
                         type="button"
                         disabled={busyId === prop.id}
                         onClick={() => resolve(prop.id, 'approve')}
+                        aria-label={`Approve and merge the proposal for ${prop.target_path}`}
                         className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-[7px] shadow-[var(--shadow-xs)] cursor-pointer"
                       >
                         <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{busyId === prop.id ? 'Committing…' : 'Approve & Commit'}</span>
+                        <span>{busyId === prop.id ? 'Merging…' : 'Approve & merge'}</span>
                       </button>
                     </div>
                   </div>

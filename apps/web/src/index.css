@@ -14,7 +14,7 @@
   --ink-body: #252830;
   --ink-secondary: #474D59;
   --ink-muted: #666D7A;
-  --ink-faint: #9299A6;
+  --ink-faint: #828996; /* ≥3:1 on every surface: icons, rules, placeholders. Text labels use --ink-muted (≥4.5:1). */
 
   --border-subtle: #E5E7EC;
   --border-default: #D4D8E0;
@@ -73,7 +73,7 @@
   --ink-body: #D6D8DE;
   --ink-secondary: #9CA3AF;
   --ink-muted: #7C8494;
-  --ink-faint: #575E6E;
+  --ink-faint: #6B7385;
 
   --border-subtle: rgba(255, 255, 255, 0.08);
   --border-default: rgba(255, 255, 255, 0.14);
@@ -237,9 +237,25 @@ dialog.app-dialog.app-dialog-top {
   margin-block-end: auto;
 }
 
+/* Phone navigation drawer: full-height sheet pinned to the left edge. */
+dialog.app-dialog.app-sheet-left {
+  margin: 0;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inset-inline-end: auto;
+  block-size: 100dvh;
+  max-block-size: 100dvh;
+  border-radius: 0;
+  border-block: 0;
+  border-inline-start: 0;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   dialog.app-dialog {
     transform: translateY(6px) scale(0.985);
+  }
+  dialog.app-dialog.app-sheet-left {
+    transform: translateX(-16px);
   }
 }
 
@@ -252,6 +268,15 @@ dialog.app-dialog[open]:where(:not([data-closing])) {
     transform: translateY(0) scale(1);
     @starting-style {
       transform: translateY(6px) scale(0.985);
+    }
+  }
+}
+
+dialog.app-dialog.app-sheet-left[open]:where(:not([data-closing])) {
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateX(0);
+    @starting-style {
+      transform: translateX(-16px);
     }
   }
 }

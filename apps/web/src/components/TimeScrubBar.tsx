@@ -26,7 +26,8 @@ export function MiniTransitTrack({
   return (
     <div
       className="inline-flex items-center gap-2 text-[12px] text-[var(--ink-muted)]"
-      aria-label={`Document history: ${chronological.length} passes`}
+      role="group"
+      aria-label={`Page history: ${chronological.length} ${chronological.length === 1 ? 'version' : 'versions'}`}
     >
       {chronological.length > 6 && (
         <span className="text-[11px] font-mono text-[var(--ink-faint)]" aria-hidden="true">
@@ -43,14 +44,14 @@ export function MiniTransitTrack({
           return (
             <div key={rev.commitSha} className="flex items-center">
               {idx > 0 && (
-                <span className="w-3 h-[1.5px] bg-[var(--border-default)]" aria-hidden="true" />
+                <span className="w-1.5 h-[1.5px] bg-[var(--border-default)]" aria-hidden="true" />
               )}
               <button
                 type="button"
                 onClick={() => onSelectPass(rev.commitSha)}
-                title={`Pass ${passNumber} · ${actor}: ${rev.subject}`}
-                aria-label={`Inspect pass ${passNumber} by ${actor}`}
-                className="p-0.5 rounded-full hover:scale-125 transition-transform cursor-pointer"
+                title={`Version ${passNumber} · ${actor}: ${rev.subject}`}
+                aria-label={`Show version ${passNumber}, by ${actor}`}
+                className="min-w-6 min-h-6 inline-flex items-center justify-center rounded-full hover:scale-125 transition-transform cursor-pointer"
               >
                 <span
                   className={`block w-2 h-2 rounded-full transition-colors ${
@@ -70,7 +71,7 @@ export function MiniTransitTrack({
         onClick={onToggleHistory}
         className="tabular font-medium text-[12px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer transition-colors"
       >
-        {chronological.length} {chronological.length === 1 ? 'pass' : 'passes'}
+        {chronological.length} {chronological.length === 1 ? 'version' : 'versions'}
       </button>
     </div>
   );
@@ -89,15 +90,20 @@ export function TimeScrubBar({
 }) {
   const [selected, setSelected] = useState<RevisionDetail | null>(null);
   const [loadingSha, setLoadingSha] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!initialSelectedSha) return;
     let cancelled = false;
     setLoadingSha(initialSelectedSha);
+    setLoadError(null);
     api
       .getRevision(initialSelectedSha)
       .then((res) => {
         if (!cancelled) setSelected(res.revision);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadError('That version didn’t load. Try again in a moment.');
       })
       .finally(() => {
         if (!cancelled) setLoadingSha(null);
@@ -117,9 +123,12 @@ export function TimeScrubBar({
       return;
     }
     setLoadingSha(sha);
+    setLoadError(null);
     try {
       const res = await api.getRevision(sha);
       setSelected(res.revision);
+    } catch {
+      setLoadError('That version didn’t load. Try again in a moment.');
     } finally {
       setLoadingSha(null);
     }
@@ -127,13 +136,15 @@ export function TimeScrubBar({
 
   return (
     <section
-      aria-label="SBB Transit-Line revision timeline"
+      aria-label="Page history"
       className="mt-5 p-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] space-y-3"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-medium text-[var(--ink-secondary)]">
           <GitCommitHorizontal className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
-          <span>Transit timeline · {chronological.length} passes</span>
+          <span>
+            History · {chronological.length} {chronological.length === 1 ? 'version' : 'versions'}
+          </span>
         </div>
         <button
           type="button"
@@ -141,7 +152,7 @@ export function TimeScrubBar({
           className="text-xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)] inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-[var(--bg-hover)] cursor-pointer"
         >
           <X className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Hide</span>
+          <span>Hide history</span>
         </button>
       </div>
 
@@ -180,14 +191,24 @@ export function TimeScrubBar({
                         : 'bg-[var(--bg-canvas)] border-[var(--ink-muted)] group-hover:border-[var(--ink-primary)]'
                   }`}
                 />
-                <span>{isHead ? 'Current' : `Pass ${idx + 1}`}</span>
+                <span>{isHead ? 'Current' : `Version ${idx + 1}`}</span>
                 <span className="text-[var(--ink-muted)]">· {actor}</span>
-                {loadingSha === rev.commitSha && <span className="font-mono">…</span>}
+                {loadingSha === rev.commitSha && (
+                  <span className="font-mono" aria-label="loading">
+                    …
+                  </span>
+                )}
               </button>
             </div>
           );
         })}
       </div>
+
+      {loadError && (
+        <div role="alert" className="text-xs text-[var(--status-red)]">
+          {loadError}
+        </div>
+      )}
 
       {selected && (
         <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import {
   api,
+  ApiError,
   type AuditRecord,
   type AuthMeResponse,
   type ChangeProposal,
@@ -27,6 +28,14 @@ import { SearchModal } from './components/SearchModal';
 import { Sidebar } from './components/Sidebar';
 import { SourceDrawer } from './components/SourceDrawer';
 import { MiniTransitTrack, TimeScrubBar } from './components/TimeScrubBar';
+import {
+  EmptyWikiPanel,
+  InlineBanner,
+  PageProblemPanel,
+  ServerUnreachable,
+  useOnline,
+  type PageProblem,
+} from './components/StatePanels';
 import { Toast } from './components/Toast';
 import { TokensModal } from './components/TokensModal';
 import {
@@ -38,6 +47,43 @@ import {
   runViewTransition,
   useTheme,
 } from './ui/platform';
+import { describeFreshness } from './ui/freshness';
+import { parseUrl, routeToUrl, type Route } from './ui/routes';
+
+type ErrorKind = 'not_found' | 'forbidden' | 'unauthorized' | 'offline' | 'failed';
+
+function classifyError(err: unknown): ErrorKind {
+  if (err instanceof ApiError) {
+    if (err.status === 404) return 'not_found';
+    if (err.status === 403) return 'forbidden';
+    if (err.status === 401) return 'unauthorized';
+    return 'failed';
+  }
+  // fetch() rejects with a TypeError when the network or server is unreachable.
+  if (err instanceof TypeError) return 'offline';
+  return 'failed';
+}
+
+function defaultPagePath(nodes: PageTreeNode[]): string | null {
+  return nodes.some((n) => n.path === 'wiki/index.md') ? 'wiki/index.md' : findFirstFilePath(nodes);
+}
+
+function currentLocation(): string {
+  return `${window.location.pathname}${window.location.search}`;
+}
+
+const FRESHNESS_TONE = {
+  green:
+    'text-[var(--status-green)] bg-[var(--status-green-bg)] border-[var(--status-green-border)]',
+  amber:
+    'text-[var(--status-amber)] bg-[var(--status-amber-bg)] border-[var(--status-amber-border)]',
+  gray: 'text-[var(--ink-secondary)] bg-[var(--bg-subtle)] border-[var(--border-default)]',
+} as const;
+const FRESHNESS_DOT = {
+  green: 'bg-[var(--status-green)]',
+  amber: 'bg-[var(--status-amber)]',
+  gray: 'bg-[var(--ink-muted)]',
+} as const;
 
 function findFirstFilePath(nodes: PageTreeNode[]): string | null {
   for (const n of nodes) {
@@ -75,6 +121,15 @@ export function App() {
   const [loadingPage, setLoadingPage] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const [bootError, setBootError] = useState<'offline' | 'failed' | null>(null);
+  const [pageProblem, setPageProblem] = useState<PageProblem | null>(null);
+  const [listsError, setListsError] = useState<string | null>(null);
+  const [listsLoaded, setListsLoaded] = useState(false);
+  const pageRequestRef = useRef(0);
+  /** Path and query of the route on screen, to tell real navigation from in-page #anchor jumps. */
+  const appliedUrlRef = useRef<string | null>(null);
+  const treeRef = useRef<PageTreeNode[]>([]);
+  const online = useOnline();
 
   const notify = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -84,49 +139,203 @@ export function App() {
     toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2200);
   }, []);
 
-  const loadWorkspace = useCallback(
-    async (preferredPath?: string) => {
+  const handleAuthLost = useCallback(() => {
+    setAuth((prev) => (prev ? { ...prev, authenticated: false, principal: undefined } : prev));
+  }, []);
+
+  /** Reloads the page tree, proposals and activity log. Returns the tree, or null on failure. */
+  const refreshLists = useCallback(async (): Promise<PageTreeNode[] | null> => {
+    try {
       const [treeRes, propRes, actRes] = await Promise.all([
         api.tree(),
         api.proposals(),
         api.activity(40),
       ]);
+      treeRef.current = treeRes.pages;
       setTree(treeRes.pages);
       setProposals(propRes.proposals);
       setActivity(actRes.entries);
+      setListsError(null);
+      setListsLoaded(true);
+      return treeRes.pages;
+    } catch (err) {
+      const kind = classifyError(err);
+      if (kind === 'unauthorized') {
+        handleAuthLost();
+        return null;
+      }
+      setListsError(
+        kind === 'offline'
+          ? 'Can’t reach the server, so the page list may be out of date.'
+          : 'The page list didn’t load. The server returned an error.',
+      );
+      return null;
+    }
+  }, [handleAuthLost]);
 
-      const target =
-        preferredPath ||
-        activePath ||
-        (treeRes.pages.some((n) => n.path === 'wiki/index.md')
-          ? 'wiki/index.md'
-          : findFirstFilePath(treeRes.pages));
-
-      if (target) {
-        setActivePath(target);
-        setLoadingPage(true);
-        try {
-          const pageRes = await api.readPage(target);
-          setPage(pageRes);
-        } finally {
-          setLoadingPage(false);
+  /** Fetches and shows one page. Later calls win over earlier ones still in flight. */
+  const openPage = useCallback(
+    async (pagePath: string, opts: { keepScroll?: boolean } = {}) => {
+      const request = ++pageRequestRef.current;
+      setMobileNavOpen(false);
+      setActivePath(pagePath);
+      setHistoryOpen(false);
+      setSelectedRevSha(null);
+      setActiveSource(null);
+      setLoadingPage(true);
+      try {
+        const res = await api.readPage(pagePath);
+        if (request !== pageRequestRef.current) return;
+        setPageProblem(null);
+        runViewTransition(() => {
+          setView('reader');
+          setPage(res);
+        }, opts.keepScroll ? undefined : 'doc-heading');
+        if (!opts.keepScroll) {
+          const anchor = window.location.hash ? decodeURIComponent(window.location.hash.slice(1)) : '';
+          document.getElementById('reader-scroll-container')?.scrollTo({ top: 0 });
+          window.scrollTo({ top: 0 });
+          // A shared link like /p/auth-service#rollout opens at that heading.
+          if (anchor) {
+            requestAnimationFrame(() => document.getElementById(anchor)?.scrollIntoView());
+          }
         }
+      } catch (err) {
+        if (request !== pageRequestRef.current) return;
+        const kind = classifyError(err);
+        if (kind === 'unauthorized') {
+          handleAuthLost();
+          return;
+        }
+        setPage(null);
+        setView('reader');
+        setPageProblem({ kind, target: pagePath });
+        requestAnimationFrame(() => document.getElementById('problem-heading')?.focus());
+      } finally {
+        if (request === pageRequestRef.current) setLoadingPage(false);
       }
     },
-    [activePath],
+    [handleAuthLost],
+  );
+
+  /** Shows the view a route names, without touching browser history. */
+  const applyRoute = useCallback(
+    async (route: Route) => {
+      setMobileNavOpen(false);
+      appliedUrlRef.current = currentLocation();
+      switch (route.kind) {
+        case 'page':
+          await openPage(route.path);
+          return;
+        case 'activity':
+          setPageProblem(null);
+          runViewTransition(() => setView('activity'), 'activity-heading');
+          return;
+        case 'import':
+          setPageProblem(null);
+          runViewTransition(() => setView('import'), 'import-heading');
+          return;
+        case 'new':
+          setPageProblem(null);
+          setCreatePrefix(route.prefix);
+          runViewTransition(() => {
+            setEditorMode('create');
+            setView('editor');
+          });
+          return;
+        case 'home': {
+          const target = defaultPagePath(treeRef.current);
+          if (target) {
+            window.history.replaceState(null, '', routeToUrl({ kind: 'page', path: target }));
+            appliedUrlRef.current = currentLocation();
+            await openPage(target);
+          } else {
+            pageRequestRef.current++;
+            setPage(null);
+            setActivePath(null);
+            setPageProblem(null);
+            setView('reader');
+          }
+          return;
+        }
+        case 'not_found':
+          pageRequestRef.current++;
+          setPage(null);
+          setActivePath(null);
+          setView('reader');
+          setPageProblem({ kind: 'bad_url', target: route.url });
+          return;
+      }
+    },
+    [openPage],
+  );
+
+  /** Moves to a route and records it in browser history, so links, refresh and Back work. */
+  const navigate = useCallback(
+    (route: Route, opts: { replace?: boolean } = {}) => {
+      const url = routeToUrl(route);
+      if (url !== currentLocation()) {
+        if (opts.replace) window.history.replaceState(null, '', url);
+        else window.history.pushState(null, '', url);
+      }
+      void applyRoute(route);
+    },
+    [applyRoute],
+  );
+
+  const selectPage = useCallback(
+    (pagePath: string) => navigate({ kind: 'page', path: pagePath }),
+    [navigate],
   );
 
   const checkAuthAndLoad = useCallback(async () => {
-    const me = await api.me();
+    setBootError(null);
+    let me: AuthMeResponse;
+    try {
+      me = await api.me();
+    } catch (err) {
+      setBootError(classifyError(err) === 'offline' ? 'offline' : 'failed');
+      return;
+    }
     setAuth(me);
     if (me.authenticated) {
-      await loadWorkspace();
+      await refreshLists();
+      await applyRoute(parseUrl(window.location.pathname, window.location.search));
     }
-  }, [loadWorkspace]);
+  }, [refreshLists, applyRoute]);
 
   useEffect(() => {
-    checkAuthAndLoad();
-  }, [checkAuthAndLoad]);
+    void checkAuthAndLoad();
+    // Run once on start; later sign-ins call checkAuthAndLoad directly.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const signedIn = Boolean(auth?.authenticated);
+  useEffect(() => {
+    if (!signedIn) return;
+    const onPopState = () => {
+      // Table-of-contents links change only the #hash; the page on screen stays.
+      if (currentLocation() === appliedUrlRef.current) return;
+      void applyRoute(parseUrl(window.location.pathname, window.location.search));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [applyRoute, signedIn]);
+
+  useEffect(() => {
+    const base = 'Distral Docs';
+    let title = base;
+    if (view === 'activity') title = `Review & Activity · ${base}`;
+    else if (view === 'import') title = `Import & Triage · ${base}`;
+    else if (view === 'editor')
+      title =
+        editorMode === 'create'
+          ? `New page · ${base}`
+          : `Editing ${page?.frontmatter.title ?? 'page'} · ${base}`;
+    else if (page) title = `${page.frontmatter.title} · ${base}`;
+    else if (pageProblem) title = `Page not found · ${base}`;
+    document.title = title;
+  }, [view, editorMode, page, pageProblem]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -168,30 +377,17 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [view, page, searchOpen, tokensOpen, activeSource]);
 
-  const selectPage = useCallback(async (pagePath: string) => {
-    setMobileNavOpen(false);
-    setActivePath(pagePath);
-    setHistoryOpen(false);
-    setSelectedRevSha(null);
-    setActiveSource(null);
-    setLoadingPage(true);
-    try {
-      const res = await api.readPage(pagePath);
-      runViewTransition(() => {
-        setView('reader');
-        setPage(res);
-      }, 'doc-heading');
-      document.getElementById('reader-scroll-container')?.scrollTo({ top: 0 });
-    } finally {
-      setLoadingPage(false);
-    }
-  }, []);
-
   async function handleLogout() {
-    await api.logout();
+    try {
+      await api.logout();
+    } catch {
+      // Signing out locally still matters if the server is unreachable.
+    }
     setAuth((prev) => (prev ? { ...prev, authenticated: false, principal: undefined } : null));
     setPage(null);
     setTree([]);
+    treeRef.current = [];
+    setListsLoaded(false);
   }
 
   const handleCopyMarkdown = useCallback(async () => {
@@ -202,9 +398,10 @@ export function App() {
 
   const handleCommentMerged = useCallback(() => {
     setMergeFlash(true);
-    void loadWorkspace(page?.page_path);
+    void refreshLists();
+    if (page?.page_path) void openPage(page.page_path, { keepScroll: true });
     window.setTimeout(() => setMergeFlash(false), 1300);
-  }, [loadWorkspace, page?.page_path]);
+  }, [refreshLists, openPage, page?.page_path]);
 
   const tocHeadings = useMemo(
     () => (page ? extractHeadings(page.content_markdown, page.frontmatter.title) : []),
@@ -224,8 +421,14 @@ export function App() {
   }, [flatPages, page]);
 
   if (!auth) {
+    if (bootError) {
+      return <ServerUnreachable kind={bootError} onRetry={checkAuthAndLoad} />;
+    }
     return (
-      <div className="min-h-screen bg-[var(--bg-canvas)] flex items-center justify-center text-xs text-[var(--ink-muted)]">
+      <div
+        role="status"
+        className="min-h-screen bg-[var(--bg-canvas)] flex items-center justify-center text-xs text-[var(--ink-muted)]"
+      >
         Loading Distral…
       </div>
     );
@@ -239,6 +442,7 @@ export function App() {
   const revisionCount = page?.recent_revisions?.length ?? 0;
   const authorActor = page?.frontmatter.last_modified_by?.actor ?? 'system';
   const authorInitial = authorActor.charAt(0).toUpperCase();
+  const freshness = page ? describeFreshness(page.frontmatter) : null;
 
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden flex bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
@@ -253,30 +457,14 @@ export function App() {
         onSelectPage={selectPage}
         onOpenSearch={() => setSearchOpen(true)}
         onOpenActivity={() => {
-          setMobileNavOpen(false);
-          runViewTransition(() => setView('activity'), 'activity-heading');
-          loadWorkspace();
+          navigate({ kind: 'activity' });
+          void refreshLists();
         }}
-        onOpenImport={() => {
-          setMobileNavOpen(false);
-          runViewTransition(() => setView('import'), 'import-heading');
-        }}
-        onOpenNewPage={() => {
-          setMobileNavOpen(false);
-          setCreatePrefix(undefined);
-          runViewTransition(() => {
-            setEditorMode('create');
-            setView('editor');
-          });
-        }}
+        onOpenImport={() => navigate({ kind: 'import' })}
+        onOpenNewPage={() => navigate({ kind: 'new' })}
         onOpenNewPageInSpace={(dirPath) => {
-          setMobileNavOpen(false);
           const cleanDir = dirPath.endsWith('/') ? dirPath : `${dirPath}/`;
-          setCreatePrefix(cleanDir);
-          runViewTransition(() => {
-            setEditorMode('create');
-            setView('editor');
-          });
+          navigate({ kind: 'new', prefix: cleanDir });
         }}
         onOpenTokens={() => {
           setMobileNavOpen(false);
@@ -409,15 +597,26 @@ export function App() {
         <div className="flex-1 flex flex-col xl:flex-row min-w-0 lg:overflow-hidden">
           <main
             id="reader-scroll-container"
+            aria-busy={loadingPage}
             className="flex-1 min-w-0 lg:overflow-y-auto app-scroll"
           >
+            {!online && (
+              <InlineBanner tone="amber">
+                You’re offline. Pages you open will load again when you reconnect.
+              </InlineBanner>
+            )}
+            {online && listsError && (
+              <InlineBanner tone="red" onRetry={() => void refreshLists()}>
+                {listsError}
+              </InlineBanner>
+            )}
             {view === 'activity' && (
               <ActivityInbox
                 proposals={proposals}
                 activity={activity}
                 theme={theme}
                 onOpenPage={selectPage}
-                onRefresh={() => loadWorkspace()}
+                onRefresh={() => refreshLists()}
               />
             )}
 
@@ -426,12 +625,12 @@ export function App() {
                 defaultWorkspace={page?.frontmatter.workspace ?? 'default'}
                 theme={theme}
                 onExecuted={() => {
-                  void loadWorkspace();
+                  void refreshLists();
                 }}
                 onOpenPage={selectPage}
                 onOpenActivity={() => {
-                  runViewTransition(() => setView('activity'), 'activity-heading');
-                  void loadWorkspace();
+                  navigate({ kind: 'activity' });
+                  void refreshLists();
                 }}
                 onNotify={notify}
               />
@@ -444,18 +643,49 @@ export function App() {
                 initialPathPrefix={createPrefix}
                 initialPage={editorMode === 'edit' && page ? page : undefined}
                 onSaved={async (savedPath) => {
-                  await loadWorkspace(savedPath);
+                  await refreshLists();
+                  // Replace the editor's address so Back doesn't reopen an empty editor.
+                  navigate({ kind: 'page', path: savedPath }, { replace: true });
                   notify('Document committed');
-                  runViewTransition(() => setView('reader'), 'doc-heading');
                 }}
-                onCancel={() => runViewTransition(() => setView('reader'), 'doc-heading')}
+                onCancel={() => {
+                  if (editorMode === 'edit' && page) {
+                    runViewTransition(() => setView('reader'), 'doc-heading');
+                  } else if (activePath && page) {
+                    navigate({ kind: 'page', path: activePath }, { replace: true });
+                  } else {
+                    navigate({ kind: 'home' }, { replace: true });
+                  }
+                }}
               />
             )}
 
             {view === 'reader' && (
               <div className="max-w-[740px] mx-auto px-6 sm:px-10 pt-10 pb-20">
-                {loadingPage && !page ? (
-                  <div className="text-xs text-[var(--ink-muted)]">Loading document…</div>
+                {pageProblem ? (
+                  <PageProblemPanel
+                    problem={pageProblem}
+                    onRetry={() => {
+                      if (pageProblem.kind === 'bad_url') return;
+                      void refreshLists();
+                      void openPage(pageProblem.target);
+                    }}
+                    onSearch={() => setSearchOpen(true)}
+                    onCreateHere={
+                      pageProblem.kind === 'not_found' && pageProblem.target.startsWith('wiki/')
+                        ? () =>
+                            navigate({
+                              kind: 'new',
+                              prefix: pageProblem.target.slice(0, pageProblem.target.lastIndexOf('/') + 1),
+                            })
+                        : undefined
+                    }
+                    onGoHome={() => navigate({ kind: 'home' })}
+                  />
+                ) : loadingPage && !page ? (
+                  <div role="status" className="text-xs text-[var(--ink-muted)]">
+                    Loading page…
+                  </div>
                 ) : page ? (
                   <article className={mergeFlash ? 'tactile-merge-flash rounded-xl' : ''}>
                     {/* SBB Signboard + High-Trust Wiki Header */}
@@ -477,17 +707,35 @@ export function App() {
                         {page.frontmatter.title}
                       </h1>
 
+                      {page.frontmatter.superseded_by && (
+                        <div
+                          role="note"
+                          className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 rounded-lg border border-[var(--status-amber-border)] bg-[var(--status-amber-bg)] text-[13px] text-[var(--status-amber)]"
+                        >
+                          <span>A newer page replaces this one.</span>
+                          <button
+                            type="button"
+                            onClick={() => selectPage(page.frontmatter.superseded_by!)}
+                            className="font-semibold underline underline-offset-2 cursor-pointer"
+                          >
+                            Read {formatSpaceName(formatPageSlug(page.frontmatter.superseded_by))}
+                          </button>
+                        </div>
+                      )}
+
                       <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 text-[12.5px] text-[var(--ink-muted)]">
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                          {page.frontmatter.status === 'superseded' ? (
-                            <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--status-amber)] bg-[var(--status-amber-bg)] border border-[var(--status-amber-border)] px-2 py-0.5 rounded-full">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[var(--status-amber)]" />
-                              <span>Superseded</span>
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--status-green)] bg-[var(--status-green-bg)] border border-[var(--status-green-border)] px-2 py-0.5 rounded-full">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[var(--status-green)]" />
-                              <span>Verified · Active Canon</span>
+                          {freshness && (
+                            <span
+                              title={freshness.detail}
+                              className={`inline-flex items-center gap-1.5 text-[11.5px] font-medium border px-2 py-0.5 rounded-full ${FRESHNESS_TONE[freshness.tone]}`}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className={`w-1.5 h-1.5 rounded-full ${FRESHNESS_DOT[freshness.tone]}`}
+                              />
+                              <span>{freshness.label}</span>
+                              <span className="sr-only">. {freshness.detail}</span>
                             </span>
                           )}
 
@@ -647,9 +895,15 @@ export function App() {
                       )}
                     </footer>
                   </article>
+                ) : listsLoaded && tree.length === 0 && !listsError ? (
+                  <EmptyWikiPanel
+                    onCreate={() => navigate({ kind: 'new' })}
+                    onImport={() => navigate({ kind: 'import' })}
+                    onConnect={() => setTokensOpen(true)}
+                  />
                 ) : (
                   <div className="text-sm text-[var(--ink-muted)]">
-                    Select a canonical page from Spaces or create a new document.
+                    Pick a page from the sidebar, or press ⌘K to search.
                   </div>
                 )}
               </div>
@@ -676,20 +930,12 @@ export function App() {
         theme={theme}
         onClose={() => setSearchOpen(false)}
         onSelectPage={selectPage}
-        onOpenNewPage={() => {
-          setCreatePrefix(undefined);
-          runViewTransition(() => {
-            setEditorMode('create');
-            setView('editor');
-          });
-        }}
+        onOpenNewPage={() => navigate({ kind: 'new' })}
         onOpenActivity={() => {
-          runViewTransition(() => setView('activity'), 'activity-heading');
-          loadWorkspace();
+          navigate({ kind: 'activity' });
+          void refreshLists();
         }}
-        onOpenImport={() => {
-          runViewTransition(() => setView('import'), 'import-heading');
-        }}
+        onOpenImport={() => navigate({ kind: 'import' })}
         onOpenTokens={() => setTokensOpen(true)}
         onToggleTheme={toggleTheme}
         onCopyMarkdown={view === 'reader' && page ? handleCopyMarkdown : undefined}

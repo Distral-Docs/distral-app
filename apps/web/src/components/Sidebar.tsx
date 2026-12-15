@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type { PageTreeNode } from '../api';
-import { formatPageSlug, formatSpaceName, type ThemeMode } from '../ui/platform';
+import { formatPageSlug, formatSpaceName, useNativeDialog, type ThemeMode } from '../ui/platform';
 import { BrandMark } from './BrandMark';
 
 function SpaceBranch({
@@ -167,6 +167,10 @@ export function Sidebar({
   subject: string;
 }) {
   const initial = subject.trim().charAt(0).toUpperCase() || 'A';
+  const mobileDialogRef = useRef<HTMLDialogElement>(null);
+  // A native modal <dialog> gives the phone drawer Escape-to-close, a backdrop tap,
+  // focus moved into it, and the page behind made inert for screen readers.
+  useNativeDialog(mobileDialogRef, openMobile, onCloseMobile);
 
   const rail = (
     <nav
@@ -283,7 +287,7 @@ export function Sidebar({
 
       {/* Spaces Tree */}
       <div className="flex-1 overflow-y-auto px-2.5 pt-2.5 pb-4 border-t border-[var(--border-subtle)] app-scroll">
-        <div className="px-2 mb-1.5 text-[11.5px] font-medium text-[var(--ink-faint)]">
+        <div className="px-2 mb-1.5 text-[11.5px] font-medium text-[var(--ink-muted)]">
           Spaces
         </div>
         {tree.length === 0 ? (
@@ -353,16 +357,14 @@ export function Sidebar({
   return (
     <>
       <aside className="hidden lg:block shrink-0 h-full">{rail}</aside>
-      {openMobile && (
-        <div className="fixed inset-0 z-40 lg:hidden flex">
-          <div className="relative z-10 h-full shadow-[var(--shadow-dialog)]">{rail}</div>
-          <div
-            className="flex-1 bg-black/40 backdrop-blur-[2px]"
-            onClick={onCloseMobile}
-            aria-hidden="true"
-          />
-        </div>
-      )}
+      <dialog
+        ref={mobileDialogRef}
+        {...({ closedby: 'any' } as Record<string, string>)}
+        aria-label="Navigation"
+        className="app-dialog app-sheet-left lg:hidden"
+      >
+        {rail}
+      </dialog>
     </>
   );
 }

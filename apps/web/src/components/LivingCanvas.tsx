@@ -162,7 +162,7 @@ export function LivingCanvas({
         aria-label="Insert block command menu"
         className="mt-2 w-72 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] p-1.5 z-30"
       >
-        <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--ink-faint)] flex items-center justify-between">
+        <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--ink-muted)] flex items-center justify-between">
           <span>Insert block</span>
           <span className="font-mono text-[10px]">↑↓ ↵ Esc</span>
         </div>
