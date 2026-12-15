@@ -19,13 +19,13 @@ export function createBearerAuthMiddleware(deps: {
   return async (c, next) => {
     const authHeader = c.req.header('authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      c.header('WWW-Authenticate', `Bearer resource_metadata="${resourceMetadataUrl}"`);
+      c.header('WWW-Authenticate', `Bearer resource_metadata="${resourceMetadataUrl}", scope="knowledge:read knowledge:write"`);
       return c.json({ error: 'unauthorized', error_description: 'Missing Bearer token' }, 401);
     }
 
     const token = authHeader.slice('Bearer '.length).trim();
     if (!token) {
-      c.header('WWW-Authenticate', `Bearer resource_metadata="${resourceMetadataUrl}"`);
+      c.header('WWW-Authenticate', `Bearer resource_metadata="${resourceMetadataUrl}", scope="knowledge:read knowledge:write"`);
       return c.json({ error: 'unauthorized', error_description: 'Empty Bearer token' }, 401);
     }
 
@@ -39,7 +39,7 @@ export function createBearerAuthMiddleware(deps: {
     if (!principal) {
       c.header(
         'WWW-Authenticate',
-        `Bearer resource_metadata="${resourceMetadataUrl}", error="invalid_token"`,
+        `Bearer resource_metadata="${resourceMetadataUrl}", scope="knowledge:read knowledge:write", error="invalid_token"`,
       );
       return c.json({ error: 'invalid_token', error_description: 'Token is invalid or expired' }, 401);
     }

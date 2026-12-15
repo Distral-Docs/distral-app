@@ -23,7 +23,7 @@ Distral Docs is a persistent, model-agnostic MCP knowledge layer and Modern Swis
   - Optional opt-in `LlmAssistProvider` (`ollama`, `openai_compatible`, `anthropic`, `gemini`) disabled by default; generates reviewable proposals only.
 - **Authenticated MCP & Web/PWA Reader (`@distral/server` + `@distral/web`):**
   - Streamable HTTP `/mcp` (14 focused tools + `document-implementation` prompt).
-  - Embedded OAuth 2.1 AS (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, Dynamic Client Registration at `/oauth/register`, PKCE `S256`, RFC 8707 audience-bound JWTs, rotating refresh tokens), upstream OIDC bridge (`AUTH_MODE=oidc`), local login mode, and scoped PATs (`dst_pat_...`).
+  - Embedded OAuth 2.1 AS (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, Dynamic Client Registration at `/oauth/register`, Client ID Metadata Documents, PKCE `S256`, RFC 8707 audience-bound JWTs, rotating refresh tokens, a consent page that names the app and where it redirects), upstream OIDC bridge (`AUTH_MODE=oidc`, with a required allowlist of emails or domains), local login mode, and scoped PATs (`dst_pat_...`).
   - Modern Swiss Wiki Web & installable PWA reader with collapsible spaces, `⌘K` search, Mermaid diagram rendering, Transit-Line revision diffs, direct human commits, provenance/backlinks drawer, and Proposals Review Inbox.
 
 ---

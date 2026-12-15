@@ -1,8 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
+import { getConnInfo } from '@hono/node-server/conninfo';
 import { z } from 'zod';
 import { ScopeSchema, type Scope } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
+import { ClientMetadataResolver, isMetadataClientId } from './client-metadata.js';
 import type { OidcBridge } from './oidc.js';
 import type { AuthStore } from './store.js';
 import {
@@ -52,22 +54,100 @@ function isAllowedRedirectUri(uri: string): boolean {
   return false;
 }
 
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+function isLoopbackHttp(u: URL): boolean {
+  return u.protocol === 'http:' && LOOPBACK_HOSTS.has(u.hostname);
+}
+
+/**
+ * Exact redirect URI match, except that a loopback redirect matches on any port
+ * (RFC 8252 section 7.3). Native clients such as Claude Code bind a fresh port
+ * every session and declare the port-less form in their client metadata.
+ */
+export function redirectUriMatches(registered: string[], requested: string): boolean {
+  if (registered.includes(requested)) return true;
+  let req: URL;
+  try {
+    req = new URL(requested);
+  } catch {
+    return false;
+  }
+  if (!isLoopbackHttp(req)) return false;
+  return registered.some((r) => {
+    try {
+      const reg = new URL(r);
+      return isLoopbackHttp(reg) && reg.hostname === req.hostname && reg.pathname === req.pathname && reg.search === req.search;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** Canonical form of a resource URI: lowercase scheme and host, no trailing slash (RFC 8707). */
+export function canonicalResource(uri: string): string {
+  try {
+    const u = new URL(uri);
+    if (u.hash) return uri;
+    return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, '')}${u.search}`;
+  } catch {
+    return uri.replace(/\/+$/, '');
+  }
+}
+
+/** The host a browser will be sent to after approval, as shown on the consent page. */
+function redirectHostLabel(redirectUri: string): { host: string; loopback: boolean } {
+  try {
+    const u = new URL(redirectUri);
+    if (u.protocol === 'http:' || u.protocol === 'https:') return { host: u.host, loopback: isLoopbackHttp(u) };
+    return { host: `${u.protocol}//`, loopback: false };
+  } catch {
+    return { host: redirectUri, loopback: false };
+  }
+}
+
+/** Counts events per key in a sliding window; used to slow password guessing and registration floods. */
+class WindowCounter {
+  private readonly hits = new Map<string, number[]>();
+  constructor(
+    private readonly limit: number,
+    private readonly windowMs: number,
+  ) {}
+  blocked(key: string): boolean {
+    return this.recent(key).length >= this.limit;
+  }
+  add(key: string): void {
+    const list = this.recent(key);
+    list.push(Date.now());
+    this.hits.set(key, list);
+    if (this.hits.size > 10_000) this.hits.clear();
+  }
+  private recent(key: string): number[] {
+    const cutoff = Date.now() - this.windowMs;
+    return (this.hits.get(key) ?? []).filter((t) => t > cutoff);
+  }
+}
+
+function clientIp(c: Context): string {
+  try {
+    return getConnInfo(c).remote.address ?? 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * Scopes Distral does not know (openid, offline_access, profile, ...) are dropped
+ * rather than rejected: some clients add them by habit, and RFC 6749 lets the
+ * server grant fewer scopes than requested. The token response lists what was granted.
+ */
 function parseRequestedScopes(rawScope: string | undefined, defaults: Scope[]): Scope[] {
-  if (!rawScope || !rawScope.trim()) {
-    return defaults;
-  }
-  const tokens = rawScope.trim().split(/\s+/);
   const scopes: Scope[] = [];
-  for (const tok of tokens) {
+  for (const tok of (rawScope ?? '').trim().split(/\s+/).filter(Boolean)) {
     const parsed = ScopeSchema.safeParse(tok);
-    if (!parsed.success) {
-      throw new Error(`Unsupported scope: ${tok}`);
-    }
-    if (!scopes.includes(parsed.data)) {
-      scopes.push(parsed.data);
-    }
+    if (parsed.success && !scopes.includes(parsed.data)) scopes.push(parsed.data);
   }
-  return scopes;
+  return scopes.length > 0 ? scopes : defaults;
 }
 
 function escapeHtml(s: string): string {
@@ -77,6 +157,57 @@ function escapeHtml(s: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function redirectNotice(target: { host: string; loopback: boolean }): string {
+  const warn = target.loopback
+    ? '<p class="warn">This app runs on this computer. Approve only if you just started the sign-in yourself, because any program on the computer can use this address.</p>'
+    : '';
+  return `<p>After you approve, you will be sent to <strong>${escapeHtml(target.host)}</strong>. Only continue if you started this sign-in from that app.</p>${warn}`;
+}
+
+const PAGE_STYLE = `
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f6f6f4; color: #161615; margin: 0; padding: 32px 16px; }
+    .card { max-width: 440px; margin: 0 auto; background: #fff; border: 1px solid #deded9; border-radius: 10px; padding: 24px; }
+    h1 { font-size: 18px; margin: 0 0 8px; }
+    p { font-size: 14px; color: #4a4a47; line-height: 1.5; }
+    ul { font-size: 13px; padding-left: 20px; }
+    button { width: 100%; margin-top: 12px; padding: 10px; background: #161615; color: #fff; border: 0; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; }
+    button.secondary { background: #fff; color: #161615; border: 1px solid #cfcfc9; }
+    .warn { background: #fff4e5; color: #7a4b00; padding: 8px 10px; border-radius: 6px; font-size: 13px; }`;
+
+/** Consent step after an upstream (OIDC) sign-in: the user approves this client explicitly. */
+function renderConsentPage(params: {
+  clientName: string;
+  redirectUri: string;
+  scopes: Scope[];
+  resource: string;
+  subject: string;
+  consentId: string;
+}): string {
+  const scopeList = params.scopes.map((s) => `<li><code>${escapeHtml(s)}</code></li>`).join('');
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Authorize ${escapeHtml(params.clientName)} — Distral Docs</title>
+  <style>${PAGE_STYLE}</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Allow ${escapeHtml(params.clientName)} to use your wiki?</h1>
+    <p>Signed in as <strong>${escapeHtml(params.subject)}</strong>. This grants access to <code>${escapeHtml(params.resource)}</code> with scopes:</p>
+    <ul>${scopeList}</ul>
+    ${redirectNotice(redirectHostLabel(params.redirectUri))}
+    <form method="POST" action="/oauth/consent">
+      <input type="hidden" name="consent_id" value="${escapeHtml(params.consentId)}" />
+      <button type="submit" name="decision" value="approve">Allow</button>
+      <button type="submit" name="decision" value="deny" class="secondary">Deny</button>
+    </form>
+  </div>
+</body>
+</html>`;
 }
 
 function renderLocalAuthorizePage(params: {
@@ -90,6 +221,7 @@ function renderLocalAuthorizePage(params: {
   resource: string;
   errorMessage?: string;
 }): string {
+  const target = redirectHostLabel(params.redirectUri);
   const scopeList = params.scopes
     .map((s) => `<li><code>${escapeHtml(s)}</code></li>`)
     .join('');
@@ -109,6 +241,7 @@ function renderLocalAuthorizePage(params: {
     label { display: block; font-size: 13px; font-weight: 600; margin-top: 14px; }
     input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: 8px 10px; margin-top: 6px; border: 1px solid #cfcfc9; border-radius: 6px; font-size: 14px; }
     button { width: 100%; margin-top: 18px; padding: 10px; background: #161615; color: #fff; border: 0; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .warn { background: #fff4e5; color: #7a4b00; padding: 8px 10px; border-radius: 6px; font-size: 13px; }
     .err { background: #fde8e8; color: #9b1c1c; padding: 8px 10px; border-radius: 6px; font-size: 13px; margin-bottom: 12px; }
   </style>
 </head>
@@ -117,6 +250,7 @@ function renderLocalAuthorizePage(params: {
     <h1>Authorize ${escapeHtml(params.clientName)}</h1>
     <p>Grant access to Distral Docs MCP (<code>${escapeHtml(params.resource)}</code>) with scopes:</p>
     <ul>${scopeList}</ul>
+    ${redirectNotice(target)}
     ${params.errorMessage ? `<div class="err">${escapeHtml(params.errorMessage)}</div>` : ''}
     <form method="POST" action="/oauth/authorize">
       <input type="hidden" name="client_id" value="${escapeHtml(params.clientId)}" />
@@ -139,10 +273,64 @@ export function createOAuthRoutes(deps: {
   config: ServerConfig;
   store: AuthStore;
   oidcBridge?: OidcBridge;
+  /** Resolves HTTPS client_ids (Client ID Metadata Documents). Injectable for tests. */
+  clientMetadata?: ClientMetadataResolver;
 }): Hono {
   const { config, store, oidcBridge } = deps;
+  const clientMetadata = deps.clientMetadata ?? new ClientMetadataResolver();
   const app = new Hono();
-  const mcpResourceUrl = `${config.baseUrl}/mcp`;
+  const mcpResourceUrl = canonicalResource(`${config.baseUrl}/mcp`);
+
+  // Slow down password guessing and registration floods. Behind a reverse proxy every
+  // request shares the proxy's address, so these limits then apply to all callers together.
+  const failedPasswords = new WindowCounter(10, 15 * 60 * 1000);
+  const registrations = new WindowCounter(20, 60 * 60 * 1000);
+  const MAX_REGISTRATIONS_PER_HOUR = 300;
+
+  // One-time consent records for the OIDC flow: created after upstream sign-in,
+  // consumed when the user presses Allow or Deny. Kept in memory on purpose; a
+  // restart only means the user signs in again.
+  const pendingConsents = new Map<
+    string,
+    {
+      clientId: string;
+      clientName: string;
+      redirectUri: string;
+      subject: string;
+      scopes: Scope[];
+      codeChallenge: string;
+      resource: string;
+      state: string | null;
+      expiresAt: number;
+    }
+  >();
+  const takeConsent = (id: string) => {
+    const rec = pendingConsents.get(id);
+    pendingConsents.delete(id);
+    for (const [k, v] of pendingConsents) if (v.expiresAt < Date.now()) pendingConsents.delete(k);
+    return rec && rec.expiresAt >= Date.now() ? rec : undefined;
+  };
+
+  const userAllowed = (identity: { subject: string; email?: string; emailVerified?: boolean }) => {
+    const oidc = config.oidc;
+    if (!oidc) return false;
+    if (oidc.allowAnyUser) return true;
+    const email = (identity.email ?? (identity.subject.includes('@') ? identity.subject : '')).toLowerCase();
+    if (!email) return false;
+    // Providers that report email_verified=false let anyone claim any address.
+    if (identity.emailVerified === false) return false;
+    if (oidc.allowedEmails.includes(email)) return true;
+    const domain = email.slice(email.lastIndexOf('@') + 1);
+    return oidc.allowedDomains.includes(domain);
+  };
+
+  // Sign-in and consent pages must not be framed by another site (clickjacking).
+  app.use('/oauth/*', async (c, next) => {
+    await next();
+    c.res.headers.set('X-Frame-Options', 'DENY');
+    c.res.headers.set('Content-Security-Policy', "frame-ancestors 'none'");
+    c.res.headers.set('Cache-Control', 'no-store');
+  });
 
   // RFC 9728 Protected Resource Metadata
   const protectedResourceDoc = () => ({
@@ -167,12 +355,20 @@ export function createOAuthRoutes(deps: {
       code_challenge_methods_supported: ['S256'],
       token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic'],
       scopes_supported: ['knowledge:read', 'knowledge:write', 'raw:write'],
-      client_id_metadata_document_supported: false,
+      client_id_metadata_document_supported: true,
+      authorization_response_iss_parameter_supported: true,
     }),
   );
 
   // RFC 7591 Dynamic Client Registration
   app.post('/oauth/register', async (c) => {
+    const ip = clientIp(c);
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    if (registrations.blocked(ip) || store.countClientsCreatedSince(hourAgo) >= MAX_REGISTRATIONS_PER_HOUR) {
+      c.header('Retry-After', '3600');
+      return c.json({ error: 'temporarily_unavailable', error_description: 'Too many client registrations' }, 429);
+    }
+    registrations.add(ip);
     let rawBody: unknown;
     try {
       rawBody = await c.req.json();
@@ -234,23 +430,51 @@ export function createOAuthRoutes(deps: {
     );
   });
 
-  const validateAuthorizeParams = (input: Record<string, string | undefined>) => {
+  /** Looks up a registered client, or fetches and records a metadata-document client. */
+  const findClient = async (clientId: string) => {
+    if (!isMetadataClientId(clientId)) return { client: store.getClient(clientId) };
+    try {
+      const doc = await clientMetadata.resolve(clientId);
+      for (const uri of doc.redirect_uris) {
+        if (!isAllowedRedirectUri(uri)) {
+          return { error: `Client metadata lists a disallowed redirect_uri: ${uri}` };
+        }
+      }
+      const client = {
+        client_id: clientId,
+        client_secret_hash: null,
+        client_name: doc.client_name,
+        redirect_uris: doc.redirect_uris,
+        grant_types: doc.grant_types ?? ['authorization_code', 'refresh_token'],
+        token_endpoint_auth_method: 'none' as const,
+        created_at: new Date().toISOString(),
+      };
+      // Recorded so the token endpoint knows the client; refreshed on every authorize.
+      store.upsertClient(client);
+      return { client: store.getClient(clientId) };
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : 'Client metadata document could not be fetched' };
+    }
+  };
+
+  const validateAuthorizeParams = async (input: Record<string, string | undefined>) => {
     const clientId = input.client_id;
     const redirectUri = input.redirect_uri;
     const responseType = input.response_type ?? 'code';
     const codeChallenge = input.code_challenge;
     const codeChallengeMethod = input.code_challenge_method;
     const state = input.state ?? '';
-    const resource = (input.resource ?? mcpResourceUrl).replace(/\/+$/, '');
+    const resource = canonicalResource(input.resource ?? mcpResourceUrl);
 
     if (!clientId || !redirectUri) {
       return { ok: false as const, error: 'invalid_request', desc: 'client_id and redirect_uri are required' };
     }
-    const client = store.getClient(clientId);
+    const found = await findClient(clientId);
+    const client = found.client;
     if (!client) {
-      return { ok: false as const, error: 'invalid_client', desc: 'Unknown client_id' };
+      return { ok: false as const, error: 'invalid_client', desc: found.error ?? 'Unknown client_id' };
     }
-    if (!client.redirect_uris.includes(redirectUri)) {
+    if (!redirectUriMatches(client.redirect_uris, redirectUri)) {
       return { ok: false as const, error: 'invalid_request', desc: 'redirect_uri mismatch' };
     }
     if (responseType !== 'code') {
@@ -321,13 +545,15 @@ export function createOAuthRoutes(deps: {
     if (params.state) {
       redirect.searchParams.set('state', params.state);
     }
+    // RFC 9207: tells the client which server issued the code (mix-up protection).
+    redirect.searchParams.set('iss', config.baseUrl);
     return redirect.toString();
   };
 
   // GET /oauth/authorize
   app.get('/oauth/authorize', async (c) => {
     const query = c.req.query();
-    const validated = validateAuthorizeParams(query);
+    const validated = await validateAuthorizeParams(query);
     if (!validated.ok) {
       return c.json({ error: validated.error, error_description: validated.desc }, 400);
     }
@@ -387,7 +613,7 @@ export function createOAuthRoutes(deps: {
       if (typeof v === 'string') asStrings[k] = v;
     }
 
-    const validated = validateAuthorizeParams({
+    const validated = await validateAuthorizeParams({
       ...asStrings,
       response_type: 'code',
     });
@@ -395,6 +621,11 @@ export function createOAuthRoutes(deps: {
       return c.json({ error: validated.error, error_description: validated.desc }, 400);
     }
 
+    const ip = clientIp(c);
+    if (failedPasswords.blocked(ip)) {
+      c.header('Retry-After', '900');
+      return c.json({ error: 'temporarily_unavailable', error_description: 'Too many failed sign-in attempts' }, 429);
+    }
     const username = asStrings.username ?? '';
     const password = asStrings.password ?? '';
     const validUser =
@@ -402,6 +633,7 @@ export function createOAuthRoutes(deps: {
       safeEqualStrings(password, config.localAdminPassword);
 
     if (!validUser) {
+      failedPasswords.add(ip);
       return c.html(
         renderLocalAuthorizePage({
           clientName: validated.client.client_name,
@@ -461,16 +693,41 @@ export function createOAuthRoutes(deps: {
         expectedNonce: pending.nonce,
       });
 
-      const redirectUrl = issueCodeRedirect({
+      if (!userAllowed(identity)) {
+        return c.json(
+          { error: 'access_denied', error_description: 'This account is not allowed to use this Distral server' },
+          403,
+        );
+      }
+      const client = store.getClient(pending.client_id);
+      if (!client) {
+        return c.json({ error: 'invalid_client', error_description: 'Unknown client_id' }, 400);
+      }
+
+      // Signing in upstream proves who the user is, not that they meant to connect
+      // this client. Ask them, showing where the code will be sent.
+      const consentId = randomBytes(24).toString('base64url');
+      pendingConsents.set(consentId, {
         clientId: pending.client_id,
+        clientName: client.client_name,
         redirectUri: pending.redirect_uri,
         subject: identity.subject,
         scopes: pending.scopes,
         codeChallenge: pending.client_code_challenge,
         resource: pending.resource,
         state: pending.client_state,
+        expiresAt: Date.now() + AUTH_CODE_TTL_MS,
       });
-      return c.redirect(redirectUrl, 302);
+      return c.html(
+        renderConsentPage({
+          clientName: client.client_name,
+          redirectUri: pending.redirect_uri,
+          scopes: pending.scopes,
+          resource: pending.resource,
+          subject: identity.subject,
+          consentId,
+        }),
+      );
     } catch (err) {
       return c.json(
         {
@@ -480,6 +737,33 @@ export function createOAuthRoutes(deps: {
         502,
       );
     }
+  });
+
+  // POST /oauth/consent (OIDC mode: the user's Allow / Deny after upstream sign-in)
+  app.post('/oauth/consent', async (c) => {
+    const form = await c.req.parseBody();
+    const consentId = typeof form.consent_id === 'string' ? form.consent_id : '';
+    const rec = takeConsent(consentId);
+    if (!rec) {
+      return c.json({ error: 'invalid_request', error_description: 'Expired or unknown consent request' }, 400);
+    }
+    if (form.decision !== 'approve') {
+      const redirect = new URL(rec.redirectUri);
+      redirect.searchParams.set('error', 'access_denied');
+      if (rec.state) redirect.searchParams.set('state', rec.state);
+      redirect.searchParams.set('iss', config.baseUrl);
+      return c.redirect(redirect.toString(), 302);
+    }
+    const redirectUrl = issueCodeRedirect({
+      clientId: rec.clientId,
+      redirectUri: rec.redirectUri,
+      subject: rec.subject,
+      scopes: rec.scopes,
+      codeChallenge: rec.codeChallenge,
+      resource: rec.resource,
+      state: rec.state,
+    });
+    return c.redirect(redirectUrl, 302);
   });
 
   // POST /oauth/token
@@ -547,7 +831,7 @@ export function createOAuthRoutes(deps: {
         return c.json({ error: 'invalid_grant', error_description: 'Invalid or expired authorization code' }, 400);
       }
 
-      if (params.resource && params.resource.replace(/\/+$/, '') !== codeRec.resource) {
+      if (params.resource && canonicalResource(params.resource) !== codeRec.resource) {
         return c.json({ error: 'invalid_target', error_description: 'Resource mismatch' }, 400);
       }
 

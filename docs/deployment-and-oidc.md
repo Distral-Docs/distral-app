@@ -36,8 +36,22 @@ To delegate user login to an upstream OIDC Identity Provider instead of local cr
    OIDC_CLIENT_ID=<your-client-id>
    OIDC_CLIENT_SECRET=<your-client-secret>
    OIDC_SCOPES=openid profile email
+   # Who may sign in. Required: without one of these the server refuses to start,
+   # because otherwise every account at the provider (every Google user, say) could open your wiki.
+   OIDC_ALLOWED_EMAILS=you@example.com
+   OIDC_ALLOWED_DOMAINS=example.com
    ```
+   `OIDC_ALLOW_ANY_USER=true` turns the allowlist off. Use it only when the provider itself limits who can sign in (a company Authentik or ZITADEL tenant, say). Accounts whose provider reports `email_verified: false` are always refused.
 3. Restart with `docker compose up -d`.
+
+After the provider signs someone in, Distral shows its own consent page naming the app that asked and the site the approval will be sent to, and issues nothing until they press **Allow**. Signing in to the provider proves who someone is; the consent page is where they say they meant to connect that app.
+
+### Sign-in protections
+
+- **Registration and metadata clients.** Apps can register with Dynamic Client Registration (`POST /oauth/register`) or use an HTTPS client ID that points at a Client ID Metadata Document, as Claude Code and ChatGPT can. Distral fetches those documents only from public addresses, follows no redirects, and reads at most 5 KB.
+- **Redirects.** A redirect must match a registered one exactly, except loopback redirects (`http://localhost`, `http://127.0.0.1`), which match on any port, as native apps pick a free port each time. The consent page warns when the redirect is on the user's own computer.
+- **Rate limits.** Ten wrong passwords in 15 minutes block the password form for that address; 20 registrations an hour per address, and 300 an hour in total, are allowed. Behind a reverse proxy or tunnel every request shares the proxy's address, so these limits then apply to everyone together.
+- **Framing.** The sign-in and consent pages refuse to be shown inside another site (`X-Frame-Options: DENY`).
 
 ### Cloudflare Tunnel / Access Bypass Rules
 

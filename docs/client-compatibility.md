@@ -9,9 +9,11 @@ Distral Docs exposes a standard Streamable HTTP MCP endpoint at `/mcp` paired wi
 | `@modelcontextprotocol/sdk` Streamable HTTP Client | Streamable HTTP (`/mcp`) + OAuth 2.1 PKCE + DCR / PAT | **Verified (Automated E2E + Live Docker)** | Verified in `apps/server/test/oauth-and-mcp.test.ts`, `web-api-and-phase2-mcp.test.ts`, and live against a Docker Compose host (`http://127.0.0.1:3333/mcp`) across the 13 tools that existed then (`get_schema` was added later and is covered by the automated tests). |
 | Modern Swiss Wiki Web / PWA Reader | Same-origin `/api/*` (HttpOnly cookie) + `manifest.webmanifest` + Service Worker | **Verified (Live Browser QA)** | Verified live in Chromium against a Docker Compose host: login, Mermaid rendering, GFM tables, `human:lock` framing, Time-Scrub diffs, and Proposal Review approval. |
 | Coding Agents (Claude Code / Antigravity / Cursor / CLI) | Streamable HTTP (`/mcp`) + Scoped PAT (`dst_pat_...`) or OAuth 2.1 DCR | **Ready (HTTP + PAT Verified)** | Configure `Authorization: Bearer dst_pat_...` minted via `npm run pat:create` or the Web UI **MCP Tokens & Setup** dialog. |
-| Claude Desktop / Web | Remote HTTPS MCP (`/mcp`) + OAuth 2.1 DCR + PKCE (`S256`) | **Pending Public HTTPS Tunnel Test** | Requires public HTTPS origin (`BASE_URL`) without reverse-proxy interstitials on `/.well-known/*`, `/oauth/*`, and `/mcp`. |
+| Claude Desktop / Web | Remote HTTPS MCP (`/mcp`) + OAuth 2.1 DCR + PKCE (`S256`) | **Flow simulated; live test pending** | `chatbot-sign-in.test.ts` replays Claude's documented steps (401 discovery, DCR with `https://claude.ai/api/mcp/auth_callback`, consent, form-encoded token request with `resource`, refresh rotation, `invalid_grant` on reuse). Still needs one live run over a public HTTPS `BASE_URL` with no interstitials on `/.well-known/*`, `/oauth/*` and `/mcp`. |
 | Claude iOS / Mobile | Remote HTTPS MCP (`/mcp`) + OAuth 2.1 DCR + PKCE (`S256`) | **Not Yet Validated** | Requires live verification over public HTTPS tunnel with upstream OIDC or local auth. |
-| Gemini Custom Apps / ChatGPT Connectors | Remote HTTPS MCP (`/mcp`) + OAuth 2.1 DCR + PKCE (`S256`) | **Not Yet Validated** | Vendor connector OAuth / CIMD quirks must be tested live per client before claiming support. |
+| ChatGPT Connectors | Remote HTTPS MCP (`/mcp`) + OAuth 2.1 DCR or CIMD + PKCE (`S256`) | **Flow simulated; live test pending** | Simulated with both DCR and a metadata document (`https://chatgpt.com/oauth/client.json`), the stable redirect `https://chatgpt.com/connector_platform_oauth_redirect` (Distral returns `iss` per RFC 9207, which ChatGPT requires for that redirect), and extra OIDC scopes in the request. Needs a live run. |
+| Claude Code (OAuth) | Streamable HTTP + OAuth 2.1 with Client ID Metadata Document | **Flow simulated** | Simulated with Claude Code's metadata client ID and a loopback redirect on a random port. PATs remain the simplest setup for coding agents. |
+| Gemini Custom Apps | Remote HTTPS MCP (`/mcp`) + OAuth 2.1 DCR + PKCE (`S256`) | **Not Yet Validated** | Needs a live test. |
 
 ## Client Configuration Examples
 
@@ -36,6 +38,8 @@ Distral Docs exposes a standard Streamable HTTP MCP endpoint at `/mcp` paired wi
 Point the client to your public HTTPS `/mcp` URL (`https://docs.example.com/mcp`). The client discovers:
 1. `GET /.well-known/oauth-protected-resource`
 2. `GET /.well-known/oauth-authorization-server`
-3. `POST /oauth/register` (Dynamic Client Registration)
-4. `GET /oauth/authorize` (PKCE `S256` + `resource=https://docs.example.com/mcp`)
+3. `POST /oauth/register` (Dynamic Client Registration), or an HTTPS `client_id` pointing at a Client ID Metadata Document
+4. `GET /oauth/authorize` (PKCE `S256` + `resource=https://docs.example.com/mcp`), then the consent page
 5. `POST /oauth/token`
+
+The authorization server metadata advertises `client_id_metadata_document_supported: true` and `authorization_response_iss_parameter_supported: true`. See [Deployment & OIDC](./deployment-and-oidc.md#sign-in-protections) for redirect rules and rate limits.

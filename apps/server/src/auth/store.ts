@@ -169,6 +169,33 @@ export class AuthStore {
       );
   }
 
+  /** Insert or refresh a client record (used for metadata-document clients, keyed by their URL). */
+  upsertClient(client: OAuthClientRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO oauth_clients (client_id, client_secret_hash, client_name, redirect_uris_json, grant_types_json, token_endpoint_auth_method, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(client_id) DO UPDATE SET client_name = excluded.client_name, redirect_uris_json = excluded.redirect_uris_json,
+           grant_types_json = excluded.grant_types_json, token_endpoint_auth_method = excluded.token_endpoint_auth_method`,
+      )
+      .run(
+        client.client_id,
+        client.client_secret_hash,
+        client.client_name,
+        JSON.stringify(client.redirect_uris),
+        JSON.stringify(client.grant_types),
+        client.token_endpoint_auth_method,
+        client.created_at,
+      );
+  }
+
+  countClientsCreatedSince(sinceIso: string): number {
+    const row = this.db.prepare('SELECT COUNT(*) AS n FROM oauth_clients WHERE created_at >= ?').get(sinceIso) as
+      | { n: number }
+      | undefined;
+    return Number(row?.n ?? 0);
+  }
+
   getClient(clientId: string): OAuthClientRecord | null {
     const row = this.db
       .prepare('SELECT * FROM oauth_clients WHERE client_id = ?')
