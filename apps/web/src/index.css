@@ -187,6 +187,17 @@
   min-block-size: 1.75lh;
 }
 
+/* Logo: show the variant drawn for the current theme. */
+.brand-dark {
+  display: none;
+}
+[data-theme="dark"] .brand-light {
+  display: none;
+}
+[data-theme="dark"] .brand-dark {
+  display: block;
+}
+
 .source-chip {
   display: inline-flex;
   align-items: center;

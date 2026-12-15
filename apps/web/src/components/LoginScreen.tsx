@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { AlertCircle, ArrowRight, KeyRound, Lock } from 'lucide-react';
 import { api, ApiError } from '../api';
-import { BrandMark } from './BrandMark';
+import { BrandWordmark } from './BrandMark';
 
 export function LoginScreen({
   authMode,
@@ -48,7 +48,7 @@ export function LoginScreen({
         <div className="p-7 sm:p-8 space-y-6">
         <div className="space-y-3 text-center">
           <div className="flex justify-center">
-            <BrandMark className="w-9 h-9" />
+            <BrandWordmark className="h-14" />
           </div>
           <div>
             <h1 className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">
