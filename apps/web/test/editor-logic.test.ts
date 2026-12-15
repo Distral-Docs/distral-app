@@ -52,6 +52,9 @@ describe('checkPagePath', () => {
     expect(checkPagePath('wiki/_schema/x')).toMatchObject({ ok: false });
     expect(checkPagePath('topic')).toMatchObject({ ok: false, error: expect.stringMatching(/workspace/) });
     expect(checkPagePath('  ')).toMatchObject({ ok: false });
+    expect(checkPagePath('wiki/lantern/.md')).toMatchObject({ ok: false, error: expect.stringMatching(/file name/) });
+    expect(checkPagePath('wiki/lantern/..md')).toMatchObject({ ok: false });
+    expect(checkPagePath('wiki/.cache/notes')).toMatchObject({ ok: false, error: expect.stringMatching(/start with/) });
   });
 });
 

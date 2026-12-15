@@ -280,7 +280,14 @@ export interface Ontology {
 
 export interface SchemaResponse {
   allowed_page_types: string[];
-  workspaces: Array<{ slug: string; name: string; description?: string }>;
+  workspaces: Array<{
+    slug: string;
+    name: string;
+    description?: string;
+    /** False for a folder that holds pages but isn't in _schema/taxonomy.yaml. */
+    declared?: boolean;
+    page_count?: number;
+  }>;
   tags: string[];
   ontology: Ontology | null;
   ontology_summary: string | null;

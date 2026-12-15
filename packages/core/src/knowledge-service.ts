@@ -13,6 +13,7 @@ import {
   inferWorkspaceFromAssetPath,
   inferWorkspaceFromPath,
   normalizeAssetPath,
+  assertNewPagePath,
   normalizeWikiPath,
   serializeCanonicalMarkdown,
   validateHumanLocksPreserved,
@@ -426,9 +427,33 @@ export class KnowledgeService {
       this.policy.loadTaxonomy(),
       this.policy.loadOntology(),
     ]);
-    const workspaces = taxonomy.workspaces.filter(
-      (w) => principal.workspaces.includes('*') || principal.workspaces.includes(w.slug),
+    const canSee = (slug: string) =>
+      principal.workspaces.includes('*') || principal.workspaces.includes(slug);
+    // A workspace is the folder under wiki/. List the declared ones and any folder
+    // already holding pages, so agents see where pages really live.
+    const counts = new Map(
+      this.index.listWorkspaceCounts(principal.workspaces).map((r) => [r.workspace, r.page_count]),
     );
+    const declared = taxonomy.workspaces.filter((w) => canSee(w.slug));
+    const declaredSlugs = new Set(declared.map((w) => w.slug));
+    const workspaces: Array<{
+      slug: string;
+      name: string;
+      description?: string;
+      declared: boolean;
+      page_count: number;
+    }> = [
+      ...declared.map((w) => ({ ...w, declared: true, page_count: counts.get(w.slug) ?? 0 })),
+      ...[...counts.entries()]
+        .filter(([slug]) => !declaredSlugs.has(slug) && canSee(slug))
+        .map(([slug, page_count]) => ({
+          slug,
+          name: slug,
+          description: 'In use but not declared in _schema/taxonomy.yaml.',
+          declared: false,
+          page_count,
+        })),
+    ];
     return {
       allowed_page_types: policy.allowed_page_types,
       workspaces,
@@ -438,7 +463,8 @@ export class KnowledgeService {
       ontology_summary: ontology ? describeOntology(ontology) : null,
       how_to_use:
         'Pass typed data on create_page / update_page as properties: { name: value } and relations: [{ rel, to }], ' +
-        'where to is a wiki path or page id. A write that breaks the ontology fails with ONTOLOGY_VIOLATION and lists the allowed values.',
+        'where to is a wiki path or page id. A write that breaks the ontology fails with ONTOLOGY_VIOLATION and lists the allowed values. ' +
+        'The workspace is the folder under wiki/ (wiki/<workspace>/<topic>.md); prefer an existing workspace from this list.',
     };
   }
 
@@ -629,7 +655,7 @@ export class KnowledgeService {
     ontology_warnings?: OntologyIssue[];
   }> {
     this.policy.assertScope(principal, 'knowledge:write');
-    const normalizedPath = normalizeWikiPath(input.page_path);
+    const normalizedPath = assertNewPagePath(input.page_path);
     const policy = await this.policy.loadWorkspacePolicy();
     const workspace =
       input.workspace || inferWorkspaceFromPath(normalizedPath, policy.default_workspace);
