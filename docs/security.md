@@ -31,6 +31,19 @@ maintainers rather than in a public issue.
   data folder. `install.sh` generates a 32-byte secret as well. If you set
   your own, use at least 32 random characters.
 
+## Sessions and access tokens
+
+- A web session carries exactly the rights of what was used to sign in. A
+  session opened with an access token has that token's scopes, workspaces,
+  actor type and task policy, and it ends when the token is revoked or
+  expires. Agent tokens therefore cannot verify pages, which is for people.
+- Listing, creating and revoking access tokens needs the `admin` scope. Only
+  the local admin's password session and tokens minted on the server with
+  `npm run pat:create` can hold it; OAuth clients are never granted it.
+- A new token's scopes and workspaces must be a subset of its creator's.
+- Session cookies from before this change are refused, so everyone signs in
+  once more after upgrading.
+
 ## How it is checked
 
 - Unit and end-to-end tests run on every pull request (`npm test`).

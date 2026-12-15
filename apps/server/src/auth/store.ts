@@ -396,7 +396,17 @@ export class AuthStore {
     const row = this.db
       .prepare('SELECT * FROM personal_access_tokens WHERE token_hash = ?')
       .get(tokenHash) as Record<string, unknown> | undefined;
-    if (!row) return null;
+    return row ? this.rowToPat(row) : null;
+  }
+
+  findPatById(id: string): PatRecord | null {
+    const row = this.db
+      .prepare('SELECT * FROM personal_access_tokens WHERE id = ?')
+      .get(id) as Record<string, unknown> | undefined;
+    return row ? this.rowToPat(row) : null;
+  }
+
+  private rowToPat(row: Record<string, unknown>): PatRecord {
     return {
       id: String(row.id),
       token_hash: String(row.token_hash),

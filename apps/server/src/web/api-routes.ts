@@ -3,6 +3,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { SignJWT, jwtVerify } from 'jose';
 import { z } from 'zod';
 import {
+  AuthorizationError,
   DistralError,
   PageStatusSchema,
   PageTypeSchema,
@@ -24,28 +25,61 @@ import {
 } from '@distral/core';
 import type { ServerConfig } from '../config.js';
 import type { AuthStore } from '../auth/store.js';
-import { createPat, safeEqualStrings, verifyAccessToken, verifyPat } from '../auth/tokens.js';
+import { createPat, hashToken, isPatActive, safeEqualStrings, verifyAccessToken, verifyPat } from '../auth/tokens.js';
 
 const SESSION_COOKIE_NAME = 'distral_session';
 const SESSION_AUDIENCE = 'distral-web-ui';
 
-async function mintSessionCookie(config: ServerConfig, subject: string): Promise<string> {
+const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
+/** Bumped when the session claims change; older cookies are refused and the user signs in again. */
+const SESSION_VERSION = 2;
+
+/** The principal a web session acts as, plus the PAT it came from (if any). */
+interface SessionGrant {
+  principal: AuthPrincipal;
+  patId?: string;
+  /** Epoch ms after which the session must end (the PAT's own expiry). */
+  notAfter?: number | null;
+}
+
+/**
+ * The session carries exactly the rights of what was used to sign in. A PAT
+ * login never becomes broader than the PAT: same scopes, workspaces, actor
+ * type and task policy, and it ends when the PAT expires or is revoked.
+ */
+async function mintSessionCookie(config: ServerConfig, grant: SessionGrant): Promise<{ jwt: string; maxAge: number }> {
+  const { principal } = grant;
   const key = new TextEncoder().encode(config.jwtSecret);
-  return new SignJWT({
-    scopes: ['knowledge:read', 'knowledge:write'],
-    workspaces: ['*'],
-    actor_type: 'human',
+  const nowSec = Math.floor(Date.now() / 1000);
+  let maxAge = SESSION_MAX_AGE_SECONDS;
+  if (grant.notAfter) {
+    maxAge = Math.max(0, Math.min(maxAge, Math.floor(grant.notAfter / 1000) - nowSec));
+  }
+  const jwt = await new SignJWT({
+    sv: SESSION_VERSION,
+    scopes: principal.scopes,
+    workspaces: principal.workspaces,
+    actor_type: principal.actorType ?? 'agent',
+    auth_type: principal.authType,
+    client_id: principal.clientId,
+    ...(principal.taskPolicyId ? { task_policy_id: principal.taskPolicyId } : {}),
+    ...(grant.patId ? { pat_id: grant.patId } : {}),
   })
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setIssuer(config.baseUrl)
-    .setSubject(subject)
+    .setSubject(principal.subject)
     .setAudience(SESSION_AUDIENCE)
-    .setIssuedAt()
-    .setExpirationTime('7d')
+    .setIssuedAt(nowSec)
+    .setExpirationTime(nowSec + maxAge)
     .sign(key);
+  return { jwt, maxAge };
 }
 
-async function verifySessionCookie(config: ServerConfig, token: string): Promise<AuthPrincipal | null> {
+async function verifySessionCookie(
+  config: ServerConfig,
+  authStore: AuthStore,
+  token: string,
+): Promise<AuthPrincipal | null> {
   try {
     const key = new TextEncoder().encode(config.jwtSecret);
     const { payload } = await jwtVerify(token, key, {
@@ -53,17 +87,44 @@ async function verifySessionCookie(config: ServerConfig, token: string): Promise
       audience: SESSION_AUDIENCE,
       algorithms: ['HS256'],
     });
+    if (payload.sv !== SESSION_VERSION || typeof payload.sub !== 'string') return null;
+
+    // A session opened with a PAT ends as soon as that PAT is revoked or expires.
+    if (typeof payload.pat_id === 'string') {
+      const rec = authStore.findPatById(payload.pat_id);
+      if (!rec || !isPatActive(rec)) return null;
+    }
+
+    const scopes = (Array.isArray(payload.scopes) ? payload.scopes : [])
+      .map((s) => ScopeSchema.safeParse(s))
+      .filter((r): r is { success: true; data: Scope } => r.success)
+      .map((r) => r.data);
+    const workspaces = Array.isArray(payload.workspaces) ? payload.workspaces.map((w) => String(w)) : [];
+
     return {
-      subject: String(payload.sub ?? 'admin'),
-      clientId: 'distral-web-ui',
-      scopes: ['knowledge:read', 'knowledge:write'],
-      workspaces: ['*'],
-      authType: 'oauth',
-      actorType: 'human',
+      subject: payload.sub,
+      clientId: typeof payload.client_id === 'string' ? payload.client_id : 'distral-web-ui',
+      scopes,
+      workspaces,
+      authType: payload.auth_type === 'pat' ? 'pat' : 'oauth',
+      taskPolicyId: typeof payload.task_policy_id === 'string' ? payload.task_policy_id : undefined,
+      actorType: payload.actor_type === 'human' ? 'human' : 'agent',
     };
   } catch {
     return null;
   }
+}
+
+/** The local admin's password session: the only built-in holder of `admin`. */
+function localAdminPrincipal(username: string): AuthPrincipal {
+  return {
+    subject: username,
+    clientId: 'distral-web-ui',
+    scopes: ['knowledge:read', 'knowledge:write', 'admin'],
+    workspaces: ['*'],
+    authType: 'oauth',
+    actorType: 'human',
+  };
 }
 
 async function resolveWebPrincipal(
@@ -73,7 +134,7 @@ async function resolveWebPrincipal(
 ): Promise<AuthPrincipal | null> {
   const cookieToken = getCookie(c, SESSION_COOKIE_NAME);
   if (cookieToken) {
-    const p = await verifySessionCookie(config, cookieToken);
+    const p = await verifySessionCookie(config, authStore, cookieToken);
     if (p) return p;
   }
 
@@ -136,19 +197,25 @@ export function createWebApiRoutes(deps: {
     };
 
     if (body.pat) {
-      const patPrincipal = verifyPat(authStore, body.pat.trim());
-      if (!patPrincipal) {
+      const rawPat = body.pat.trim();
+      const patPrincipal = verifyPat(authStore, rawPat);
+      const patRecord = patPrincipal ? authStore.findPatByHash(hashToken(rawPat)) : null;
+      if (!patPrincipal || !patRecord) {
         return c.json({ code: 'UNAUTHORIZED', message: 'Invalid or expired PAT' }, 401);
       }
-      const token = await mintSessionCookie(config, patPrincipal.subject);
-      setCookie(c, SESSION_COOKIE_NAME, token, {
+      const { jwt, maxAge } = await mintSessionCookie(config, {
+        principal: patPrincipal,
+        patId: patRecord.id,
+        notAfter: patRecord.expires_at,
+      });
+      setCookie(c, SESSION_COOKIE_NAME, jwt, {
         httpOnly: true,
         sameSite: 'Lax',
         secure: isSecure,
         path: '/',
-        maxAge: 7 * 24 * 60 * 60,
+        maxAge,
       });
-      return c.json({ authenticated: true, principal: { ...patPrincipal, actorType: 'human' } });
+      return c.json({ authenticated: true, principal: patPrincipal });
     }
 
     if (config.authMode !== 'local') {
@@ -170,26 +237,17 @@ export function createWebApiRoutes(deps: {
       return c.json({ code: 'UNAUTHORIZED', message: 'Invalid username or password' }, 401);
     }
 
-    const sessionJwt = await mintSessionCookie(config, username);
-    setCookie(c, SESSION_COOKIE_NAME, sessionJwt, {
+    const principal = localAdminPrincipal(username);
+    const { jwt, maxAge } = await mintSessionCookie(config, { principal });
+    setCookie(c, SESSION_COOKIE_NAME, jwt, {
       httpOnly: true,
       sameSite: 'Lax',
       secure: isSecure,
       path: '/',
-      maxAge: 7 * 24 * 60 * 60,
+      maxAge,
     });
 
-    return c.json({
-      authenticated: true,
-      principal: {
-        subject: username,
-        clientId: 'distral-web-ui',
-        scopes: ['knowledge:read', 'knowledge:write'],
-        workspaces: ['*'],
-        authType: 'oauth',
-        actorType: 'human',
-      },
-    });
+    return c.json({ authenticated: true, principal });
   });
 
   app.post('/auth/logout', (c) => {
@@ -674,7 +732,7 @@ export function createWebApiRoutes(deps: {
 
   app.get('/admin/tokens', (c) => {
     try {
-      knowledge.policy.assertScope(getPrincipal(c), 'knowledge:write');
+      knowledge.policy.assertScope(getPrincipal(c), 'admin');
       return c.json({ tokens: authStore.listPats() });
     } catch (err) {
       return handleApiError(c, err);
@@ -684,23 +742,43 @@ export function createWebApiRoutes(deps: {
   app.post('/admin/tokens', async (c) => {
     try {
       const principal = getPrincipal(c);
-      knowledge.policy.assertScope(principal, 'knowledge:write');
+      knowledge.policy.assertScope(principal, 'admin');
       const body = z
         .object({
           label: z.string().min(1).max(80),
           subject: z.string().min(1).default(principal.subject),
           scopes: z.array(ScopeSchema).min(1).default(['knowledge:read', 'knowledge:write']),
-          workspaces: z.array(z.string().min(1)).default(['*']),
+          workspaces: z.array(z.string().min(1)).min(1).optional(),
           task_policy_id: z.string().min(1).optional(),
           expires_in_days: z.number().int().min(1).max(365).optional(),
         })
         .parse(await c.req.json());
 
+      // A new token can never hold more than the caller does.
+      const extraScopes = body.scopes.filter((s) => !principal.scopes.includes(s));
+      if (extraScopes.length > 0) {
+        throw new AuthorizationError('INSUFFICIENT_SCOPE', 'A new token cannot have scopes you do not hold', {
+          requested_scopes: body.scopes,
+          granted_scopes: principal.scopes,
+          not_held: extraScopes,
+        });
+      }
+      const workspaces = body.workspaces ?? principal.workspaces;
+      if (!principal.workspaces.includes('*')) {
+        const outside = workspaces.filter((w) => w === '*' || !principal.workspaces.includes(w));
+        if (outside.length > 0) {
+          throw new AuthorizationError('WORKSPACE_FORBIDDEN', 'A new token cannot reach workspaces you cannot', {
+            requested_workspaces: workspaces,
+            allowed_workspaces: principal.workspaces,
+          });
+        }
+      }
+
       const created = createPat(authStore, {
         label: body.label,
         subject: body.subject,
         scopes: body.scopes as Scope[],
-        workspaces: body.workspaces,
+        workspaces,
         taskPolicyId: body.task_policy_id,
         expiresInDays: body.expires_in_days,
         actorType: 'agent',
@@ -713,7 +791,7 @@ export function createWebApiRoutes(deps: {
 
   app.delete('/admin/tokens/:id', (c) => {
     try {
-      knowledge.policy.assertScope(getPrincipal(c), 'knowledge:write');
+      knowledge.policy.assertScope(getPrincipal(c), 'admin');
       const revoked = authStore.revokePat(c.req.param('id'));
       return c.json({ revoked });
     } catch (err) {

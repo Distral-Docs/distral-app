@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Check, Copy, KeyRound, RefreshCw, Trash2, X } from 'lucide-react';
-import { api, type PatMetadata } from '../api';
+import { api, ApiError, type PatMetadata } from '../api';
 import { useNativeDialog } from '../ui/platform';
 
 export function TokensModal({
@@ -22,6 +22,7 @@ export function TokensModal({
   const [copiedToken, setCopiedToken] = useState(false);
   const [copiedEndpoint, setCopiedEndpoint] = useState(false);
   const [rebuildInfo, setRebuildInfo] = useState<string | null>(null);
+  const [tokenError, setTokenError] = useState<string | null>(null);
 
   useNativeDialog(dialogRef, open, onClose);
 
@@ -29,8 +30,16 @@ export function TokensModal({
     try {
       const res = await api.listTokens();
       setTokens(res.tokens);
-    } catch {
+      setTokenError(null);
+    } catch (err) {
       setTokens([]);
+      setTokenError(
+        err instanceof ApiError && err.status === 403
+          ? 'Only an admin can see and create access tokens.'
+          : err instanceof Error
+            ? err.message
+            : 'Could not load access tokens.',
+      );
     }
   }
 
@@ -51,12 +60,19 @@ export function TokensModal({
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
-    const created = await api.createToken({
-      label: label.trim(),
-      scopes,
-      workspaces: ws.length > 0 ? ws : ['*'],
-      task_policy_id: taskPolicy.trim() || undefined,
-    });
+    let created: Awaited<ReturnType<typeof api.createToken>>;
+    try {
+      created = await api.createToken({
+        label: label.trim(),
+        scopes,
+        workspaces: ws.length > 0 ? ws : ['*'],
+        task_policy_id: taskPolicy.trim() || undefined,
+      });
+    } catch (err) {
+      setTokenError(err instanceof Error ? err.message : 'Could not create the token.');
+      return;
+    }
+    setTokenError(null);
     setNewToken(created.token);
     setCopiedToken(false);
     await refresh();
@@ -144,6 +160,15 @@ export function TokensModal({
             scoped Bearer tokens below.
           </div>
         </div>
+
+        {tokenError && (
+          <div
+            role="alert"
+            className="rounded-lg border border-[var(--status-red-border)] bg-[var(--status-red-bg)] px-3 py-2 text-[12px] text-[var(--status-red)]"
+          >
+            {tokenError}
+          </div>
+        )}
 
         {/* Token Minter */}
         <form
