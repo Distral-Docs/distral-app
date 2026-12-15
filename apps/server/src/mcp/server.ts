@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { internalError } from '../internal-error.js';
+import { DISTRAL_VERSION } from '../version.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import {
@@ -82,7 +83,7 @@ export function createDistralMcpServer(deps: {
   const server = new McpServer(
     {
       name: 'distral-docs',
-      version: '0.1.0',
+      version: DISTRAL_VERSION,
     },
     {
       instructions: SERVER_INSTRUCTIONS,

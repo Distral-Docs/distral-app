@@ -125,10 +125,21 @@ If `/data/index.db` is deleted or missing on startup, Distral Docs automatically
 
 ## 5. Upgrades
 
+From a source checkout:
+
 ```bash
 git pull
 docker compose up -d --build
 ```
+
+Or run a published image. Pin a minor line to get patches only, and read the release notes (the **Upgrading** section) before moving to a new minor:
+
+```bash
+docker pull ghcr.io/distral-docs/distral-app:0.2      # newest 0.2.x
+docker pull ghcr.io/distral-docs/distral-app:0.2.3    # one exact release
+```
+
+`:latest` is the newest stable release and `:edge` is the latest commit on `main`. `/health` reports the running `version` and `commit`. See [releasing.md](releasing.md#channels) for every channel.
 
 **Database changes run on their own.** Each SQLite database (`index.db`, `state.db`, `auth.db`) records which numbered schema migrations it has had, in a `schema_migrations` table. On start, the server applies any new ones, each in its own transaction, and logs nothing if there are none. `PRAGMA user_version` on each file shows how many have been applied.
 

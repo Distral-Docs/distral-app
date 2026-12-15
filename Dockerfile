@@ -42,6 +42,9 @@ RUN mkdir -p /data && chown -R node:node /data /app
 
 USER node
 
+# The commit this image was built from, shown on /health. CI passes it in.
+ARG DISTRAL_COMMIT=""
+ENV DISTRAL_COMMIT=${DISTRAL_COMMIT}
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=3333
