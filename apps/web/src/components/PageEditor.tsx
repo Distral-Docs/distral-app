@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import {
   AlertTriangle,
+  ChevronRight,
   History,
   Bold,
   Code,
@@ -13,9 +14,10 @@ import {
   LayoutList,
   Link2,
   Lock,
+  Menu,
+  PanelRight,
   PencilLine,
   Save,
-  SlidersHorizontal,
   Table2,
   X,
 } from 'lucide-react';
@@ -76,6 +78,7 @@ export function PageEditor({
   initialPathPrefix,
   initialPage,
   pages = [],
+  onOpenMobileNav,
   onSaved,
   onCancel,
   onDirtyChange,
@@ -86,6 +89,7 @@ export function PageEditor({
   initialPage?: PageReadResponse;
   /** Pages offered when typing `[[` to link. */
   pages?: LinkablePage[];
+  onOpenMobileNav?: () => void;
   onSaved: (pagePath: string) => void;
   onCancel: () => void;
   /** Reports whether the form differs from what was loaded, so leaving can warn first. */
@@ -98,7 +102,7 @@ export function PageEditor({
     pageType: initialPage?.frontmatter.page_type ?? 'note',
     status: initialPage?.frontmatter.status ?? 'active',
     tagsText: (initialPage?.frontmatter.tags ?? []).join(', '),
-    content: initialPage?.content_markdown ?? '## Overview\n\n',
+    content: initialPage?.content_markdown ?? '',
     changeSummary: '',
     properties: { ...(initialPage?.frontmatter.properties ?? {}) },
     relations: (initialPage?.frontmatter.relations ?? []).map((r) => ({ rel: r.rel, to: r.to })),
@@ -118,7 +122,7 @@ export function PageEditor({
   const [properties, setProperties] = useState(initialFields.properties);
   const [relations, setRelations] = useState(initialFields.relations);
   const [reviewIntervalDays, setReviewIntervalDays] = useState(initialFields.reviewIntervalDays ?? '');
-  const [propertiesOpen, setPropertiesOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
   const [uploadingImage, setUploadingImage] = useState(false);
   const markdownFileInputRef = useRef<HTMLInputElement>(null);
   const [schema, setSchema] = useState<SchemaResponse | null>(null);
@@ -276,6 +280,7 @@ export function PageEditor({
       setSaving(true);
       const tags = parseTags(tagsText);
       const parsedInterval = reviewIntervalDays ? Number.parseInt(reviewIntervalDays, 10) : undefined;
+      const bodyToSave = content.trim() ? content : `# ${title.trim()}\n`;
       try {
         if (mode === 'create') {
           const res = await api.createPage({
@@ -284,7 +289,7 @@ export function PageEditor({
             page_type: pageType,
             status,
             tags,
-            content_markdown: content,
+            content_markdown: bodyToSave,
             change_summary: changeSummary.trim() || undefined,
             properties,
             relations: cleanRelations(relations),
@@ -300,7 +305,7 @@ export function PageEditor({
             page_type: pageType,
             status,
             tags,
-            content_markdown: content,
+            content_markdown: bodyToSave,
             change_summary: changeSummary.trim() || undefined,
             properties,
             relations: cleanRelations(relations),
@@ -339,11 +344,6 @@ export function PageEditor({
     },
     [baseRevision, changeSummary, content, initialPage, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, properties, relations, reviewIntervalDays, status, tagsText, title, titleMissing],
   );
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    void saveDocument();
-  }
 
   function saveMineOnTop() {
     if (!conflict) return;
@@ -546,32 +546,54 @@ export function PageEditor({
   );
 
   const showTitleError = triedSave && titleMissing;
-  const activePropsCount =
-    Object.keys(properties).length + relations.filter((r) => r.rel && r.to).length;
-  const showPropertiesPanel = Boolean(schema && (propertiesOpen || issues.length > 0));
+  const showInspector = inspectorOpen || issues.length > 0;
+  const effectiveContent = content.trim() ? content : ' ';
 
   return (
     <form
-      onSubmit={submit}
+      onSubmit={(e) => e.preventDefault()}
       noValidate
       aria-label={mode === 'create' ? 'New page' : `Editing ${initialFields.title || 'page'}`}
-      className={`${
-        editorView === 'split' || showTheirs ? 'max-w-[1180px]' : 'max-w-[820px]'
-      } mx-auto px-5 sm:px-10 pt-0 pb-12 space-y-6 transition-all`}
+      className="flex-1 min-h-0 flex flex-col lg:h-full bg-[var(--bg-canvas)] overflow-x-hidden"
     >
-      {/* Sticky Frosted Editor Action Bar */}
-      <div className="sticky top-0 z-10 -mx-5 sm:-mx-10 px-5 sm:px-10 py-3 bg-[var(--bg-canvas)]/92 backdrop-blur-md border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="group"
-          aria-label="Editor layout"
-          className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5"
-        >
-          {viewButton('canvas', 'Visual', LayoutList)}
-          {viewButton('markdown', 'Markdown', PencilLine)}
-          {viewButton('split', 'Split', Columns2, 'hidden lg:inline-flex')}
+      {/* Single Unified 52px Top Chrome Bar */}
+      <header className="h-[52px] sticky top-0 z-20 border-b border-[var(--border-subtle)] px-4 lg:px-6 flex items-center justify-between gap-3 bg-[var(--bg-canvas)]/92 backdrop-blur-md shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          {onOpenMobileNav && (
+            <button
+              type="button"
+              onClick={onOpenMobileNav}
+              className="lg:hidden p-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-md cursor-pointer shrink-0"
+              aria-label="Open navigation"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+          )}
+
+          <nav aria-label="Editor breadcrumb" className="hidden md:flex items-center gap-1.5 text-[13px] text-[var(--ink-muted)] min-w-0">
+            <span className="truncate">{mode === 'create' ? 'New Document' : 'Editing'}</span>
+            {(mode === 'edit' || title.trim()) && (
+              <>
+                <ChevronRight className="w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
+                <span className="text-[var(--ink-primary)] font-medium truncate max-w-[200px]">
+                  {title.trim() || initialPage?.frontmatter.title || 'Untitled'}
+                </span>
+              </>
+            )}
+          </nav>
+
+          <div
+            role="group"
+            aria-label="Editor layout"
+            className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 shrink-0"
+          >
+            {viewButton('canvas', 'Visual', LayoutList)}
+            {viewButton('markdown', 'Markdown', PencilLine)}
+            {viewButton('split', 'Split', Columns2, 'hidden lg:inline-flex')}
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <span
             aria-live="polite"
             className={`hidden sm:inline-flex items-center gap-1.5 text-[11.5px] mr-1 ${
@@ -587,468 +609,501 @@ export function PageEditor({
           <button
             type="button"
             onClick={onCancel}
-            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-[7px] transition cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-[7px] transition cursor-pointer"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Cancel</span>
+            <span className="hidden sm:inline">Cancel</span>
           </button>
           <button
-            type="submit"
+            type="button"
             disabled={saving}
             aria-disabled={!canSave}
+            onClick={() => void saveDocument()}
             title={`Save · ${MOD}S`}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 aria-disabled:opacity-60 rounded-[7px] shadow-[var(--shadow-xs)] transition cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{saving ? 'Saving…' : mode === 'create' ? 'Create page' : 'Save changes'}</span>
           </button>
-        </div>
-      </div>
-
-      {pendingDraft && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center gap-3 p-3.5 rounded-xl text-xs text-[var(--ink-secondary)] bg-[var(--bg-subtle)] border border-[var(--border-default)]"
-        >
-          <History className="w-4 h-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-          <span className="flex-1 min-w-[200px]">
-            You have unsaved edits to this {mode === 'create' ? 'new page' : 'page'} from{' '}
-            {formatDraftTime(pendingDraft.savedAt)}, kept on this device.
-            {mode === 'edit' &&
-              pendingDraft.baseRevision &&
-              initialPage &&
-              pendingDraft.baseRevision !== initialPage.revision &&
-              ' The page has been saved by someone since, so saving them will ask how to combine.'}
-          </span>
           <button
             type="button"
-            onClick={restoreDraft}
-            className="px-3 py-1.5 rounded-[7px] font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
+            aria-pressed={showInspector}
+            onClick={() => setInspectorOpen((prev) => !prev)}
+            title="Toggle document details"
+            aria-label="Toggle document details"
+            className={`relative p-1.5 rounded-[7px] transition cursor-pointer ${
+              showInspector
+                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+            }`}
           >
-            Restore edits
-          </button>
-          <button
-            type="button"
-            onClick={discardDraft}
-            className="px-3 py-1.5 rounded-[7px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-          >
-            Discard
-          </button>
-        </div>
-      )}
-
-      {conflict && (
-        <div
-          role="alert"
-          className="space-y-3 p-4 rounded-xl text-xs text-[var(--ink-secondary)] bg-[var(--status-amber-bg)] border border-[var(--status-amber-border)]"
-        >
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[var(--status-amber)]" aria-hidden="true" />
-            <p>
-              <span className="font-semibold text-[var(--ink-primary)]">
-                Someone saved a newer version while you were editing.
-              </span>{' '}
-              Your text is still here. Compare the two, then keep yours on top or switch to theirs.
-              {conflict.frontmatter.last_modified_by?.actor &&
-                ` Last saved by ${conflict.frontmatter.last_modified_by.actor}.`}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2 pl-6">
-            <button
-              type="button"
-              onClick={() => setShowTheirs((v) => !v)}
-              aria-expanded={showTheirs}
-              className="px-3 py-1.5 rounded-[7px] font-medium border border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-            >
-              {showTheirs ? 'Hide newer version' : 'Compare with newer version'}
-            </button>
-            <button
-              type="button"
-              onClick={saveMineOnTop}
-              disabled={saving}
-              className="px-3 py-1.5 rounded-[7px] font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
-            >
-              Save mine on top
-            </button>
-            <button
-              type="button"
-              onClick={takeTheirs}
-              className="px-3 py-1.5 rounded-[7px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-            >
-              Use their version
-            </button>
-          </div>
-        </div>
-      )}
-
-      {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2.5 p-3.5 rounded-xl text-xs text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)]"
-        >
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {/* Title & Clean Inline Metadata Strip */}
-      <div className="space-y-4 pt-1">
-        <div>
-          <label htmlFor="editor-title" className="sr-only">
-            Page title
-          </label>
-          <input
-            id="editor-title"
-            type="text"
-            value={title}
-            onChange={(e) => {
-              setTitle(e.target.value);
-              if (mode === 'create' && !pathTouched) {
-                setPagePath(suggestPathFromTitle(pagePath, e.target.value));
-              }
-            }}
-            placeholder="Untitled document"
-            required
-            aria-invalid={showTitleError || undefined}
-            aria-describedby={showTitleError ? 'editor-title-error' : undefined}
-            className="w-full text-[30px] sm:text-[36px] font-semibold tracking-[-0.03em] leading-[1.15] bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none"
-          />
-          {showTitleError && (
-            <p id="editor-title-error" className="mt-1.5 text-xs text-[var(--status-red)]">
-              Add a title before saving.
-            </p>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs pb-3 border-b border-[var(--border-subtle)]">
-          {mode === 'create' && (
-            <div className="flex flex-wrap items-center gap-2 w-full mb-1">
-              <label
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border shadow-[var(--shadow-xs)] text-[var(--ink-muted)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)] ${
-                  pathProblem && (pathTouched || triedSave)
-                    ? 'border-[var(--status-red-border)]'
-                    : 'border-[var(--border-subtle)] focus-within:border-[var(--accent)]'
-                }`}
-              >
-                <span className="font-medium">Path</span>
-                <input
-                  type="text"
-                  value={pagePath}
-                  onChange={(e) => {
-                    setPagePath(e.target.value);
-                    setPathTouched(true);
-                  }}
-                  placeholder="wiki/default/topic.md"
-                  required
-                  spellCheck={false}
-                  aria-invalid={Boolean(pathProblem && (pathTouched || triedSave)) || undefined}
-                  aria-describedby="editor-path-hint"
-                  className="bg-transparent font-mono text-[11.5px] text-[var(--ink-primary)] focus:outline-none w-48 sm:w-64"
-                />
-              </label>
+            <PanelRight className="w-4 h-4" aria-hidden="true" />
+            {issues.length > 0 && (
               <span
-                id="editor-path-hint"
-                className={`text-[11px] ${
-                  pathProblem && (pathTouched || triedSave)
-                    ? 'text-[var(--status-red)]'
-                    : 'text-[var(--ink-muted)]'
-                }`}
-              >
-                {pathProblem
-                  ? pathTouched || triedSave
-                    ? pathProblem
-                    : 'Type a title and the path fills in.'
-                  : pathCheck.ok && pathCheck.path !== pagePath.trim()
-                    ? `Saves as ${pathCheck.path}`
-                    : 'Path looks good.'}
-              </span>
-            </div>
-          )}
-
-          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] text-[var(--ink-muted)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
-            <span className="font-medium">Type</span>
-            <select
-              value={pageType}
-              onChange={(e) => setPageType(e.target.value)}
-              className="bg-transparent font-medium text-[var(--ink-primary)] focus:outline-none cursor-pointer"
-            >
-              {(pageTypes.includes(pageType) ? pageTypes : [pageType, ...pageTypes]).map((pt) => (
-                <option key={pt} value={pt}>
-                  {pt}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] text-[var(--ink-muted)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
-            <span className="font-medium">Status</span>
-            <select
-              value={status}
-              onChange={(e) => setStatus(e.target.value)}
-              className="bg-transparent font-medium text-[var(--ink-primary)] focus:outline-none cursor-pointer"
-            >
-              {STATUSES.map((st) => (
-                <option key={st} value={st}>
-                  {st}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] text-[var(--ink-muted)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
-            <span className="font-medium">SLA</span>
-            <select
-              aria-label="Freshness review interval"
-              value={reviewIntervalDays}
-              onChange={(e) => setReviewIntervalDays(e.target.value)}
-              className="bg-transparent font-medium text-[var(--ink-primary)] focus:outline-none cursor-pointer"
-            >
-              <option value="">Default (60d)</option>
-              <option value="30">30 days</option>
-              <option value="60">60 days</option>
-              <option value="90">90 days</option>
-              <option value="180">180 days</option>
-              <option value="365">365 days</option>
-            </select>
-          </label>
-
-          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] text-[var(--ink-muted)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
-            <span className="font-medium">Tags</span>
-            <input
-              type="text"
-              value={tagsText}
-              onChange={(e) => setTagsText(e.target.value)}
-              placeholder="architecture, oauth"
-              aria-describedby="editor-tags-hint"
-              className="bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none w-32 sm:w-40"
-            />
-            <span id="editor-tags-hint" className="sr-only">
-              Separate tags with commas.
-            </span>
-          </label>
-
-          {schema && (
-            <button
-              type="button"
-              aria-expanded={showPropertiesPanel}
-              onClick={() => setPropertiesOpen((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border shadow-[var(--shadow-xs)] font-medium transition cursor-pointer ${
-                issues.length > 0
-                  ? 'bg-[var(--status-red-bg)] border-[var(--status-red-border)] text-[var(--status-red)]'
-                  : showPropertiesPanel
-                    ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]'
-                    : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-default)]'
-              }`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>
-                Properties
-                {issues.length > 0
-                  ? ` (${issues.length} issue${issues.length === 1 ? '' : 's'})`
-                  : activePropsCount > 0
-                    ? ` (${activePropsCount})`
-                    : ''}
-              </span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {showPropertiesPanel && schema && (
-        <TypedFields
-          ontology={ontology}
-          pageType={pageType}
-          pagePath={mode === 'edit' ? (initialPage?.page_path ?? pagePath) : pathCheck.ok ? pathCheck.path : pagePath}
-          properties={properties}
-          onPropertiesChange={setProperties}
-          relations={relations}
-          onRelationsChange={setRelations}
-          pages={pages}
-          issues={issues}
-          checking={checking}
-          content={content}
-          onAddSections={(missing) => setContent((c) => addMissingSections(c, missing))}
-        />
-      )}
-
-      <div className={showTheirs && conflict ? 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start' : ''}>
-        <div className="min-w-0">
-          {/* Click-to-Edit Living Canvas vs Markdown / Split */}
-          {editorView === 'canvas' ? (
-            <div className="pt-2">
-              <LivingCanvas
-                markdown={content}
-                theme={theme}
-                onChange={setContent}
-                pages={pages}
-                onUploadImage={handleUploadImage}
+                aria-hidden="true"
+                className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--status-red)]"
               />
-            </div>
-          ) : (
-            <div
-              className={
-                editorView === 'split' && !showTheirs
-                  ? 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start'
-                  : 'space-y-4'
-              }
-            >
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden">
-                <div
-                  role="toolbar"
-                  aria-label="Formatting"
-                  aria-controls="editor-body"
-                  className="px-3 py-2 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex flex-wrap items-center gap-1"
-                >
-                  {toolButton('Heading 2', null, () => insertSnippet('## ', '', 'Section heading'), Heading2)}
-                  {toolButton('Bold', `${MOD}B`, () => wrap('**', 'bold text'), Bold)}
-                  {toolButton('Italic', `${MOD}I`, () => wrap('*', 'italic text'), Italic)}
-                  {toolButton('Inline code', `${MOD}E`, () => wrap('`', 'code'), Code)}
-                  {toolButton('Link to a page', `${MOD}K`, startLink, Link2)}
-                  {toolButton(
-                    'Insert table',
-                    null,
-                    () => insertSnippet('\n| Column A | Column B |\n| --- | --- |\n| Value 1 | Value 2 |\n'),
-                    Table2,
-                  )}
-                  {toolButton(
-                    'Insert Mermaid diagram',
-                    null,
-                    () => insertSnippet('\n```mermaid\nflowchart LR\n  A[Client] --> B[Service]\n```\n'),
-                    GitBranch,
-                  )}
-                  <input
-                    ref={markdownFileInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp,image/gif"
-                    className="sr-only"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void insertUploadedImageIntoMarkdown(f);
-                      e.target.value = '';
-                    }}
-                  />
-                  <button
-                    type="button"
-                    disabled={uploadingImage}
-                    onClick={() => markdownFileInputRef.current?.click()}
-                    aria-label="Upload image (PNG, JPEG, WebP, GIF)"
-                    title="Upload image"
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 cursor-pointer"
-                  >
-                    <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{uploadingImage ? 'Uploading…' : 'Image'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      insertSnippet(
-                        '\n<!-- human:lock -->\n',
-                        '\n<!-- /human:lock -->\n',
-                        'Protected policy statement.',
-                      )
-                    }
-                    aria-label="Insert human lock section, which AI edits can't change"
-                    title="Insert human lock section"
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[var(--status-amber)] hover:bg-[var(--status-amber-bg)] cursor-pointer"
-                  >
-                    <Lock className="w-3 h-3" aria-hidden="true" />
-                    <span>Lock</span>
-                  </button>
-                </div>
+            )}
+          </button>
+        </div>
+      </header>
 
-                <label htmlFor="editor-body" className="sr-only">
-                  Markdown content. Type two square brackets to link to a page.
-                </label>
-                <div className="relative">
-                  <textarea
-                    ref={textareaRef}
-                    id="editor-body"
-                    value={content}
-                    onChange={(e) => {
-                      setContent(e.target.value);
-                      wikilinks.refresh();
-                    }}
-                    onKeyDown={onMarkdownKeyDown}
-                    onKeyUp={(e) => {
-                      if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') {
-                        if (!wikilinks.open) wikilinks.refresh();
-                      }
-                    }}
-                    onClick={() => wikilinks.refresh()}
-                    onBlur={() => window.setTimeout(() => wikilinks.refresh(), 0)}
-                    onPaste={(e) => {
-                      const item = Array.from(e.clipboardData?.items ?? []).find((it) =>
-                        it.type.startsWith('image/'),
-                      );
-                      const file = item?.getAsFile();
-                      if (file) {
-                        e.preventDefault();
-                        void insertUploadedImageIntoMarkdown(file);
-                      }
-                    }}
-                    onDrop={(e) => {
-                      const file = Array.from(e.dataTransfer.files).find((f) =>
-                        f.type.startsWith('image/'),
-                      );
-                      if (file) {
-                        e.preventDefault();
-                        void insertUploadedImageIntoMarkdown(file);
-                      }
-                    }}
-                    {...wikilinks.comboboxProps}
-                    placeholder="Write canonical Markdown… Type [[ to link a page."
-                    className="field-grow app-scroll p-4 text-[13.5px] font-mono bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none leading-relaxed resize-none w-full"
-                  />
-                  {wikilinks.menu}
+      {/* Main Writing Canvas + Right Document Inspector */}
+      <div className="flex-1 min-h-0 flex flex-col xl:flex-row lg:overflow-hidden">
+        <div className="flex-1 min-w-0 lg:overflow-y-auto app-scroll">
+          <div
+            className={`${
+              editorView === 'split' || showTheirs ? 'max-w-[1140px]' : 'max-w-[740px]'
+            } mx-auto px-6 sm:px-10 pt-9 pb-24 space-y-5 transition-all`}
+          >
+            {pendingDraft && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center gap-3 p-3.5 rounded-xl text-xs text-[var(--ink-secondary)] bg-[var(--bg-subtle)] border border-[var(--border-default)]"
+              >
+                <History className="w-4 h-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+                <span className="flex-1 min-w-[200px]">
+                  You have unsaved edits to this {mode === 'create' ? 'new page' : 'page'} from{' '}
+                  {formatDraftTime(pendingDraft.savedAt)}, kept on this device.
+                  {mode === 'edit' &&
+                    pendingDraft.baseRevision &&
+                    initialPage &&
+                    pendingDraft.baseRevision !== initialPage.revision &&
+                    ' The page has been saved by someone since, so saving them will ask how to combine.'}
+                </span>
+                <button
+                  type="button"
+                  onClick={restoreDraft}
+                  className="px-3 py-1.5 rounded-[7px] font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
+                >
+                  Restore edits
+                </button>
+                <button
+                  type="button"
+                  onClick={discardDraft}
+                  className="px-3 py-1.5 rounded-[7px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                >
+                  Discard
+                </button>
+              </div>
+            )}
+
+            {conflict && (
+              <div
+                role="alert"
+                className="space-y-3 p-4 rounded-xl text-xs text-[var(--ink-secondary)] bg-[var(--status-amber-bg)] border border-[var(--status-amber-border)]"
+              >
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[var(--status-amber)]" aria-hidden="true" />
+                  <p>
+                    <span className="font-semibold text-[var(--ink-primary)]">
+                      Someone saved a newer version while you were editing.
+                    </span>{' '}
+                    Your text is still here. Compare the two, then keep yours on top or switch to theirs.
+                    {conflict.frontmatter.last_modified_by?.actor &&
+                      ` Last saved by ${conflict.frontmatter.last_modified_by.actor}.`}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2 pl-6">
+                  <button
+                    type="button"
+                    onClick={() => setShowTheirs((v) => !v)}
+                    aria-expanded={showTheirs}
+                    className="px-3 py-1.5 rounded-[7px] font-medium border border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    {showTheirs ? 'Hide newer version' : 'Compare with newer version'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={saveMineOnTop}
+                    disabled={saving}
+                    className="px-3 py-1.5 rounded-[7px] font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+                  >
+                    Save mine on top
+                  </button>
+                  <button
+                    type="button"
+                    onClick={takeTheirs}
+                    className="px-3 py-1.5 rounded-[7px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    Use their version
+                  </button>
                 </div>
               </div>
+            )}
 
-              {editorView === 'split' && !showTheirs && (
-                <div className="p-6 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl shadow-[var(--shadow-xs)] min-h-[24rem]">
-                  <MarkdownRenderer markdown={content} pageTitle={title} theme={theme} />
-                </div>
+            {error && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 p-3.5 rounded-xl text-xs text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)]"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {/* Pure Uninterrupted Document Title */}
+            <div>
+              <label htmlFor="editor-title" className="sr-only">
+                Page title
+              </label>
+              <input
+                id="editor-title"
+                type="text"
+                autoFocus={mode === 'create'}
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  if (mode === 'create' && !pathTouched) {
+                    setPagePath(suggestPathFromTitle(pagePath, e.target.value));
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (editorView === 'canvas') {
+                      const firstField = document.querySelector<HTMLElement>(
+                        '[data-block-id] textarea, [data-block-id] input[type="text"]',
+                      );
+                      firstField?.focus();
+                    } else {
+                      textareaRef.current?.focus();
+                    }
+                  }
+                }}
+                placeholder="Untitled document"
+                required
+                aria-invalid={showTitleError || undefined}
+                aria-describedby={showTitleError ? 'editor-title-error' : undefined}
+                className="w-full text-[32px] sm:text-[36px] font-semibold tracking-[-0.03em] leading-[1.15] bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none"
+              />
+              {showTitleError && (
+                <p id="editor-title-error" className="mt-1.5 text-xs text-[var(--status-red)]">
+                  Add a title before saving.
+                </p>
               )}
             </div>
-          )}
-        </div>
 
-        {showTheirs && conflict && (
-          <section
-            aria-label="Newer version, read only"
-            className="rounded-xl border border-[var(--status-amber-border)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden"
-          >
-            <div className="px-3 py-2 border-b border-[var(--border-subtle)] bg-[var(--status-amber-bg)] text-[11.5px] font-medium text-[var(--ink-secondary)]">
-              Newer version · {conflict.frontmatter.title} · read only
+            <div className={showTheirs && conflict ? 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start' : ''}>
+              <div className="min-w-0">
+                {editorView === 'canvas' ? (
+                  <LivingCanvas
+                    markdown={content}
+                    theme={theme}
+                    onChange={setContent}
+                    pages={pages}
+                    onUploadImage={handleUploadImage}
+                  />
+                ) : (
+                  <div
+                    className={
+                      editorView === 'split' && !showTheirs
+                        ? 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start'
+                        : 'space-y-4'
+                    }
+                  >
+                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden">
+                      <div
+                        role="toolbar"
+                        aria-label="Formatting"
+                        aria-controls="editor-body"
+                        className="px-3 py-2 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex flex-wrap items-center gap-1"
+                      >
+                        {toolButton('Heading 2', null, () => insertSnippet('## ', '', 'Section heading'), Heading2)}
+                        {toolButton('Bold', `${MOD}B`, () => wrap('**', 'bold text'), Bold)}
+                        {toolButton('Italic', `${MOD}I`, () => wrap('*', 'italic text'), Italic)}
+                        {toolButton('Inline code', `${MOD}E`, () => wrap('`', 'code'), Code)}
+                        {toolButton('Link to a page', `${MOD}K`, startLink, Link2)}
+                        {toolButton(
+                          'Insert table',
+                          null,
+                          () => insertSnippet('\n| Column A | Column B |\n| --- | --- |\n| Value 1 | Value 2 |\n'),
+                          Table2,
+                        )}
+                        {toolButton(
+                          'Insert Mermaid diagram',
+                          null,
+                          () => insertSnippet('\n```mermaid\nflowchart LR\n  A[Client] --> B[Service]\n```\n'),
+                          GitBranch,
+                        )}
+                        <input
+                          ref={markdownFileInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          className="sr-only"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void insertUploadedImageIntoMarkdown(f);
+                            e.target.value = '';
+                          }}
+                        />
+                        <button
+                          type="button"
+                          disabled={uploadingImage}
+                          onClick={() => markdownFileInputRef.current?.click()}
+                          aria-label="Upload image (PNG, JPEG, WebP, GIF)"
+                          title="Upload image"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 cursor-pointer"
+                        >
+                          <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{uploadingImage ? 'Uploading…' : 'Image'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            insertSnippet(
+                              '\n<!-- human:lock -->\n',
+                              '\n<!-- /human:lock -->\n',
+                              'Protected policy statement.',
+                            )
+                          }
+                          aria-label="Insert human lock section, which AI edits can't change"
+                          title="Insert human lock section"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[var(--status-amber)] hover:bg-[var(--status-amber-bg)] cursor-pointer"
+                        >
+                          <Lock className="w-3 h-3" aria-hidden="true" />
+                          <span>Lock</span>
+                        </button>
+                      </div>
+
+                      <label htmlFor="editor-body" className="sr-only">
+                        Markdown content. Type two square brackets to link to a page.
+                      </label>
+                      <div className="relative">
+                        <textarea
+                          ref={textareaRef}
+                          id="editor-body"
+                          value={content}
+                          onChange={(e) => {
+                            setContent(e.target.value);
+                            wikilinks.refresh();
+                          }}
+                          onKeyDown={onMarkdownKeyDown}
+                          onKeyUp={(e) => {
+                            if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') {
+                              if (!wikilinks.open) wikilinks.refresh();
+                            }
+                          }}
+                          onClick={() => wikilinks.refresh()}
+                          onBlur={() => window.setTimeout(() => wikilinks.refresh(), 0)}
+                          onPaste={(e) => {
+                            const item = Array.from(e.clipboardData?.items ?? []).find((it) =>
+                              it.type.startsWith('image/'),
+                            );
+                            const file = item?.getAsFile();
+                            if (file) {
+                              e.preventDefault();
+                              void insertUploadedImageIntoMarkdown(file);
+                            }
+                          }}
+                          onDrop={(e) => {
+                            const file = Array.from(e.dataTransfer.files).find((f) =>
+                              f.type.startsWith('image/'),
+                            );
+                            if (file) {
+                              e.preventDefault();
+                              void insertUploadedImageIntoMarkdown(file);
+                            }
+                          }}
+                          {...wikilinks.comboboxProps}
+                          placeholder="Write canonical Markdown… Type [[ to link a page."
+                          className="field-grow app-scroll p-4 text-[13.5px] font-mono bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none leading-relaxed resize-none w-full"
+                        />
+                        {wikilinks.menu}
+                      </div>
+                    </div>
+
+                    {editorView === 'split' && !showTheirs && (
+                      <div className="p-6 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl shadow-[var(--shadow-xs)] min-h-[24rem]">
+                        <MarkdownRenderer markdown={effectiveContent} pageTitle={title} theme={theme} />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {showTheirs && conflict && (
+                <section
+                  aria-label="Newer version, read only"
+                  className="rounded-xl border border-[var(--status-amber-border)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden"
+                >
+                  <div className="px-3 py-2 border-b border-[var(--border-subtle)] bg-[var(--status-amber-bg)] text-[11.5px] font-medium text-[var(--ink-secondary)]">
+                    Newer version · {conflict.frontmatter.title} · read only
+                  </div>
+                  <pre className="app-scroll max-h-[70vh] overflow-auto p-4 text-[12.5px] font-mono whitespace-pre-wrap text-[var(--ink-secondary)]">
+                    {conflict.content_markdown}
+                  </pre>
+                </section>
+              )}
             </div>
-            <pre className="app-scroll max-h-[70vh] overflow-auto p-4 text-[12.5px] font-mono whitespace-pre-wrap text-[var(--ink-secondary)]">
-              {conflict.content_markdown}
-            </pre>
-          </section>
-        )}
-      </div>
-
-      {/* Bottom Commit Summary & Document Stats Bar */}
-      <div className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
-        <label className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] text-xs text-[var(--ink-muted)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
-          <span className="font-medium text-[var(--ink-secondary)] shrink-0">Commit note</span>
-          <input
-            type="text"
-            value={changeSummary}
-            onChange={(e) => setChangeSummary(e.target.value)}
-            placeholder="Summarize what changed for the Git history (optional)…"
-            className="bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none w-full"
-          />
-        </label>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--ink-muted)]">
-          <span>
-            {stats.words.toLocaleString()} {stats.words === 1 ? 'word' : 'words'}
-            {stats.minutes > 0 && ` · ${stats.minutes} min read`}
-          </span>
-          <span className="hidden sm:inline">
-            {MOD}S save · / insert block · [[ link a page
-          </span>
+          </div>
         </div>
+
+        {/* Right Document Details Inspector */}
+        {showInspector && (
+          <aside
+            aria-label="Document details"
+            className="w-full xl:w-[292px] shrink-0 border-t xl:border-t-0 xl:border-l border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/55 px-5 py-6 space-y-5 text-xs xl:overflow-y-auto app-scroll"
+          >
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-subtle)]">
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
+                Document details
+              </h2>
+              <span className="text-[11px] tabular text-[var(--ink-muted)]">
+                {stats.words.toLocaleString()} {stats.words === 1 ? 'word' : 'words'}
+                {stats.minutes > 0 && ` · ${stats.minutes}m`}
+              </span>
+            </div>
+
+            {mode === 'create' && (
+              <div className="space-y-1.5">
+                <label className="block text-[11.5px] font-medium text-[var(--ink-secondary)]">
+                  Git path
+                  <input
+                    type="text"
+                    value={pagePath}
+                    onChange={(e) => {
+                      setPagePath(e.target.value);
+                      setPathTouched(true);
+                    }}
+                    placeholder="wiki/default/topic.md"
+                    required
+                    spellCheck={false}
+                    aria-invalid={Boolean(pathProblem && (pathTouched || triedSave)) || undefined}
+                    aria-describedby="editor-path-hint"
+                    className={`mt-1 w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border font-mono text-[11.5px] text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)] ${
+                      pathProblem && (pathTouched || triedSave)
+                        ? 'border-[var(--status-red-border)]'
+                        : 'border-[var(--border-subtle)] focus:border-[var(--accent)]'
+                    }`}
+                  />
+                </label>
+                <p
+                  id="editor-path-hint"
+                  className={`text-[11px] leading-snug ${
+                    pathProblem && (pathTouched || triedSave)
+                      ? 'text-[var(--status-red)]'
+                      : 'text-[var(--ink-muted)]'
+                  }`}
+                >
+                  {pathProblem
+                    ? pathTouched || triedSave
+                      ? pathProblem
+                      : 'Type a title and the path fills in.'
+                    : pathCheck.ok && pathCheck.path !== pagePath.trim()
+                      ? `Saves as ${pathCheck.path}`
+                      : 'Path looks good.'}
+                </p>
+              </div>
+            )}
+
+            <div className="grid grid-cols-[64px_1fr] gap-y-2.5 gap-x-2 items-center">
+              <label htmlFor="inspector-type" className="text-[11.5px] font-medium text-[var(--ink-muted)]">
+                Type
+              </label>
+              <select
+                id="inspector-type"
+                value={pageType}
+                onChange={(e) => setPageType(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium focus:outline-none focus:border-[var(--accent)] cursor-pointer"
+              >
+                {(pageTypes.includes(pageType) ? pageTypes : [pageType, ...pageTypes]).map((pt) => (
+                  <option key={pt} value={pt}>
+                    {pt}
+                  </option>
+                ))}
+              </select>
+
+              <label htmlFor="inspector-status" className="text-[11.5px] font-medium text-[var(--ink-muted)]">
+                Status
+              </label>
+              <select
+                id="inspector-status"
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium focus:outline-none focus:border-[var(--accent)] cursor-pointer"
+              >
+                {STATUSES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+
+              <label htmlFor="inspector-sla" className="text-[11.5px] font-medium text-[var(--ink-muted)]">
+                SLA
+              </label>
+              <select
+                id="inspector-sla"
+                aria-label="Freshness review interval"
+                value={reviewIntervalDays}
+                onChange={(e) => setReviewIntervalDays(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium focus:outline-none focus:border-[var(--accent)] cursor-pointer"
+              >
+                <option value="">Default (60d)</option>
+                <option value="30">30 days</option>
+                <option value="60">60 days</option>
+                <option value="90">90 days</option>
+                <option value="180">180 days</option>
+                <option value="365">365 days</option>
+              </select>
+
+              <label htmlFor="inspector-tags" className="text-[11.5px] font-medium text-[var(--ink-muted)]">
+                Tags
+              </label>
+              <div>
+                <input
+                  id="inspector-tags"
+                  type="text"
+                  value={tagsText}
+                  onChange={(e) => setTagsText(e.target.value)}
+                  placeholder="architecture, oauth"
+                  aria-describedby="editor-tags-hint"
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none focus:border-[var(--accent)]"
+                />
+                <span id="editor-tags-hint" className="sr-only">
+                  Separate tags with commas.
+                </span>
+              </div>
+
+              <label htmlFor="inspector-note" className="text-[11.5px] font-medium text-[var(--ink-muted)]">
+                Note
+              </label>
+              <input
+                id="inspector-note"
+                type="text"
+                value={changeSummary}
+                onChange={(e) => setChangeSummary(e.target.value)}
+                placeholder="Optional commit note…"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none focus:border-[var(--accent)]"
+              />
+            </div>
+
+            {schema && (
+              <div className="pt-2 border-t border-[var(--border-subtle)]">
+                <TypedFields
+                  compact
+                  ontology={ontology}
+                  pageType={pageType}
+                  pagePath={mode === 'edit' ? (initialPage?.page_path ?? pagePath) : pathCheck.ok ? pathCheck.path : pagePath}
+                  properties={properties}
+                  onPropertiesChange={setProperties}
+                  relations={relations}
+                  onRelationsChange={setRelations}
+                  pages={pages}
+                  issues={issues}
+                  checking={checking}
+                  content={content}
+                  onAddSections={(missing) => setContent((c) => addMissingSections(c, missing))}
+                />
+              </div>
+            )}
+
+            <div className="pt-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--ink-muted)] space-y-1">
+              <div>{MOD}S save · / blocks · [[ link page</div>
+            </div>
+          </aside>
+        )}
       </div>
     </form>
   );

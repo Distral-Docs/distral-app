@@ -139,6 +139,7 @@ export function TypedFields({
   checking,
   content,
   onAddSections,
+  compact = false,
 }: {
   ontology: Ontology | null;
   pageType: string;
@@ -152,6 +153,7 @@ export function TypedFields({
   checking: boolean;
   content: string;
   onAddSections: (missing: string[]) => void;
+  compact?: boolean;
 }) {
   const uid = useId();
   if (!ontology) {
@@ -198,11 +200,15 @@ export function TypedFields({
   return (
     <section
       aria-labelledby={`${uid}-heading`}
-      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] p-4 sm:p-5 space-y-4"
+      className={
+        compact
+          ? 'space-y-4'
+          : 'rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] p-4 sm:p-5 space-y-4'
+      }
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
-        <h2 id={`${uid}-heading`} className="text-[13px] font-semibold text-[var(--ink-primary)]">
-          {humanizeName(pageType)} properties &amp; relations
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-subtle)]">
+        <h2 id={`${uid}-heading`} className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
+          {humanizeName(pageType)} ontology
         </h2>
         <span aria-live="polite" className="text-[11.5px] text-[var(--ink-muted)]">
           {checking ? (
@@ -229,7 +235,13 @@ export function TypedFields({
           {humanizeName(pageType)} pages have no typed properties.
         </p>
       ) : (
-        <dl className="grid grid-cols-1 sm:grid-cols-[minmax(120px,170px)_1fr] gap-x-4 gap-y-2.5 items-start">
+        <dl
+          className={
+            compact
+              ? 'space-y-2.5'
+              : 'grid grid-cols-1 sm:grid-cols-[minmax(120px,170px)_1fr] gap-x-4 gap-y-2.5 items-start'
+          }
+        >
           {fields.map((field) => {
             const inputId = `${uid}-p-${field.name}`;
             const msgId = `${inputId}-msg`;
@@ -347,24 +359,36 @@ export function TypedFields({
             }
             const messages = rowIssues.length ? rowIssues : quick;
             return (
-              <li key={i} className="flex flex-col gap-1">
-                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                  <select
-                    aria-label={`Relation ${i + 1} type`}
-                    value={row.rel}
-                    onChange={(e) => setRow(i, { rel: e.target.value })}
-                    aria-invalid={messages.length > 0 || undefined}
-                    aria-describedby={messages.length ? msgId : undefined}
-                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 text-[13px] text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)] cursor-pointer"
-                  >
-                    <option value="">Choose relation…</option>
-                    {!known && row.rel && <option value={row.rel}>{humanizeName(row.rel)} (not allowed)</option>}
-                    {relOptions.map((o) => (
-                      <option key={o.name} value={o.name} title={o.def.description}>
-                        {humanizeName(o.name)}
-                      </option>
-                    ))}
-                  </select>
+              <li key={i} className="flex flex-col gap-1.5">
+                <div className={compact ? 'flex flex-col gap-1.5' : 'flex flex-wrap sm:flex-nowrap items-center gap-2'}>
+                  <div className={compact ? 'flex items-center gap-1.5' : 'contents'}>
+                    <select
+                      aria-label={`Relation ${i + 1} type`}
+                      value={row.rel}
+                      onChange={(e) => setRow(i, { rel: e.target.value })}
+                      aria-invalid={messages.length > 0 || undefined}
+                      aria-describedby={messages.length ? msgId : undefined}
+                      className={`${compact ? 'flex-1 min-w-0' : ''} rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 text-[12.5px] text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)] cursor-pointer`}
+                    >
+                      <option value="">Choose relation…</option>
+                      {!known && row.rel && <option value={row.rel}>{humanizeName(row.rel)} (not allowed)</option>}
+                      {relOptions.map((o) => (
+                        <option key={o.name} value={o.name} title={o.def.description}>
+                          {humanizeName(o.name)}
+                        </option>
+                      ))}
+                    </select>
+                    {compact && (
+                      <button
+                        type="button"
+                        onClick={() => onRelationsChange(relations.filter((_, idx) => idx !== i))}
+                        aria-label={`Remove relation ${i + 1}`}
+                        className="p-1 rounded text-[var(--ink-muted)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
                   <PagePicker
                     label={`Relation ${i + 1} target page`}
                     value={row.to}
@@ -375,14 +399,16 @@ export function TypedFields({
                     invalid={messages.length > 0}
                     describedBy={messages.length ? msgId : undefined}
                   />
-                  <button
-                    type="button"
-                    onClick={() => onRelationsChange(relations.filter((_, idx) => idx !== i))}
-                    aria-label={`Remove relation ${i + 1}`}
-                    className="p-1.5 rounded text-[var(--ink-muted)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
+                  {!compact && (
+                    <button
+                      type="button"
+                      onClick={() => onRelationsChange(relations.filter((_, idx) => idx !== i))}
+                      aria-label={`Remove relation ${i + 1}`}
+                      className="p-1.5 rounded text-[var(--ink-muted)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
                 {messages.length > 0 ? (
                   <FieldMessage id={msgId} messages={messages} />

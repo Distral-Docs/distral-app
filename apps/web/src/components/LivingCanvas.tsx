@@ -104,20 +104,32 @@ export function LivingCanvas({
   const [editingMermaidId, setEditingMermaidId] = useState<string | null>(null);
   const [uploadingBlockId, setUploadingBlockId] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const pendingFocusIdRef = useRef<string | null>(null);
 
   const BLOCK_KIND_LABELS: Record<DocBlockKind, string> = {
     heading: 'Heading',
     paragraph: 'Text',
-    checklist: 'Checklist',
+    checklist: 'Tasks',
     list: 'List',
     table: 'Table',
-    blockquote: 'Callout',
+    blockquote: 'Quote',
     code: 'Code',
     mermaid: 'Diagram',
     image: 'Image',
     human_lock: 'Locked',
     divider: 'Divider',
   };
+
+  useEffect(() => {
+    const id = pendingFocusIdRef.current;
+    if (!id) return;
+    pendingFocusIdRef.current = null;
+    requestAnimationFrame(() => {
+      const container = document.querySelector<HTMLElement>(`[data-block-id="${id}"]`);
+      const field = container?.querySelector<HTMLElement>('textarea, input[type="text"]');
+      field?.focus();
+    });
+  }, [blocks]);
 
   const handleImageFileForBlock = async (blockId: string | null, file: File) => {
     if (!onUploadImage) return;
@@ -173,8 +185,89 @@ export function LivingCanvas({
     commitBlocks(copy);
   };
 
-  const removeBlock = (id: string) => {
-    commitBlocks(blocks.filter((b) => b.id !== id));
+  const removeBlock = (id: string, focusPrevious = false) => {
+    const idx = blocks.findIndex((b) => b.id === id);
+    const next = blocks.filter((b) => b.id !== id);
+    if (focusPrevious && idx > 0 && next[idx - 1]) {
+      pendingFocusIdRef.current = next[idx - 1]!.id;
+    }
+    commitBlocks(next);
+  };
+
+  const replaceBlockWith = (blockId: string, created: DocBlock) => {
+    pendingFocusIdRef.current = created.id;
+    setSlashTarget(null);
+    setSlashIndex(0);
+    commitBlocks(blocks.map((b) => (b.id === blockId ? created : b)));
+  };
+
+  const tryAutoConvertParagraph = (blockId: string, val: string): boolean => {
+    const headingMatch = val.match(/^(#{1,3}) (.*)$/);
+    if (headingMatch && !val.includes('\n')) {
+      const level = headingMatch[1]!.length as 1 | 2 | 3;
+      const base = createDefaultBlock('heading');
+      if (base.kind === 'heading') {
+        replaceBlockWith(blockId, { ...base, level, text: headingMatch[2] ?? '' });
+        return true;
+      }
+    }
+    const bulletMatch = val.match(/^[-*] (.*)$/);
+    if (bulletMatch && !val.includes('\n')) {
+      const base = createDefaultBlock('list');
+      if (base.kind === 'list') {
+        replaceBlockWith(blockId, { ...base, ordered: false, items: [bulletMatch[1] ?? ''] });
+        return true;
+      }
+    }
+    const orderedMatch = val.match(/^1\. (.*)$/);
+    if (orderedMatch && !val.includes('\n')) {
+      const base = createDefaultBlock('list');
+      if (base.kind === 'list') {
+        replaceBlockWith(blockId, { ...base, ordered: true, items: [orderedMatch[1] ?? ''] });
+        return true;
+      }
+    }
+    const checkMatch = val.match(/^(?:- \[ \]|\[ ?\]) (.*)$/);
+    if (checkMatch && !val.includes('\n')) {
+      const base = createDefaultBlock('checklist');
+      if (base.kind === 'checklist') {
+        replaceBlockWith(blockId, {
+          ...base,
+          items: [{ checked: false, text: checkMatch[1] ?? '' }],
+        });
+        return true;
+      }
+    }
+    const quoteMatch = val.match(/^> (.*)$/);
+    if (quoteMatch && !val.includes('\n')) {
+      const base = createDefaultBlock('blockquote');
+      if (base.kind === 'blockquote') {
+        replaceBlockWith(blockId, { ...base, text: quoteMatch[1] ?? '' });
+        return true;
+      }
+    }
+    if (val === '```') {
+      const base = createDefaultBlock('code');
+      if (base.kind === 'code') {
+        replaceBlockWith(blockId, { ...base, language: 'ts', code: '' });
+        return true;
+      }
+    }
+    if (val === '---') {
+      const divBlock = createDefaultBlock('divider');
+      const nextPara = createDefaultBlock('paragraph');
+      const idx = blocks.findIndex((b) => b.id === blockId);
+      const next = [...blocks];
+      if (idx !== -1) {
+        next.splice(idx, 1, divBlock, nextPara);
+      } else {
+        next.push(divBlock, nextPara);
+      }
+      pendingFocusIdRef.current = nextPara.id;
+      commitBlocks(next);
+      return true;
+    }
+    return false;
   };
 
   const insertBlockAt = (anchorId: string, kind: DocBlockKind, mode: 'replace' | 'insert_after') => {
@@ -188,6 +281,7 @@ export function LivingCanvas({
     } else {
       next.splice(idx + 1, 0, created);
     }
+    pendingFocusIdRef.current = created.id;
     setSlashTarget(null);
     setSlashIndex(0);
     commitBlocks(next);
@@ -256,12 +350,24 @@ export function LivingCanvas({
   };
 
   const appendBlock = (kind: DocBlockKind) => {
-    commitBlocks([...blocks, createDefaultBlock(kind)]);
+    const created = createDefaultBlock(kind);
+    pendingFocusIdRef.current = created.id;
+    commitBlocks([...blocks, created]);
+  };
+
+  const focusOrAppendParagraph = () => {
+    const last = blocks[blocks.length - 1];
+    if (last?.kind === 'paragraph' && last.text.trim() === '') {
+      const container = document.querySelector<HTMLElement>(`[data-block-id="${last.id}"]`);
+      container?.querySelector<HTMLElement>('textarea')?.focus();
+      return;
+    }
+    appendBlock('paragraph');
   };
 
   return (
     <div
-      className={`space-y-2 rounded-2xl transition-colors ${
+      className={`min-w-0 max-w-full space-y-1 rounded-2xl transition-colors ${
         isDragOver
           ? 'ring-2 ring-[var(--accent)] ring-dashed bg-[var(--accent-soft)]/40 p-2'
           : ''
@@ -294,23 +400,20 @@ export function LivingCanvas({
         }
       }}
     >
-      {/* Intuitive Visual Block Insertion Toolbar */}
+      {/* Whisper-Quiet Single-Row Insert Hairline */}
       <div
         role="toolbar"
         aria-label="Insert content block"
-        className="flex flex-wrap items-center gap-1 p-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/80"
+        className="flex flex-wrap items-center gap-0.5 py-1.5 mb-3 border-y border-[var(--border-subtle)] text-[var(--ink-secondary)] max-w-full"
       >
-        <span className="px-2 text-[11px] font-medium text-[var(--ink-muted)] hidden sm:inline">
-          Insert:
-        </span>
         {(
           [
             ['heading', 'Heading', Heading2],
             ['paragraph', 'Text', Pilcrow],
-            ['checklist', 'Checklist', CheckSquare],
             ['list', 'List', List],
+            ['checklist', 'Tasks', CheckSquare],
             ['table', 'Table', Table2],
-            ['blockquote', 'Callout', Quote],
+            ['blockquote', 'Quote', Quote],
             ['code', 'Code', Code2],
             ['mermaid', 'Diagram', GitBranch],
             ['human_lock', 'Lock', Lock],
@@ -320,7 +423,8 @@ export function LivingCanvas({
             key={kind}
             type="button"
             onClick={() => appendBlock(kind)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] hover:shadow-[var(--shadow-xs)] transition cursor-pointer"
+            title={`Add ${label}`}
+            className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer shrink-0"
           >
             <Icon
               className={`w-3.5 h-3.5 ${kind === 'human_lock' ? 'text-[var(--status-amber)]' : 'text-[var(--ink-muted)]'}`}
@@ -330,7 +434,10 @@ export function LivingCanvas({
           </button>
         ))}
         {onUploadImage ? (
-          <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] hover:shadow-[var(--shadow-xs)] transition cursor-pointer">
+          <label
+            title="Upload image (PNG, JPEG, WebP, GIF)"
+            className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer shrink-0"
+          >
             <ImagePlus className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
             <span>{uploadingBlockId ? 'Uploading…' : 'Image'}</span>
             <input
@@ -348,7 +455,8 @@ export function LivingCanvas({
           <button
             type="button"
             onClick={() => appendBlock('image')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11.5px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] hover:shadow-[var(--shadow-xs)] transition cursor-pointer"
+            title="Add image block"
+            className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer shrink-0"
           >
             <ImagePlus className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
             <span>Image</span>
@@ -359,10 +467,11 @@ export function LivingCanvas({
       {blocks.map((block, idx) => (
         <div
           key={block.id}
-          className="group relative flex items-start gap-1.5 pr-2.5 py-2 rounded-xl border border-transparent hover:border-[var(--border-subtle)] focus-within:border-[var(--border-default)] focus-within:bg-[var(--bg-card)] focus-within:shadow-[var(--shadow-xs)] transition-all"
+          data-block-id={block.id}
+          className="group relative flex items-start gap-1 sm:-ml-7 sm:pr-2 py-1.5 rounded-xl border border-transparent hover:border-[var(--border-subtle)] focus-within:border-[var(--border-default)] focus-within:bg-[var(--bg-card)] focus-within:shadow-[var(--shadow-xs)] transition-all max-w-full"
         >
           {/* Non-overlapping Left + Handle */}
-          <div className="w-7 shrink-0 pt-1 flex justify-center">
+          <div className="w-6 shrink-0 pt-1 flex justify-center">
             <button
               type="button"
               onClick={() => {
@@ -375,18 +484,42 @@ export function LivingCanvas({
               }}
               title="Insert block below (/)"
               aria-label="Insert block below"
-              className="p-1 rounded-md text-[var(--ink-faint)] opacity-45 group-hover:opacity-100 group-focus-within:opacity-100 hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition cursor-pointer"
+              className="p-0.5 rounded text-[var(--ink-faint)] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
 
           <div className="flex-1 min-w-0">
-            {/* Top-Right Block Controls (Zero text overlap) */}
-            <div className="float-right ml-2 mb-1 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-md bg-[var(--bg-subtle)]/90 border border-[var(--border-subtle)] opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-              <span className="px-1.5 text-[10px] font-mono uppercase tracking-[0.04em] text-[var(--ink-muted)] hidden sm:inline">
-                {BLOCK_KIND_LABELS[block.kind]}
-              </span>
+            {/* Top-Right Hover/Focus Controls (includes H1/H2/H3 for heading blocks) */}
+            <div className="float-right ml-2 mb-1 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+              {block.kind === 'heading' ? (
+                <div role="group" aria-label="Heading level" className="inline-flex items-center gap-0.5 mr-0.5">
+                  {([1, 2, 3] as const).map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      aria-pressed={block.level === lvl}
+                      onClick={() =>
+                        updateBlock(block.id, (b) =>
+                          b.kind === 'heading' ? { ...b, level: lvl } : b,
+                        )
+                      }
+                      className={`px-1.5 py-0.5 text-[10px] font-mono rounded transition cursor-pointer ${
+                        block.level === lvl
+                          ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] font-semibold shadow-[var(--shadow-xs)]'
+                          : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      H{lvl}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="px-1.5 text-[10px] font-mono uppercase tracking-[0.04em] text-[var(--ink-muted)] hidden sm:inline">
+                  {BLOCK_KIND_LABELS[block.kind]}
+                </span>
+              )}
               <button
                 type="button"
                 disabled={idx === 0}
@@ -418,58 +551,35 @@ export function LivingCanvas({
               </button>
             </div>
 
-          {/* Block Body */}
+          {/* Block Body — pure uninterrupted typography */}
           {block.kind === 'heading' && (
-            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-              <div
-                role="group"
-                aria-label="Heading level"
-                className="inline-flex rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] p-0.5 shrink-0"
-              >
-                {([1, 2, 3] as const).map((lvl) => (
-                  <button
-                    key={lvl}
-                    type="button"
-                    aria-pressed={block.level === lvl}
-                    onClick={() =>
-                      updateBlock(block.id, (b) =>
-                        b.kind === 'heading' ? { ...b, level: lvl } : b,
-                      )
-                    }
-                    className={`px-1.5 py-0.5 text-[10.5px] font-mono rounded transition cursor-pointer ${
-                      block.level === lvl
-                        ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] font-semibold shadow-[var(--shadow-xs)]'
-                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    H{lvl}
-                  </button>
-                ))}
-              </div>
-              <textarea
-                rows={1}
-                aria-label="Heading text"
-                value={block.text}
-                onChange={(e) =>
-                  updateBlock(block.id, (b) =>
-                    b.kind === 'heading' ? { ...b, text: e.target.value.replace(/\r?\n/g, ' ') } : b,
-                  )
+            <textarea
+              rows={1}
+              aria-label="Heading text"
+              placeholder={block.level === 1 ? 'Heading 1' : block.level === 2 ? 'Section heading' : 'Subsection heading'}
+              value={block.text}
+              onChange={(e) =>
+                updateBlock(block.id, (b) =>
+                  b.kind === 'heading' ? { ...b, text: e.target.value.replace(/\r?\n/g, ' ') } : b,
+                )
+              }
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  insertBlockAt(block.id, 'paragraph', 'insert_after');
+                } else if (e.key === 'Backspace' && !block.text && blocks.length > 1) {
+                  e.preventDefault();
+                  removeBlock(block.id, true);
                 }
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    insertBlockAt(block.id, 'paragraph', 'insert_after');
-                  }
-                }}
-                className={`field-compact w-full bg-transparent text-[var(--ink-primary)] font-semibold focus:outline-none resize-none overflow-hidden ${
-                  block.level === 1
-                    ? 'text-2xl tracking-[-0.025em]'
-                    : block.level === 2
-                      ? 'text-xl tracking-[-0.02em]'
-                      : 'text-base tracking-[-0.01em]'
-                }`}
-              />
-            </div>
+              }}
+              className={`field-compact w-full bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] font-semibold focus:outline-none resize-none overflow-hidden ${
+                block.level === 1
+                  ? 'text-2xl tracking-[-0.025em] leading-[1.25]'
+                  : block.level === 2
+                    ? 'text-[19px] tracking-[-0.02em] leading-[1.3]'
+                    : 'text-[16px] tracking-[-0.01em] leading-[1.35]'
+              }`}
+            />
           )}
 
           {block.kind === 'paragraph' && (
@@ -478,8 +588,9 @@ export function LivingCanvas({
                 pages={pages}
                 aria-label="Paragraph"
                 value={block.text}
-                placeholder="Type '/' to insert a block, [[ to link a page, or write prose…"
+                placeholder="Start writing, type '/' for blocks, or '[[' to link a page…"
                 onValueChange={(val) => {
+                  if (tryAutoConvertParagraph(block.id, val)) return;
                   updateBlock(block.id, (b) =>
                     b.kind === 'paragraph' ? { ...b, text: val } : b,
                   );
@@ -519,9 +630,12 @@ export function LivingCanvas({
                       setSlashTarget(null);
                       return;
                     }
+                  } else if (e.key === 'Backspace' && !block.text && blocks.length > 1) {
+                    e.preventDefault();
+                    removeBlock(block.id, true);
                   }
                 }}
-                className="field-compact app-scroll bg-transparent text-[15px] leading-[1.7] text-[var(--ink-body)] placeholder:text-[var(--ink-faint)] focus:outline-none resize-none"
+                className="field-compact app-scroll bg-transparent text-[15px] leading-[1.72] text-[var(--ink-body)] placeholder:text-[var(--ink-faint)] focus:outline-none resize-none"
               />
             </div>
           )}
@@ -936,19 +1050,15 @@ export function LivingCanvas({
         </div>
       ))}
 
-      {/* Bottom Canvas Insert Trigger */}
-      <div className="pt-2 pl-8 flex flex-wrap items-center gap-2 text-xs text-[var(--ink-muted)]">
-        <button
-          type="button"
-          onClick={() => appendBlock('paragraph')}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] transition cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Add paragraph</span>
-        </button>
-        <span className="text-[11px] text-[var(--ink-faint)]">
-          Type <kbd className="font-mono px-1 py-0.5 rounded bg-[var(--bg-subtle)]">/</kbd> for blocks,{' '}
-          <kbd className="font-mono px-1 py-0.5 rounded bg-[var(--bg-subtle)]">[[</kbd> to link pages, or drop an image anywhere.
+      {/* Clickable Open Paper Below Last Block */}
+      <div
+        onClick={focusOrAppendParagraph}
+        className="min-h-[120px] pt-3 cursor-text flex flex-col justify-start"
+      >
+        <span className="text-[11.5px] text-[var(--ink-faint)] select-none">
+          Tip: type <kbd className="font-mono px-1 py-0.5 rounded bg-[var(--bg-subtle)]">## </kbd>,{' '}
+          <kbd className="font-mono px-1 py-0.5 rounded bg-[var(--bg-subtle)]">- </kbd>,{' '}
+          <kbd className="font-mono px-1 py-0.5 rounded bg-[var(--bg-subtle)]">/</kbd> for blocks, or drop an image.
         </span>
       </div>
     </div>

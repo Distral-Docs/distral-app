@@ -588,8 +588,37 @@ export function App() {
       />
 
       <div className="flex-1 min-w-0 flex flex-col lg:h-screen lg:overflow-hidden">
-        {/* Sticky Frosted Wayfinding Header */}
-        <header className="h-[52px] sticky top-0 z-20 border-b border-[var(--border-subtle)] px-4 lg:px-7 flex items-center justify-between gap-3 bg-[var(--bg-canvas)]/92 backdrop-blur-md shrink-0">
+        {view === 'editor' ? (
+          <PageEditor
+            mode={editorMode}
+            theme={theme}
+            initialPathPrefix={createPrefix}
+            initialPage={editorMode === 'edit' && page ? page : undefined}
+            pages={flatPages}
+            onOpenMobileNav={() => setMobileNavOpen(true)}
+            onDirtyChange={handleDirtyChange}
+            onSaved={async (savedPath) => {
+              handleDirtyChange(false);
+              await refreshLists();
+              // Replace the editor's address so Back doesn't reopen an empty editor.
+              navigate({ kind: 'page', path: savedPath }, { replace: true, force: true });
+              notify('Document committed');
+            }}
+            onCancel={() => {
+              if (!confirmLeave()) return;
+              if (editorMode === 'edit' && page) {
+                runViewTransition(() => setView('reader'), 'doc-heading');
+              } else if (activePath && page) {
+                navigate({ kind: 'page', path: activePath }, { replace: true, force: true });
+              } else {
+                navigate({ kind: 'home' }, { replace: true, force: true });
+              }
+            }}
+          />
+        ) : (
+          <>
+            {/* Sticky Frosted Wayfinding Header */}
+            <header className="h-[52px] sticky top-0 z-20 border-b border-[var(--border-subtle)] px-4 lg:px-7 flex items-center justify-between gap-3 bg-[var(--bg-canvas)]/92 backdrop-blur-md shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -622,21 +651,6 @@ export function App() {
                   <span className="text-[var(--ink-primary)] font-medium truncate">
                     Import &amp; Triage
                   </span>
-                </>
-              ) : view === 'editor' ? (
-                <>
-                  <span>{editorMode === 'create' ? 'New Document' : 'Editing'}</span>
-                  {editorMode === 'edit' && page && (
-                    <>
-                      <ChevronRight
-                        className="w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0"
-                        aria-hidden="true"
-                      />
-                      <span className="text-[var(--ink-primary)] font-medium truncate">
-                        {page.frontmatter.title}
-                      </span>
-                    </>
-                  )}
                 </>
               ) : page ? (
                 <>
@@ -882,34 +896,6 @@ export function App() {
                   void refreshLists();
                 }}
                 onNotify={notify}
-              />
-            )}
-
-            {view === 'editor' && (
-              <PageEditor
-                mode={editorMode}
-                theme={theme}
-                initialPathPrefix={createPrefix}
-                initialPage={editorMode === 'edit' && page ? page : undefined}
-                pages={flatPages}
-                onDirtyChange={handleDirtyChange}
-                onSaved={async (savedPath) => {
-                  handleDirtyChange(false);
-                  await refreshLists();
-                  // Replace the editor's address so Back doesn't reopen an empty editor.
-                  navigate({ kind: 'page', path: savedPath }, { replace: true, force: true });
-                  notify('Document committed');
-                }}
-                onCancel={() => {
-                  if (!confirmLeave()) return;
-                  if (editorMode === 'edit' && page) {
-                    runViewTransition(() => setView('reader'), 'doc-heading');
-                  } else if (activePath && page) {
-                    navigate({ kind: 'page', path: activePath }, { replace: true, force: true });
-                  } else {
-                    navigate({ kind: 'home' }, { replace: true, force: true });
-                  }
-                }}
               />
             )}
 
@@ -1194,6 +1180,8 @@ export function App() {
             />
           )}
         </div>
+          </>
+        )}
       </div>
 
       <SearchModal
