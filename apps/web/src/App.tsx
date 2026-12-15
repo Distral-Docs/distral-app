@@ -15,14 +15,17 @@ import {
   type ChangeProposal,
   type PageReadResponse,
   type PageTreeNode,
+  type SourceRef,
 } from './api';
 import { ActivityInbox } from './components/ActivityInbox';
 import { ContextDrawer } from './components/ContextDrawer';
+import { ImportTriage } from './components/ImportTriage';
 import { LoginScreen } from './components/LoginScreen';
 import { extractHeadings, MarkdownRenderer } from './components/MarkdownRenderer';
 import { PageEditor } from './components/PageEditor';
 import { SearchModal } from './components/SearchModal';
 import { Sidebar } from './components/Sidebar';
+import { SourceDrawer } from './components/SourceDrawer';
 import { MiniTransitTrack, TimeScrubBar } from './components/TimeScrubBar';
 import { Toast } from './components/Toast';
 import { TokensModal } from './components/TokensModal';
@@ -55,12 +58,17 @@ export function App() {
   const [page, setPage] = useState<PageReadResponse | null>(null);
   const [proposals, setProposals] = useState<ChangeProposal[]>([]);
   const [activity, setActivity] = useState<AuditRecord[]>([]);
-  const [view, setView] = useState<'reader' | 'editor' | 'activity'>('reader');
+  const [view, setView] = useState<'reader' | 'editor' | 'activity' | 'import'>('reader');
   const [editorMode, setEditorMode] = useState<'create' | 'edit'>('edit');
   const [createPrefix, setCreatePrefix] = useState<string | undefined>(undefined);
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [selectedRevSha, setSelectedRevSha] = useState<string | null>(null);
+  const [activeSource, setActiveSource] = useState<{
+    source: SourceRef;
+    sectorCode: string;
+  } | null>(null);
+  const [mergeFlash, setMergeFlash] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
@@ -142,6 +150,7 @@ export function App() {
         !isEditable &&
         !searchOpen &&
         !tokensOpen &&
+        !activeSource &&
         view === 'reader' &&
         page &&
         e.key.toLowerCase() === 'e' &&
@@ -157,13 +166,14 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [view, page, searchOpen, tokensOpen]);
+  }, [view, page, searchOpen, tokensOpen, activeSource]);
 
   const selectPage = useCallback(async (pagePath: string) => {
     setMobileNavOpen(false);
     setActivePath(pagePath);
     setHistoryOpen(false);
     setSelectedRevSha(null);
+    setActiveSource(null);
     setLoadingPage(true);
     try {
       const res = await api.readPage(pagePath);
@@ -189,6 +199,12 @@ export function App() {
     await navigator.clipboard?.writeText(page.content_markdown);
     notify('Markdown copied to clipboard');
   }, [page, notify]);
+
+  const handleCommentMerged = useCallback(() => {
+    setMergeFlash(true);
+    void loadWorkspace(page?.page_path);
+    window.setTimeout(() => setMergeFlash(false), 1300);
+  }, [loadWorkspace, page?.page_path]);
 
   const tocHeadings = useMemo(
     () => (page ? extractHeadings(page.content_markdown, page.frontmatter.title) : []),
@@ -241,6 +257,10 @@ export function App() {
           runViewTransition(() => setView('activity'), 'activity-heading');
           loadWorkspace();
         }}
+        onOpenImport={() => {
+          setMobileNavOpen(false);
+          runViewTransition(() => setView('import'), 'import-heading');
+        }}
         onOpenNewPage={() => {
           setMobileNavOpen(false);
           setCreatePrefix(undefined);
@@ -287,6 +307,14 @@ export function App() {
                   <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
                   <span className="text-[var(--ink-primary)] font-medium truncate">
                     Review &amp; Activity
+                  </span>
+                </>
+              ) : view === 'import' ? (
+                <>
+                  <span className="hidden sm:inline">Workspace</span>
+                  <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
+                  <span className="text-[var(--ink-primary)] font-medium truncate">
+                    Import &amp; Triage
                   </span>
                 </>
               ) : view === 'editor' ? (
@@ -368,8 +396,8 @@ export function App() {
                     ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                     : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
                 }`}
-                title="Toggle document outline (⌘.)"
-                aria-label="Toggle document outline"
+                title="Toggle document margin (⌘.)"
+                aria-label="Toggle document margin"
               >
                 <PanelRight className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -393,6 +421,22 @@ export function App() {
               />
             )}
 
+            {view === 'import' && (
+              <ImportTriage
+                defaultWorkspace={page?.frontmatter.workspace ?? 'default'}
+                theme={theme}
+                onExecuted={() => {
+                  void loadWorkspace();
+                }}
+                onOpenPage={selectPage}
+                onOpenActivity={() => {
+                  runViewTransition(() => setView('activity'), 'activity-heading');
+                  void loadWorkspace();
+                }}
+                onNotify={notify}
+              />
+            )}
+
             {view === 'editor' && (
               <PageEditor
                 mode={editorMode}
@@ -413,7 +457,7 @@ export function App() {
                 {loadingPage && !page ? (
                   <div className="text-xs text-[var(--ink-muted)]">Loading document…</div>
                 ) : page ? (
-                  <article>
+                  <article className={mergeFlash ? 'tactile-merge-flash rounded-xl' : ''}>
                     {/* SBB Signboard + High-Trust Wiki Header */}
                     <header className="mb-8 pb-6 border-b border-[var(--border-subtle)]">
                       <div className="flex items-center gap-2 mb-3">
@@ -520,6 +564,15 @@ export function App() {
                       pageTitle={page.frontmatter.title}
                       theme={theme}
                       onWikilinkClick={selectPage}
+                      onOpenSourceIndex={(idx) => {
+                        const src = page.frontmatter.sources[idx];
+                        if (src) {
+                          setActiveSource({
+                            source: src,
+                            sectorCode: `S${String(idx + 1).padStart(2, '0')}`,
+                          });
+                        }
+                      }}
                       onNotify={notify}
                     />
 
@@ -608,7 +661,10 @@ export function App() {
               page={page}
               headings={tocHeadings}
               onSelectPage={selectPage}
+              onOpenSource={(source, sectorCode) => setActiveSource({ source, sectorCode })}
               onCopyMarkdown={handleCopyMarkdown}
+              onCommentMerged={handleCommentMerged}
+              onNotify={notify}
             />
           )}
         </div>
@@ -631,9 +687,19 @@ export function App() {
           runViewTransition(() => setView('activity'), 'activity-heading');
           loadWorkspace();
         }}
+        onOpenImport={() => {
+          runViewTransition(() => setView('import'), 'import-heading');
+        }}
         onOpenTokens={() => setTokensOpen(true)}
         onToggleTheme={toggleTheme}
         onCopyMarkdown={view === 'reader' && page ? handleCopyMarkdown : undefined}
+      />
+      <SourceDrawer
+        source={activeSource?.source ?? null}
+        sectorCode={activeSource?.sectorCode ?? null}
+        activity={activity}
+        theme={theme}
+        onClose={() => setActiveSource(null)}
       />
       <TokensModal open={tokensOpen} onClose={() => setTokensOpen(false)} onNotify={notify} />
       <Toast message={toastMsg} />

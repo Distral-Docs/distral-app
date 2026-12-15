@@ -9,10 +9,17 @@ import {
   ProposalStatusSchema,
   ScopeSchema,
   SourceRefSchema,
+  normalizeWikiPath,
   type AuthPrincipal,
   type Scope,
 } from '@distral/shared';
-import type { KnowledgeService, LlmAssistProvider, ProposalService } from '@distral/core';
+import {
+  analyzeImportDocuments,
+  type CommentService,
+  type KnowledgeService,
+  type LlmAssistProvider,
+  type ProposalService,
+} from '@distral/core';
 import type { ServerConfig } from '../config.js';
 import type { AuthStore } from '../auth/store.js';
 import { createPat, safeEqualStrings, verifyAccessToken, verifyPat } from '../auth/tokens.js';
@@ -96,9 +103,10 @@ export function createWebApiRoutes(deps: {
   authStore: AuthStore;
   knowledge: KnowledgeService;
   proposals: ProposalService;
+  comments: CommentService;
   assist: LlmAssistProvider;
 }): Hono {
-  const { config, authStore, knowledge, proposals, assist } = deps;
+  const { config, authStore, knowledge, proposals, comments, assist } = deps;
   const app = new Hono();
   const isSecure = config.baseUrl.startsWith('https://');
 
@@ -535,6 +543,264 @@ export function createWebApiRoutes(deps: {
       knowledge.policy.assertScope(getPrincipal(c), 'knowledge:write');
       const revoked = authStore.revokePat(c.req.param('id'));
       return c.json({ revoked });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // Raw capture inspection for [S01] provenance drawer
+  app.get('/raw/list', async (c) => {
+    try {
+      knowledge.policy.assertScope(getPrincipal(c), 'knowledge:read');
+      const files = await knowledge.store.listRawFiles();
+      return c.json({ files });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/raw', async (c) => {
+    try {
+      knowledge.policy.assertScope(getPrincipal(c), 'knowledge:read');
+      const rawPath = c.req.query('path') ?? '';
+      const stored = await knowledge.store.readRawCaptureFile(rawPath);
+      return c.json({
+        raw_path: stored.rawPath,
+        title: stored.title,
+        raw: stored.raw,
+        content_hash: stored.contentHash,
+        revision: stored.revision,
+        updated_at: stored.updatedAt,
+      });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // Inline margin comments + 1-click Merge into Doc & Resolve
+  app.get('/comments', (c) => {
+    try {
+      const page_path = c.req.query('path') ?? '';
+      const rawStatus = c.req.query('status');
+      const status = rawStatus
+        ? z.enum(['open', 'resolved', 'merged']).parse(rawStatus)
+        : undefined;
+      const list = comments.listComments(getPrincipal(c), { page_path, status });
+      return c.json({ comments: list });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/comments', async (c) => {
+    try {
+      const body = z
+        .object({
+          page_path: z.string().min(1),
+          section_heading: z.string().optional(),
+          quote_text: z.string().optional(),
+          body: z.string().min(1).max(5000),
+          suggested_markdown: z.string().max(15000).optional(),
+        })
+        .parse(await c.req.json());
+
+      const comment = await comments.createComment(getPrincipal(c), body);
+      return c.json({ comment }, 201);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/comments/:id/resolve', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      const comment_id = c.req.param('id');
+      const body = z
+        .object({
+          action: z.enum(['resolve', 'reopen', 'merge']),
+          expected_revision: z.string().optional(),
+        })
+        .parse(await c.req.json());
+
+      const res = await comments.resolveComment(principal, {
+        comment_id,
+        action: body.action,
+        expected_revision: body.expected_revision,
+        actor: principal.subject,
+        client: 'distral-web-ui',
+      });
+      return c.json(res);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.delete('/comments/:id', (c) => {
+    try {
+      const deleted = comments.deleteComment(getPrincipal(c), c.req.param('id'));
+      return c.json({ deleted });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // Confluence / Notion / Markdown Import & 60-Second Triage
+  app.post('/import/analyze', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      const body = z
+        .object({
+          workspace: z.string().min(1).default('default'),
+          documents: z
+            .array(
+              z.object({
+                filename: z.string().min(1),
+                content: z.string().min(1),
+                format: z.enum(['auto', 'markdown', 'html']).optional(),
+              }),
+            )
+            .min(1)
+            .max(50),
+        })
+        .parse(await c.req.json());
+
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      knowledge.policy.assertWorkspaceAccess(principal, body.workspace);
+
+      const items = await analyzeImportDocuments({
+        proposals,
+        principal,
+        workspace: body.workspace,
+        documents: body.documents,
+      });
+      return c.json({ items });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/import/execute', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:write');
+
+      const body = z
+        .object({
+          workspace: z.string().min(1).default('default'),
+          items: z
+            .array(
+              z.object({
+                title: z.string().min(1).max(200),
+                markdown: z.string().min(1),
+                action: z.enum(['active_canon', 'synthesize', 'archive', 'skip']),
+                target_path: z.string().min(1),
+                page_type: PageTypeSchema.optional(),
+                tags: z.array(z.string().min(1)).optional(),
+              }),
+            )
+            .min(1)
+            .max(50),
+        })
+        .parse(await c.req.json());
+
+      knowledge.policy.assertWorkspaceAccess(principal, body.workspace);
+
+      const created: string[] = [];
+      const proposalsCreated: string[] = [];
+      const archived: string[] = [];
+      let skipped = 0;
+
+      for (const item of body.items) {
+        if (item.action === 'skip') {
+          skipped += 1;
+          continue;
+        }
+
+        const normalizedTarget = normalizeWikiPath(item.target_path);
+
+        if (item.action === 'synthesize') {
+          const proposal = await proposals.proposeChange(principal, {
+            operation: 'update',
+            page_path: normalizedTarget,
+            title: item.title,
+            workspace: body.workspace,
+            page_type: item.page_type,
+            tags: item.tags,
+            content_markdown: item.markdown,
+            change_summary: `Synthesize imported "${item.title}" into canonical page`,
+            actor: principal.subject,
+            client: 'distral-web-ui',
+            authorization_basis: {
+              mode: 'user_directed',
+              user_intent_summary: `Queued import synthesis for ${item.title}`,
+            },
+          });
+          proposalsCreated.push(proposal.id);
+          continue;
+        }
+
+        let exists = false;
+        try {
+          await knowledge.store.readPageFile(normalizedTarget);
+          exists = true;
+        } catch {
+          exists = false;
+        }
+
+        if (exists) {
+          const proposal = await proposals.proposeChange(principal, {
+            operation: 'update',
+            page_path: normalizedTarget,
+            title: item.title,
+            workspace: body.workspace,
+            page_type: item.page_type,
+            tags: item.tags,
+            content_markdown: item.markdown,
+            change_summary: `Import collision queued for review (${item.title})`,
+            actor: principal.subject,
+            client: 'distral-web-ui',
+            authorization_basis: {
+              mode: 'user_directed',
+              user_intent_summary: `Queued import update for existing path ${normalizedTarget}`,
+            },
+          });
+          proposalsCreated.push(proposal.id);
+          continue;
+        }
+
+        const res = await knowledge.createPage(principal, {
+          page_path: normalizedTarget,
+          title: item.title,
+          workspace: body.workspace,
+          page_type: item.page_type ?? 'note',
+          status: item.action === 'archive' ? 'archived' : 'active',
+          tags: item.tags ?? ['imported'],
+          content_markdown: item.markdown,
+          actor: principal.subject,
+          client: 'distral-web-ui',
+          change_summary:
+            item.action === 'archive'
+              ? `Archived legacy import "${item.title}"`
+              : `Imported "${item.title}" into Active Canon`,
+          authorization_basis: {
+            mode: 'user_directed',
+            user_intent_summary: `Triage import (${item.action}) for ${normalizedTarget}`,
+          },
+        });
+
+        if (item.action === 'archive') {
+          archived.push(res.page_path);
+        } else {
+          created.push(res.page_path);
+        }
+      }
+
+      return c.json({
+        created,
+        proposals_created: proposalsCreated,
+        archived,
+        skipped,
+      });
     } catch (err) {
       return handleApiError(c, err);
     }

@@ -1,5 +1,5 @@
 node_modules
-dist
+**/dist
 .git
 data
 .env
@@ -8,6 +8,6 @@ data
 *.db
 *.db-wal
 *.db-shm
-*.tsbuildinfo
+**/*.tsbuildinfo
 .DS_Store
 coverage

@@ -180,6 +180,65 @@ export interface PatMetadata {
   revoked_at: number | null;
 }
 
+export interface PageComment {
+  id: string;
+  page_path: string;
+  workspace: string;
+  section_heading: string | null;
+  quote_text: string | null;
+  body: string;
+  suggested_markdown: string | null;
+  author: string;
+  status: 'open' | 'resolved' | 'merged';
+  created_at: string;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  merged_revision: string | null;
+}
+
+export interface RawCaptureResponse {
+  raw_path: string;
+  title: string;
+  raw: string;
+  content_hash: string;
+  revision: string;
+  updated_at: string;
+}
+
+export type TriageBucket = 'active_canon' | 'synthesize' | 'zombie';
+
+export interface AnalyzedImportItem {
+  id: string;
+  filename: string;
+  title: string;
+  suggested_path: string;
+  suggested_action: TriageBucket;
+  recommended_page_type: string;
+  tags: string[];
+  word_count: number;
+  reason: string;
+  overlap_target_path: string | null;
+  overlap_target_title: string | null;
+  overlap_score: number;
+  markdown: string;
+}
+
+export interface ImportExecuteItem {
+  title: string;
+  markdown: string;
+  action: 'active_canon' | 'synthesize' | 'archive' | 'skip';
+  target_path: string;
+  page_type?: string;
+  tags?: string[];
+}
+
+export interface ImportExecuteResult {
+  created: string[];
+  proposals_created: string[];
+  archived: string[];
+  skipped: number;
+}
+
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
@@ -302,5 +361,49 @@ export const api = {
   rebuildIndex: () =>
     apiFetch<{ indexedPages: number; indexedRaw: number }>('/api/admin/rebuild-index', {
       method: 'POST',
+    }),
+  listRaw: () => apiFetch<{ files: string[] }>('/api/raw/list'),
+  readRaw: (rawPath: string) =>
+    apiFetch<RawCaptureResponse>(`/api/raw?path=${encodeURIComponent(rawPath)}`),
+  listComments: (pagePath: string) =>
+    apiFetch<{ comments: PageComment[] }>(`/api/comments?path=${encodeURIComponent(pagePath)}`),
+  createComment: (body: {
+    page_path: string;
+    section_heading?: string;
+    quote_text?: string;
+    body: string;
+    suggested_markdown?: string;
+  }) =>
+    apiFetch<{ comment: PageComment }>('/api/comments', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  resolveComment: (
+    id: string,
+    body: { action: 'resolve' | 'reopen' | 'merge'; expected_revision?: string },
+  ) =>
+    apiFetch<{ comment: PageComment; committed_revision?: string }>(
+      `/api/comments/${encodeURIComponent(id)}/resolve`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+  deleteComment: (id: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/comments/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  analyzeImport: (body: {
+    workspace: string;
+    documents: Array<{ filename: string; content: string; format?: 'auto' | 'markdown' | 'html' }>;
+  }) =>
+    apiFetch<{ items: AnalyzedImportItem[] }>('/api/import/analyze', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  executeImport: (body: { workspace: string; items: ImportExecuteItem[] }) =>
+    apiFetch<ImportExecuteResult>('/api/import/execute', {
+      method: 'POST',
+      body: JSON.stringify(body),
     }),
 };

@@ -329,7 +329,15 @@ function renderHtmlWithHeadingIds(md: string, headingCounts: Map<string, number>
     },
   );
 
-  return withHeadings.replace(/<table>([\s\S]*?)<\/table>/gi, '<div class="doc-table-wrap"><table>$1</table></div>');
+  const withTables = withHeadings.replace(
+    /<table>([\s\S]*?)<\/table>/gi,
+    '<div class="doc-table-wrap"><table>$1</table></div>',
+  );
+
+  return withTables.replace(/\[S(\d{2})\]/g, (_m, digits: string) => {
+    const idx = Math.max(0, Number.parseInt(digits, 10) - 1);
+    return `<button type="button" class="sbb-sector-chip" data-source-index="${idx}" title="Inspect citation S${digits}">S${digits}</button>`;
+  });
 }
 
 export function MarkdownRenderer({
@@ -337,12 +345,14 @@ export function MarkdownRenderer({
   pageTitle,
   theme = 'light',
   onWikilinkClick,
+  onOpenSourceIndex,
   onNotify,
 }: {
   markdown: string;
   pageTitle?: string;
   theme?: ThemeMode;
   onWikilinkClick?: (target: string) => void;
+  onOpenSourceIndex?: (indexZeroBased: number) => void;
   onNotify?: (message: string) => void;
 }) {
   const segments = useMemo(() => {
@@ -379,6 +389,16 @@ export function MarkdownRenderer({
             window.history.replaceState(null, '', `#${anchorId}`);
             await navigator.clipboard?.writeText(url);
             onNotify?.('Section link copied');
+          }
+          return;
+        }
+
+        const sourceChip = target.closest<HTMLElement>('[data-source-index]');
+        if (sourceChip) {
+          e.preventDefault();
+          const rawIdx = Number.parseInt(sourceChip.getAttribute('data-source-index') ?? '-1', 10);
+          if (rawIdx >= 0) {
+            onOpenSourceIndex?.(rawIdx);
           }
           return;
         }

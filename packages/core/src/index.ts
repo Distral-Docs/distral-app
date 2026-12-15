@@ -7,3 +7,5 @@ export * from './router.js';
 export * from './reconciler.js';
 export * from './assist-provider.js';
 export * from './proposal-store.js';
+export * from './comment-store.js';
+export * from './import-triage.js';

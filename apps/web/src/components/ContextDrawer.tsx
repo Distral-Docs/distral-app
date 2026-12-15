@@ -1,31 +1,54 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   ChevronRight,
   Copy,
   ExternalLink,
+  GitMerge,
   ListTree,
+  MessageSquare,
+  RotateCcw,
   ShieldAlert,
+  Trash2,
 } from 'lucide-react';
-import type { PageReadResponse } from '../api';
-import { formatPageSlug, formatSpaceName } from '../ui/platform';
+import { api, ApiError, type PageComment, type PageReadResponse, type SourceRef } from '../api';
+import { formatPageSlug, formatShortDate, formatSpaceName } from '../ui/platform';
 import type { TocHeading } from './MarkdownRenderer';
 
 export function ContextDrawer({
   page,
   headings,
   onSelectPage,
+  onOpenSource,
   onCopyMarkdown,
+  onCommentMerged,
+  onNotify,
 }: {
   page: PageReadResponse;
   headings: TocHeading[];
   onSelectPage: (path: string) => void;
+  onOpenSource: (source: SourceRef, sectorCode: string) => void;
   onCopyMarkdown?: () => void;
+  onCommentMerged: () => void;
+  onNotify?: (msg: string) => void;
 }) {
   const { frontmatter, backlinks, outgoing_links } = page;
   const nonSourceLinks = outgoing_links.filter((l) => l.link_type !== 'source');
+  const [tab, setTab] = useState<'outline' | 'comments'>('outline');
   const [activeId, setActiveId] = useState<string | null>(headings[0]?.id ?? null);
+
+  // Inline comment threads state
+  const [comments, setComments] = useState<PageComment[]>([]);
+  const [loadingComments, setLoadingComments] = useState(false);
+  const [commentBody, setCommentBody] = useState('');
+  const [sectionAnchor, setSectionAnchor] = useState('');
+  const [suggestedMd, setSuggestedMd] = useState('');
+  const [showSuggestionBox, setShowSuggestionBox] = useState(false);
+  const [posting, setPosting] = useState(false);
+  const [busyCommentId, setBusyCommentId] = useState<string | null>(null);
+  const [commentError, setCommentError] = useState<string | null>(null);
 
   useEffect(() => {
     setActiveId(headings[0]?.id ?? null);
@@ -61,209 +84,524 @@ export function ContextDrawer({
     return () => observer.disconnect();
   }, [headings, page.page_path]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingComments(true);
+    setCommentError(null);
+    api
+      .listComments(page.page_path)
+      .then((res) => {
+        if (!cancelled) setComments(res.comments);
+      })
+      .catch(() => {
+        if (!cancelled) setComments([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingComments(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [page.page_path, page.revision]);
+
+  const openComments = comments.filter((c) => c.status === 'open');
+  const closedComments = comments.filter((c) => c.status !== 'open');
+
+  async function handlePostComment(e: FormEvent) {
+    e.preventDefault();
+    if (!commentBody.trim()) return;
+    setPosting(true);
+    setCommentError(null);
+    try {
+      const res = await api.createComment({
+        page_path: page.page_path,
+        section_heading: sectionAnchor || undefined,
+        body: commentBody.trim(),
+        suggested_markdown: showSuggestionBox && suggestedMd.trim() ? suggestedMd.trim() : undefined,
+      });
+      setComments((prev) => [res.comment, ...prev]);
+      setCommentBody('');
+      setSuggestedMd('');
+      setShowSuggestionBox(false);
+      onNotify?.('Comment added');
+    } catch (err) {
+      setCommentError(err instanceof ApiError ? err.message : 'Failed to post comment');
+    } finally {
+      setPosting(false);
+    }
+  }
+
+  async function handleResolveComment(
+    id: string,
+    action: 'resolve' | 'reopen' | 'merge',
+  ) {
+    setBusyCommentId(id);
+    setCommentError(null);
+    try {
+      const res = await api.resolveComment(id, {
+        action,
+        expected_revision: action === 'merge' ? page.revision : undefined,
+      });
+      setComments((prev) => prev.map((c) => (c.id === id ? res.comment : c)));
+      if (action === 'merge') {
+        onNotify?.('Merged comment into canonical page');
+        onCommentMerged();
+      } else if (action === 'resolve') {
+        onNotify?.('Comment resolved');
+      }
+    } catch (err) {
+      setCommentError(err instanceof ApiError ? err.message : 'Action failed');
+    } finally {
+      setBusyCommentId(null);
+    }
+  }
+
+  async function handleDeleteComment(id: string) {
+    setBusyCommentId(id);
+    try {
+      await api.deleteComment(id);
+      setComments((prev) => prev.filter((c) => c.id !== id));
+    } finally {
+      setBusyCommentId(null);
+    }
+  }
+
   return (
     <aside
-      aria-label="Document outline & provenance"
-      className="w-full xl:w-[252px] shrink-0 border-t xl:border-t-0 border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-6 xl:pl-2 xl:pr-6 py-8 xl:py-10 space-y-7 text-[12.5px] xl:overflow-y-auto app-scroll"
+      aria-label="Document outline, provenance & comments"
+      className="w-full xl:w-[272px] shrink-0 border-t xl:border-t-0 border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-6 xl:pl-2 xl:pr-6 py-7 xl:py-8 space-y-6 text-[12.5px] xl:overflow-y-auto app-scroll"
     >
-      {/* Live SBB Red ScrollSpy On This Page */}
-      {headings.length > 0 && (
-        <section>
-          <h3 className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--ink-primary)] mb-3">
-            <ListTree className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
-            <span>On this page</span>
-          </h3>
-          <ul className="border-l border-[var(--border-subtle)] space-y-0.5">
-            {headings.map((h) => {
-              const isActive = activeId === h.id;
-              return (
-                <li key={h.id}>
-                  <a
-                    href={`#${h.id}`}
-                    onClick={() => setActiveId(h.id)}
-                    style={{ paddingInlineStart: h.level === 3 ? '1.35rem' : '0.85rem' }}
-                    className={`block py-1 -ml-px border-l-2 transition-colors truncate ${
-                      isActive
-                        ? 'border-[var(--sbb-red)] text-[var(--ink-primary)] font-medium'
-                        : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    {h.text}
-                  </a>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
+      {/* Unified SBB Margin Mode Switcher */}
+      <div
+        role="tablist"
+        aria-label="Margin panel"
+        className="grid grid-cols-2 p-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'outline'}
+          onClick={() => setTab('outline')}
+          className={`flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium rounded-md transition cursor-pointer ${
+            tab === 'outline'
+              ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
+              : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+          }`}
+        >
+          <ListTree className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Outline</span>
+        </button>
 
-      {/* Provenance & Citations with SBB Sector Index Badges */}
-      {frontmatter.sources.length > 0 && (
-        <section>
-          <h3 className="text-[12px] font-semibold text-[var(--ink-primary)] mb-2.5">
-            Provenance &amp; citations ({frontmatter.sources.length})
-          </h3>
-          <ul className="space-y-1.5">
-            {frontmatter.sources.map((src, i) => {
-              const sectorCode = `S${String(i + 1).padStart(2, '0')}`;
-              return (
-                <li
-                  key={i}
-                  className="group flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--bg-subtle)]/75 border border-[var(--border-subtle)]"
-                >
-                  <div className="min-w-0 flex items-center gap-2">
-                    <span className="tabular font-mono text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
-                      {sectorCode}
-                    </span>
-                    <span className="font-mono text-[11.5px] font-medium text-[var(--ink-primary)] truncate">
-                      {src.ref}
-                    </span>
-                    <span className="text-[11px] text-[var(--ink-muted)] shrink-0">
-                      {src.type === 'linear_issue' ? 'Linear' : src.type}
-                    </span>
-                  </div>
-                  {src.url && (
-                    <a
-                      href={src.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      aria-label={`Open ${src.ref}`}
-                      className="text-[var(--ink-faint)] group-hover:text-[var(--accent)] shrink-0 transition-colors"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                    </a>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'comments'}
+          onClick={() => setTab('comments')}
+          className={`flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium rounded-md transition cursor-pointer ${
+            tab === 'comments'
+              ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
+              : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+          }`}
+        >
+          <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Comments</span>
+          {openComments.length > 0 && (
+            <span className="tabular px-1.5 py-0.2 text-[10px] font-semibold rounded-full bg-[var(--accent)] text-white">
+              {openComments.length}
+            </span>
+          )}
+        </button>
+      </div>
 
-      {/* Relationships & Backlinks */}
-      {(backlinks.length > 0 || nonSourceLinks.length > 0) && (
-        <section>
-          <h3 className="text-[12px] font-semibold text-[var(--ink-primary)] mb-2.5">
-            Related pages
-          </h3>
-          <ul className="space-y-1">
-            {backlinks.map((bl, i) => (
-              <li key={`in-${i}`}>
-                <button
-                  type="button"
-                  onClick={() => onSelectPage(bl.source_path)}
-                  className="w-full text-left flex items-center gap-1.5 py-1 text-[var(--ink-secondary)] hover:text-[var(--accent)] cursor-pointer transition-colors"
-                >
-                  <ArrowLeft className="w-3 h-3 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
-                  <span className="truncate">{formatSpaceName(formatPageSlug(bl.source_path))}</span>
-                </button>
-              </li>
-            ))}
-            {nonSourceLinks.map((l, i) => {
-              const targetWiki = l.target_path.startsWith('wiki/')
-                ? l.target_path.endsWith('.md')
-                  ? l.target_path
-                  : `${l.target_path}.md`
-                : null;
-              return (
-                <li key={`out-${i}`}>
-                  {targetWiki ? (
+      {tab === 'outline' ? (
+        <div className="space-y-7">
+          {/* Live SBB Red ScrollSpy On This Page */}
+          {headings.length > 0 && (
+            <section>
+              <h3 className="text-[12px] font-semibold text-[var(--ink-primary)] mb-3">
+                On this page
+              </h3>
+              <ul className="border-l border-[var(--border-subtle)] space-y-0.5">
+                {headings.map((h) => {
+                  const isActive = activeId === h.id;
+                  return (
+                    <li key={h.id}>
+                      <a
+                        href={`#${h.id}`}
+                        onClick={() => setActiveId(h.id)}
+                        style={{ paddingInlineStart: h.level === 3 ? '1.35rem' : '0.85rem' }}
+                        className={`block py-1 -ml-px border-l-2 transition-colors truncate ${
+                          isActive
+                            ? 'border-[var(--sbb-red)] text-[var(--ink-primary)] font-medium'
+                            : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        {h.text}
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+
+          {/* Interactive Provenance & Citations */}
+          {frontmatter.sources.length > 0 && (
+            <section>
+              <h3 className="text-[12px] font-semibold text-[var(--ink-primary)] mb-2.5">
+                Provenance &amp; citations ({frontmatter.sources.length})
+              </h3>
+              <ul className="space-y-1.5">
+                {frontmatter.sources.map((src, i) => {
+                  const sectorCode = `S${String(i + 1).padStart(2, '0')}`;
+                  return (
+                    <li key={i}>
+                      <button
+                        type="button"
+                        onClick={() => onOpenSource(src, sectorCode)}
+                        className="w-full group flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--bg-subtle)]/75 hover:bg-[var(--bg-active)] border border-[var(--border-subtle)] transition cursor-pointer text-left"
+                      >
+                        <div className="min-w-0 flex items-center gap-2">
+                          <span className="tabular font-mono text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
+                            {sectorCode}
+                          </span>
+                          <span className="font-mono text-[11.5px] font-medium text-[var(--ink-primary)] truncate">
+                            {src.ref}
+                          </span>
+                          <span className="text-[11px] text-[var(--ink-muted)] shrink-0">
+                            {src.type === 'linear_issue' ? 'Linear' : src.type}
+                          </span>
+                        </div>
+                        <ExternalLink
+                          className="w-3.5 h-3.5 text-[var(--ink-faint)] group-hover:text-[var(--accent)] shrink-0 transition-colors"
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+
+          {/* Relationships & Backlinks */}
+          {(backlinks.length > 0 || nonSourceLinks.length > 0) && (
+            <section>
+              <h3 className="text-[12px] font-semibold text-[var(--ink-primary)] mb-2.5">
+                Related pages
+              </h3>
+              <ul className="space-y-1">
+                {backlinks.map((bl, i) => (
+                  <li key={`in-${i}`}>
                     <button
                       type="button"
-                      onClick={() => onSelectPage(targetWiki)}
+                      onClick={() => onSelectPage(bl.source_path)}
                       className="w-full text-left flex items-center gap-1.5 py-1 text-[var(--ink-secondary)] hover:text-[var(--accent)] cursor-pointer transition-colors"
                     >
-                      <ArrowRight
-                        className="w-3 h-3 text-[var(--ink-faint)] shrink-0"
-                        aria-hidden="true"
-                      />
-                      <span className="truncate">{formatSpaceName(formatPageSlug(targetWiki))}</span>
+                      <ArrowLeft className="w-3 h-3 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
+                      <span className="truncate">{formatSpaceName(formatPageSlug(bl.source_path))}</span>
                     </button>
-                  ) : (
-                    <span className="flex items-center gap-1.5 py-1 text-[var(--ink-muted)] truncate">
-                      <ArrowRight className="w-3 h-3 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
-                      <span className="truncate">{l.target_path}</span>
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-
-      {/* Superseded Decisions Ledger */}
-      {(frontmatter.superseded_by || frontmatter.superseded_decisions.length > 0) && (
-        <section>
-          <h3 className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--status-amber)] mb-2.5">
-            <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Decision ledger</span>
-          </h3>
-          {frontmatter.superseded_by && (
-            <button
-              type="button"
-              onClick={() => onSelectPage(frontmatter.superseded_by!)}
-              className="w-full text-left mb-2.5 p-2.5 rounded-lg bg-[var(--status-amber-bg)] border border-[var(--status-amber-border)] text-[var(--status-amber)] hover:underline cursor-pointer"
-            >
-              Superseded by{' '}
-              <span className="font-medium">
-                {formatSpaceName(formatPageSlug(frontmatter.superseded_by))}
-              </span>
-            </button>
+                  </li>
+                ))}
+                {nonSourceLinks.map((l, i) => {
+                  const targetWiki = l.target_path.startsWith('wiki/')
+                    ? l.target_path.endsWith('.md')
+                      ? l.target_path
+                      : `${l.target_path}.md`
+                    : null;
+                  return (
+                    <li key={`out-${i}`}>
+                      {targetWiki ? (
+                        <button
+                          type="button"
+                          onClick={() => onSelectPage(targetWiki)}
+                          className="w-full text-left flex items-center gap-1.5 py-1 text-[var(--ink-secondary)] hover:text-[var(--accent)] cursor-pointer transition-colors"
+                        >
+                          <ArrowRight
+                            className="w-3 h-3 text-[var(--ink-faint)] shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{formatSpaceName(formatPageSlug(targetWiki))}</span>
+                        </button>
+                      ) : (
+                        <span className="flex items-center gap-1.5 py-1 text-[var(--ink-muted)] truncate">
+                          <ArrowRight className="w-3 h-3 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
+                          <span className="truncate">{l.target_path}</span>
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           )}
-          <ul className="space-y-3">
-            {frontmatter.superseded_decisions.map((sd, i) => (
-              <li key={i} className="pl-2.5 border-l border-[var(--border-default)] space-y-1">
-                <div className="text-[11px] font-mono text-[var(--ink-muted)] tabular">{sd.date}</div>
-                <div className="line-through text-[var(--status-red)]">{sd.replaced}</div>
-                <div className="text-[var(--status-green)] font-medium">→ {sd.with}</div>
-                {sd.rationale && <div className="text-[var(--ink-secondary)]">{sd.rationale}</div>}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
 
-      {/* Progressive Disclosure: Document & Canonical Details */}
-      <details className="pt-4 border-t border-[var(--border-subtle)] group">
-        <summary className="list-none flex items-center justify-between cursor-pointer text-[12px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)]">
-          <span>Document details</span>
-          <ChevronRight
-            className="w-3.5 h-3.5 transition-transform group-open:rotate-90"
-            aria-hidden="true"
-          />
-        </summary>
-        <div className="mt-3 space-y-3">
-          {onCopyMarkdown && (
-            <button
-              type="button"
-              onClick={onCopyMarkdown}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11.5px] font-medium bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border border-[var(--border-subtle)] cursor-pointer transition-colors"
-            >
-              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Copy raw Markdown</span>
-            </button>
+          {/* Superseded Decisions Ledger */}
+          {(frontmatter.superseded_by || frontmatter.superseded_decisions.length > 0) && (
+            <section>
+              <h3 className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--status-amber)] mb-2.5">
+                <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Decision ledger</span>
+              </h3>
+              {frontmatter.superseded_by && (
+                <button
+                  type="button"
+                  onClick={() => onSelectPage(frontmatter.superseded_by!)}
+                  className="w-full text-left mb-2.5 p-2.5 rounded-lg bg-[var(--status-amber-bg)] border border-[var(--status-amber-border)] text-[var(--status-amber)] hover:underline cursor-pointer"
+                >
+                  Superseded by{' '}
+                  <span className="font-medium">
+                    {formatSpaceName(formatPageSlug(frontmatter.superseded_by))}
+                  </span>
+                </button>
+              )}
+              <ul className="space-y-3">
+                {frontmatter.superseded_decisions.map((sd, i) => (
+                  <li key={i} className="pl-2.5 border-l border-[var(--border-default)] space-y-1">
+                    <div className="text-[11px] font-mono text-[var(--ink-muted)] tabular">{sd.date}</div>
+                    <div className="line-through text-[var(--status-red)]">{sd.replaced}</div>
+                    <div className="text-[var(--status-green)] font-medium">→ {sd.with}</div>
+                    {sd.rationale && <div className="text-[var(--ink-secondary)]">{sd.rationale}</div>}
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
-          <dl className="space-y-2 text-[11.5px] font-mono text-[var(--ink-secondary)] tabular">
-            <div>
-              <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Canonical Path</dt>
-              <dd className="break-all">{page.page_path}</dd>
+
+          {/* Progressive Disclosure: Document Details */}
+          <details className="pt-4 border-t border-[var(--border-subtle)] group">
+            <summary className="list-none flex items-center justify-between cursor-pointer text-[12px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)]">
+              <span>Document details</span>
+              <ChevronRight
+                className="w-3.5 h-3.5 transition-transform group-open:rotate-90"
+                aria-hidden="true"
+              />
+            </summary>
+            <div className="mt-3 space-y-3">
+              {onCopyMarkdown && (
+                <button
+                  type="button"
+                  onClick={onCopyMarkdown}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11.5px] font-medium bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border border-[var(--border-subtle)] cursor-pointer transition-colors"
+                >
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Copy raw Markdown</span>
+                </button>
+              )}
+              <dl className="space-y-2 text-[11.5px] font-mono text-[var(--ink-secondary)] tabular">
+                <div>
+                  <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Canonical Path</dt>
+                  <dd className="break-all">{page.page_path}</dd>
+                </div>
+                <div>
+                  <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Page ID</dt>
+                  <dd className="break-all">{frontmatter.id}</dd>
+                </div>
+                <div>
+                  <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Head Commit</dt>
+                  <dd className="break-all">{page.revision.slice(0, 12)}</dd>
+                </div>
+                <div>
+                  <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Content SHA-256</dt>
+                  <dd className="break-all">{page.content_hash.slice(0, 16)}…</dd>
+                </div>
+              </dl>
             </div>
-            <div>
-              <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Page ID</dt>
-              <dd className="break-all">{frontmatter.id}</dd>
-            </div>
-            <div>
-              <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Head Commit</dt>
-              <dd className="break-all">{page.revision.slice(0, 12)}</dd>
-            </div>
-            <div>
-              <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Content SHA-256</dt>
-              <dd className="break-all">{page.content_hash.slice(0, 16)}…</dd>
-            </div>
-          </dl>
+          </details>
         </div>
-      </details>
+      ) : (
+        <div className="space-y-4">
+          {commentError && (
+            <div
+              role="alert"
+              className="p-2.5 rounded-lg text-[11.5px] bg-[var(--status-red-bg)] text-[var(--status-red)] border border-[var(--status-red-border)]"
+            >
+              {commentError}
+            </div>
+          )}
+
+          {/* Add Margin Comment Form */}
+          <form
+            onSubmit={handlePostComment}
+            className="p-3 rounded-xl bg-[var(--bg-subtle)]/70 border border-[var(--border-subtle)] space-y-2.5"
+          >
+            {headings.length > 0 && (
+              <select
+                aria-label="Target section"
+                value={sectionAnchor}
+                onChange={(e) => setSectionAnchor(e.target.value)}
+                className="w-full px-2 py-1 text-[11.5px] rounded-md bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] focus:outline-none"
+              >
+                <option value="">General page thread</option>
+                {headings.map((h) => (
+                  <option key={h.id} value={h.text}>
+                    Section: {h.text}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <textarea
+              value={commentBody}
+              onChange={(e) => setCommentBody(e.target.value)}
+              placeholder="Add review note or canonical update…"
+              rows={3}
+              required
+              className="w-full p-2 text-xs rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:border-[var(--accent)] focus:outline-none resize-none"
+            />
+
+            {showSuggestionBox && (
+              <textarea
+                value={suggestedMd}
+                onChange={(e) => setSuggestedMd(e.target.value)}
+                placeholder="Optional Markdown to merge directly into doc…"
+                rows={3}
+                className="w-full p-2 text-[11.5px] font-mono rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:border-[var(--accent)] focus:outline-none resize-none"
+              />
+            )}
+
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowSuggestionBox((s) => !s)}
+                className="text-[11px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
+              >
+                {showSuggestionBox ? 'Hide doc snippet' : '+ Suggest doc edit'}
+              </button>
+              <button
+                type="submit"
+                disabled={posting || !commentBody.trim()}
+                className="px-3 py-1 rounded-md text-xs font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+              >
+                {posting ? 'Posting…' : 'Post'}
+              </button>
+            </div>
+          </form>
+
+          {loadingComments && comments.length === 0 ? (
+            <div className="text-center py-4 text-[var(--ink-muted)]">Loading comments…</div>
+          ) : openComments.length === 0 ? (
+            <div className="py-4 text-center text-xs text-[var(--ink-muted)]">
+              No open margin comments on this page.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {openComments.map((cmt) => (
+                <article
+                  key={cmt.id}
+                  className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="w-4 h-4 rounded-full bg-[var(--bg-active)] text-[var(--ink-primary)] text-[10px] font-semibold inline-flex items-center justify-center shrink-0">
+                        {cmt.author.charAt(0).toUpperCase()}
+                      </span>
+                      <span className="font-medium text-[var(--ink-primary)] truncate">
+                        {cmt.author}
+                      </span>
+                    </div>
+                    <span className="text-[10.5px] text-[var(--ink-faint)] tabular shrink-0">
+                      {formatShortDate(cmt.created_at)}
+                    </span>
+                  </div>
+
+                  {cmt.section_heading && (
+                    <div className="inline-block text-[10.5px] font-medium px-2 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">
+                      § {cmt.section_heading}
+                    </div>
+                  )}
+
+                  <p className="text-xs text-[var(--ink-body)] leading-relaxed whitespace-pre-wrap">
+                    {cmt.body}
+                  </p>
+
+                  {cmt.suggested_markdown && (
+                    <pre className="p-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--ink-primary)] overflow-x-auto whitespace-pre-wrap">
+                      {cmt.suggested_markdown}
+                    </pre>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={busyCommentId === cmt.id}
+                      onClick={() => handleResolveComment(cmt.id, 'merge')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+                    >
+                      <GitMerge className="w-3 h-3" aria-hidden="true" />
+                      <span>Merge into Doc</span>
+                    </button>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={busyCommentId === cmt.id}
+                        onClick={() => handleResolveComment(cmt.id, 'resolve')}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] cursor-pointer"
+                      >
+                        <Check className="w-3 h-3" aria-hidden="true" />
+                        <span>Resolve</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyCommentId === cmt.id}
+                        onClick={() => handleDeleteComment(cmt.id)}
+                        aria-label="Delete comment"
+                        className="p-1 rounded text-[var(--ink-faint)] hover:text-[var(--status-red)] cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+
+          {closedComments.length > 0 && (
+            <details className="pt-3 border-t border-[var(--border-subtle)] group">
+              <summary className="list-none flex items-center justify-between cursor-pointer text-[11.5px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)]">
+                <span>Resolved &amp; merged ({closedComments.length})</span>
+                <ChevronRight
+                  className="w-3.5 h-3.5 transition-transform group-open:rotate-90"
+                  aria-hidden="true"
+                />
+              </summary>
+              <div className="mt-2.5 space-y-2">
+                {closedComments.map((cmt) => (
+                  <div
+                    key={cmt.id}
+                    className="p-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 space-y-1.5 text-[11.5px]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`px-1.5 py-0.2 rounded-full text-[10px] font-medium ${
+                          cmt.status === 'merged'
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                            : 'bg-[var(--status-green-bg)] text-[var(--status-green)]'
+                        }`}
+                      >
+                        {cmt.status === 'merged' && cmt.merged_revision
+                          ? `Merged · ${cmt.merged_revision.slice(0, 7)}`
+                          : 'Resolved'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleResolveComment(cmt.id, 'reopen')}
+                        className="inline-flex items-center gap-1 text-[11px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                        <span>Reopen</span>
+                      </button>
+                    </div>
+                    <div className="text-[var(--ink-secondary)] line-clamp-2">{cmt.body}</div>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+        </div>
+      )}
     </aside>
   );
 }

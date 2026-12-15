@@ -1,0 +1,708 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  CheckSquare,
+  Code2,
+  GitBranch,
+  Heading2,
+  List,
+  Lock,
+  Minus,
+  Pilcrow,
+  Plus,
+  Quote,
+  Table2,
+  Trash2,
+} from 'lucide-react';
+import type { ThemeMode } from '../ui/platform';
+import {
+  createDefaultBlock,
+  parseMarkdownBlocks,
+  serializeMarkdownBlocks,
+  type DocBlock,
+  type DocBlockKind,
+} from '../ui/markdown-blocks';
+import { MarkdownRenderer } from './MarkdownRenderer';
+
+interface SlashOption {
+  kind: DocBlockKind;
+  label: string;
+  description: string;
+  keywords: string;
+}
+
+const SLASH_OPTIONS: SlashOption[] = [
+  { kind: 'paragraph', label: 'Paragraph', description: 'Plain editorial prose block', keywords: 'text prose p' },
+  { kind: 'heading', label: 'Heading 2', description: 'Section header in outline', keywords: 'h2 h3 title section' },
+  { kind: 'checklist', label: 'Checklist', description: 'Interactive task items', keywords: 'todo task checkbox check' },
+  { kind: 'table', label: 'Decision Table', description: 'Structured comparison grid', keywords: 'table decision matrix grid' },
+  { kind: 'list', label: 'Bullet / Numbered List', description: 'Structured list items', keywords: 'ul ol list bullets' },
+  { kind: 'blockquote', label: 'Callout Quote', description: 'Highlighted key note', keywords: 'quote callout note' },
+  { kind: 'code', label: 'Code Block', description: 'Syntax container with language', keywords: 'code snippet pre fence' },
+  { kind: 'mermaid', label: 'Mermaid Diagram', description: 'Live architecture flowchart', keywords: 'mermaid diagram chart flow' },
+  { kind: 'human_lock', label: 'Human Lock Block', description: 'Protected from AI overwrites', keywords: 'lock protected human' },
+  { kind: 'divider', label: 'Divider', description: 'Subtle horizontal section rule', keywords: 'hr rule divider separator' },
+];
+
+function SlashIcon({ kind }: { kind: DocBlockKind }) {
+  switch (kind) {
+    case 'heading':
+      return <Heading2 className="w-4 h-4" aria-hidden="true" />;
+    case 'checklist':
+      return <CheckSquare className="w-4 h-4" aria-hidden="true" />;
+    case 'table':
+      return <Table2 className="w-4 h-4" aria-hidden="true" />;
+    case 'list':
+      return <List className="w-4 h-4" aria-hidden="true" />;
+    case 'blockquote':
+      return <Quote className="w-4 h-4" aria-hidden="true" />;
+    case 'code':
+      return <Code2 className="w-4 h-4" aria-hidden="true" />;
+    case 'mermaid':
+      return <GitBranch className="w-4 h-4" aria-hidden="true" />;
+    case 'human_lock':
+      return <Lock className="w-4 h-4 text-[var(--status-amber)]" aria-hidden="true" />;
+    case 'divider':
+      return <Minus className="w-4 h-4" aria-hidden="true" />;
+    default:
+      return <Pilcrow className="w-4 h-4" aria-hidden="true" />;
+  }
+}
+
+export function LivingCanvas({
+  markdown,
+  theme,
+  onChange,
+}: {
+  markdown: string;
+  theme: ThemeMode;
+  onChange: (nextMarkdown: string) => void;
+}) {
+  const [blocks, setBlocks] = useState<DocBlock[]>(() => parseMarkdownBlocks(markdown));
+  const lastEmittedRef = useRef<string>(markdown);
+
+  // Slash menu state anchored to a specific block ID (`mode: 'replace' | 'insert_after'`)
+  const [slashTarget, setSlashTarget] = useState<{
+    blockId: string;
+    mode: 'replace' | 'insert_after';
+    filter: string;
+  } | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [editingMermaidId, setEditingMermaidId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (markdown !== lastEmittedRef.current) {
+      lastEmittedRef.current = markdown;
+      setBlocks(parseMarkdownBlocks(markdown));
+    }
+  }, [markdown]);
+
+  const commitBlocks = (next: DocBlock[]) => {
+    const safe = next.length > 0 ? next : [createDefaultBlock('paragraph')];
+    const serialized = serializeMarkdownBlocks(safe);
+    lastEmittedRef.current = serialized;
+    setBlocks(safe);
+    onChange(serialized);
+  };
+
+  const updateBlock = (id: string, patch: (b: DocBlock) => DocBlock) => {
+    commitBlocks(blocks.map((b) => (b.id === id ? { ...patch(b), dirty: true } : b)));
+  };
+
+  const moveBlock = (id: string, delta: -1 | 1) => {
+    const idx = blocks.findIndex((b) => b.id === id);
+    const target = idx + delta;
+    if (idx === -1 || target < 0 || target >= blocks.length) return;
+    const copy = [...blocks];
+    const [item] = copy.splice(idx, 1);
+    copy.splice(target, 0, item!);
+    commitBlocks(copy);
+  };
+
+  const removeBlock = (id: string) => {
+    commitBlocks(blocks.filter((b) => b.id !== id));
+  };
+
+  const insertBlockAt = (anchorId: string, kind: DocBlockKind, mode: 'replace' | 'insert_after') => {
+    const created = createDefaultBlock(kind);
+    const next = [...blocks];
+    const idx = next.findIndex((b) => b.id === anchorId);
+    if (idx === -1) {
+      next.push(created);
+    } else if (mode === 'replace') {
+      next.splice(idx, 1, created);
+    } else {
+      next.splice(idx + 1, 0, created);
+    }
+    setSlashTarget(null);
+    setSlashIndex(0);
+    commitBlocks(next);
+  };
+
+  const filteredSlashOptions = useMemo(() => {
+    if (!slashTarget) return [];
+    const q = slashTarget.filter.trim().toLowerCase();
+    if (!q) return SLASH_OPTIONS;
+    return SLASH_OPTIONS.filter(
+      (opt) =>
+        opt.label.toLowerCase().includes(q) ||
+        opt.description.toLowerCase().includes(q) ||
+        opt.keywords.toLowerCase().includes(q),
+    );
+  }, [slashTarget]);
+
+  const renderSlashMenu = (blockId: string) => {
+    if (!slashTarget || slashTarget.blockId !== blockId) return null;
+    const options = filteredSlashOptions;
+
+    return (
+      <div
+        role="listbox"
+        aria-label="Insert block command menu"
+        className="mt-2 w-72 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] p-1.5 z-30"
+      >
+        <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--ink-faint)] flex items-center justify-between">
+          <span>Insert block</span>
+          <span className="font-mono text-[10px]">↑↓ ↵ Esc</span>
+        </div>
+        {options.length === 0 ? (
+          <div className="px-2.5 py-3 text-xs text-[var(--ink-muted)]">No matching block.</div>
+        ) : (
+          <div className="max-h-64 overflow-y-auto app-scroll space-y-0.5">
+            {options.map((opt, idx) => {
+              const selected = idx === slashIndex;
+              return (
+                <button
+                  key={opt.kind}
+                  type="button"
+                  onMouseEnter={() => setSlashIndex(idx)}
+                  onClick={() => insertBlockAt(blockId, opt.kind, slashTarget.mode)}
+                  className={`w-full text-left px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer ${
+                    selected ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  <span className="w-7 h-7 rounded-md bg-[var(--bg-subtle)] text-[var(--ink-secondary)] flex items-center justify-center shrink-0">
+                    <SlashIcon kind={opt.kind} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-medium text-[var(--ink-primary)] truncate">
+                      {opt.label}
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                      {opt.description}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-3">
+      {blocks.map((block, idx) => (
+        <div
+          key={block.id}
+          className="group relative pl-10 sm:pl-12 py-1 rounded-xl hover:bg-[var(--bg-hover)]/45 transition-colors"
+        >
+          {/* Whisper-Until-Hovered Block Gutter Controls */}
+          <div className="absolute left-1 top-2 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+            <button
+              type="button"
+              onClick={() => {
+                setSlashIndex(0);
+                setSlashTarget((prev) =>
+                  prev?.blockId === block.id
+                    ? null
+                    : { blockId: block.id, mode: 'insert_after', filter: '' },
+                );
+              }}
+              title="Insert block below (/)"
+              aria-label="Insert block below"
+              className="p-1 rounded text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              disabled={idx === 0}
+              onClick={() => moveBlock(block.id, -1)}
+              title="Move up"
+              aria-label="Move block up"
+              className="hidden sm:inline-flex p-1 rounded text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] disabled:opacity-25 cursor-pointer"
+            >
+              <ArrowUp className="w-3 h-3" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              disabled={idx === blocks.length - 1}
+              onClick={() => moveBlock(block.id, 1)}
+              title="Move down"
+              aria-label="Move block down"
+              className="hidden sm:inline-flex p-1 rounded text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] disabled:opacity-25 cursor-pointer"
+            >
+              <ArrowDown className="w-3 h-3" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => removeBlock(block.id)}
+              title="Delete block"
+              aria-label="Delete block"
+              className="p-1 rounded text-[var(--ink-muted)] hover:text-[var(--status-red)] hover:bg-[var(--status-red-bg)] cursor-pointer"
+            >
+              <Trash2 className="w-3 h-3" aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* Block Body */}
+          {block.kind === 'heading' && (
+            <div className="flex items-center gap-2">
+              <select
+                aria-label="Heading level"
+                value={block.level}
+                onChange={(e) => {
+                  const lvl = Number(e.target.value) as 1 | 2 | 3;
+                  updateBlock(block.id, (b) => (b.kind === 'heading' ? { ...b, level: lvl } : b));
+                }}
+                className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-muted)] border border-[var(--border-subtle)] cursor-pointer shrink-0"
+              >
+                <option value={1}>H1</option>
+                <option value={2}>H2</option>
+                <option value={3}>H3</option>
+              </select>
+              <input
+                type="text"
+                value={block.text}
+                onChange={(e) =>
+                  updateBlock(block.id, (b) =>
+                    b.kind === 'heading' ? { ...b, text: e.target.value } : b,
+                  )
+                }
+                className={`w-full bg-transparent text-[var(--ink-primary)] font-semibold focus:outline-none ${
+                  block.level === 1
+                    ? 'text-2xl tracking-[-0.025em]'
+                    : block.level === 2
+                      ? 'text-xl tracking-[-0.02em]'
+                      : 'text-base tracking-[-0.01em]'
+                }`}
+              />
+            </div>
+          )}
+
+          {block.kind === 'paragraph' && (
+            <div>
+              <textarea
+                value={block.text}
+                placeholder="Type '/' to insert a block, or write prose…"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  updateBlock(block.id, (b) =>
+                    b.kind === 'paragraph' ? { ...b, text: val } : b,
+                  );
+                  if (val.startsWith('/')) {
+                    setSlashIndex(0);
+                    setSlashTarget({
+                      blockId: block.id,
+                      mode: 'replace',
+                      filter: val.slice(1),
+                    });
+                  } else if (slashTarget?.blockId === block.id && slashTarget.mode === 'replace') {
+                    setSlashTarget(null);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (slashTarget?.blockId === block.id && filteredSlashOptions.length > 0) {
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      setSlashIndex((i) => (i + 1) % filteredSlashOptions.length);
+                      return;
+                    }
+                    if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      setSlashIndex(
+                        (i) => (i - 1 + filteredSlashOptions.length) % filteredSlashOptions.length,
+                      );
+                      return;
+                    }
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const chosen = filteredSlashOptions[slashIndex];
+                      if (chosen) insertBlockAt(block.id, chosen.kind, slashTarget.mode);
+                      return;
+                    }
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setSlashTarget(null);
+                      return;
+                    }
+                  }
+                }}
+                className="field-compact app-scroll bg-transparent text-[15px] leading-[1.7] text-[var(--ink-body)] placeholder:text-[var(--ink-faint)] focus:outline-none resize-none"
+              />
+            </div>
+          )}
+
+          {block.kind === 'checklist' && (
+            <div className="space-y-1.5">
+              {block.items.map((item, itemIdx) => (
+                <div key={itemIdx} className="flex items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={item.checked}
+                    onChange={(e) =>
+                      updateBlock(block.id, (b) => {
+                        if (b.kind !== 'checklist') return b;
+                        const items = b.items.map((it, i) =>
+                          i === itemIdx ? { ...it, checked: e.target.checked } : it,
+                        );
+                        return { ...b, items };
+                      })
+                    }
+                    className="w-4 h-4 rounded accent-[var(--accent)] cursor-pointer shrink-0"
+                  />
+                  <input
+                    type="text"
+                    value={item.text}
+                    placeholder="Task item…"
+                    onChange={(e) =>
+                      updateBlock(block.id, (b) => {
+                        if (b.kind !== 'checklist') return b;
+                        const items = b.items.map((it, i) =>
+                          i === itemIdx ? { ...it, text: e.target.value } : it,
+                        );
+                        return { ...b, items };
+                      })
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        updateBlock(block.id, (b) => {
+                          if (b.kind !== 'checklist') return b;
+                          const items = [...b.items];
+                          items.splice(itemIdx + 1, 0, { checked: false, text: '' });
+                          return { ...b, items };
+                        });
+                      } else if (e.key === 'Backspace' && !item.text && block.items.length > 1) {
+                        e.preventDefault();
+                        updateBlock(block.id, (b) => {
+                          if (b.kind !== 'checklist') return b;
+                          return { ...b, items: b.items.filter((_, i) => i !== itemIdx) };
+                        });
+                      }
+                    }}
+                    className={`w-full bg-transparent text-[14.5px] focus:outline-none ${
+                      item.checked ? 'line-through text-[var(--ink-muted)]' : 'text-[var(--ink-body)]'
+                    }`}
+                  />
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  updateBlock(block.id, (b) =>
+                    b.kind === 'checklist'
+                      ? { ...b, items: [...b.items, { checked: false, text: '' }] }
+                      : b,
+                  )
+                }
+                className="text-[11.5px] text-[var(--ink-muted)] hover:text-[var(--accent)] pl-6 cursor-pointer"
+              >
+                + Add item
+              </button>
+            </div>
+          )}
+
+          {block.kind === 'list' && (
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2 text-[11px] text-[var(--ink-muted)] mb-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateBlock(block.id, (b) =>
+                      b.kind === 'list' ? { ...b, ordered: !b.ordered } : b,
+                    )
+                  }
+                  className="px-2 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)] hover:text-[var(--ink-primary)] cursor-pointer"
+                >
+                  {block.ordered ? '1. Ordered' : '• Bulleted'}
+                </button>
+              </div>
+              {block.items.map((item, itemIdx) => (
+                <div key={itemIdx} className="flex items-baseline gap-2.5">
+                  <span className="text-xs font-mono text-[var(--ink-faint)] w-4 text-right shrink-0">
+                    {block.ordered ? `${itemIdx + 1}.` : '•'}
+                  </span>
+                  <input
+                    type="text"
+                    value={item}
+                    onChange={(e) =>
+                      updateBlock(block.id, (b) => {
+                        if (b.kind !== 'list') return b;
+                        const items = b.items.map((it, i) => (i === itemIdx ? e.target.value : it));
+                        return { ...b, items };
+                      })
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        updateBlock(block.id, (b) => {
+                          if (b.kind !== 'list') return b;
+                          const items = [...b.items];
+                          items.splice(itemIdx + 1, 0, '');
+                          return { ...b, items };
+                        });
+                      } else if (e.key === 'Backspace' && !item && block.items.length > 1) {
+                        e.preventDefault();
+                        updateBlock(block.id, (b) => {
+                          if (b.kind !== 'list') return b;
+                          return { ...b, items: b.items.filter((_, i) => i !== itemIdx) };
+                        });
+                      }
+                    }}
+                    className="w-full bg-transparent text-[14.5px] text-[var(--ink-body)] focus:outline-none"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {block.kind === 'table' && (
+            <div className="my-2 border border-[var(--border-subtle)] border-t-2 border-t-[var(--ink-primary)] rounded-xl overflow-x-auto bg-[var(--bg-card)] shadow-[var(--shadow-xs)]">
+              <table className="w-full border-collapse text-[13px]">
+                <thead className="bg-[var(--bg-subtle)]">
+                  <tr>
+                    {block.headers.map((head, colIdx) => (
+                      <th key={colIdx} className="p-2 border-b border-[var(--border-subtle)]">
+                        <input
+                          type="text"
+                          value={head}
+                          aria-label={`Table header ${colIdx + 1}`}
+                          onChange={(e) =>
+                            updateBlock(block.id, (b) => {
+                              if (b.kind !== 'table') return b;
+                              const headers = b.headers.map((h, i) =>
+                                i === colIdx ? e.target.value : h,
+                              );
+                              return { ...b, headers };
+                            })
+                          }
+                          className="w-full bg-transparent font-semibold text-[var(--ink-secondary)] focus:outline-none"
+                        />
+                      </th>
+                    ))}
+                    <th className="w-8 border-b border-[var(--border-subtle)]" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {block.rows.map((row, rowIdx) => (
+                    <tr key={rowIdx}>
+                      {block.headers.map((_, colIdx) => (
+                        <td key={colIdx} className="p-2">
+                          <input
+                            type="text"
+                            value={row[colIdx] ?? ''}
+                            aria-label={`Row ${rowIdx + 1} Column ${colIdx + 1}`}
+                            onChange={(e) =>
+                              updateBlock(block.id, (b) => {
+                                if (b.kind !== 'table') return b;
+                                const rows = b.rows.map((r, ri) =>
+                                  ri === rowIdx
+                                    ? r.map((c, ci) => (ci === colIdx ? e.target.value : c))
+                                    : r,
+                                );
+                                return { ...b, rows };
+                              })
+                            }
+                            className="w-full bg-transparent text-[var(--ink-body)] focus:outline-none"
+                          />
+                        </td>
+                      ))}
+                      <td className="p-1 text-center">
+                        {block.rows.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateBlock(block.id, (b) =>
+                                b.kind === 'table'
+                                  ? { ...b, rows: b.rows.filter((_, i) => i !== rowIdx) }
+                                  : b,
+                              )
+                            }
+                            title="Remove row"
+                            className="p-1 text-[var(--ink-faint)] hover:text-[var(--status-red)] cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="px-3 py-1.5 bg-[var(--bg-subtle)]/50 border-t border-[var(--border-subtle)] flex items-center gap-3 text-[11.5px] text-[var(--ink-muted)]">
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateBlock(block.id, (b) =>
+                      b.kind === 'table'
+                        ? { ...b, rows: [...b.rows, b.headers.map(() => '')] }
+                        : b,
+                    )
+                  }
+                  className="hover:text-[var(--accent)] cursor-pointer"
+                >
+                  + Add row
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateBlock(block.id, (b) =>
+                      b.kind === 'table'
+                        ? {
+                            ...b,
+                            headers: [...b.headers, `Column ${b.headers.length + 1}`],
+                            rows: b.rows.map((r) => [...r, '']),
+                          }
+                        : b,
+                    )
+                  }
+                  className="hover:text-[var(--accent)] cursor-pointer"
+                >
+                  + Add column
+                </button>
+              </div>
+            </div>
+          )}
+
+          {block.kind === 'blockquote' && (
+            <div className="border-l-[3px] border-[var(--border-default)] bg-[var(--bg-subtle)] px-4 py-2.5 rounded-r-lg">
+              <textarea
+                value={block.text}
+                onChange={(e) =>
+                  updateBlock(block.id, (b) =>
+                    b.kind === 'blockquote' ? { ...b, text: e.target.value } : b,
+                  )
+                }
+                className="field-compact app-scroll bg-transparent text-[14.5px] text-[var(--ink-secondary)] focus:outline-none resize-none"
+              />
+            </div>
+          )}
+
+          {block.kind === 'code' && (
+            <div className="rounded-xl border border-[var(--code-border)] bg-[var(--code-bg)] overflow-hidden">
+              <div className="px-3 py-1.5 bg-[var(--code-header-bg)] border-b border-white/10 flex items-center gap-2">
+                <span className="text-[11px] font-mono text-[#9CA3AF]">lang:</span>
+                <input
+                  type="text"
+                  value={block.language}
+                  placeholder="ts"
+                  onChange={(e) =>
+                    updateBlock(block.id, (b) =>
+                      b.kind === 'code' ? { ...b, language: e.target.value } : b,
+                    )
+                  }
+                  className="bg-transparent text-xs font-mono text-white focus:outline-none w-24"
+                />
+              </div>
+              <textarea
+                value={block.code}
+                onChange={(e) =>
+                  updateBlock(block.id, (b) =>
+                    b.kind === 'code' ? { ...b, code: e.target.value } : b,
+                  )
+                }
+                className="field-compact app-scroll p-3.5 text-[13px] font-mono bg-transparent text-[var(--code-ink)] focus:outline-none resize-none"
+              />
+            </div>
+          )}
+
+          {block.kind === 'mermaid' && (
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-[var(--ink-secondary)]">Mermaid Diagram</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingMermaidId((prev) => (prev === block.id ? null : block.id))
+                  }
+                  className="px-2 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+                >
+                  {editingMermaidId === block.id ? 'Hide source' : 'Edit source'}
+                </button>
+              </div>
+              {editingMermaidId === block.id && (
+                <textarea
+                  value={block.chart}
+                  onChange={(e) =>
+                    updateBlock(block.id, (b) =>
+                      b.kind === 'mermaid' ? { ...b, chart: e.target.value } : b,
+                    )
+                  }
+                  className="field-compact app-scroll p-3 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--ink-primary)] focus:outline-none resize-none"
+                />
+              )}
+              <MarkdownRenderer
+                markdown={`\`\`\`mermaid\n${block.chart}\n\`\`\``}
+                theme={theme}
+              />
+            </div>
+          )}
+
+          {block.kind === 'human_lock' && (
+            <div className="human-lock-block !my-1">
+              <div className="human-lock-pill !opacity-100">
+                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Human-locked · Protected</span>
+              </div>
+              <textarea
+                value={block.text}
+                onChange={(e) =>
+                  updateBlock(block.id, (b) =>
+                    b.kind === 'human_lock' ? { ...b, text: e.target.value } : b,
+                  )
+                }
+                className="field-compact app-scroll bg-transparent text-[14.5px] text-[var(--ink-body)] focus:outline-none resize-none"
+              />
+            </div>
+          )}
+
+          {block.kind === 'divider' && <hr className="my-3 border-t border-[var(--border-subtle)]" />}
+
+          {renderSlashMenu(block.id)}
+        </div>
+      ))}
+
+      {/* Bottom Canvas Insert Trigger */}
+      <div className="pt-2 pl-10 sm:pl-12 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => commitBlocks([...blocks, createDefaultBlock('paragraph')])}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] transition cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Add paragraph</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => commitBlocks([...blocks, createDefaultBlock('table')])}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] transition cursor-pointer"
+        >
+          <Table2 className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Decision table</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => commitBlocks([...blocks, createDefaultBlock('checklist')])}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] transition cursor-pointer"
+        >
+          <CheckSquare className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Checklist</span>
+        </button>
+      </div>
+    </div>
+  );
+}

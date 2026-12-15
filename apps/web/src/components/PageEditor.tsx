@@ -4,10 +4,10 @@ import {
   Bold,
   Code,
   Columns2,
-  Eye,
   GitBranch,
   Heading2,
   Italic,
+  LayoutList,
   Link2,
   Lock,
   PencilLine,
@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { api, ApiError, type PageReadResponse } from '../api';
 import type { ThemeMode } from '../ui/platform';
+import { LivingCanvas } from './LivingCanvas';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
 const PAGE_TYPES = [
@@ -30,7 +31,7 @@ const PAGE_TYPES = [
   'index',
 ];
 
-type EditorView = 'write' | 'split' | 'preview';
+type EditorView = 'canvas' | 'markdown' | 'split';
 
 export function PageEditor({
   mode,
@@ -57,7 +58,7 @@ export function PageEditor({
   const [tagsText, setTagsText] = useState((initialPage?.frontmatter.tags ?? []).join(', '));
   const [content, setContent] = useState(initialPage?.content_markdown ?? '## Overview\n\n');
   const [changeSummary, setChangeSummary] = useState('');
-  const [editorView, setEditorView] = useState<EditorView>('write');
+  const [editorView, setEditorView] = useState<EditorView>('canvas');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -150,20 +151,32 @@ export function PageEditor({
         editorView === 'split' ? 'max-w-[1180px]' : 'max-w-[780px]'
       } mx-auto px-6 sm:px-10 py-8 space-y-6 transition-all`}
     >
-      {/* Clean Editor Toolbar */}
+      {/* Editor Mode Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border-subtle)]">
         <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
           <button
             type="button"
-            onClick={() => setEditorView('write')}
+            onClick={() => setEditorView('canvas')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition cursor-pointer ${
-              editorView === 'write'
+              editorView === 'canvas'
+                ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
+                : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+            }`}
+          >
+            <LayoutList className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Canvas</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditorView('markdown')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition cursor-pointer ${
+              editorView === 'markdown'
                 ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
                 : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
             }`}
           >
             <PencilLine className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Write</span>
+            <span>Markdown</span>
           </button>
           <button
             type="button"
@@ -176,18 +189,6 @@ export function PageEditor({
           >
             <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Split</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setEditorView('preview')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition cursor-pointer ${
-              editorView === 'preview'
-                ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
-                : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-            }`}
-          >
-            <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Preview</span>
           </button>
         </div>
 
@@ -221,7 +222,7 @@ export function PageEditor({
         </div>
       )}
 
-      {/* Notion/Linear Style Title & Inline Properties */}
+      {/* Title & Inline Property Pills */}
       <div className="space-y-4">
         <div>
           <label htmlFor="editor-title" className="sr-only">
@@ -238,7 +239,6 @@ export function PageEditor({
           />
         </div>
 
-        {/* Inline Property Pills */}
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {mode === 'create' && (
             <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-muted)]">
@@ -308,17 +308,20 @@ export function PageEditor({
         </div>
       </div>
 
-      {/* Editor Surface */}
-      <div
-        className={
-          editorView === 'split'
-            ? 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start'
-            : 'space-y-4'
-        }
-      >
-        {(editorView === 'write' || editorView === 'split') && (
+      {/* Click-to-Edit Living Canvas vs Markdown / Split */}
+      {editorView === 'canvas' ? (
+        <div className="pt-2">
+          <LivingCanvas markdown={content} theme={theme} onChange={setContent} />
+        </div>
+      ) : (
+        <div
+          className={
+            editorView === 'split'
+              ? 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start'
+              : 'space-y-4'
+          }
+        >
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden">
-            {/* Compact Formatting Bar */}
             <div className="px-3 py-2 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] flex flex-wrap items-center gap-1">
               <button
                 type="button"
@@ -412,14 +415,14 @@ export function PageEditor({
               className="field-grow app-scroll p-4 text-[13.5px] font-mono bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none leading-relaxed resize-none"
             />
           </div>
-        )}
 
-        {(editorView === 'preview' || editorView === 'split') && (
-          <div className="p-6 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl shadow-[var(--shadow-xs)] min-h-[24rem]">
-            <MarkdownRenderer markdown={content} pageTitle={title} theme={theme} />
-          </div>
-        )}
-      </div>
+          {editorView === 'split' && (
+            <div className="p-6 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl shadow-[var(--shadow-xs)] min-h-[24rem]">
+              <MarkdownRenderer markdown={content} pageTitle={title} theme={theme} />
+            </div>
+          )}
+        </div>
+      )}
     </form>
   );
 }

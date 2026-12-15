@@ -209,7 +209,76 @@ describe('Phase 2 MCP Tools & Phase 3 Web/PWA REST API (ATR-58 + ATR-59)', () =>
     )) as { entries: Array<{ outcome: string }> };
     expect(actRes.entries.length).toBeGreaterThanOrEqual(3);
 
-    // 11. Revoke token blocks further MCP calls
+    // 11. Phase 4 Web API: margin comments + merge into doc + import analyze/execute + raw list
+    const cmtCreate = await fetch(`${baseUrl}/api/comments`, {
+      method: 'POST',
+      headers: apiHeaders,
+      body: JSON.stringify({
+        page_path: 'wiki/product/roadmap.md',
+        section_heading: 'Q2',
+        body: 'Note PWA offline cache',
+        suggested_markdown: '- Offline reading cached via Service Worker.',
+      }),
+    });
+    expect(cmtCreate.status).toBe(201);
+    const { comment } = (await cmtCreate.json()) as { comment: { id: string; status: string } };
+    expect(comment.status).toBe('open');
+
+    const cmtMerge = await fetch(`${baseUrl}/api/comments/${comment.id}/resolve`, {
+      method: 'POST',
+      headers: apiHeaders,
+      body: JSON.stringify({ action: 'merge' }),
+    });
+    expect(cmtMerge.status).toBe(200);
+    const mergedJson = (await cmtMerge.json()) as {
+      comment: { status: string; merged_revision: string };
+    };
+    expect(mergedJson.comment.status).toBe('merged');
+    expect(mergedJson.comment.merged_revision).toBeTruthy();
+
+    const impAnalyze = await fetch(`${baseUrl}/api/import/analyze`, {
+      method: 'POST',
+      headers: apiHeaders,
+      body: JSON.stringify({
+        workspace: 'product',
+        documents: [
+          {
+            filename: 'launch-checklist.md',
+            content:
+              '# Launch Checklist\n\nVerify production backups, TLS certificates, OAuth callbacks, rate limiting thresholds, and automated monitoring alerts prior to general release.\n',
+          },
+        ],
+      }),
+    });
+    expect(impAnalyze.status).toBe(200);
+    const analyzedJson = (await impAnalyze.json()) as {
+      items: Array<{ suggested_action: string; suggested_path: string; title: string; markdown: string }>;
+    };
+    expect(analyzedJson.items[0]?.suggested_action).toBe('active_canon');
+
+    const impExec = await fetch(`${baseUrl}/api/import/execute`, {
+      method: 'POST',
+      headers: apiHeaders,
+      body: JSON.stringify({
+        workspace: 'product',
+        items: [
+          {
+            title: analyzedJson.items[0]!.title,
+            markdown: analyzedJson.items[0]!.markdown,
+            action: 'active_canon',
+            target_path: analyzedJson.items[0]!.suggested_path,
+          },
+        ],
+      }),
+    });
+    expect(impExec.status).toBe(200);
+    const execJson = (await impExec.json()) as { created: string[] };
+    expect(execJson.created).toHaveLength(1);
+
+    const rawListRes = await fetch(`${baseUrl}/api/raw/list`, { headers: apiHeaders });
+    expect(rawListRes.status).toBe(200);
+
+    // 12. Revoke token blocks further MCP calls
     const revRes = await fetch(`${baseUrl}/api/admin/tokens/${tokData.id}`, {
       method: 'DELETE',
       headers: apiHeaders,

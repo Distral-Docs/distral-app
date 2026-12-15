@@ -9,6 +9,7 @@ import {
   Plus,
   Search,
   Sun,
+  Upload,
   X,
 } from 'lucide-react';
 import { api, type SearchHit } from '../api';
@@ -44,7 +45,7 @@ type EmptyCommandEntry =
       id: string;
       label: string;
       hint: string;
-      icon: 'new' | 'activity' | 'tokens' | 'theme' | 'copy';
+      icon: 'new' | 'activity' | 'import' | 'tokens' | 'theme' | 'copy';
       run: () => void;
     };
 
@@ -58,6 +59,7 @@ export function SearchModal({
   onSelectPage,
   onOpenNewPage,
   onOpenActivity,
+  onOpenImport,
   onOpenTokens,
   onToggleTheme,
   onCopyMarkdown,
@@ -69,6 +71,7 @@ export function SearchModal({
   onSelectPage: (path: string) => void;
   onOpenNewPage: () => void;
   onOpenActivity: () => void;
+  onOpenImport: () => void;
   onOpenTokens: () => void;
   onToggleTheme: () => void;
   onCopyMarkdown?: () => void;
@@ -167,6 +170,17 @@ export function SearchModal({
       },
       {
         kind: 'action',
+        id: 'import-triage',
+        label: 'Import & Triage documents',
+        hint: 'Escape flow',
+        icon: 'import',
+        run: () => {
+          onClose();
+          onOpenImport();
+        },
+      },
+      {
+        kind: 'action',
         id: 'tokens',
         label: 'Manage MCP & API Keys',
         hint: 'Access control',
@@ -189,7 +203,7 @@ export function SearchModal({
       },
     ];
     return [...pageEntries, ...actions];
-  }, [pages, theme, onClose, onOpenNewPage, onOpenActivity, onOpenTokens, onToggleTheme, onCopyMarkdown]);
+  }, [pages, theme, onClose, onOpenNewPage, onOpenActivity, onOpenImport, onOpenTokens, onToggleTheme, onCopyMarkdown]);
 
   const entries: CommandEntry[] = useMemo(() => {
     if (!query.trim()) return emptyEntries;
@@ -339,6 +353,8 @@ export function SearchModal({
                         <Plus className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
                       ) : entry.icon === 'activity' ? (
                         <Inbox className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
+                      ) : entry.icon === 'import' ? (
+                        <Upload className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
                       ) : entry.icon === 'tokens' ? (
                         <KeyRound className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
                       ) : theme === 'dark' ? (

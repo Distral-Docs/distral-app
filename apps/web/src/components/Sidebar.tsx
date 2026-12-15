@@ -11,6 +11,7 @@ import {
   Plus,
   Search,
   Sun,
+  Upload,
   X,
 } from 'lucide-react';
 import type { PageTreeNode } from '../api';
@@ -139,6 +140,7 @@ export function Sidebar({
   onSelectPage,
   onOpenSearch,
   onOpenActivity,
+  onOpenImport,
   onOpenNewPage,
   onOpenNewPageInSpace,
   onOpenTokens,
@@ -149,13 +151,14 @@ export function Sidebar({
   tree: PageTreeNode[];
   activePath: string | null;
   pendingCount: number;
-  view: 'reader' | 'editor' | 'activity';
+  view: 'reader' | 'editor' | 'activity' | 'import';
   theme: ThemeMode;
   openMobile: boolean;
   onCloseMobile: () => void;
   onSelectPage: (path: string) => void;
   onOpenSearch: () => void;
   onOpenActivity: () => void;
+  onOpenImport: () => void;
   onOpenNewPage: () => void;
   onOpenNewPageInSpace: (dirPath: string) => void;
   onOpenTokens: () => void;
@@ -239,6 +242,32 @@ export function Sidebar({
                 />
               )}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenImport}
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-[13px] rounded-[7px] transition-colors cursor-pointer ${
+              view === 'import'
+                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
+                : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Upload
+                className={`w-4 h-4 ${
+                  view === 'import' ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-faint)]'
+                }`}
+                aria-hidden="true"
+              />
+              <span>Import &amp; Triage</span>
+            </span>
+            {view === 'import' && (
+              <span
+                aria-hidden="true"
+                className="w-1.5 h-1.5 rounded-full bg-[var(--sbb-red)]"
+              />
+            )}
           </button>
 
           <button

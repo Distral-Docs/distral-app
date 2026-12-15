@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { Hono } from 'hono';
 import {
   AuditStore,
+  CommentService,
   GitKnowledgeStore,
   KnowledgeService,
   LlmAssistProvider,
@@ -24,6 +25,7 @@ export interface DistralAppInstance {
   config: ServerConfig;
   knowledge: KnowledgeService;
   proposals: ProposalService;
+  comments: CommentService;
   assist: LlmAssistProvider;
   authStore: AuthStore;
   searchIndex: SqliteSearchIndex;
@@ -80,6 +82,12 @@ export async function createDistralApp(config: ServerConfig): Promise<DistralApp
   });
   proposals.init();
 
+  const comments = new CommentService({
+    db: searchIndex.db,
+    knowledge,
+  });
+  comments.init();
+
   const authStore = new AuthStore(config.authDbPath);
   authStore.init();
 
@@ -125,7 +133,7 @@ export async function createDistralApp(config: ServerConfig): Promise<DistralApp
   app.use('/mcp/*', bearerAuth);
   app.route('/mcp', createMcpHandler({ knowledge, proposals }));
 
-  app.route('/api', createWebApiRoutes({ config, authStore, knowledge, proposals, assist }));
+  app.route('/api', createWebApiRoutes({ config, authStore, knowledge, proposals, comments, assist }));
 
   // Static Web/PWA reader assets (when apps/web is built)
   const webDistDir = resolveWebDistDir(config.webDistDir);
@@ -182,6 +190,7 @@ export async function createDistralApp(config: ServerConfig): Promise<DistralApp
     config,
     knowledge,
     proposals,
+    comments,
     assist,
     authStore,
     searchIndex,
