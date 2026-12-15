@@ -14,7 +14,8 @@ cp .env.example .env
 
 Persistent state is stored inside the `distral_data` Docker volume mounted at `/data`:
 - `/data/repo`: Canonical Git repository (`_schema/`, `wiki/`, optional `raw/`)
-- `/data/index.db`: Rebuildable SQLite FTS5 search index, audit log, and review proposals
+- `/data/index.db`: SQLite FTS5 search index. Rebuildable from `/data/repo`; safe to delete.
+- `/data/state.db`: Audit log, review proposals and page comments. **Not rebuildable: back it up.**
 - `/data/auth.db`: OAuth 2.1 clients, refresh tokens, and hashed Personal Access Tokens (`dst_pat_...`)
 - `/data/.jwt-secret` and `/data/.local-admin-password`: Auto-generated secrets if not provided via env
 
@@ -82,13 +83,27 @@ Assisted outputs are returned only as `pending_review` proposals or conflict sug
 
 ## 4. Backups & Restores
 
-Because `/data/index.db` is rebuildable from `/data/repo`, backing up `/data/repo` (plus `/data/auth.db` if preserving issued PATs/DCR clients) preserves the complete knowledge base:
+Back up these items. Together they are everything Distral keeps:
+
+| Path | Holds | Rebuildable? |
+| --- | --- | --- |
+| `/data/repo` | Canonical pages, schema, history (Git) | No |
+| `/data/state.db` | Audit log, review proposals, page comments | No |
+| `/data/auth.db` | OAuth clients, refresh tokens, hashed access tokens | No (users would reconnect and re-create tokens) |
+| `/data/.jwt-secret` | Signing key, when `JWT_SECRET` is not set | No (everyone would sign in again) |
+| `/data/.local-admin-password` | Admin password, when `LOCAL_ADMIN_PASSWORD` is not set | No (a new one is generated) |
+
+`/data/index.db` is only the search index. Leave it out; it is rebuilt from `/data/repo` on start.
+
+Stop the container first. A clean stop closes the SQLite files, so each `.db` file is complete on its own:
 
 ```bash
+docker compose stop
 docker run --rm \
   -v distral-docs_distral_data:/data:ro \
   -v "$(pwd)":/backup \
-  alpine tar czf /backup/distral-backup-$(date +%Y%m%d).tgz -C /data repo auth.db
+  alpine sh -c 'cd /data && tar czf /backup/distral-backup-$(date +%Y%m%d).tgz repo state.db auth.db $(ls -A | grep -xE "\.jwt-secret|\.local-admin-password")'
+docker compose start
 ```
 
 To restore:
@@ -102,7 +117,9 @@ docker run --rm \
 docker compose up -d
 ```
 
-If `/data/index.db` is deleted or missing on startup, Distral Docs automatically rebuilds it from `/data/repo`.
+If `/data/index.db` is deleted or missing on startup, Distral Docs automatically rebuilds it from `/data/repo`. Deleting it no longer loses proposals, comments or the audit log.
+
+**Upgrading from a version without `state.db`:** on first start, Distral copies the audit log, proposals and comments from `index.db` into `state.db` once and logs how many rows it moved. Take a backup that includes `index.db` before upgrading, and do not delete `index.db` until the server has started once on the new version.
 
 ---
 
