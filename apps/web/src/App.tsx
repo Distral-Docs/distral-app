@@ -5,6 +5,7 @@ import {
   ChevronRight,
   History,
   Menu,
+  Network,
   PanelRight,
   Pencil,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ import {
 import { ActivityInbox } from './components/ActivityInbox';
 import { ContextDrawer } from './components/ContextDrawer';
 import { ImportTriage } from './components/ImportTriage';
+import { GraphView } from './components/GraphView';
 import { LoginScreen } from './components/LoginScreen';
 import { extractHeadings, MarkdownRenderer } from './components/MarkdownRenderer';
 import { PageEditor } from './components/PageEditor';
@@ -104,7 +106,8 @@ export function App() {
   const [page, setPage] = useState<PageReadResponse | null>(null);
   const [proposals, setProposals] = useState<ChangeProposal[]>([]);
   const [activity, setActivity] = useState<AuditRecord[]>([]);
-  const [view, setView] = useState<'reader' | 'editor' | 'activity' | 'import'>('reader');
+  const [view, setView] = useState<'reader' | 'editor' | 'activity' | 'import' | 'graph'>('reader');
+  const [graphFocus, setGraphFocus] = useState<string | undefined>(undefined);
   const [editorMode, setEditorMode] = useState<'create' | 'edit'>('edit');
   const [createPrefix, setCreatePrefix] = useState<string | undefined>(undefined);
   const [drawerOpen, setDrawerOpen] = useState(true);
@@ -129,6 +132,23 @@ export function App() {
   /** Path and query of the route on screen, to tell real navigation from in-page #anchor jumps. */
   const appliedUrlRef = useRef<string | null>(null);
   const treeRef = useRef<PageTreeNode[]>([]);
+  /** True while the editor holds changes that aren't saved yet. */
+  const editorDirtyRef = useRef(false);
+  const [editorDirty, setEditorDirty] = useState(false);
+  const handleDirtyChange = useCallback((dirty: boolean) => {
+    editorDirtyRef.current = dirty;
+    setEditorDirty(dirty);
+  }, []);
+  /** Asks before throwing away unsaved edits. Returns true when it's fine to leave. */
+  const confirmLeave = useCallback(() => {
+    if (!editorDirtyRef.current) return true;
+    const ok = window.confirm('You have unsaved changes. Leave without saving?');
+    if (ok) {
+      editorDirtyRef.current = false;
+      setEditorDirty(false);
+    }
+    return ok;
+  }, []);
   const online = useOnline();
 
   const notify = useCallback((msg: string) => {
@@ -235,6 +255,11 @@ export function App() {
           setPageProblem(null);
           runViewTransition(() => setView('import'), 'import-heading');
           return;
+        case 'graph':
+          setPageProblem(null);
+          setGraphFocus(route.focus);
+          runViewTransition(() => setView('graph'), 'graph-heading');
+          return;
         case 'new':
           setPageProblem(null);
           setCreatePrefix(route.prefix);
@@ -272,7 +297,8 @@ export function App() {
 
   /** Moves to a route and records it in browser history, so links, refresh and Back work. */
   const navigate = useCallback(
-    (route: Route, opts: { replace?: boolean } = {}) => {
+    (route: Route, opts: { replace?: boolean; force?: boolean } = {}) => {
+      if (!opts.force && !confirmLeave()) return;
       const url = routeToUrl(route);
       if (url !== currentLocation()) {
         if (opts.replace) window.history.replaceState(null, '', url);
@@ -280,7 +306,7 @@ export function App() {
       }
       void applyRoute(route);
     },
-    [applyRoute],
+    [applyRoute, confirmLeave],
   );
 
   const selectPage = useCallback(
@@ -316,17 +342,34 @@ export function App() {
     const onPopState = () => {
       // Table-of-contents links change only the #hash; the page on screen stays.
       if (currentLocation() === appliedUrlRef.current) return;
+      if (!confirmLeave()) {
+        // Undo the Back or Forward step so the address still matches the open editor.
+        if (appliedUrlRef.current) window.history.pushState(null, '', appliedUrlRef.current);
+        return;
+      }
       void applyRoute(parseUrl(window.location.pathname, window.location.search));
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [applyRoute, signedIn]);
+  }, [applyRoute, signedIn, confirmLeave]);
+
+  // Closing the tab, reloading or typing a new address while edits are unsaved gets the browser's own warning.
+  useEffect(() => {
+    if (!editorDirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [editorDirty]);
 
   useEffect(() => {
     const base = 'Distral Docs';
     let title = base;
     if (view === 'activity') title = `Review & Activity · ${base}`;
     else if (view === 'import') title = `Import & Triage · ${base}`;
+    else if (view === 'graph') title = `Knowledge Graph · ${base}`;
     else if (view === 'editor')
       title =
         editorMode === 'create'
@@ -378,6 +421,7 @@ export function App() {
   }, [view, page, searchOpen, tokensOpen, activeSource]);
 
   async function handleLogout() {
+    if (!confirmLeave()) return;
     try {
       await api.logout();
     } catch {
@@ -461,6 +505,7 @@ export function App() {
           void refreshLists();
         }}
         onOpenImport={() => navigate({ kind: 'import' })}
+        onOpenGraph={() => navigate({ kind: 'graph' })}
         onOpenNewPage={() => navigate({ kind: 'new' })}
         onOpenNewPageInSpace={(dirPath) => {
           const cleanDir = dirPath.endsWith('/') ? dirPath : `${dirPath}/`;
@@ -496,6 +541,12 @@ export function App() {
                   <span className="text-[var(--ink-primary)] font-medium truncate">
                     Review &amp; Activity
                   </span>
+                </>
+              ) : view === 'graph' ? (
+                <>
+                  <span className="hidden sm:inline">Workspace</span>
+                  <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
+                  <span className="text-[var(--ink-primary)] font-medium truncate">Knowledge Graph</span>
                 </>
               ) : view === 'import' ? (
                 <>
@@ -577,6 +628,16 @@ export function App() {
 
               <button
                 type="button"
+                onClick={() => navigate({ kind: 'graph', focus: page.page_path })}
+                title="Show this page in the knowledge graph"
+                aria-label="Show this page in the knowledge graph"
+                className="p-1.5 rounded-[7px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
+              >
+                <Network className="w-4 h-4" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
                 aria-pressed={drawerOpen}
                 onClick={() => setDrawerOpen((d) => !d)}
                 className={`p-1.5 rounded-[7px] transition cursor-pointer ${
@@ -620,6 +681,18 @@ export function App() {
               />
             )}
 
+            {view === 'graph' && (
+              <GraphView
+                initialFocus={graphFocus}
+                onOpenPage={selectPage}
+                onFocusChange={(path) => {
+                  const url = routeToUrl({ kind: 'graph', focus: path ?? undefined });
+                  window.history.replaceState(null, '', url);
+                  appliedUrlRef.current = currentLocation();
+                }}
+              />
+            )}
+
             {view === 'import' && (
               <ImportTriage
                 defaultWorkspace={page?.frontmatter.workspace ?? 'default'}
@@ -642,19 +715,23 @@ export function App() {
                 theme={theme}
                 initialPathPrefix={createPrefix}
                 initialPage={editorMode === 'edit' && page ? page : undefined}
+                pages={flatPages}
+                onDirtyChange={handleDirtyChange}
                 onSaved={async (savedPath) => {
+                  handleDirtyChange(false);
                   await refreshLists();
                   // Replace the editor's address so Back doesn't reopen an empty editor.
-                  navigate({ kind: 'page', path: savedPath }, { replace: true });
+                  navigate({ kind: 'page', path: savedPath }, { replace: true, force: true });
                   notify('Document committed');
                 }}
                 onCancel={() => {
+                  if (!confirmLeave()) return;
                   if (editorMode === 'edit' && page) {
                     runViewTransition(() => setView('reader'), 'doc-heading');
                   } else if (activePath && page) {
-                    navigate({ kind: 'page', path: activePath }, { replace: true });
+                    navigate({ kind: 'page', path: activePath }, { replace: true, force: true });
                   } else {
-                    navigate({ kind: 'home' }, { replace: true });
+                    navigate({ kind: 'home' }, { replace: true, force: true });
                   }
                 }}
               />

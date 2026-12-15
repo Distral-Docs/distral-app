@@ -274,3 +274,64 @@ describe('ontology helpers', () => {
     expect(issues[0]?.code).toBe('RELATION_TO_SELF');
   });
 });
+
+describe('graph and live validation', () => {
+  it('lists pages and their typed relations, related links, supersedes and wikilinks', async () => {
+    const { service, create } = await setup();
+    await create({ page_path: 'wiki/default/auth-decision.md', title: 'Auth decision', page_type: 'decision' });
+    await create({
+      page_path: 'wiki/default/token-spec.md',
+      title: 'Token spec',
+      page_type: 'spec',
+      relations: [{ rel: 'implements', to: 'wiki/default/auth-decision.md' }],
+      content_markdown: 'See [[default/auth-decision|the decision]] and [[default/missing-page]].',
+    });
+    const graph = await service.getGraph(agent);
+    // New wikis come with a starter wiki/index.md.
+    expect(graph.nodes.map((n) => n.path).sort()).toEqual(['wiki/default/auth-decision.md', 'wiki/default/token-spec.md', 'wiki/index.md']);
+    expect(graph.edges).toEqual(
+      expect.arrayContaining([
+        { source: 'wiki/default/token-spec.md', target: 'wiki/default/auth-decision.md', kind: 'relation', rel: 'implements' },
+        { source: 'wiki/default/token-spec.md', target: 'wiki/default/auth-decision.md', kind: 'wikilink' },
+      ]),
+    );
+    expect(graph.unresolved).toEqual([{ source: 'wiki/default/token-spec.md', target: 'default/missing-page', kind: 'wikilink' }]);
+  });
+
+  it('never shows pages or links from workspaces the caller cannot read', async () => {
+    const { service, create } = await setup();
+    await create({ page_path: 'wiki/secret/plan.md', title: 'Plan', workspace: 'secret', page_type: 'spec', content_markdown: 'x' });
+    await create({
+      page_path: 'wiki/default/notes.md',
+      title: 'Notes',
+      page_type: 'note',
+      content_markdown: 'Mentions [[secret/plan]].',
+    });
+    const scoped: AuthPrincipal = { ...agent, workspaces: ['default'] };
+    const graph = await service.getGraph(scoped);
+    expect(graph.nodes.map((n) => n.path)).not.toContain('wiki/secret/plan.md');
+    expect(graph.nodes.map((n) => n.path)).toContain('wiki/default/notes.md');
+    expect(graph.edges).toEqual([]);
+    expect(graph.unresolved).toEqual([]);
+  });
+
+  it('validates a draft without writing it', async () => {
+    const { service, create } = await setup();
+    await create({ page_path: 'wiki/default/guide.md', title: 'Guide', page_type: 'guide', content_markdown: 'g' });
+    const res = await service.validatePage(agent, {
+      page_path: 'wiki/default/new-decision.md',
+      page_type: 'decision',
+      properties: { decision_status: 'maybe', decided_on: '2026-12-15' },
+      relations: [
+        { rel: 'decided_in', to: 'wiki/default/guide.md' },
+        { rel: 'no_such_rel', to: 'wiki/default/guide.md' },
+      ],
+    });
+    expect(res.has_ontology).toBe(true);
+    expect(res.issues.map((i) => i.code).sort()).toEqual(['RELATION_TARGET_WRONG_TYPE', 'UNKNOWN_RELATION', 'WRONG_PROPERTY_TYPE']);
+    const graph = await service.getGraph(agent);
+    expect(graph.nodes.map((n) => n.path)).not.toContain('wiki/default/new-decision.md');
+    const clean = await service.validatePage(agent, { page_type: 'decision', properties: { decision_status: 'accepted' } });
+    expect(clean.issues).toEqual([]);
+  });
+});

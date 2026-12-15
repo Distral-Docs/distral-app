@@ -11,6 +11,7 @@ export type Route =
   | { kind: 'home' }
   | { kind: 'page'; path: string }
   | { kind: 'activity' }
+  | { kind: 'graph'; focus?: string }
   | { kind: 'import' }
   | { kind: 'new'; prefix?: string }
   | { kind: 'not_found'; url: string };
@@ -33,6 +34,8 @@ export function routeToUrl(route: Route): string {
       return '/activity';
     case 'import':
       return '/import';
+    case 'graph':
+      return route.focus ? `/graph?focus=${encodeURIComponent(route.focus)}` : '/graph';
     case 'new':
       return route.prefix ? `/new?in=${encodeURIComponent(route.prefix)}` : '/new';
     case 'not_found':
@@ -62,6 +65,10 @@ export function parseUrl(pathname: string, search: string): Route {
   }
   if (clean === '/activity') return { kind: 'activity' };
   if (clean === '/import') return { kind: 'import' };
+  if (clean === '/graph') {
+    const focus = params.get('focus');
+    return focus && isSafePagePath(focus) ? { kind: 'graph', focus } : { kind: 'graph' };
+  }
   if (clean === '/new') {
     const prefix = params.get('in');
     return prefix && !prefix.split('/').includes('..') ? { kind: 'new', prefix } : { kind: 'new' };

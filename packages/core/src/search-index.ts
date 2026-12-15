@@ -75,6 +75,8 @@ export interface SearchIndex {
   pageFrequencies(terms: string[], allowedWorkspaces: string[]): { totalPages: number; df: Map<string, number> };
   getBacklinks(pagePath: string, pageId?: string): LinkRecord[];
   getOutgoingLinks(pagePath: string): LinkRecord[];
+  /** Every page-to-page link (typed relations, related, supersedes, wikilinks), for the graph view. */
+  listPageLinks(): LinkRecord[];
   findPageById(pageId: string): { path: string; workspace: string } | null;
   /** Looks a page up by path or page id. */
   findPage(ref: string): { path: string; page_id: string; workspace: string; page_type: string } | null;
@@ -690,6 +692,17 @@ export class SqliteSearchIndex implements SearchIndex {
         'SELECT source_path, target_path, link_type FROM links WHERE source_path = ? ORDER BY link_type, target_path',
       )
       .all(normalized) as unknown as LinkRecord[];
+  }
+
+  listPageLinks(): LinkRecord[] {
+    return this.db
+      .prepare(
+        `SELECT l.source_path, l.target_path, l.link_type FROM links l
+         JOIN pages p ON p.path = l.source_path
+         WHERE p.is_raw = 0 AND l.link_type NOT IN ('source', 'superseded_by')
+         ORDER BY l.source_path, l.link_type, l.target_path`,
+      )
+      .all() as unknown as LinkRecord[];
   }
 
   findPage(ref: string): { path: string; page_id: string; workspace: string; page_type: string } | null {

@@ -6,8 +6,10 @@ import {
   DistralError,
   PageStatusSchema,
   PageTypeSchema,
+  PropertyValueSchema,
   ProposalStatusSchema,
   ScopeSchema,
+  TypedRelationSchema,
   SourceRefSchema,
   normalizeWikiPath,
   type AuthPrincipal,
@@ -212,6 +214,40 @@ export function createWebApiRoutes(deps: {
   const getPrincipal = (c: Context): AuthPrincipal =>
     c.get('webPrincipal' as never) as unknown as AuthPrincipal;
 
+  app.get('/schema', async (c) => {
+    try {
+      return c.json(await knowledge.getSchema(getPrincipal(c)));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/graph', async (c) => {
+    try {
+      return c.json(await knowledge.getGraph(getPrincipal(c)));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // Checks a draft against the ontology without saving; the editor calls it as you type.
+  app.post('/page/validate', async (c) => {
+    try {
+      const body = z
+        .object({
+          page_path: z.string().max(400).optional(),
+          page_type: PageTypeSchema,
+          properties: z.record(z.string(), PropertyValueSchema).optional(),
+          relations: z.array(TypedRelationSchema).max(200).optional(),
+          content_markdown: z.string().optional(),
+        })
+        .parse(await c.req.json());
+      return c.json(await knowledge.validatePage(getPrincipal(c), body));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
   app.get('/tree', async (c) => {
     try {
       const workspace = c.req.query('workspace') || undefined;
@@ -276,6 +312,8 @@ export function createWebApiRoutes(deps: {
           content_markdown: z.string().min(1),
           sources: z.array(SourceRefSchema).optional(),
           related: z.array(z.string().min(1)).optional(),
+          properties: z.record(z.string(), PropertyValueSchema).optional(),
+          relations: z.array(TypedRelationSchema).max(200).optional(),
           change_summary: z.string().optional(),
         })
         .parse(await c.req.json());
@@ -310,6 +348,8 @@ export function createWebApiRoutes(deps: {
           content_markdown: z.string().min(1),
           sources: z.array(SourceRefSchema).optional(),
           related: z.array(z.string().min(1)).optional(),
+          properties: z.record(z.string(), PropertyValueSchema).optional(),
+          relations: z.array(TypedRelationSchema).max(200).optional(),
           change_summary: z.string().optional(),
         })
         .parse(await c.req.json());
