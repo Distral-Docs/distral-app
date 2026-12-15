@@ -454,7 +454,11 @@ export class SqliteSearchIndex implements SearchIndex {
   }
 
   removePage(pagePath: string): void {
-    this.db.prepare('DELETE FROM pages WHERE path = ?').run(pagePath);
+    this.runInTransaction(() => {
+      this.db.prepare('DELETE FROM chunks WHERE page_path = ?').run(pagePath);
+      this.db.prepare('DELETE FROM links WHERE source_path = ?').run(pagePath);
+      this.db.prepare('DELETE FROM pages WHERE path = ?').run(pagePath);
+    });
   }
 
   async rebuildFromStore(store: GitKnowledgeStore): Promise<{ indexedPages: number; indexedRaw: number }> {

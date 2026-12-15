@@ -13,6 +13,7 @@ import {
   Plus,
   Search,
   Sun,
+  Trash2,
   Network,
   Upload,
   X,
@@ -21,12 +22,16 @@ import type { PageTreeNode } from '../api';
 import { formatPageSlug, formatSpaceName, useNativeDialog, type ThemeMode } from '../ui/platform';
 import { BrandWordmark } from './BrandMark';
 
+/** Drag data type for a page dragged in the sidebar. */
+const PAGE_DRAG_TYPE = 'application/x-distral-page';
+
 function SpaceBranch({
   nodes,
   activePath,
   onSelect,
   onNewPageInSpace,
   onExportSpace,
+  onMovePage,
   depth = 0,
 }: {
   nodes: PageTreeNode[];
@@ -34,9 +39,11 @@ function SpaceBranch({
   onSelect: (path: string) => void;
   onNewPageInSpace: (dirPath: string) => void;
   onExportSpace?: (workspace: string) => void;
+  onMovePage?: (pagePath: string, dirPath: string) => void;
   depth?: number;
 }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
 
   return (
     <ul className={depth > 0 ? 'space-y-0.5 ml-3 pl-2.5 border-l border-[var(--border-subtle)]' : 'space-y-0.5'}>
@@ -45,7 +52,33 @@ function SpaceBranch({
           const isClosed = Boolean(collapsed[node.path]);
           return (
             <li key={node.path} className={depth === 0 ? 'pt-1.5 first:pt-0' : 'pt-0.5'}>
-              <div className="group flex items-center justify-between gap-1 rounded-[7px] hover:bg-[var(--bg-hover)] pr-1 transition-colors">
+              <div
+                onDragOver={
+                  onMovePage
+                    ? (e) => {
+                        if (!e.dataTransfer.types.includes(PAGE_DRAG_TYPE)) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        setDropTarget(node.path);
+                      }
+                    : undefined
+                }
+                onDragLeave={onMovePage ? () => setDropTarget((t) => (t === node.path ? null : t)) : undefined}
+                onDrop={
+                  onMovePage
+                    ? (e) => {
+                        const pagePath = e.dataTransfer.getData(PAGE_DRAG_TYPE);
+                        setDropTarget(null);
+                        if (!pagePath) return;
+                        e.preventDefault();
+                        onMovePage(pagePath, node.path);
+                      }
+                    : undefined
+                }
+                className={`group flex items-center justify-between gap-1 rounded-[7px] hover:bg-[var(--bg-hover)] pr-1 transition-colors ${
+                  dropTarget === node.path ? 'bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]' : ''
+                }`}
+              >
                 <button
                   type="button"
                   aria-expanded={!isClosed}
@@ -91,6 +124,7 @@ function SpaceBranch({
                     onSelect={onSelect}
                     onNewPageInSpace={onNewPageInSpace}
                     onExportSpace={onExportSpace}
+                    onMovePage={onMovePage}
                     depth={depth + 1}
                   />
                 </div>
@@ -105,6 +139,11 @@ function SpaceBranch({
             <button
               type="button"
               onClick={() => onSelect(node.path)}
+              draggable={Boolean(onMovePage)}
+              onDragStart={(e) => {
+                e.dataTransfer.setData(PAGE_DRAG_TYPE, node.path);
+                e.dataTransfer.effectAllowed = 'move';
+              }}
               aria-current={isActive ? 'page' : undefined}
               className={`group w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-[7px] text-[13px] text-left transition-all cursor-pointer border ${
                 isActive
@@ -165,6 +204,8 @@ export function Sidebar({
   onExportSpace,
   onOpenTokens,
   onOpenMembers,
+  onOpenTrash,
+  onMovePage,
   onToggleTheme,
   onLogout,
   subject,
@@ -188,6 +229,9 @@ export function Sidebar({
   onOpenTokens: () => void;
   /** Shown only to admins and owners. */
   onOpenMembers?: () => void;
+  onOpenTrash?: () => void;
+  /** Drag a page onto a folder to move it there. Left out for read-only users. */
+  onMovePage?: (pagePath: string, dirPath: string) => void;
   onToggleTheme: () => void;
   onLogout: () => void;
   subject: string;
@@ -357,6 +401,7 @@ export function Sidebar({
             onSelect={onSelectPage}
             onNewPageInSpace={onOpenNewPageInSpace}
             onExportSpace={onExportSpace}
+            onMovePage={onMovePage}
           />
         )}
       </div>
@@ -371,6 +416,16 @@ export function Sidebar({
           >
             <Users className="w-3.5 h-3.5 text-[var(--ink-faint)]" aria-hidden="true" />
             <span>Members</span>
+          </button>
+        )}
+        {onOpenTrash && (
+          <button
+            type="button"
+            onClick={onOpenTrash}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[12.5px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-[7px] transition-colors cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5 text-[var(--ink-faint)]" aria-hidden="true" />
+            <span>Trash</span>
           </button>
         )}
         <button

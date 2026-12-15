@@ -127,6 +127,8 @@ export class ProposalService {
   }) {
     this.db = deps.db;
     this.knowledge = deps.knowledge;
+    // Proposals waiting for review follow the page they target when it moves.
+    this.knowledge.onPageMoved(({ from, to }) => this.followMovedPage(from, to));
     this.assist = deps.assist;
     this.router = new TopicRouter({
       store: deps.knowledge.store,
@@ -137,6 +139,27 @@ export class ProposalService {
 
   init(): void {
     migrate(this.db, 'proposals', PROPOSAL_MIGRATIONS);
+  }
+
+  private followMovedPage(from: string, to: string): void {
+    const swap = (value: unknown): unknown => {
+      if (value === from) return to;
+      if (Array.isArray(value)) return value.map(swap);
+      if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, swap(v)]));
+      }
+      return value;
+    };
+    const rows = this.db
+      .prepare(
+        `SELECT id, target_path, proposal_json FROM proposals WHERE status = 'pending_review' AND (target_path = ? OR instr(proposal_json, ?) > 0)`,
+      )
+      .all(from, JSON.stringify(from)) as Array<{ id: string; target_path: string; proposal_json: string }>;
+    const update = this.db.prepare('UPDATE proposals SET target_path = ?, proposal_json = ? WHERE id = ?');
+    for (const row of rows) {
+      const json = JSON.stringify(swap(JSON.parse(row.proposal_json)));
+      update.run(row.target_path === from ? to : row.target_path, json, row.id);
+    }
   }
 
   async suggestRoute(principal: AuthPrincipal, input: RouteSuggestInput): Promise<RoutingSuggestion> {

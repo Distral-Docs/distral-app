@@ -16,7 +16,7 @@ import {
 } from '@distral/shared';
 import type { GitKnowledgeStore } from './git-store.js';
 
-export type MutationOperation = 'create' | 'update' | 'link' | 'supersede';
+export type MutationOperation = 'create' | 'update' | 'link' | 'supersede' | 'move' | 'delete';
 
 export class PolicyEngine {
   private readonly store: GitKnowledgeStore;

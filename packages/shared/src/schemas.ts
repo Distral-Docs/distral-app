@@ -78,6 +78,10 @@ export const PageFrontmatterSchema = z.object({
   verified_by: z.string().min(1).max(120).optional(),
   review_interval_days: z.number().int().min(1).max(3650).optional(),
   last_modified_by: ActorAttributionSchema.optional(),
+  /** Set only on pages in the trash: when, by whom, and from which path. */
+  deleted_at: z.string().datetime().optional(),
+  deleted_by: z.string().min(1).max(200).optional(),
+  deleted_from: z.string().min(1).optional(),
 });
 export type PageFrontmatter = z.infer<typeof PageFrontmatterSchema>;
 
@@ -102,7 +106,9 @@ export const ScopedTaskPolicySchema = z.object({
   description: z.string().min(1),
   enabled: z.boolean().default(true),
   allowed_workspaces: z.array(z.string().min(1)).min(1),
-  allowed_operations: z.array(z.enum(['create', 'update', 'link', 'supersede'])).min(1),
+  allowed_operations: z
+    .array(z.enum(['create', 'update', 'link', 'supersede', 'move', 'delete']))
+    .min(1),
 });
 export type ScopedTaskPolicy = z.infer<typeof ScopedTaskPolicySchema>;
 

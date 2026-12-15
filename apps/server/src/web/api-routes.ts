@@ -701,6 +701,87 @@ export function createWebApiRoutes(deps: {
     }
   });
 
+  app.post('/page/move', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      const body = z
+        .object({
+          page_path: z.string().min(1),
+          new_path: z.string().min(1).optional(),
+          title: z.string().min(1).max(200).optional(),
+          expected_revision: z.string().min(7).optional(),
+          expected_content_hash: z.string().min(16).optional(),
+        })
+        .parse(await c.req.json());
+      const res = await knowledge.movePage(principal, {
+        ...body,
+        actor: principal.subject,
+        client: 'distral-web-ui',
+        authorization_basis: {
+          mode: 'user_directed',
+          user_intent_summary: `Moved or renamed ${body.page_path} via Web UI`,
+        },
+      });
+      return c.json(res);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/page/delete', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      const body = z
+        .object({
+          page_path: z.string().min(1),
+          expected_revision: z.string().min(7).optional(),
+          expected_content_hash: z.string().min(16).optional(),
+        })
+        .parse(await c.req.json());
+      const res = await knowledge.deletePage(principal, {
+        ...body,
+        actor: principal.subject,
+        client: 'distral-web-ui',
+        authorization_basis: {
+          mode: 'user_directed',
+          user_intent_summary: `Deleted ${body.page_path} via Web UI`,
+        },
+      });
+      return c.json(res);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/trash', async (c) => {
+    try {
+      return c.json(await knowledge.listTrash(getPrincipal(c), { workspace: c.req.query('workspace') || undefined }));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/trash/restore', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      const body = z
+        .object({ trash_path: z.string().min(1), restore_to: z.string().min(1).optional() })
+        .parse(await c.req.json());
+      const res = await knowledge.restorePage(principal, {
+        ...body,
+        actor: principal.subject,
+        client: 'distral-web-ui',
+        authorization_basis: {
+          mode: 'user_directed',
+          user_intent_summary: `Restored ${body.trash_path} via Web UI`,
+        },
+      });
+      return c.json(res);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
   app.post('/page/link', async (c) => {
     try {
       const principal = getPrincipal(c);
