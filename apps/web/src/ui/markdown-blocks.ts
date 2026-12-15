@@ -89,6 +89,8 @@ export type DocBlock =
       kind: 'image';
       alt: string;
       src: string;
+      /** Optional Markdown image title (`![alt](src "title")`), shown on hover. */
+      title?: string;
       rawSource?: string;
       dirty?: boolean;
     }
@@ -166,7 +168,37 @@ function isTableSeparator(line: string): boolean {
   return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
 }
 
-const IMAGE_LINE_REGEX = /^\s*!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*$/;
+/**
+ * A standalone Markdown image line: `![alt](src "title")`. Alt and title may contain
+ * backslash escapes; src may be empty, or wrapped in `<...>` when it has spaces.
+ */
+const IMAGE_LINE_REGEX =
+  /^\s*!\[((?:\\.|[^\]\\])*)\]\(\s*(<[^>\n]*>|[^)\s]*)(?:\s+"((?:\\.|[^"\\])*)")?\s*\)\s*$/;
+
+function unescapeMarkdown(text: string): string {
+  return text.replace(/\\([\\\[\]"()<>])/g, '$1');
+}
+
+function escapeImageAlt(alt: string): string {
+  return alt.replace(/[\\\[\]]/g, (ch) => `\\${ch}`).replace(/\r?\n/g, ' ');
+}
+
+function escapeImageTitle(title: string): string {
+  return title.replace(/[\\"]/g, (ch) => `\\${ch}`).replace(/\r?\n/g, ' ');
+}
+
+function formatImageSrc(src: string): string {
+  return /[\s()<>]/.test(src) ? `<${src.replace(/[<>]/g, encodeURIComponent)}>` : src;
+}
+
+/** Serializes an image block, keeping its title and any alt text typed before an image was chosen. */
+export function serializeImageMarkdown(block: { alt: string; src: string; title?: string }): string {
+  const src = block.src.trim();
+  const title = block.title?.trim() ?? '';
+  if (!src && !block.alt.trim() && !title) return '';
+  const titlePart = title ? ` "${escapeImageTitle(title)}"` : '';
+  return `![${escapeImageAlt(block.alt)}](${formatImageSrc(src)}${titlePart})`;
+}
 
 function startsStructuralBlock(lines: string[], idx: number): boolean {
   const line = lines[idx] ?? '';
@@ -270,8 +302,9 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
       blocks.push({
         id: genBlockId(),
         kind: 'image',
-        alt: imageMatch[1] ?? '',
-        src: imageMatch[2] ?? '',
+        alt: unescapeMarkdown(imageMatch[1] ?? ''),
+        src: (imageMatch[2] ?? '').replace(/^<(.*)>$/, '$1'),
+        ...(imageMatch[3] !== undefined ? { title: unescapeMarkdown(imageMatch[3]) } : {}),
         rawSource: line,
       });
       i += 1;
@@ -455,9 +488,7 @@ export function serializeMarkdownBlocks(blocks: DocBlock[]): string {
         chunks.push(`<!-- human:lock -->\n${block.text}\n<!-- /human:lock -->`);
         break;
       case 'image':
-        if (block.src.trim()) {
-          chunks.push(`![${block.alt.replace(/\]/g, '')}](${block.src.trim()})`);
-        }
+        chunks.push(serializeImageMarkdown(block));
         break;
       case 'divider':
         chunks.push('---');

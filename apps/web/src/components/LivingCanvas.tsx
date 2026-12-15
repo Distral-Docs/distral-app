@@ -975,6 +975,7 @@ export function LivingCanvas({
                   <img
                     src={block.src}
                     alt={block.alt || 'Document image'}
+                    title={block.title || undefined}
                     className="max-h-[380px] max-w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] object-contain"
                   />
                   <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -989,6 +990,18 @@ export function LivingCanvas({
                         )
                       }
                       className="flex-1 min-w-[180px] px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+                    />
+                    <input
+                      type="text"
+                      value={block.title ?? ''}
+                      placeholder="Hover title (optional)"
+                      aria-label="Image title"
+                      onChange={(e) =>
+                        updateBlock(block.id, (b) =>
+                          b.kind === 'image' ? { ...b, title: e.target.value } : b,
+                        )
+                      }
+                      className="flex-1 min-w-[140px] px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
                     />
                     {onUploadImage && (
                       <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer">
@@ -1013,7 +1026,7 @@ export function LivingCanvas({
                   <div className="text-xs space-y-0.5">
                     <div className="font-medium text-[var(--ink-primary)]">
                       {uploadingBlockId === block.id
-                        ? 'Uploading image to Git assets…'
+                        ? 'Uploading image…'
                         : 'Attach image (PNG, JPEG, WebP, GIF · max 3 MB)'}
                     </div>
                     <div className="text-[11px] text-[var(--ink-muted)]">
