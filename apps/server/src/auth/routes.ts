@@ -145,7 +145,8 @@ function parseRequestedScopes(rawScope: string | undefined, defaults: Scope[]): 
   const scopes: Scope[] = [];
   for (const tok of (rawScope ?? '').trim().split(/\s+/).filter(Boolean)) {
     const parsed = ScopeSchema.safeParse(tok);
-    if (parsed.success && !scopes.includes(parsed.data)) scopes.push(parsed.data);
+    // `admin` is never granted to OAuth clients; it is dropped like an unknown scope.
+    if (parsed.success && parsed.data !== 'admin' && !scopes.includes(parsed.data)) scopes.push(parsed.data);
   }
   return scopes.length > 0 ? scopes : defaults;
 }

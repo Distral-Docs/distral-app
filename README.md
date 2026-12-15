@@ -62,6 +62,15 @@ npm run pat:create -- \
 
 Pass the returned token as `Authorization: Bearer dst_pat_...` to `/mcp`, or create tokens directly inside the Web UI under **MCP Tokens & Setup**.
 
+Only an admin can list, create or revoke tokens, and a new token never gets scopes or workspaces its creator does not hold. The local admin's password sign-in carries the `admin` scope. In `AUTH_MODE=oidc`, mint an admin token for yourself on the server and sign in to the web UI with it:
+
+```bash
+npm run pat:create -- --label "ops-admin" --subject "you@example.com" \
+  --scopes "knowledge:read,knowledge:write,admin" --actor-type human --expires-days 30
+```
+
+Signing in to the web UI with a token gives a session with exactly that token's scopes, workspaces and actor type, and the session ends when the token is revoked or expires. OAuth clients (chatbots) are never granted `admin`.
+
 ---
 
 ## MCP Tool Surface (15 Tools)

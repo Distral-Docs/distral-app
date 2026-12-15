@@ -186,7 +186,12 @@ export const OntologySchema = z.object({
 });
 export type Ontology = z.infer<typeof OntologySchema>;
 
-export const ScopeSchema = z.enum(['knowledge:read', 'knowledge:write', 'raw:write']);
+/**
+ * `admin` manages access tokens. It is never granted through OAuth: only the
+ * local admin's password sign-in and operator-minted PATs (`npm run pat:create`)
+ * can carry it.
+ */
+export const ScopeSchema = z.enum(['knowledge:read', 'knowledge:write', 'raw:write', 'admin']);
 export type Scope = z.infer<typeof ScopeSchema>;
 
 export interface AuthPrincipal {

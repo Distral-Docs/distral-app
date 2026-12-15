@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { SignJWT, jwtVerify } from 'jose';
 import { ScopeSchema, type AuthPrincipal, type Scope } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
-import type { AuthStore } from './store.js';
+import type { AuthStore, PatRecord } from './store.js';
 
 export const ACCESS_TOKEN_TTL_SECONDS = 6 * 60 * 60; // 6 hours
 export const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -74,10 +74,12 @@ export async function verifyAccessToken(
       : typeof payload.scope === 'string'
         ? payload.scope.split(/\s+/).filter(Boolean)
         : [];
+    // OAuth access tokens never carry `admin`, even if one were forged into the claim list.
     const scopes = rawScopes
       .map((s) => ScopeSchema.safeParse(s))
       .filter((r): r is { success: true; data: Scope } => r.success)
-      .map((r) => r.data);
+      .map((r) => r.data)
+      .filter((s) => s !== 'admin');
 
     const workspaces = Array.isArray(payload.workspaces)
       ? payload.workspaces.map((w) => String(w))
@@ -136,14 +138,18 @@ export function createPat(
   return { id, token, prefix: token.slice(0, 14) };
 }
 
+export function isPatActive(rec: Pick<PatRecord, 'revoked_at' | 'expires_at'>): boolean {
+  if (rec.revoked_at !== null) return false;
+  if (rec.expires_at !== null && rec.expires_at < Date.now()) return false;
+  return true;
+}
+
 export function verifyPat(store: AuthStore, rawToken: string): AuthPrincipal | null {
   if (!rawToken.startsWith('dst_pat_')) {
     return null;
   }
   const rec = store.findPatByHash(hashToken(rawToken));
-  if (!rec) return null;
-  if (rec.revoked_at !== null) return null;
-  if (rec.expires_at !== null && rec.expires_at < Date.now()) return null;
+  if (!rec || !isPatActive(rec)) return null;
 
   return {
     subject: rec.subject,
