@@ -358,7 +358,7 @@ describe('OAuth 2.1, OIDC Bridge, PATs & Streamable HTTP MCP Server (ATR-56)', (
       oidcCodes.delete(code);
 
       const idToken = await new SignJWT({
-        email: 'atreya@atreides.dev',
+        email: 'alice@example.com',
         nonce: entry.nonce,
       })
         .setProtectedHeader({ alg: 'RS256', kid: 'mock-key-1' })

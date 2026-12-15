@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 
 const principal: AuthPrincipal = {
-  subject: 'atreya@local',
+  subject: 'alice@local',
   clientId: 'antigravity',
   scopes: ['knowledge:read', 'knowledge:write'],
   workspaces: ['*'],
@@ -108,7 +108,7 @@ describe('Phase 2: Deterministic Routing, 3-Way Reconciliation & Proposals (ATR-
     const approved = await proposals.resolveProposal(principal, {
       proposal_id: staged.id,
       action: 'approve',
-      actor: 'atreya',
+      actor: 'alice',
       client: 'distral-web-ui',
     });
     expect(approved.status).toBe('approved');
@@ -140,7 +140,7 @@ describe('Phase 2: Deterministic Routing, 3-Way Reconciliation & Proposals (ATR-
         '## Storage',
         'Uses SQLite WAL.',
       ].join('\n'),
-      actor: 'atreya',
+      actor: 'alice',
       client: 'antigravity',
       authorization_basis: { mode: 'user_directed', user_intent_summary: 'Base page' },
     });
@@ -257,7 +257,7 @@ describe('Phase 2: Deterministic Routing, 3-Way Reconciliation & Proposals (ATR-
       page_path: 'wiki/default/guide.md',
       title: 'Guide',
       content_markdown: '# Guide\n\nInitial content.\n',
-      actor: 'atreya',
+      actor: 'alice',
       client: 'antigravity',
       authorization_basis: { mode: 'user_directed', user_intent_summary: 'Create guide' },
     });
@@ -284,7 +284,7 @@ describe('Phase 2: Deterministic Routing, 3-Way Reconciliation & Proposals (ATR-
       page_path: 'wiki/default/guide.md',
       expected_revision: p.revision,
       content_markdown: '# Guide\n\nConcurrent direct edit.\n',
-      actor: 'atreya',
+      actor: 'alice',
       client: 'web',
       authorization_basis: { mode: 'user_directed', user_intent_summary: 'Direct edit' },
     });
@@ -293,7 +293,7 @@ describe('Phase 2: Deterministic Routing, 3-Way Reconciliation & Proposals (ATR-
       proposals.resolveProposal(principal, {
         proposal_id: prop.id,
         action: 'approve',
-        actor: 'atreya',
+        actor: 'alice',
         client: 'web',
       }),
     ).rejects.toBeInstanceOf(ConflictError);
@@ -303,7 +303,7 @@ describe('Phase 2: Deterministic Routing, 3-Way Reconciliation & Proposals (ATR-
       proposal_id: prop.id,
       action: 'reject',
       resolution_note: 'Superseded by direct edit',
-      actor: 'atreya',
+      actor: 'alice',
       client: 'web',
     });
     expect(rejected.status).toBe('rejected');

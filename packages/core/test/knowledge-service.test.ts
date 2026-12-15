@@ -38,7 +38,7 @@ afterEach(async () => {
 });
 
 const adminPrincipal: AuthPrincipal = {
-  subject: 'atreya@local',
+  subject: 'alice@local',
   clientId: 'antigravity',
   scopes: ['knowledge:read', 'knowledge:write', 'raw:write'],
   workspaces: ['*'],
@@ -264,7 +264,7 @@ describe('KnowledgeService & Git/SQLite Storage Engine (ATR-57)', () => {
         title: 'Locked Spec',
         content_markdown:
           '# Spec\n\n<!-- human:lock -->\nCritical invariant.\n<!-- /human:lock -->\n\nNotes.\n',
-        actor: 'atreya',
+        actor: 'alice',
         client: 'web',
         authorization_basis: { mode: 'user_directed', user_intent_summary: 'Create locked spec' },
       });
@@ -273,7 +273,7 @@ describe('KnowledgeService & Git/SQLite Storage Engine (ATR-57)', () => {
         page_path: 'wiki/secret/private.md',
         title: 'Secret Workspace Page',
         content_markdown: '# Private\n\nSecret data.\n',
-        actor: 'atreya',
+        actor: 'alice',
         client: 'web',
         authorization_basis: { mode: 'user_directed', user_intent_summary: 'Create secret page' },
       });
@@ -322,7 +322,7 @@ describe('KnowledgeService & Git/SQLite Storage Engine (ATR-57)', () => {
           topic: 'Voice note',
           raw_content: 'Transcript...',
           source_client: 'gemini_mobile',
-          actor: 'atreya',
+          actor: 'alice',
           authorization_basis: { mode: 'user_directed', user_intent_summary: 'Save raw note' },
         }),
       ).rejects.toBeInstanceOf(PolicyError);
@@ -340,7 +340,7 @@ describe('KnowledgeService & Git/SQLite Storage Engine (ATR-57)', () => {
           {
             operation: 'update',
             summary: 'Enable opt-in raw capture',
-            actor: 'atreya',
+            actor: 'alice',
             client: 'admin',
             pageIds: ['_schema/workspace-policy.yaml'],
           },
@@ -352,7 +352,7 @@ describe('KnowledgeService & Git/SQLite Storage Engine (ATR-57)', () => {
         workspace: 'heimdall',
         raw_content: 'UniqueRawToken991 discussion.',
         source_client: 'gemini_mobile',
-        actor: 'atreya',
+        actor: 'alice',
         authorization_basis: { mode: 'user_directed', user_intent_summary: 'Opt-in raw save' },
       });
       expect(rawCaptured.raw_path.startsWith('raw/')).toBe(true);
@@ -381,7 +381,7 @@ describe('KnowledgeService & Git/SQLite Storage Engine (ATR-57)', () => {
         title: 'Auth v1',
         page_type: 'decision',
         content_markdown: '# Auth v1\n\nStatic API keys only.\n',
-        actor: 'atreya',
+        actor: 'alice',
         client: 'antigravity',
         authorization_basis: { mode: 'user_directed', user_intent_summary: 'Create Auth v1' },
       });
@@ -391,7 +391,7 @@ describe('KnowledgeService & Git/SQLite Storage Engine (ATR-57)', () => {
         title: 'Auth v2 (OAuth 2.1)',
         page_type: 'decision',
         content_markdown: '# Auth v2\n\nOAuth 2.1 + PKCE + scoped PATs.\n',
-        actor: 'atreya',
+        actor: 'alice',
         client: 'antigravity',
         authorization_basis: { mode: 'user_directed', user_intent_summary: 'Create Auth v2' },
       });
