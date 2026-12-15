@@ -677,6 +677,7 @@ export function App() {
                 theme={theme}
                 initialPathPrefix={createPrefix}
                 initialPage={editorMode === 'edit' && page ? page : undefined}
+                pages={flatPages}
                 onDirtyChange={handleDirtyChange}
                 onSaved={async (savedPath) => {
                   handleDirtyChange(false);

@@ -24,6 +24,8 @@ import {
   type DocBlockKind,
 } from '../ui/markdown-blocks';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { LinkableTextarea } from './WikilinkMenu';
+import type { LinkablePage } from '../ui/editor-logic';
 
 interface SlashOption {
   kind: DocBlockKind;
@@ -74,10 +76,13 @@ export function LivingCanvas({
   markdown,
   theme,
   onChange,
+  pages = [],
 }: {
   markdown: string;
   theme: ThemeMode;
   onChange: (nextMarkdown: string) => void;
+  /** Pages offered when typing `[[` in prose blocks. */
+  pages?: LinkablePage[];
 }) {
   const [blocks, setBlocks] = useState<DocBlock[]>(() => parseMarkdownBlocks(markdown));
   const lastEmittedRef = useRef<string>(markdown);
@@ -295,11 +300,12 @@ export function LivingCanvas({
 
           {block.kind === 'paragraph' && (
             <div>
-              <textarea
+              <LinkableTextarea
+                pages={pages}
+                aria-label="Paragraph"
                 value={block.text}
-                placeholder="Type '/' to insert a block, or write prose…"
-                onChange={(e) => {
-                  const val = e.target.value;
+                placeholder="Type '/' to insert a block, [[ to link a page, or write prose…"
+                onValueChange={(val) => {
                   updateBlock(block.id, (b) =>
                     b.kind === 'paragraph' ? { ...b, text: val } : b,
                   );
@@ -580,11 +586,13 @@ export function LivingCanvas({
 
           {block.kind === 'blockquote' && (
             <div className="border-l-[3px] border-[var(--border-default)] bg-[var(--bg-subtle)] px-4 py-2.5 rounded-r-lg">
-              <textarea
+              <LinkableTextarea
+                pages={pages}
+                aria-label="Callout quote"
                 value={block.text}
-                onChange={(e) =>
+                onValueChange={(val) =>
                   updateBlock(block.id, (b) =>
-                    b.kind === 'blockquote' ? { ...b, text: e.target.value } : b,
+                    b.kind === 'blockquote' ? { ...b, text: val } : b,
                   )
                 }
                 className="field-compact app-scroll bg-transparent text-[14.5px] text-[var(--ink-secondary)] focus:outline-none resize-none"
