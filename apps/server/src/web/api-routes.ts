@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono';
+import { internalError } from '../internal-error.js';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createHmac, randomUUID } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
@@ -192,8 +193,9 @@ function handleApiError(c: Context, err: unknown) {
   if (err instanceof z.ZodError) {
     return c.json({ code: 'VALIDATION_ERROR', message: 'Invalid request', issues: err.issues }, 400);
   }
-  const message = err instanceof Error ? err.message : String(err);
-  return c.json({ code: 'INTERNAL_ERROR', message }, 500);
+  const body = internalError(err, `${c.req.method} ${c.req.path}`);
+  c.header('X-Request-Id', body.request_id);
+  return c.json(body, 500);
 }
 
 export function createWebApiRoutes(deps: {

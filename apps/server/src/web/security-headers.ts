@@ -1,0 +1,54 @@
+import { createHash } from 'node:crypto';
+
+/**
+ * Security headers for the web app's static responses (ATR-69).
+ *
+ * The CSP allows only same-origin scripts, plus the inline scripts that the
+ * built index.html really contains, pinned by their SHA-256 hashes. Styles
+ * allow 'unsafe-inline' because React style props and Mermaid's generated SVG
+ * both use inline styles. Markdown pages may embed images from other sites,
+ * so img-src allows https:.
+ */
+
+const INLINE_SCRIPT = /<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi;
+
+export function inlineScriptHashes(html: string): string[] {
+  const hashes = new Set<string>();
+  for (const match of html.matchAll(INLINE_SCRIPT)) {
+    const body = match[1] ?? '';
+    if (body.trim() === '') continue;
+    hashes.add(`'sha256-${createHash('sha256').update(body, 'utf8').digest('base64')}'`);
+  }
+  return [...hashes];
+}
+
+export function buildWebCsp(scriptHashes: string[]): string {
+  return [
+    "default-src 'self'",
+    ['script-src', "'self'", ...scriptHashes].join(' '),
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "worker-src 'self'",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
+
+/** Headers for every web app file and the SPA fallback. */
+export function webStaticSecurityHeaders(csp: string): Record<string, string> {
+  return {
+    'content-security-policy': csp,
+    'x-frame-options': 'DENY',
+  };
+}
+
+/** Headers for every response, set only where a route hasn't set its own. */
+export const BASELINE_SECURITY_HEADERS: Record<string, string> = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'same-origin',
+};
