@@ -22,6 +22,9 @@ const EnvSchema = z.object({
   OIDC_CLIENT_ID: z.string().min(1).optional(),
   OIDC_CLIENT_SECRET: z.string().min(1).optional(),
   OIDC_SCOPES: z.string().default('openid profile email'),
+  OIDC_ALLOWED_EMAILS: z.string().optional(),
+  OIDC_ALLOWED_DOMAINS: z.string().optional(),
+  OIDC_ALLOW_ANY_USER: z.enum(['true', 'false']).default('false'),
   DISTRAL_BOOTSTRAP_PAT: z.string().min(16).optional(),
   GIT_REMOTE_URL: z.string().min(1).optional(),
   GIT_REMOTE_BRANCH: z.string().min(1).default('main'),
@@ -52,6 +55,12 @@ export interface ServerConfig {
     clientId: string;
     clientSecret?: string;
     scopes: string;
+    /** Exact email addresses allowed to sign in (lowercased). */
+    allowedEmails: string[];
+    /** Email domains allowed to sign in, without "@" (lowercased). */
+    allowedDomains: string[];
+    /** Let anyone the upstream provider authenticates in. Only for providers that already restrict users. */
+    allowAnyUser: boolean;
   };
   bootstrapPat?: string;
   gitRemoteUrl?: string;
@@ -104,11 +113,28 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     if (!parsed.OIDC_ISSUER_URL || !parsed.OIDC_CLIENT_ID) {
       throw new Error('AUTH_MODE=oidc requires OIDC_ISSUER_URL and OIDC_CLIENT_ID');
     }
+    const list = (v?: string) =>
+      (v ?? '')
+        .split(',')
+        .map((x) => x.trim().toLowerCase().replace(/^@/, ''))
+        .filter(Boolean);
+    const allowedEmails = list(parsed.OIDC_ALLOWED_EMAILS);
+    const allowedDomains = list(parsed.OIDC_ALLOWED_DOMAINS);
+    const allowAnyUser = parsed.OIDC_ALLOW_ANY_USER === 'true';
+    if (!allowAnyUser && allowedEmails.length === 0 && allowedDomains.length === 0) {
+      throw new Error(
+        'AUTH_MODE=oidc requires OIDC_ALLOWED_EMAILS or OIDC_ALLOWED_DOMAINS, so that not every account at the ' +
+          'identity provider can open your wiki. Set OIDC_ALLOW_ANY_USER=true only if your provider already limits who can sign in.',
+      );
+    }
     oidc = {
       issuerUrl: parsed.OIDC_ISSUER_URL.replace(/\/+$/, ''),
       clientId: parsed.OIDC_CLIENT_ID,
       clientSecret: parsed.OIDC_CLIENT_SECRET,
       scopes: parsed.OIDC_SCOPES,
+      allowedEmails,
+      allowedDomains,
+      allowAnyUser,
     };
   }
 

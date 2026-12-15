@@ -399,6 +399,7 @@ describe('OAuth 2.1, OIDC Bridge, PATs & Streamable HTTP MCP Server (ATR-56)', (
       OIDC_ISSUER_URL: oidcBaseUrl,
       OIDC_CLIENT_ID: 'distral-oidc-client',
       OIDC_CLIENT_SECRET: 'distral-oidc-secret',
+      OIDC_ALLOWED_EMAILS: 'alice@example.com',
     });
 
     const redirectUri = 'http://127.0.0.1:48888/cb';
@@ -426,14 +427,27 @@ describe('OAuth 2.1, OIDC Bridge, PATs & Streamable HTTP MCP Server (ATR-56)', (
     const callbackUrl = idpRes.headers.get('location')!;
     expect(callbackUrl.startsWith(`${baseUrl}/oauth/callback`)).toBe(true);
 
-    // 3. Follow redirect to Distral /oauth/callback -> redirects to client redirectUri with Distral code
+    // 3. Distral /oauth/callback shows a consent page naming the client and where the code goes
     const cbRes = await fetch(callbackUrl, { redirect: 'manual' });
-    expect(cbRes.status).toBe(302);
-    const clientRedirect = new URL(cbRes.headers.get('location')!);
+    expect(cbRes.status).toBe(200);
+    const consentHtml = await cbRes.text();
+    expect(consentHtml).toContain('Gemini App');
+    expect(consentHtml).toContain('127.0.0.1:48888');
+    const consentId = consentHtml.match(/name="consent_id" value="([^"]+)"/)![1]!;
+
+    // 4. Approving it redirects to the client's redirect_uri with a Distral code
+    const approveRes = await fetch(`${baseUrl}/oauth/consent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ consent_id: consentId, decision: 'approve' }).toString(),
+      redirect: 'manual',
+    });
+    expect(approveRes.status).toBe(302);
+    const clientRedirect = new URL(approveRes.headers.get('location')!);
     expect(clientRedirect.searchParams.get('state')).toBe('s1');
     const distralCode = clientRedirect.searchParams.get('code')!;
 
-    // 4. Exchange Distral code for JWT access token and call MCP
+    // 5. Exchange Distral code for JWT access token and call MCP
     const tokJson = (await fetch(`${baseUrl}/oauth/token`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
