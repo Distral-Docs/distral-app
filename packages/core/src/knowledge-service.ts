@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   ConflictError,
   DistralError,
@@ -29,11 +29,16 @@ import {
   type SupersededDecision,
 } from '@distral/shared';
 import type { AuditRecord, AuditStore } from './audit-store.js';
+import path from 'node:path';
+import { AssetStaging } from './asset-staging.js';
 import {
+  absolutizeAssetUrls,
   buildMarkdownBundle,
   buildZipArchive,
   extractReferencedAssetPaths,
+  MAX_EXPORT_BYTES,
   rewriteAssetUrlsForExport,
+  type AssetUrlOptions,
   type ExportablePageRecord,
 } from './exporter.js';
 import type { GitKnowledgeStore, RemoteSyncResult, RevisionDetail, RevisionSummary } from './git-store.js';
@@ -217,22 +222,67 @@ export class KnowledgeService {
   readonly index: SearchIndex;
   readonly audit: AuditStore;
   readonly policy: PolicyEngine;
+  readonly staging: AssetStaging;
+  /** Public address of this server (e.g. https://wiki.example.com), used to make export links absolute. */
+  readonly publicBaseUrl?: string;
 
   constructor(deps: {
     store: GitKnowledgeStore;
     index: SearchIndex;
     audit: AuditStore;
+    /** Where uploaded images wait until a page save commits them. Defaults to a folder beside the repo. */
+    assetStagingDir?: string;
+    publicBaseUrl?: string;
   }) {
     this.store = deps.store;
     this.index = deps.index;
     this.audit = deps.audit;
     this.policy = new PolicyEngine(deps.store);
+    this.staging = new AssetStaging(
+      deps.assetStagingDir ?? path.join(path.dirname(deps.store.repoDir), 'asset-staging'),
+    );
+    this.publicBaseUrl = deps.publicBaseUrl?.replace(/\/+$/, '') || undefined;
+  }
+
+  private assetUrlOptions(): AssetUrlOptions | undefined {
+    return this.publicBaseUrl ? { origins: [this.publicBaseUrl] } : undefined;
+  }
+
+  /**
+   * Finds images that a page's Markdown uses which were uploaded but not yet committed,
+   * so the page save can commit them in the same Git commit.
+   */
+  private async collectStagedAssetWrites(
+    principal: AuthPrincipal,
+    markdown: string,
+  ): Promise<Array<{ relPath: string; content: Buffer }>> {
+    const writes: Array<{ relPath: string; content: Buffer }> = [];
+    for (const assetPath of extractReferencedAssetPaths(markdown, this.assetUrlOptions())) {
+      try {
+        await this.store.readAssetFile(assetPath);
+        continue; // already in Git
+      } catch (err) {
+        if (!(err instanceof NotFoundError)) throw err;
+      }
+      const staged = await this.staging.read(assetPath);
+      if (!staged) continue;
+      this.policy.assertWorkspaceAccess(principal, inferWorkspaceFromAssetPath(assetPath));
+      writes.push({ relPath: assetPath, content: staged });
+    }
+    return writes;
+  }
+
+  private async clearStaged(writes: Array<{ relPath: string }>): Promise<void> {
+    for (const w of writes) {
+      await this.staging.remove(w.relPath).catch(() => undefined);
+    }
   }
 
   async init(): Promise<void> {
     await this.store.init();
     this.index.init();
     this.audit.init();
+    await this.staging.sweep().catch(() => 0);
     const existing = this.index.listIndexedPages(['*']);
     if (existing.length === 0) {
       await this.index.rebuildFromStore(this.store);
@@ -741,8 +791,9 @@ export class KnowledgeService {
       const raw = serializeCanonicalMarkdown(frontmatter, input.content_markdown);
       const summary = input.change_summary || `Create ${normalizedPath} (${input.title})`;
 
+      const stagedAssets = await this.collectStagedAssetWrites(principal, input.content_markdown);
       const committed = await this.store.commitFilesAtomic(
-        [{ relPath: normalizedPath, content: raw }],
+        [{ relPath: normalizedPath, content: raw }, ...stagedAssets],
         {
           operation: 'create',
           summary,
@@ -753,6 +804,7 @@ export class KnowledgeService {
           sources: frontmatter.sources,
         },
       );
+      await this.clearStaged(stagedAssets);
 
       const saved = await this.store.readPageFile(normalizedPath);
       await this.index.indexWikiPage({
@@ -947,8 +999,9 @@ export class KnowledgeService {
       const raw = serializeCanonicalMarkdown(nextFrontmatter, input.content_markdown);
       const summary = input.change_summary || `Update ${normalizedPath}`;
 
+      const stagedAssets = await this.collectStagedAssetWrites(principal, input.content_markdown);
       const committed = await this.store.commitFilesAtomic(
-        [{ relPath: normalizedPath, content: raw }],
+        [{ relPath: normalizedPath, content: raw }, ...stagedAssets],
         {
           operation: 'update',
           summary,
@@ -959,6 +1012,7 @@ export class KnowledgeService {
           sources: mergedSources,
         },
       );
+      await this.clearStaged(stagedAssets);
 
       const saved = await this.store.readPageFile(normalizedPath);
       await this.index.indexWikiPage({
@@ -1614,7 +1668,12 @@ export class KnowledgeService {
   }
 
   /**
-   * Validates magic bytes and stores an uploaded raster image under `assets/<workspace>/` in Git.
+   * Validates magic bytes and holds an uploaded raster image until a page that uses it is saved.
+   *
+   * The image is not committed to Git here: Git history is permanent, so an image from an edit
+   * that is cancelled, or replaced before saving, would otherwise stay in the repository forever.
+   * `createPage` / `updatePage` commit the images a page uses together with the page, and
+   * uploads no page ever saves are deleted after seven days.
    */
   async uploadAsset(
     principal: AuthPrincipal,
@@ -1632,7 +1691,7 @@ export class KnowledgeService {
     mime_type: string;
     size_bytes: number;
     content_hash: string;
-    revision: string;
+    staged: true;
   }> {
     this.policy.assertScope(principal, 'knowledge:write');
     const policy = await this.policy.loadWorkspacePolicy();
@@ -1671,50 +1730,36 @@ export class KnowledgeService {
     const suffix = randomBytes(4).toString('hex');
     const relPath = normalizeAssetPath(`assets/${workspace}/${stem}-${suffix}.${detected.ext}`);
 
-    return this.store.withWriteLock(async () => {
-      const committed = await this.store.commitFilesAtomic(
-        [{ relPath, content: input.data }],
-        {
-          operation: 'asset_upload',
-          summary: `Upload image asset ${relPath}`,
-          actor: input.actor,
-          client: input.client,
-          pageIds: [],
-          intent:
-            input.authorization_basis.mode === 'user_directed'
-              ? input.authorization_basis.user_intent_summary
-              : `${input.authorization_basis.policy_id}:${input.authorization_basis.task_ref}`,
-        },
-      );
+    await this.staging.sweep().catch(() => 0);
+    await this.staging.write(relPath, input.data);
+    const contentHash = createHash('sha256').update(input.data).digest('hex');
 
-      const saved = await this.store.readAssetFile(relPath);
-      this.audit.record({
-        actor: input.actor,
-        client: input.client,
-        subject: principal.subject,
-        operation: 'asset_upload',
-        workspace,
-        pageIds: [],
-        pagePaths: [relPath],
-        sources: [],
-        commitSha: committed.commitSha,
-        outcome: 'committed',
-        summary: `Uploaded image ${relPath} (${saved.size} bytes)`,
-      });
-
-      return {
-        asset_path: relPath,
-        url: `/api/${relPath}`,
-        mime_type: detected.mime,
-        size_bytes: saved.size,
-        content_hash: saved.contentHash,
-        revision: committed.commitSha,
-      };
+    this.audit.record({
+      actor: input.actor,
+      client: input.client,
+      subject: principal.subject,
+      operation: 'asset_upload',
+      workspace,
+      pageIds: [],
+      pagePaths: [relPath],
+      sources: [],
+      outcome: 'staged',
+      summary: `Uploaded image ${relPath} (${input.data.length} bytes); it is committed when a page that uses it is saved`,
     });
+
+    return {
+      asset_path: relPath,
+      url: `/api/${relPath}`,
+      mime_type: detected.mime,
+      size_bytes: input.data.length,
+      content_hash: contentHash,
+      staged: true,
+    };
   }
 
   /**
-   * Reads a binary image asset from Git with workspace ACL checks.
+   * Reads a binary image asset from Git (or, before its page is saved, from staging)
+   * with workspace ACL checks.
    */
   async readAsset(
     principal: AuthPrincipal,
@@ -1731,7 +1776,20 @@ export class KnowledgeService {
     const workspace = inferWorkspaceFromAssetPath(normalized);
     this.policy.assertWorkspaceAccess(principal, workspace);
 
-    const file = await this.store.readAssetFile(normalized);
+    let file: { assetPath: string; buffer: Buffer; size: number; contentHash: string };
+    try {
+      file = await this.store.readAssetFile(normalized);
+    } catch (err) {
+      if (!(err instanceof NotFoundError)) throw err;
+      const staged = await this.staging.read(normalized);
+      if (!staged) throw err;
+      file = {
+        assetPath: normalized,
+        buffer: staged,
+        size: staged.length,
+        contentHash: createHash('sha256').update(staged).digest('hex'),
+      };
+    }
     const detected = detectImageFormat(file.buffer);
     return {
       asset_path: file.assetPath,
@@ -1756,10 +1814,15 @@ export class KnowledgeService {
     this.policy.assertWorkspaceAccess(principal, workspace);
 
     const baseName = `${slugify(stored.frontmatter.title) || 'page'}.md`;
+    // A downloaded file has no session or server beside it, so `/api/assets/...` would be a dead
+    // link. Point images at this server's full address instead, when it is known.
+    const rawMarkdown = this.publicBaseUrl
+      ? absolutizeAssetUrls(stored.raw, this.publicBaseUrl, this.assetUrlOptions())
+      : stored.raw;
     return {
       filename: baseName,
       page_path: stored.pagePath,
-      raw_markdown: stored.raw,
+      raw_markdown: rawMarkdown,
       title: stored.frontmatter.title,
     };
   }
@@ -1789,9 +1852,20 @@ export class KnowledgeService {
     });
 
     const pages: ExportablePageRecord[] = [];
+    let totalBytes = 0;
+    const assertWithinCap = (bytes: number): void => {
+      totalBytes += bytes;
+      if (totalBytes > MAX_EXPORT_BYTES) {
+        throw new ValidationError(
+          `Export is larger than ${Math.round(MAX_EXPORT_BYTES / (1024 * 1024))} MB. Export one space at a time.`,
+          { max_bytes: MAX_EXPORT_BYTES },
+        );
+      }
+    };
     for (const row of indexed) {
       try {
         const stored = await this.store.readPageFile(row.path);
+        assertWithinCap(Buffer.byteLength(stored.raw, 'utf8'));
         pages.push({
           pagePath: stored.pagePath,
           raw: stored.raw,
@@ -1811,7 +1885,13 @@ export class KnowledgeService {
       const title = options?.workspace
         ? `Distral Knowledge Base — ${options.workspace}`
         : 'Distral Knowledge Base — Complete Export';
-      const compiled = buildMarkdownBundle(pages, title);
+      const linkable = this.publicBaseUrl
+        ? pages.map((p) => ({
+            ...p,
+            body: absolutizeAssetUrls(p.body, this.publicBaseUrl!, this.assetUrlOptions()),
+          }))
+        : pages;
+      const compiled = buildMarkdownBundle(linkable, title);
       return {
         filename: `distral-${scopeLabel}-export.md`,
         content_type: 'text/markdown; charset=utf-8',
@@ -1838,10 +1918,10 @@ export class KnowledgeService {
       indexLines.push(
         `| [${p.frontmatter.title}](${p.pagePath}) | ${p.frontmatter.workspace} | ${p.frontmatter.page_type} | ${p.frontmatter.status} | \`${p.pagePath}\` |`,
       );
-      for (const assetPath of extractReferencedAssetPaths(p.body)) {
+      for (const assetPath of extractReferencedAssetPaths(p.body, this.assetUrlOptions())) {
         referencedAssets.add(assetPath);
       }
-      const portableMd = rewriteAssetUrlsForExport(p.raw, p.pagePath);
+      const portableMd = rewriteAssetUrlsForExport(p.raw, p.pagePath, this.assetUrlOptions());
       const mtime = Number.isNaN(Date.parse(p.frontmatter.updated_at))
         ? undefined
         : new Date(p.frontmatter.updated_at);
@@ -1865,6 +1945,7 @@ export class KnowledgeService {
       }
       try {
         const asset = await this.store.readAssetFile(assetPath);
+        assertWithinCap(asset.size);
         entries.push({
           name: asset.assetPath,
           data: asset.buffer,
@@ -1875,7 +1956,7 @@ export class KnowledgeService {
       }
     }
 
-    const zipBuf = buildZipArchive(entries);
+    const zipBuf = await buildZipArchive(entries);
     return {
       filename: `distral-${scopeLabel}-export.zip`,
       content_type: 'application/zip',

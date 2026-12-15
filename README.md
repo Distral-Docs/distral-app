@@ -22,6 +22,7 @@ Distral Docs is a persistent, model-agnostic MCP knowledge layer and Modern Swis
   - Deterministic zero-LLM `TopicRouter` (`suggest_route`), 3-way Markdown reconciler (`reconcile_conflict`), and reviewable `ChangeProposal` queue (`propose_change`, `list_proposals`, `resolve_proposal`).
   - Merge and routing quality are measured on test corpora in CI; see [docs/evaluation.md](docs/evaluation.md) (merge: 42/42 cases, routing: 30/32).
   - Optional opt-in `LlmAssistProvider` (`ollama`, `openai_compatible`, `anthropic`, `gemini`) disabled by default; generates reviewable proposals only.
+- **Images & export:** uploaded images wait outside Git until a page that uses them is saved, then go into the same commit as the page; unused uploads are deleted after 7 days. Pages export as one Markdown file, a Markdown bundle, or a ZIP with the images inside. See [docs/assets-and-export.md](docs/assets-and-export.md).
 - **Authenticated MCP & Web/PWA Reader (`@distral/server` + `@distral/web`):**
   - Streamable HTTP `/mcp` (15 focused tools + `document-implementation` prompt).
   - Embedded OAuth 2.1 AS (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, Dynamic Client Registration at `/oauth/register`, Client ID Metadata Documents, PKCE `S256`, RFC 8707 audience-bound JWTs, rotating refresh tokens, a consent page that names the app and where it redirects), upstream OIDC bridge (`AUTH_MODE=oidc`, with a required allowlist of emails or domains), local login mode, and scoped PATs (`dst_pat_...`).
