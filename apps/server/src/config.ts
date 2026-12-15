@@ -35,6 +35,8 @@ const EnvSchema = z.object({
   LLM_ASSIST_API_KEY: z.string().optional(),
   LLM_ASSIST_MAX_INPUT_CHARS: z.coerce.number().int().min(2000).max(200000).default(24000),
   WEB_DIST_DIR: z.string().optional(),
+  METRICS_ENABLED: z.enum(['true', 'false']).optional(),
+  METRICS_TOKEN: z.string().min(16, 'METRICS_TOKEN must be at least 16 characters').optional(),
 });
 
 export interface ServerConfig {
@@ -77,6 +79,12 @@ export interface ServerConfig {
     maxInputChars: number;
   };
   webDistDir?: string;
+  metrics: {
+    /** Serve /metrics. On when METRICS_ENABLED=true or METRICS_TOKEN is set. */
+    enabled: boolean;
+    /** When set, /metrics needs "Authorization: Bearer <token>". */
+    token?: string;
+  };
 }
 
 function loadOrCreateSecret(filePath: string, bytes = 32): { value: string; generated: boolean } {
@@ -168,5 +176,9 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       maxInputChars: parsed.LLM_ASSIST_MAX_INPUT_CHARS,
     },
     webDistDir: parsed.WEB_DIST_DIR ? path.resolve(parsed.WEB_DIST_DIR) : undefined,
+    metrics: {
+      enabled: parsed.METRICS_ENABLED === 'true' || Boolean(parsed.METRICS_TOKEN),
+      token: parsed.METRICS_TOKEN || undefined,
+    },
   };
 }

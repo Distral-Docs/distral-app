@@ -84,7 +84,8 @@ describe('internal API errors', () => {
 
     const secret = 'SQLITE_ERROR: no such table pages_fts at /data/private/index.db';
     vi.spyOn(app.knowledge, 'getSchema').mockRejectedValue(new Error(secret));
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Errors are JSON lines on stderr.
+    const logged = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
 
     const res = await app.app.request('/api/schema', { headers: { cookie } });
     expect(res.status).toBe(500);
@@ -95,8 +96,10 @@ describe('internal API errors', () => {
     expect(body.message).toContain(body.request_id);
     expect(res.headers.get('x-request-id')).toBe(body.request_id);
 
-    const line = logged.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
-    expect(line).toContain(body.request_id);
-    expect(line).toContain('SQLITE_ERROR');
+    const lines = logged.mock.calls.map((args) => String(args[0]));
+    logged.mockRestore();
+    const errorLine = lines.map((l) => JSON.parse(l)).find((e) => e.msg === 'internal error');
+    expect(errorLine).toMatchObject({ level: 'error', request_id: body.request_id, where: 'GET /api/schema' });
+    expect(errorLine.err.message).toContain('SQLITE_ERROR');
   });
 });

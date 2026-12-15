@@ -31,6 +31,10 @@ import { createMcpHandler } from './mcp/handler.js';
 import { createWebApiRoutes } from './web/api-routes.js';
 import { applyBodyLimits } from './limits.js';
 import { createFailedSignInCounter } from './auth/rate-limit.js';
+import { DistralMetrics } from './observability/metrics.js';
+import { observabilityMiddleware, registerMetricsRoute, registerReadyRoute } from './observability/http.js';
+import { withSpan } from './observability/tracing.js';
+import { logger } from './observability/logger.js';
 
 export interface DistralAppInstance {
   app: Hono;
@@ -41,6 +45,7 @@ export interface DistralAppInstance {
   assist: LlmAssistProvider;
   authStore: AuthStore;
   searchIndex: SqliteSearchIndex;
+  metrics: DistralMetrics;
   close(): void;
 }
 
@@ -91,6 +96,17 @@ export async function createDistralApp(
   // The search index is rebuildable from Git; the audit log, proposals and
   // comments are not, so they live in their own database.
   const stateDb = openStateDb(config.stateDbPath);
+  const metrics = new DistralMetrics({
+    version: DISTRAL_VERSION,
+    commit: DISTRAL_COMMIT,
+    indexDb: searchIndex.db,
+    indexDbPath: config.indexDbPath,
+  });
+  gitStore.onWriteLockWait = (seconds) => metrics.writeLockWait.observe(seconds);
+  // One trace span per Git commit.
+  const commitFilesAtomic = gitStore.commitFilesAtomic.bind(gitStore);
+  gitStore.commitFilesAtomic = (writes, meta) =>
+    withSpan('git.commit', { 'distral.operation': meta.operation }, () => commitFilesAtomic(writes, meta));
   const auditStore = new AuditStore(stateDb);
   const knowledge = new KnowledgeService({
     store: gitStore,
@@ -117,7 +133,7 @@ export async function createDistralApp(
 
   const legacy = importLegacyStateFromIndex(stateDb, config.indexDbPath);
   if (legacy.imported) {
-    console.log(`Moved audit log, proposals and comments from index.db to state.db: ${JSON.stringify(legacy.rows)}`);
+    logger.info("moved audit log, proposals and comments from index.db to state.db", { rows: legacy.rows });
   }
 
   const authStore = new AuthStore(config.authDbPath);
@@ -145,6 +161,8 @@ export async function createDistralApp(
     : undefined);
 
   const app = new Hono();
+  // First, so the request ID, access log and metrics cover everything below.
+  app.use('*', observabilityMiddleware(metrics));
   app.use('*', async (c, next) => {
     await next();
     for (const [name, value] of Object.entries(BASELINE_SECURITY_HEADERS)) {
@@ -168,6 +186,12 @@ export async function createDistralApp(
     }),
   );
 
+  registerReadyRoute(app, {
+    store: gitStore,
+    databases: { index_db: searchIndex.db, state_db: stateDb, auth_db: authStore.db },
+  });
+  registerMetricsRoute(app, metrics, config.metrics);
+
   app.route(
     '/',
     createOAuthRoutes({
@@ -182,7 +206,7 @@ export async function createDistralApp(
   const bearerAuth = createBearerAuthMiddleware({ config, store: authStore });
   app.use('/mcp', bearerAuth);
   app.use('/mcp/*', bearerAuth);
-  app.route('/mcp', createMcpHandler({ knowledge, proposals }));
+  app.route('/mcp', createMcpHandler({ knowledge, proposals, metrics }));
 
   app.route('/api', createWebApiRoutes({ config, authStore, knowledge, proposals, comments, assist, failedSignIns }));
 
@@ -252,6 +276,7 @@ export async function createDistralApp(
     assist,
     authStore,
     searchIndex,
+    metrics,
     close() {
       searchIndex.close();
       stateDb.close();

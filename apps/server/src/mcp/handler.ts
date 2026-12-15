@@ -3,17 +3,29 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import type { KnowledgeService, ProposalService } from '@distral/core';
 import type { AuthVariables } from '../auth/middleware.js';
 import { createDistralMcpServer } from './server.js';
+import type { DistralMetrics } from '../observability/metrics.js';
 
 export function createMcpHandler(deps: {
   knowledge: KnowledgeService;
   proposals: ProposalService;
+  metrics?: DistralMetrics;
 }): Hono<{ Variables: AuthVariables }> {
-  const { knowledge, proposals } = deps;
+  const { knowledge, proposals, metrics } = deps;
   const app = new Hono<{ Variables: AuthVariables }>();
 
   app.all('/', async (c) => {
     const principal = c.get('principal');
-    const server = createDistralMcpServer({ knowledge, proposals, principal });
+    const server = createDistralMcpServer({
+      knowledge,
+      proposals,
+      principal,
+      onToolCall: metrics
+        ? (tool, outcome, seconds) => {
+            metrics.mcpToolCalls.inc({ tool, outcome });
+            metrics.mcpToolDuration.observe({ tool }, seconds);
+          }
+        : undefined,
+    });
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
