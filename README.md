@@ -73,7 +73,7 @@ Signing in to the web UI with a token gives a session with exactly that token's 
 
 ---
 
-## MCP Tool Surface (15 Tools)
+## MCP Tool Surface (19 Tools)
 
 | Tool | Scope | Purpose |
 | --- | --- | --- |
@@ -88,6 +88,10 @@ Signing in to the web UI with a token gives a session with exactly that token's 
 | `create_page` | `knowledge:write` | Create a new canonical page (requires `authorization_basis`) |
 | `update_page` | `knowledge:write` | Update an existing page with optimistic concurrency (`expected_revision`) |
 | `link_pages` | `knowledge:write` | Atomically `link`, `unlink`, or `supersede` pages with concurrency checks |
+| `move_page` | `knowledge:write` | Move and/or rename a page; wikilinks, backlinks and typed relations elsewhere follow in the same commit |
+| `delete_page` | `knowledge:write` | Move a page to the trash (restorable; history stays in Git) |
+| `list_trash` | `knowledge:read` | Deleted pages you can read, with where they came from |
+| `restore_page` | `knowledge:write` | Put a deleted page back, at its old path or at `restore_to` |
 | `propose_change` | `knowledge:write` | Stage a reviewable change proposal (diff, conflicts, optional Mermaid) without committing |
 | `list_proposals` | `knowledge:read` | List pending or resolved change proposals |
 | `resolve_proposal` | `knowledge:write` | Approve (commit atomically) or reject a pending change proposal |

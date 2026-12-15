@@ -162,6 +162,12 @@ export class CommentService {
   constructor(deps: { db: DatabaseSync; knowledge: KnowledgeService }) {
     this.db = deps.db;
     this.knowledge = deps.knowledge;
+    // Comments follow their page when it moves.
+    this.knowledge.onPageMoved(({ from, to, workspace }) => {
+      this.db
+        .prepare('UPDATE page_comments SET page_path = ?, workspace = ? WHERE page_path = ?')
+        .run(to, workspace, from);
+    });
   }
 
   init(): void {

@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
+  AuthorizationError,
   ConflictError,
   DistralError,
   HumanLockViolationError,
@@ -14,6 +15,7 @@ import {
   inferWorkspaceFromPath,
   normalizeAssetPath,
   assertNewPagePath,
+  extractHumanLocks,
   normalizeWikiPath,
   serializeCanonicalMarkdown,
   validateHumanLocksPreserved,
@@ -41,7 +43,15 @@ import {
   type AssetUrlOptions,
   type ExportablePageRecord,
 } from './exporter.js';
-import type { GitKnowledgeStore, RemoteSyncResult, RevisionDetail, RevisionSummary } from './git-store.js';
+import {
+  TRASH_ROOT,
+  type FileChange,
+  type GitKnowledgeStore,
+  type RemoteSyncResult,
+  type RevisionDetail,
+  type RevisionSummary,
+} from './git-store.js';
+import { newTrashId, rewritePageReferences } from './page-references.js';
 import { describeOntology, validateAgainstOntology, type OntologyIssue } from './ontology.js';
 import { PolicyEngine } from './policy.js';
 import type { LinkRecord, SearchHit, SearchIndex } from './search-index.js';
@@ -191,6 +201,53 @@ export interface LinkPagesInput {
   authorization_basis: AuthorizationBasis;
 }
 
+export interface MovePageInput {
+  page_path: string;
+  /** Where the page goes. Leave out to keep the path and only rename the title. */
+  new_path?: string;
+  /** New title. Wikilink labels that repeated the old title follow it. */
+  title?: string;
+  expected_revision?: string;
+  expected_content_hash?: string;
+  actor: string;
+  client: string;
+  authorization_basis: AuthorizationBasis;
+  change_summary?: string;
+}
+
+export interface DeletePageInput {
+  page_path: string;
+  expected_revision?: string;
+  expected_content_hash?: string;
+  actor: string;
+  client: string;
+  authorization_basis: AuthorizationBasis;
+  change_summary?: string;
+}
+
+export interface RestorePageInput {
+  /** trash/<trash id>/wiki/....md, as list_trash returns it. */
+  trash_path: string;
+  /** Restore somewhere else, e.g. when a new page now has the old path. */
+  restore_to?: string;
+  actor: string;
+  client: string;
+  authorization_basis: AuthorizationBasis;
+}
+
+export interface TrashItem {
+  trash_path: string;
+  original_path: string;
+  page_id: string;
+  title: string;
+  workspace: string;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  revision: string;
+}
+
+export type PageMovedListener = (event: { from: string; to: string; workspace: string }) => void;
+
 export interface GetRevisionInput {
   commit_sha?: string;
   page_path?: string;
@@ -225,6 +282,7 @@ export class KnowledgeService {
   readonly staging: AssetStaging;
   /** Public address of this server (e.g. https://wiki.example.com), used to make export links absolute. */
   readonly publicBaseUrl?: string;
+  private readonly pageMovedListeners: PageMovedListener[] = [];
 
   constructor(deps: {
     store: GitKnowledgeStore;
@@ -1278,6 +1336,469 @@ export class KnowledgeService {
         changed_files: committed.changedFiles,
         change_summary: summary,
       };
+    });
+  }
+
+  /** Called after a page moves, so stores keyed by page path (comments, proposals) can follow it. */
+  onPageMoved(listener: PageMovedListener): void {
+    this.pageMovedListeners.push(listener);
+  }
+
+  private intentOf(basis: AuthorizationBasis): string {
+    return basis.mode === 'user_directed'
+      ? basis.user_intent_summary
+      : `policy:${basis.policy_id} task:${basis.task_ref}`;
+  }
+
+  private assertExpected(
+    current: { pagePath: string; revision: string; contentHash: string; frontmatter: PageFrontmatter },
+    expected: { expected_revision?: string; expected_content_hash?: string },
+  ): void {
+    if (!expected.expected_revision && !expected.expected_content_hash) {
+      throw new ValidationError(
+        'Optimistic concurrency check requires expected_revision or expected_content_hash.',
+      );
+    }
+    if (
+      (expected.expected_revision && expected.expected_revision !== current.revision) ||
+      (expected.expected_content_hash && expected.expected_content_hash !== current.contentHash)
+    ) {
+      throw new ConflictError(
+        `Revision conflict on "${current.pagePath}": re-read the page and retry against revision ${current.revision}.`,
+        {
+          page_path: current.pagePath,
+          page_id: current.frontmatter.id,
+          expected_revision: expected.expected_revision,
+          current_revision: current.revision,
+          expected_content_hash: expected.expected_content_hash,
+          current_content_hash: current.contentHash,
+          current_updated_at: current.frontmatter.updated_at,
+          current_last_modified_by: current.frontmatter.last_modified_by,
+        },
+      );
+    }
+  }
+
+  /**
+   * Moves and/or renames a page. The new path, every wikilink, backlink and typed
+   * relation that pointed at the old path, and the page's own title change in one
+   * Git commit, so nothing is left pointing at a page that is no longer there.
+   */
+  async movePage(
+    principal: AuthPrincipal,
+    input: MovePageInput,
+  ): Promise<{
+    page_id: string;
+    page_path: string;
+    previous_path: string;
+    revision: string;
+    changed_files: string[];
+    updated_references: Array<{ page_path: string; count: number }>;
+    change_summary: string;
+  }> {
+    this.policy.assertScope(principal, 'knowledge:write');
+    const fromPath = normalizeWikiPath(input.page_path);
+    const toPath = input.new_path ? assertNewPagePath(input.new_path) : fromPath;
+    const newTitle = input.title?.trim();
+    if (toPath === fromPath && !newTitle) {
+      throw new ValidationError('Give new_path, title, or both.');
+    }
+    const policy = await this.policy.loadWorkspacePolicy();
+
+    return this.store.withWriteLock(async () => {
+      const current = await this.store.readPageFile(fromPath);
+      this.assertExpected(current, input);
+      const fromWs =
+        current.frontmatter.workspace || inferWorkspaceFromPath(fromPath, policy.default_workspace);
+      const toWs =
+        toPath === fromPath ? fromWs : inferWorkspaceFromPath(toPath, policy.default_workspace);
+      this.policy.assertMutationAuthorization(principal, policy, 'move', fromWs, input.authorization_basis);
+      if (toWs !== fromWs) {
+        this.policy.assertMutationAuthorization(principal, policy, 'move', toWs, input.authorization_basis);
+      }
+      if (toPath !== fromPath && (await this.store.pageExists(toPath))) {
+        throw await this.pathTakenError(toPath, `A page already exists at "${toPath}". Pick another path.`);
+      }
+
+      const now = new Date().toISOString();
+      const attribution = {
+        actor: input.actor,
+        client: input.client,
+        ...(input.authorization_basis.mode === 'scoped_task_policy'
+          ? { task_ref: input.authorization_basis.task_ref }
+          : {}),
+      };
+      const titles =
+        newTitle && newTitle !== current.frontmatter.title
+          ? { from: current.frontmatter.title, to: newTitle }
+          : undefined;
+      const checkLocks = policy.enforce_human_locks && principal.actorType !== 'human';
+
+      const writes: FileChange[] = [];
+      const updated: Array<{ page_path: string; count: number }> = [];
+      const changedIds = [current.frontmatter.id];
+      const reindex: string[] = [toPath];
+      let blockedPages = 0;
+
+      // Every other page that points at the old path follows the move.
+      if (toPath !== fromPath || titles) {
+        for (const otherPath of await this.store.listWikiFiles('wiki')) {
+          if (otherPath === fromPath) continue;
+          let other;
+          try {
+            other = await this.store.readPageFile(otherPath);
+          } catch {
+            continue; // unreadable pages are reported by validation, not here
+          }
+          const next = rewritePageReferences(other.frontmatter, other.body, fromPath, toPath, titles);
+          if (next.count === 0 || (toPath === fromPath && next.body === other.body)) continue;
+          const otherWs =
+            other.frontmatter.workspace || inferWorkspaceFromPath(otherPath, policy.default_workspace);
+          try {
+            this.policy.assertWorkspaceWrite(principal, otherWs);
+          } catch {
+            blockedPages += 1;
+            continue;
+          }
+          if (checkLocks && !validateHumanLocksPreserved(other.body, next.body).valid) {
+            throw new HumanLockViolationError(
+              `"${otherPath}" links to this page inside a <!-- human:lock --> block. Ask a person to move it.`,
+              { page_path: otherPath },
+            );
+          }
+          writes.push({
+            relPath: otherPath,
+            content: serializeCanonicalMarkdown(
+              { ...next.frontmatter, updated_at: now, last_modified_by: attribution },
+              next.body,
+            ),
+          });
+          updated.push({ page_path: otherPath, count: next.count });
+          changedIds.push(other.frontmatter.id);
+          reindex.push(otherPath);
+        }
+      }
+      if (blockedPages > 0) {
+        throw new AuthorizationError(
+          'WORKSPACE_FORBIDDEN',
+          `${blockedPages} page(s) in workspaces you can't edit link to this page, so moving it would break their links. Ask an admin to move it.`,
+          { blocked_pages: blockedPages },
+        );
+      }
+
+      // The page itself: new place, new title, and its own self-links.
+      const self = rewritePageReferences(current.frontmatter, current.body, fromPath, toPath, titles);
+      const movedFrontmatter: PageFrontmatter = {
+        ...self.frontmatter,
+        title: newTitle || current.frontmatter.title,
+        workspace: toWs,
+        updated_at: now,
+        last_modified_by: attribution,
+      };
+      writes.unshift({ relPath: toPath, content: serializeCanonicalMarkdown(movedFrontmatter, self.body) });
+      if (toPath !== fromPath) writes.push({ relPath: fromPath, delete: true });
+
+      const summary =
+        input.change_summary ||
+        (toPath !== fromPath && titles
+          ? `Move ${fromPath} to ${toPath} and rename to "${titles.to}"`
+          : toPath !== fromPath
+            ? `Move ${fromPath} to ${toPath}`
+            : `Rename ${fromPath} to "${newTitle}"`);
+      const committed = await this.store.commitFilesAtomic(writes, {
+        operation: 'move',
+        summary,
+        actor: input.actor,
+        subject: principal.subject,
+        client: input.client,
+        pageIds: changedIds,
+        intent: this.intentOf(input.authorization_basis),
+      });
+
+      if (toPath !== fromPath) this.index.removePage(fromPath);
+      for (const p of reindex) {
+        const saved = await this.store.readPageFile(p);
+        await this.index.indexWikiPage({
+          pagePath: saved.pagePath,
+          frontmatter: saved.frontmatter,
+          body: saved.body,
+          contentHash: saved.contentHash,
+          revision: committed.commitSha,
+        });
+      }
+      if (toPath !== fromPath) {
+        for (const listener of this.pageMovedListeners) {
+          try {
+            listener({ from: fromPath, to: toPath, workspace: toWs });
+          } catch {
+            // A listener failure must not undo a committed move.
+          }
+        }
+      }
+
+      this.audit.record({
+        actor: input.actor,
+        client: input.client,
+        subject: principal.subject,
+        operation: 'move',
+        workspace: toWs,
+        pageIds: changedIds,
+        pagePaths: [toPath, ...(toPath !== fromPath ? [fromPath] : []), ...updated.map((u) => u.page_path)],
+        sources: [],
+        commitSha: committed.commitSha,
+        outcome: 'committed',
+        summary,
+      });
+
+      return {
+        page_id: current.frontmatter.id,
+        page_path: toPath,
+        previous_path: fromPath,
+        revision: committed.commitSha,
+        changed_files: committed.changedFiles,
+        updated_references: updated,
+        change_summary: summary,
+      };
+    });
+  }
+
+  /**
+   * Moves a page to the trash (trash/<trash id>/<path>) in one commit. Links to it
+   * are left as they are, so they work again if the page is restored; the result
+   * lists the pages that link to it.
+   */
+  async deletePage(
+    principal: AuthPrincipal,
+    input: DeletePageInput,
+  ): Promise<{
+    page_id: string;
+    page_path: string;
+    trash_path: string;
+    revision: string;
+    linked_from: string[];
+    change_summary: string;
+  }> {
+    this.policy.assertScope(principal, 'knowledge:write');
+    const pagePath = normalizeWikiPath(input.page_path);
+    const policy = await this.policy.loadWorkspacePolicy();
+
+    return this.store.withWriteLock(async () => {
+      const current = await this.store.readPageFile(pagePath);
+      this.assertExpected(current, input);
+      const workspace =
+        current.frontmatter.workspace || inferWorkspaceFromPath(pagePath, policy.default_workspace);
+      this.policy.assertMutationAuthorization(principal, policy, 'delete', workspace, input.authorization_basis);
+      if (policy.enforce_human_locks && principal.actorType !== 'human' && extractHumanLocks(current.body).length > 0) {
+        throw new HumanLockViolationError(
+          `"${pagePath}" has <!-- human:lock --> sections. Ask a person to delete it.`,
+          { page_path: pagePath },
+        );
+      }
+
+      const now = new Date();
+      const trashPath = `${TRASH_ROOT}/${newTrashId(now, randomBytes(3).toString('hex'))}/${pagePath}`;
+      const trashed: PageFrontmatter = {
+        ...current.frontmatter,
+        deleted_at: now.toISOString(),
+        deleted_by: input.actor === principal.subject ? input.actor : `${principal.subject} via ${input.actor}`.slice(0, 200),
+        deleted_from: pagePath,
+      };
+      const summary = input.change_summary || `Delete ${pagePath} (moved to trash)`;
+      const committed = await this.store.commitFilesAtomic(
+        [
+          { relPath: trashPath, content: serializeCanonicalMarkdown(trashed, current.body) },
+          { relPath: pagePath, delete: true },
+        ],
+        {
+          operation: 'delete',
+          summary,
+          actor: input.actor,
+          subject: principal.subject,
+          client: input.client,
+          pageIds: [current.frontmatter.id],
+          intent: this.intentOf(input.authorization_basis),
+        },
+      );
+
+      const linkedFrom = [
+        ...new Set(
+          this.index
+            .getBacklinks(pagePath, current.frontmatter.id)
+            .map((l) => l.source_path)
+            .filter((p) => p !== pagePath),
+        ),
+      ].filter((p) => {
+        const ws = this.index.findPage(p)?.workspace;
+        return ws ? this.canRead(principal, ws) : false;
+      });
+      this.index.removePage(pagePath);
+
+      this.audit.record({
+        actor: input.actor,
+        client: input.client,
+        subject: principal.subject,
+        operation: 'delete',
+        workspace,
+        pageIds: [current.frontmatter.id],
+        pagePaths: [pagePath, trashPath],
+        sources: [],
+        commitSha: committed.commitSha,
+        outcome: 'committed',
+        summary,
+      });
+
+      return {
+        page_id: current.frontmatter.id,
+        page_path: pagePath,
+        trash_path: trashPath,
+        revision: committed.commitSha,
+        linked_from: linkedFrom,
+        change_summary: summary,
+      };
+    });
+  }
+
+  private async pathTakenError(pagePath: string, message: string): Promise<ConflictError> {
+    const occupant = await this.store.readPageFile(pagePath);
+    return new ConflictError(message, {
+      page_path: occupant.pagePath,
+      page_id: occupant.frontmatter.id,
+      current_revision: occupant.revision,
+      current_content_hash: occupant.contentHash,
+      current_updated_at: occupant.frontmatter.updated_at,
+      current_last_modified_by: occupant.frontmatter.last_modified_by,
+    });
+  }
+
+  private canRead(principal: AuthPrincipal, workspace: string): boolean {
+    return principal.workspaces.includes('*') || principal.workspaces.includes(workspace);
+  }
+
+  /** Pages in the trash that the caller can read, newest first. */
+  async listTrash(
+    principal: AuthPrincipal,
+    input: { workspace?: string } = {},
+  ): Promise<{ items: TrashItem[] }> {
+    this.policy.assertScope(principal, 'knowledge:read');
+    const items: TrashItem[] = [];
+    for (const trashPath of await this.store.listTrashFiles()) {
+      let page;
+      try {
+        page = await this.store.readTrashedPage(trashPath);
+      } catch {
+        continue;
+      }
+      const fm = page.frontmatter;
+      const originalPath = trashPath.split('/').slice(2).join('/');
+      const workspace = fm.workspace || inferWorkspaceFromPath(originalPath);
+      if (!this.canRead(principal, workspace)) continue;
+      if (input.workspace && input.workspace !== workspace) continue;
+      items.push({
+        trash_path: trashPath,
+        original_path: fm.deleted_from ?? originalPath,
+        page_id: fm.id,
+        title: fm.title,
+        workspace,
+        deleted_at: fm.deleted_at ?? null,
+        deleted_by: fm.deleted_by ?? null,
+        revision: page.revision,
+      });
+    }
+    items.sort((a, b) => (b.trash_path.split('/')[1]! > a.trash_path.split('/')[1]! ? 1 : -1));
+    return { items };
+  }
+
+  /** Puts a trashed page back, at its old path or at `restore_to`. */
+  async restorePage(
+    principal: AuthPrincipal,
+    input: RestorePageInput,
+  ): Promise<{ page_id: string; page_path: string; revision: string; change_summary: string }> {
+    this.policy.assertScope(principal, 'knowledge:write');
+    const policy = await this.policy.loadWorkspacePolicy();
+
+    return this.store.withWriteLock(async () => {
+      const trashed = await this.store.readTrashedPage(input.trash_path);
+      const originalPath = trashed.frontmatter.deleted_from ?? trashed.pagePath.split('/').slice(2).join('/');
+      const targetPath = input.restore_to ? assertNewPagePath(input.restore_to) : normalizeWikiPath(originalPath);
+      const fromWs = trashed.frontmatter.workspace || inferWorkspaceFromPath(originalPath, policy.default_workspace);
+      const toWs = inferWorkspaceFromPath(targetPath, policy.default_workspace);
+      this.policy.assertWorkspaceAccess(principal, fromWs);
+      this.policy.assertMutationAuthorization(principal, policy, 'create', toWs, input.authorization_basis);
+
+      if (await this.store.pageExists(targetPath)) {
+        throw await this.pathTakenError(
+          targetPath,
+          `A page already exists at "${targetPath}". Restore it to another path with restore_to.`,
+        );
+      }
+      const clash = this.index.findPageById(trashed.frontmatter.id);
+      if (clash) {
+        throw await this.pathTakenError(
+          clash.path,
+          `Another page (${clash.path}) now has this page's id "${trashed.frontmatter.id}".`,
+        );
+      }
+
+      const {
+        deleted_at: _deletedAt,
+        deleted_by: _deletedBy,
+        deleted_from: _deletedFrom,
+        ...rest
+      } = trashed.frontmatter;
+      const restored: PageFrontmatter = {
+        ...rest,
+        workspace: toWs,
+        updated_at: new Date().toISOString(),
+        last_modified_by: { actor: input.actor, client: input.client },
+      };
+      const summary = `Restore ${targetPath} from the trash`;
+      const committed = await this.store.commitFilesAtomic(
+        [
+          { relPath: targetPath, content: serializeCanonicalMarkdown(restored, trashed.body) },
+          { relPath: trashed.pagePath, delete: true },
+        ],
+        {
+          operation: 'restore',
+          summary,
+          actor: input.actor,
+          subject: principal.subject,
+          client: input.client,
+          pageIds: [restored.id],
+          intent: this.intentOf(input.authorization_basis),
+        },
+      );
+
+      const saved = await this.store.readPageFile(targetPath);
+      await this.index.indexWikiPage({
+        pagePath: saved.pagePath,
+        frontmatter: saved.frontmatter,
+        body: saved.body,
+        contentHash: saved.contentHash,
+        revision: committed.commitSha,
+      });
+      this.audit.record({
+        actor: input.actor,
+        client: input.client,
+        subject: principal.subject,
+        operation: 'restore',
+        workspace: toWs,
+        pageIds: [restored.id],
+        pagePaths: [targetPath, trashed.pagePath],
+        sources: [],
+        commitSha: committed.commitSha,
+        outcome: 'committed',
+        summary,
+      });
+      if (targetPath !== normalizeWikiPath(originalPath)) {
+        for (const listener of this.pageMovedListeners) {
+          try {
+            listener({ from: normalizeWikiPath(originalPath), to: targetPath, workspace: toWs });
+          } catch {
+            // ignore
+          }
+        }
+      }
+      return { page_id: restored.id, page_path: targetPath, revision: committed.commitSha, change_summary: summary };
     });
   }
 

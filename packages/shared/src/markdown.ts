@@ -224,6 +224,9 @@ export function serializeCanonicalMarkdown(frontmatter: PageFrontmatter, body: s
   if (validated.last_modified_by) {
     ordered.last_modified_by = validated.last_modified_by;
   }
+  if (validated.deleted_at) ordered.deleted_at = validated.deleted_at;
+  if (validated.deleted_by) ordered.deleted_by = validated.deleted_by;
+  if (validated.deleted_from) ordered.deleted_from = validated.deleted_from;
 
   const yamlText = YAML.stringify(ordered, { lineWidth: 0 }).trimEnd();
   const cleanBody = body.replace(/^\r?\n+/, '').trimEnd();
@@ -239,6 +242,44 @@ export function extractWikilinks(markdown: string): string[] {
     }
   }
   return [...links];
+}
+
+/** True when a link target (with or without `wiki/` and `.md`) names the given page path. */
+export function wikiTargetIs(target: string, normalizedPath: string): boolean {
+  try {
+    return normalizeWikiPath(target.trim()) === normalizedPath;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Points every `[[...]]` link at `fromPath` to `toPath` instead, keeping each
+ * link's own style (with or without `wiki/` and `.md`). A link label that
+ * repeats the old title follows a rename to the new title; other labels stay.
+ */
+export function rewriteWikilinks(
+  markdown: string,
+  fromPath: string,
+  toPath: string,
+  titles?: { from: string; to: string },
+): { markdown: string; count: number } {
+  let count = 0;
+  const out = markdown.replace(
+    /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
+    (full, rawTarget: string, label?: string) => {
+      if (!wikiTargetIs(rawTarget, fromPath)) return full;
+      count += 1;
+      const target = rawTarget.trim();
+      let next = toPath;
+      if (!target.startsWith('wiki/')) next = next.replace(/^wiki\//, '');
+      if (!target.endsWith('.md')) next = next.replace(/\.md$/, '');
+      let nextLabel = label;
+      if (label !== undefined && titles && label.trim() === titles.from) nextLabel = titles.to;
+      return nextLabel !== undefined ? `[[${next}|${nextLabel}]]` : `[[${next}]]`;
+    },
+  );
+  return { markdown: out, count };
 }
 
 export function extractHumanLocks(markdown: string): string[] {

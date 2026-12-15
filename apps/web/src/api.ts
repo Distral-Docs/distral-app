@@ -407,6 +407,17 @@ export interface UploadedAssetResponse {
   staged: true;
 }
 
+export interface TrashItem {
+  trash_path: string;
+  original_path: string;
+  page_id: string;
+  title: string;
+  workspace: string;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  revision: string;
+}
+
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
@@ -496,6 +507,25 @@ export const api = {
   }) =>
     apiFetch<{ page_id: string; page_path: string; revision: string }>('/api/page', {
       method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  movePage: (body: { page_path: string; expected_revision: string; new_path?: string; title?: string }) =>
+    apiFetch<{
+      page_id: string;
+      page_path: string;
+      previous_path: string;
+      revision: string;
+      updated_references: Array<{ page_path: string; count: number }>;
+    }>('/api/page/move', { method: 'POST', body: JSON.stringify(body) }),
+  deletePage: (body: { page_path: string; expected_revision: string }) =>
+    apiFetch<{ page_id: string; page_path: string; trash_path: string; revision: string; linked_from: string[] }>(
+      '/api/page/delete',
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  listTrash: () => apiFetch<{ items: TrashItem[] }>('/api/trash'),
+  restorePage: (body: { trash_path: string; restore_to?: string }) =>
+    apiFetch<{ page_id: string; page_path: string; revision: string }>('/api/trash/restore', {
+      method: 'POST',
       body: JSON.stringify(body),
     }),
   verifyPage: (body: {

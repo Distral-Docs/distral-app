@@ -14,3 +14,4 @@ export * from './ontology.js';
 export * from './exporter.js';
 export * from './state-db.js';
 export * from './migrations.js';
+export * from './page-references.js';

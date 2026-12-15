@@ -7,11 +7,14 @@ import {
   FileDown,
   History,
   Menu,
+  FolderInput,
+  MoreHorizontal,
   Network,
   PanelRight,
   Pencil,
   Printer,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import {
   api,
@@ -47,6 +50,8 @@ import {
 import { Toast } from './components/Toast';
 import { TokensModal } from './components/TokensModal';
 import { UsersModal } from './components/UsersModal';
+import { TrashModal } from './components/TrashModal';
+import { PageActionsDialog, type PageAction } from './components/PageActionsDialog';
 import {
   estimateReadingMinutes,
   flattenTreeFiles,
@@ -133,6 +138,10 @@ export function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
+  const [trashOpen, setTrashOpen] = useState(false);
+  const [pageAction, setPageAction] = useState<PageAction | null>(null);
+  const [pageMenuOpen, setPageMenuOpen] = useState(false);
+  const pageMenuRef = useRef<HTMLDivElement>(null);
   const [loadingPage, setLoadingPage] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -466,6 +475,42 @@ export function App() {
     };
   }, [exportMenuOpen]);
 
+  useEffect(() => {
+    if (!pageMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (pageMenuRef.current && !pageMenuRef.current.contains(e.target as Node)) setPageMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPageMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [pageMenuOpen]);
+
+  /** Sidebar drag and drop: move a page into a folder, keeping its file name. */
+  const handleDropPage = useCallback(
+    async (pagePath: string, dirPath: string) => {
+      const fileName = pagePath.split('/').pop()!;
+      const target = `${dirPath.replace(/\/+$/, '')}/${fileName}`;
+      if (target === pagePath) return;
+      try {
+        const current = await api.readPage(pagePath);
+        const res = await api.movePage({ page_path: pagePath, expected_revision: current.revision, new_path: target });
+        await refreshLists();
+        if (activePath === pagePath) navigate({ kind: 'page', path: res.page_path }, { replace: true, force: true });
+        const n = res.updated_references.length;
+        notify(`Moved to ${formatSpaceName(dirPath.replace(/^wiki\//, ''))}${n ? ` · ${n} linking page${n === 1 ? '' : 's'} updated` : ''}`);
+      } catch (err) {
+        notify(err instanceof ApiError ? err.message : 'The page was not moved');
+      }
+    },
+    [activePath, navigate, notify, refreshLists],
+  );
+
   const triggerDownload = useCallback((url: string) => {
     const a = document.createElement('a');
     a.href = url;
@@ -552,6 +597,7 @@ export function App() {
   const authorActor = page?.frontmatter.last_modified_by?.actor ?? 'system';
   const authorInitial = authorActor.charAt(0).toUpperCase();
   const freshness = page ? describeFreshness(page.frontmatter, page.freshness) : null;
+  const canWrite = auth.principal.role !== 'viewer' && auth.principal.scopes.includes('knowledge:write');
 
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden flex bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
@@ -593,6 +639,11 @@ export function App() {
               }
             : undefined
         }
+        onOpenTrash={() => {
+          setMobileNavOpen(false);
+          setTrashOpen(true);
+        }}
+        onMovePage={canWrite ? (pagePath, dirPath) => void handleDropPage(pagePath, dirPath) : undefined}
         onToggleTheme={toggleTheme}
         onLogout={handleLogout}
         subject={auth.principal.subject}
@@ -827,6 +878,59 @@ export function App() {
                   </div>
                 )}
               </div>
+
+              {canWrite && (
+                <div ref={pageMenuRef} className="relative">
+                  <button
+                    type="button"
+                    aria-expanded={pageMenuOpen}
+                    aria-haspopup="menu"
+                    onClick={() => setPageMenuOpen((prev) => !prev)}
+                    title="More page actions"
+                    aria-label="More page actions"
+                    className={`p-1.5 rounded-[7px] transition cursor-pointer ${
+                      pageMenuOpen
+                        ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                  {pageMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Page actions"
+                      className="absolute right-0 mt-1.5 w-52 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] p-1.5 z-30 text-xs"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setPageMenuOpen(false);
+                          setPageAction('move');
+                        }}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      >
+                        <FolderInput className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+                        <span>Rename or move…</span>
+                      </button>
+                      <div className="my-1 border-t border-[var(--border-subtle)]" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setPageMenuOpen(false);
+                          setPageAction('delete');
+                        }}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-[var(--status-red)] hover:bg-[var(--status-red-bg)] cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Delete…</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <button
                 type="button"
@@ -1234,6 +1338,35 @@ export function App() {
         currentUserId={auth.principal.userId}
         currentRole={auth.principal.role}
         onNotify={notify}
+      />
+      <TrashModal
+        open={trashOpen}
+        onClose={() => setTrashOpen(false)}
+        onRestored={async (pagePath) => {
+          await refreshLists();
+          notify('Page restored');
+          setTrashOpen(false);
+          navigate({ kind: 'page', path: pagePath });
+        }}
+      />
+      <PageActionsDialog
+        action={pageAction}
+        page={page}
+        onClose={() => setPageAction(null)}
+        onMoved={async (res) => {
+          setPageAction(null);
+          await refreshLists();
+          navigate({ kind: 'page', path: res.page_path }, { replace: true, force: true });
+          const n = res.updated_references.length;
+          notify(n ? `Saved · ${n} linking page${n === 1 ? '' : 's'} updated` : 'Saved');
+        }}
+        onDeleted={async () => {
+          setPageAction(null);
+          setPage(null);
+          await refreshLists();
+          navigate({ kind: 'home' }, { replace: true, force: true });
+          notify('Moved to trash');
+        }}
       />
       <Toast message={toastMsg} />
     </div>
