@@ -104,6 +104,8 @@ export interface PageReadResponse {
   backlinks: LinkRecord[];
   outgoing_links: LinkRecord[];
   recent_revisions?: RevisionSummary[];
+  /** Server-computed with the workspace policy's default interval. Missing on older servers. */
+  freshness?: FreshnessEvaluation;
 }
 
 export interface SearchHit {
@@ -350,6 +352,8 @@ export interface FreshnessPageEntry {
   page_type: string;
   status: string;
   updated_at: string;
+  /** The revision the freshness was computed from; verify against it. */
+  revision?: string;
   freshness: FreshnessEvaluation;
 }
 

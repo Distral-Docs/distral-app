@@ -211,6 +211,40 @@ const DEFAULT_PAGE_SCHEMA_JSON = JSON.stringify(
   2,
 );
 
+/**
+ * Adds frontmatter fields that newer versions know about to a page-schema.json
+ * that Distral wrote earlier. Only ever adds properties; anything the owner
+ * changed or added stays as it is. Returns null when nothing needs adding or the
+ * file isn't Distral's own schema.
+ */
+export function upgradePageSchemaJson(existing: string): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(existing);
+  } catch {
+    return null;
+  }
+  const defaults = JSON.parse(DEFAULT_PAGE_SCHEMA_JSON) as { title: string; properties: Record<string, unknown> };
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    (parsed as { title?: unknown }).title !== defaults.title ||
+    typeof (parsed as { properties?: unknown }).properties !== 'object' ||
+    (parsed as { properties?: unknown }).properties === null
+  ) {
+    return null;
+  }
+  const schema = parsed as { properties: Record<string, unknown> };
+  let added = false;
+  for (const [key, value] of Object.entries(defaults.properties)) {
+    if (!(key in schema.properties)) {
+      schema.properties[key] = value;
+      added = true;
+    }
+  }
+  return added ? `${JSON.stringify(schema, null, 2)}\n` : null;
+}
+
 function parseTrailers(rawBody: string): { body: string; trailers: Record<string, string[]> } {
   const trailers: Record<string, string[]> = {};
   const lines = rawBody.split(/\r?\n/);
@@ -292,8 +326,17 @@ export class GitKnowledgeStore {
       }
 
       const pageSchemaPath = '_schema/page-schema.json';
+      let upgradedPageSchema = false;
       if (!(await this.pathExists(this.resolveSafePath(pageSchemaPath)))) {
         bootstrapFiles.push({ relPath: pageSchemaPath, content: `${DEFAULT_PAGE_SCHEMA_JSON}\n` });
+      } else {
+        const upgraded = upgradePageSchemaJson(
+          await fs.readFile(this.resolveSafePath(pageSchemaPath), 'utf8'),
+        );
+        if (upgraded) {
+          bootstrapFiles.push({ relPath: pageSchemaPath, content: upgraded });
+          upgradedPageSchema = true;
+        }
       }
 
       const indexPath = 'wiki/index.md';
@@ -326,9 +369,12 @@ export class GitKnowledgeStore {
       }
 
       if (bootstrapFiles.length > 0) {
+        const onlySchemaUpgrade = upgradedPageSchema && bootstrapFiles.length === 1;
         const result = await this.commitFilesInternal(bootstrapFiles, {
           operation: 'init',
-          summary: 'Initialize canonical Distral repository schema and wiki index',
+          summary: onlySchemaUpgrade
+            ? 'Add newer frontmatter fields to _schema/page-schema.json'
+            : 'Initialize canonical Distral repository schema and wiki index',
           actor: 'system',
           client: 'distral-bootstrap',
           pageIds: ['dst_wiki_index'],

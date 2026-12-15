@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseUrl, routeToUrl, type Route } from '../src/ui/routes';
-import { describeFreshness, STALE_AFTER_DAYS } from '../src/ui/freshness';
+import { DEFAULT_REVIEW_INTERVAL_DAYS, UNVERIFIED_STALE_DAYS, evaluatePageFreshness } from '@distral/shared';
+import { describeFreshness } from '../src/ui/freshness';
 import { parseMarkdownBlocks, serializeMarkdownBlocks } from '../src/ui/markdown-blocks';
 import { buildMatcher, filterHits, highlightParts } from '../src/ui/search-filter';
 
@@ -45,63 +46,57 @@ describe('routes', () => {
 describe('freshness stamp', () => {
   const now = new Date('2026-12-15T12:00:00Z');
   const daysAgo = (n: number) => new Date(now.getTime() - n * 86_400_000).toISOString();
+  // The server decides the state; the header only words it. Use the same evaluator here.
+  const stamp = (
+    fm: Parameters<typeof evaluatePageFreshness>[0] & { superseded_by?: string | null },
+    policyDefault = DEFAULT_REVIEW_INTERVAL_DAYS,
+  ) => describeFreshness(fm, evaluatePageFreshness(fm, policyDefault, now), now);
 
   it('never claims Verified', () => {
-    const f = describeFreshness({ status: 'active', updated_at: daysAgo(1) }, now);
+    const f = stamp({ status: 'active', updated_at: daysAgo(1) });
     expect(f.label).toBe('Active');
     expect(f.tone).toBe('green');
     expect(f.detail).toContain('yesterday');
   });
 
   it('marks old active pages as stale', () => {
-    const f = describeFreshness({ status: 'active', updated_at: daysAgo(STALE_AFTER_DAYS + 5) }, now);
+    const f = stamp({ status: 'active', updated_at: daysAgo(UNVERIFIED_STALE_DAYS + 5) });
     expect(f.label).toBe('Stale');
     expect(f.tone).toBe('amber');
   });
 
   it('reports superseded, draft and archived pages', () => {
-    expect(describeFreshness({ status: 'superseded', updated_at: daysAgo(1), superseded_by: 'wiki/a.md' }, now).detail).toContain('wiki/a.md');
-    expect(describeFreshness({ status: 'draft', updated_at: daysAgo(1) }, now).label).toBe('Draft');
-    expect(describeFreshness({ status: 'archived', updated_at: daysAgo(1) }, now).tone).toBe('gray');
+    expect(stamp({ status: 'superseded', updated_at: daysAgo(1), superseded_by: 'wiki/a.md' }).detail).toContain('wiki/a.md');
+    expect(stamp({ status: 'draft', updated_at: daysAgo(1) }).label).toBe('Draft');
+    expect(stamp({ status: 'archived', updated_at: daysAgo(1) }).tone).toBe('gray');
   });
 
   it('tracks Freshness SLAs when verified_at is recorded', () => {
-    const valid = describeFreshness(
-      {
-        status: 'active',
-        updated_at: daysAgo(100),
-        verified_at: daysAgo(5),
-        verified_by: 'alice',
-        review_interval_days: 60,
-      },
-      now,
-    );
+    const base = { status: 'active', updated_at: daysAgo(100), review_interval_days: 60 };
+    const valid = stamp({ ...base, verified_at: daysAgo(5), verified_by: 'alice' });
     expect(valid.label).toBe('Verified · valid 55d');
     expect(valid.tone).toBe('green');
+    expect(valid.detail).toContain('by alice');
 
-    const dueSoon = describeFreshness(
-      {
-        status: 'active',
-        updated_at: daysAgo(100),
-        verified_at: daysAgo(57),
-        review_interval_days: 60,
-      },
-      now,
-    );
+    const dueSoon = stamp({ ...base, verified_at: daysAgo(57) });
     expect(dueSoon.label).toBe('Due soon · 3d');
     expect(dueSoon.tone).toBe('amber');
 
-    const expired = describeFreshness(
-      {
-        status: 'active',
-        updated_at: daysAgo(100),
-        verified_at: daysAgo(70),
-        review_interval_days: 60,
-      },
-      now,
-    );
+    const expired = stamp({ ...base, verified_at: daysAgo(70) });
     expect(expired.label).toBe('Stale · 10d overdue');
     expect(expired.tone).toBe('amber');
+  });
+
+  it('follows the workspace policy default, not a number of its own', () => {
+    // Verified 40 days ago with no per-page interval: valid under a 60-day policy, stale under 30.
+    const fm = { status: 'active', updated_at: daysAgo(40), verified_at: daysAgo(40) };
+    expect(stamp(fm, 60).label).toBe('Verified · valid 20d');
+    expect(stamp(fm, 30).label).toBe('Stale · 10d overdue');
+  });
+
+  it('says only what it knows when the server sends no freshness', () => {
+    const f = describeFreshness({ status: 'active', updated_at: daysAgo(400) }, undefined, now);
+    expect(f.label).toBe('Active');
   });
 });
 
