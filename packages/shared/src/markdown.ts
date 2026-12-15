@@ -132,6 +132,13 @@ export function serializeCanonicalMarkdown(frontmatter: PageFrontmatter, body: s
     superseded_by: validated.superseded_by,
     superseded_decisions: validated.superseded_decisions,
   };
+  // Written only when used, so pages without typed data keep their exact bytes.
+  if (Object.keys(validated.properties).length > 0) {
+    ordered.properties = validated.properties;
+  }
+  if (validated.relations.length > 0) {
+    ordered.relations = validated.relations;
+  }
   if (validated.last_modified_by) {
     ordered.last_modified_by = validated.last_modified_by;
   }

@@ -111,6 +111,60 @@ const DEFAULT_TAXONOMY_YAML = YAML.stringify({
   tags: ['architecture', 'decision', 'spec', 'runbook'],
 });
 
+/**
+ * Starter ontology for new wikis. It declares a few typed properties and the
+ * relations agents most often need; nothing is required, so existing writing
+ * habits keep working. Teams tighten it by editing _schema/ontology.yaml.
+ */
+const DEFAULT_ONTOLOGY_YAML = `# Typed vocabulary shared by people, chatbots and coding agents.
+# Writes that break it are rejected with the allowed values (enforcement: warn commits them and reports instead).
+version: 1
+enforcement: reject
+types:
+  decision:
+    description: A choice that was made, and why.
+    properties:
+      decision_status: { type: enum, values: [proposed, accepted, rejected, superseded] }
+      decided_on: { type: date }
+      owner: { type: string }
+  spec:
+    description: What something should do.
+    properties:
+      spec_status: { type: enum, values: [draft, review, approved, implemented] }
+      owner: { type: string }
+  architecture:
+    description: How a system is built.
+    properties:
+      system: { type: string }
+  runbook:
+    description: Steps to operate or fix something.
+    properties:
+      service: { type: string }
+      severity: { type: enum, values: [low, medium, high, critical] }
+relations:
+  depends_on:
+    description: This page needs the other one to make sense or to work.
+    from: ['*']
+    to: ['*']
+  implements:
+    description: This page carries out a decision, spec or design.
+    from: [spec, guide, runbook, architecture, note]
+    to: [decision, spec, architecture]
+  decided_in:
+    description: The decision behind what this page describes.
+    from: ['*']
+    to: [decision]
+  part_of:
+    description: The larger system or index this page belongs to.
+    from: ['*']
+    to: [architecture, spec, index]
+    max: 1
+  documents:
+    description: This guide or reference explains the other page.
+    from: [guide, reference, runbook, note]
+    to: ['*']
+`;
+
 const DEFAULT_PAGE_SCHEMA_JSON = JSON.stringify(
   {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -134,6 +188,16 @@ const DEFAULT_PAGE_SCHEMA_JSON = JSON.stringify(
       supersedes: { type: 'array', items: { type: 'string' } },
       superseded_by: { type: ['string', 'null'] },
       superseded_decisions: { type: 'array' },
+      properties: { type: 'object', description: 'Typed properties declared in _schema/ontology.yaml' },
+      relations: {
+        type: 'array',
+        description: 'Typed relations declared in _schema/ontology.yaml',
+        items: {
+          type: 'object',
+          required: ['rel', 'to'],
+          properties: { rel: { type: 'string', pattern: '^[a-z][a-z0-9_]{0,40}$' }, to: { type: 'string' } },
+        },
+      },
       last_modified_by: { type: 'object' },
     },
   },
@@ -216,6 +280,11 @@ export class GitKnowledgeStore {
         bootstrapFiles.push({ relPath: taxonomyPath, content: DEFAULT_TAXONOMY_YAML });
       }
 
+      const ontologyPath = '_schema/ontology.yaml';
+      if (!(await this.pathExists(this.resolveSafePath(ontologyPath)))) {
+        bootstrapFiles.push({ relPath: ontologyPath, content: DEFAULT_ONTOLOGY_YAML });
+      }
+
       const pageSchemaPath = '_schema/page-schema.json';
       if (!(await this.pathExists(this.resolveSafePath(pageSchemaPath)))) {
         bootstrapFiles.push({ relPath: pageSchemaPath, content: `${DEFAULT_PAGE_SCHEMA_JSON}\n` });
@@ -238,6 +307,8 @@ export class GitKnowledgeStore {
             supersedes: [],
             superseded_by: null,
             superseded_decisions: [],
+            properties: {},
+            relations: [],
             last_modified_by: {
               actor: 'system',
               client: 'distral-bootstrap',

@@ -43,6 +43,21 @@ export const PageIdSchema = z
   .string()
   .regex(/^dst_[a-z0-9][a-z0-9_-]{2,80}$/, 'Page ID must match ^dst_[a-z0-9][a-z0-9_-]{2,80}$');
 
+/** A typed property value on a page: plain scalars or a list of strings. */
+export const PropertyValueSchema = z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]);
+export type PropertyValue = z.infer<typeof PropertyValueSchema>;
+
+export const RelationNameSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{0,40}$/, 'Relation names are lower_snake_case, e.g. depends_on');
+
+/** A typed edge from this page to another page, e.g. { rel: depends_on, to: wiki/auth/tokens.md }. */
+export const TypedRelationSchema = z.object({
+  rel: RelationNameSchema,
+  to: z.string().min(1),
+});
+export type TypedRelation = z.infer<typeof TypedRelationSchema>;
+
 export const PageFrontmatterSchema = z.object({
   id: PageIdSchema,
   title: z.string().min(1).max(200),
@@ -57,6 +72,8 @@ export const PageFrontmatterSchema = z.object({
   supersedes: z.array(z.string().min(1)).default([]),
   superseded_by: z.string().min(1).nullable().default(null),
   superseded_decisions: z.array(SupersededDecisionSchema).default([]),
+  properties: z.record(z.string(), PropertyValueSchema).default({}),
+  relations: z.array(TypedRelationSchema).default([]),
   last_modified_by: ActorAttributionSchema.optional(),
 });
 export type PageFrontmatter = z.infer<typeof PageFrontmatterSchema>;
@@ -121,6 +138,49 @@ export const TaxonomySchema = z.object({
   tags: z.array(z.string()).default([]),
 });
 export type Taxonomy = z.infer<typeof TaxonomySchema>;
+
+const PropertyNameSchema = z.string().regex(/^[a-z][a-z0-9_]{0,40}$/, 'Property names are lower_snake_case');
+
+export const PropertyDefinitionSchema = z.object({
+  type: z.enum(['string', 'number', 'boolean', 'date', 'enum', 'string_list', 'page_ref']),
+  description: z.string().optional(),
+  values: z.array(z.string().min(1)).optional(),
+});
+export type PropertyDefinition = z.infer<typeof PropertyDefinitionSchema>;
+
+const TypeRefSchema = z.union([PageTypeSchema, z.literal('*')]);
+
+export const OntologyTypeSchema = z.object({
+  description: z.string().optional(),
+  properties: z.record(PropertyNameSchema, PropertyDefinitionSchema).default({}),
+  required_properties: z.array(PropertyNameSchema).default([]),
+  /** When false, properties not declared above are rejected. */
+  additional_properties: z.boolean().default(true),
+  /** Headings (any level) the page body must contain, matched case-insensitively. */
+  required_sections: z.array(z.string().min(1)).default([]),
+});
+export type OntologyType = z.infer<typeof OntologyTypeSchema>;
+
+export const OntologyRelationSchema = z.object({
+  description: z.string().optional(),
+  from: z.array(TypeRefSchema).min(1).default(['*']),
+  to: z.array(TypeRefSchema).min(1).default(['*']),
+  /** Name of the reverse relation, shown on the target page (informational). */
+  inverse: RelationNameSchema.optional(),
+  /** Most edges of this relation one page may have. */
+  max: z.number().int().positive().optional(),
+});
+export type OntologyRelation = z.infer<typeof OntologyRelationSchema>;
+
+/** _schema/ontology.yaml: the typed vocabulary every writer (human, chatbot or coding agent) shares. */
+export const OntologySchema = z.object({
+  version: z.number().int().positive(),
+  /** reject: a write that breaks the ontology fails with the issues listed. warn: it commits and returns them. */
+  enforcement: z.enum(['reject', 'warn']).default('reject'),
+  types: z.record(PageTypeSchema, OntologyTypeSchema).default({}),
+  relations: z.record(RelationNameSchema, OntologyRelationSchema).default({}),
+});
+export type Ontology = z.infer<typeof OntologySchema>;
 
 export const ScopeSchema = z.enum(['knowledge:read', 'knowledge:write', 'raw:write']);
 export type Scope = z.infer<typeof ScopeSchema>;

@@ -13,6 +13,8 @@ Distral Docs is a persistent, model-agnostic MCP knowledge layer and Modern Swis
   - `wiki/<workspace>/*.md`: human-readable Markdown pages with typed YAML frontmatter, source references, relationships, `<!-- human:lock -->` blocks, and `superseded_decisions`.
   - `raw/`: **optional and disabled by default** (`allow_raw_capture: false`). Conversations are inputs, not the canonical store.
   - Atomic Git commits with structured `Distral-*` trailers and optimistic concurrency (`expected_revision` / `expected_content_hash`).
+- **Typed Ontology (`_schema/ontology.yaml`):**
+  - Typed page properties and named relations (`depends_on`, `implements`, `decided_in`, `part_of`, ...) shared by people, chatbots and coding agents, checked on every write. Bad writes fail with `ONTOLOGY_VIOLATION` and the allowed values, so agents fix and retry on their own. See [docs/ontology.md](docs/ontology.md).
 - **Derived Search Index (`node:sqlite` WAL + FTS5 + optional vectors):**
   - Heading-aware Markdown chunking indexed into SQLite `FTS5` (`porter unicode61`), optional `EmbeddingProvider` cosine RRF fusion (`k = 60`), backlinks graph, and full rebuild from Git.
 - **Optional Routing & Reconciliation (`@distral/core` Phase 2):**
@@ -20,7 +22,7 @@ Distral Docs is a persistent, model-agnostic MCP knowledge layer and Modern Swis
   - Merge and routing quality are measured on test corpora in CI; see [docs/evaluation.md](docs/evaluation.md) (merge: 42/42 cases, routing: 30/32).
   - Optional opt-in `LlmAssistProvider` (`ollama`, `openai_compatible`, `anthropic`, `gemini`) disabled by default; generates reviewable proposals only.
 - **Authenticated MCP & Web/PWA Reader (`@distral/server` + `@distral/web`):**
-  - Streamable HTTP `/mcp` (13 focused tools + `document-implementation` prompt).
+  - Streamable HTTP `/mcp` (14 focused tools + `document-implementation` prompt).
   - Embedded OAuth 2.1 AS (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, Dynamic Client Registration at `/oauth/register`, PKCE `S256`, RFC 8707 audience-bound JWTs, rotating refresh tokens), upstream OIDC bridge (`AUTH_MODE=oidc`), local login mode, and scoped PATs (`dst_pat_...`).
   - Modern Swiss Wiki Web & installable PWA reader with collapsible spaces, `⌘K` search, Mermaid diagram rendering, Transit-Line revision diffs, direct human commits, provenance/backlinks drawer, and Proposals Review Inbox.
 
@@ -60,7 +62,7 @@ Pass the returned token as `Authorization: Bearer dst_pat_...` to `/mcp`, or cre
 
 ---
 
-## MCP Tool Surface (13 Tools)
+## MCP Tool Surface (14 Tools)
 
 | Tool | Scope | Purpose |
 | --- | --- | --- |
@@ -68,6 +70,7 @@ Pass the returned token as `Authorization: Bearer dst_pat_...` to `/mcp`, or cre
 | `read_page` | `knowledge:read` | Read page frontmatter, Markdown body, `revision`, `content_hash`, and backlinks |
 | `list_pages` | `knowledge:read` | List workspace-filtered page hierarchy under `wiki/` |
 | `get_revision` | `knowledge:read` | Inspect commit diff, Git trailers, and audit log or list page revisions |
+| `get_schema` | `knowledge:read` | Page types, typed properties, relation types, workspaces and tags this wiki accepts |
 | `suggest_route` | `knowledge:read` | Deterministic zero-LLM topic/page routing suggestion |
 | `reconcile_conflict` | `knowledge:read` | 3-way Markdown merge & conflict hunk inspection using `base_revision` |
 | `create_page` | `knowledge:write` | Create a new canonical page (requires `authorization_basis`) |

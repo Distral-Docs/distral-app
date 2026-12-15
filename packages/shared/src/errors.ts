@@ -85,3 +85,10 @@ export class RemoteSyncConflictError extends DistralError {
     super('REMOTE_DIVERGED', message, 409, details);
   }
 }
+
+/** A write that breaks _schema/ontology.yaml. details.issues lists each problem with the allowed values. */
+export class OntologyViolationError extends DistralError {
+  constructor(message: string, details?: Record<string, unknown>) {
+    super('ONTOLOGY_VIOLATION', message, 422, details);
+  }
+}

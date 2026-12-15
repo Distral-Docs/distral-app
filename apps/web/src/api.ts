@@ -59,6 +59,10 @@ export interface PageFrontmatter {
   supersedes: string[];
   superseded_by: string | null;
   superseded_decisions: SupersededDecision[];
+  /** Typed properties declared in _schema/ontology.yaml. */
+  properties?: Record<string, string | number | boolean | string[]>;
+  /** Typed relations to other pages. */
+  relations?: Array<{ rel: string; to: string }>;
   last_modified_by?: {
     actor: string;
     client: string;

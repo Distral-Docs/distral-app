@@ -2,6 +2,7 @@ import {
   ConflictError,
   DistralError,
   HumanLockViolationError,
+  OntologyViolationError,
   PolicyError,
   ValidationError,
   derivePageIdFromPath,
@@ -14,11 +15,14 @@ import {
   type PageFrontmatter,
   type PageStatus,
   type PageType,
+  type PropertyValue,
   type SourceRef,
+  type TypedRelation,
   type SupersededDecision,
 } from '@distral/shared';
 import type { AuditRecord, AuditStore } from './audit-store.js';
 import type { GitKnowledgeStore, RemoteSyncResult, RevisionDetail, RevisionSummary } from './git-store.js';
+import { describeOntology, validateAgainstOntology, type OntologyIssue } from './ontology.js';
 import { PolicyEngine } from './policy.js';
 import type { LinkRecord, SearchHit, SearchIndex } from './search-index.js';
 
@@ -69,6 +73,10 @@ export interface CreatePageInput {
   content_markdown: string;
   sources?: SourceRef[];
   related?: string[];
+  /** Typed properties, checked against _schema/ontology.yaml. */
+  properties?: Record<string, PropertyValue>;
+  /** Typed relations to other pages, checked against _schema/ontology.yaml. */
+  relations?: TypedRelation[];
   actor: string;
   client: string;
   authorization_basis: AuthorizationBasis;
@@ -87,6 +95,10 @@ export interface UpdatePageInput {
   sources?: SourceRef[];
   append_sources?: boolean;
   related?: string[];
+  /** Replaces the page's typed properties when given. */
+  properties?: Record<string, PropertyValue>;
+  /** Replaces the page's typed relations when given. */
+  relations?: TypedRelation[];
   superseded_decisions?: SupersededDecision[];
   actor: string;
   client: string;
@@ -340,6 +352,101 @@ export class KnowledgeService {
     };
   }
 
+  /**
+   * What a writer needs to know before writing: page types, typed properties,
+   * relations, workspaces and tags. Agents read this instead of guessing.
+   */
+  async getSchema(principal: AuthPrincipal) {
+    this.policy.assertScope(principal, 'knowledge:read');
+    const [policy, taxonomy, ontology] = await Promise.all([
+      this.policy.loadWorkspacePolicy(),
+      this.policy.loadTaxonomy(),
+      this.policy.loadOntology(),
+    ]);
+    const workspaces = taxonomy.workspaces.filter(
+      (w) => principal.workspaces.includes('*') || principal.workspaces.includes(w.slug),
+    );
+    return {
+      allowed_page_types: policy.allowed_page_types,
+      workspaces,
+      tags: taxonomy.tags,
+      naming_conventions: taxonomy.naming_conventions,
+      ontology,
+      ontology_summary: ontology ? describeOntology(ontology) : null,
+      how_to_use:
+        'Pass typed data on create_page / update_page as properties: { name: value } and relations: [{ rel, to }], ' +
+        'where to is a wiki path or page id. A write that breaks the ontology fails with ONTOLOGY_VIOLATION and lists the allowed values.',
+    };
+  }
+
+  /** Relation targets are stored as wiki paths unless given as page ids. */
+  private normalizeRelations(relations: TypedRelation[]): TypedRelation[] {
+    const seen = new Set<string>();
+    const out: TypedRelation[] = [];
+    for (const edge of relations) {
+      let to = edge.to.trim();
+      if (!to.startsWith('dst_')) {
+        try {
+          to = normalizeWikiPath(to);
+        } catch {
+          // Left as given; the ontology check reports it as a missing target.
+        }
+      }
+      const key = `${edge.rel}\u0000${to}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({ rel: edge.rel, to });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Checks a page against the ontology. Throws when enforcement is "reject";
+   * returns the issues as warnings when it is "warn". No ontology file, no check.
+   */
+  private async checkOntology(
+    principal: AuthPrincipal,
+    frontmatter: PageFrontmatter,
+    body: string,
+    pagePath: string,
+  ): Promise<OntologyIssue[]> {
+    const ontology = await this.policy.loadOntology();
+    if (!ontology) {
+      if (frontmatter.relations.length > 0 || Object.keys(frontmatter.properties).length > 0) {
+        return [
+          {
+            field: 'relations',
+            code: 'NO_ONTOLOGY',
+            message: 'This wiki has no _schema/ontology.yaml, so properties and relations are stored without checks',
+          },
+        ];
+      }
+      return [];
+    }
+    const issues = validateAgainstOntology({
+      ontology,
+      frontmatter,
+      body,
+      pagePath,
+      pageId: frontmatter.id,
+      resolveTarget: (ref) => {
+        const found = this.index.findPage(ref);
+        if (!found) return null;
+        // A page in a workspace this caller cannot read counts as missing.
+        if (!principal.workspaces.includes('*') && !principal.workspaces.includes(found.workspace)) return null;
+        return { path: found.path, page_type: found.page_type as PageType };
+      },
+    });
+    if (issues.length > 0 && ontology.enforcement === 'reject') {
+      throw new OntologyViolationError(
+        `Page does not fit the wiki's ontology (_schema/ontology.yaml): ${issues.map((i) => i.message).join('; ')}`,
+        { page_path: pagePath, issues },
+      );
+    }
+    return issues;
+  }
+
   async createPage(
     principal: AuthPrincipal,
     input: CreatePageInput,
@@ -350,6 +457,7 @@ export class KnowledgeService {
     content_hash: string;
     changed_files: string[];
     change_summary: string;
+    ontology_warnings?: OntologyIssue[];
   }> {
     this.policy.assertScope(principal, 'knowledge:write');
     const normalizedPath = normalizeWikiPath(input.page_path);
@@ -417,6 +525,8 @@ export class KnowledgeService {
         supersedes: [],
         superseded_by: null,
         superseded_decisions: [],
+        properties: input.properties ?? {},
+        relations: this.normalizeRelations(input.relations ?? []),
         last_modified_by: {
           actor: input.actor,
           client: input.client,
@@ -424,6 +534,7 @@ export class KnowledgeService {
         },
       };
 
+      const ontologyWarnings = await this.checkOntology(principal, frontmatter, input.content_markdown, normalizedPath);
       const raw = serializeCanonicalMarkdown(frontmatter, input.content_markdown);
       const summary = input.change_summary || `Create ${normalizedPath} (${input.title})`;
 
@@ -470,6 +581,7 @@ export class KnowledgeService {
         content_hash: saved.contentHash,
         changed_files: committed.changedFiles,
         change_summary: summary,
+        ...(ontologyWarnings.length > 0 ? { ontology_warnings: ontologyWarnings } : {}),
       };
     });
   }
@@ -484,6 +596,7 @@ export class KnowledgeService {
     content_hash: string;
     changed_files: string[];
     change_summary: string;
+    ontology_warnings?: OntologyIssue[];
   }> {
     this.policy.assertScope(principal, 'knowledge:write');
     const normalizedPath = normalizeWikiPath(input.page_path);
@@ -606,6 +719,8 @@ export class KnowledgeService {
           ? input.related.map((p) => normalizeWikiPath(p))
           : current.frontmatter.related,
         superseded_decisions: mergedSupersededDecisions,
+        properties: input.properties ?? current.frontmatter.properties,
+        relations: input.relations ? this.normalizeRelations(input.relations) : current.frontmatter.relations,
         last_modified_by: {
           actor: input.actor,
           client: input.client,
@@ -613,6 +728,7 @@ export class KnowledgeService {
         },
       };
 
+      const ontologyWarnings = await this.checkOntology(principal, nextFrontmatter, input.content_markdown, normalizedPath);
       const raw = serializeCanonicalMarkdown(nextFrontmatter, input.content_markdown);
       const summary = input.change_summary || `Update ${normalizedPath}`;
 
@@ -659,6 +775,7 @@ export class KnowledgeService {
         content_hash: saved.contentHash,
         changed_files: committed.changedFiles,
         change_summary: summary,
+        ...(ontologyWarnings.length > 0 ? { ontology_warnings: ontologyWarnings } : {}),
       };
     });
   }

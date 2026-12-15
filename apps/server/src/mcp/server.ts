@@ -8,7 +8,9 @@ import {
   PageTypeSchema,
   ProposalStatusSchema,
   SourceRefSchema,
+  PropertyValueSchema,
   SupersededDecisionSchema,
+  TypedRelationSchema,
   type AuthPrincipal,
 } from '@distral/shared';
 import type { KnowledgeService, ProposalService } from '@distral/core';
@@ -23,6 +25,7 @@ const SERVER_INSTRUCTIONS = [
   '4. Always pass expected_revision (or expected_content_hash) on update_page and link_pages. If you receive REVISION_CONFLICT, re-read the page, reconcile your changes in context, and retry without overwriting another agent.',
   '5. Preserve <!-- human:lock --> ... <!-- /human:lock --> blocks verbatim.',
   '6. Raw source capture (capture_raw_source) is opt-in and disabled by default; do not use it as the normal save path.',
+  '7. Call get_schema once before writing typed data. Record facts other agents will query (status, owner, dates) as properties, and connections between pages as typed relations (depends_on, implements, decided_in ...). If a write returns ONTOLOGY_VIOLATION, fix the listed fields using the allowed values and retry.',
 ].join('\n');
 
 function okResult(payload: unknown): CallToolResult {
@@ -193,6 +196,14 @@ export function createDistralMcpServer(deps: {
         content_markdown: z.string().min(1).describe('Concise, human-readable Markdown body'),
         sources: z.array(SourceRefSchema).optional().describe('Source references (Linear issue, PR, URL, etc.)'),
         related: z.array(z.string().min(1)).optional().describe('Related wiki page paths'),
+        properties: z
+          .record(z.string(), PropertyValueSchema)
+          .optional()
+          .describe('Typed properties declared for this page type in the ontology (see get_schema), e.g. { "decision_status": "accepted" }'),
+        relations: z
+          .array(TypedRelationSchema)
+          .optional()
+          .describe('Typed relations to other pages, e.g. [{ "rel": "implements", "to": "wiki/default/auth-decision.md" }]'),
         actor: z.string().min(1).describe('Actor identifier (user or agent name)'),
         client: z.string().min(1).describe('Client identifier (e.g. antigravity, claude-code, claude-ios)'),
         authorization_basis: AuthorizationBasisSchema.describe(
@@ -224,6 +235,14 @@ export function createDistralMcpServer(deps: {
         sources: z.array(SourceRefSchema).optional().describe('Source references to attach'),
         append_sources: z.boolean().optional().describe('Append to existing sources (default true)'),
         related: z.array(z.string().min(1)).optional(),
+        properties: z
+          .record(z.string(), PropertyValueSchema)
+          .optional()
+          .describe('Replaces the page\'s typed properties (see get_schema)'),
+        relations: z
+          .array(TypedRelationSchema)
+          .optional()
+          .describe('Replaces the page\'s typed relations (see get_schema)'),
         superseded_decisions: z
           .array(SupersededDecisionSchema)
           .optional()
@@ -408,6 +427,19 @@ export function createDistralMcpServer(deps: {
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     async (args) => runTool(() => proposals.resolveProposal(principal, args)),
+  );
+
+  // 14. get_schema
+  server.registerTool(
+    'get_schema',
+    {
+      title: 'Get Wiki Schema and Ontology',
+      description:
+        'Return the page types, typed properties, relation types, workspaces and tags this wiki accepts. Read it before writing typed data.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async () => runTool(() => knowledge.getSchema(principal)),
   );
 
   // Prompt for coding-agent Linear-to-Distral handoff
