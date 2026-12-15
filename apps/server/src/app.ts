@@ -18,6 +18,12 @@ import { AuthStore } from './auth/store.js';
 import { OidcBridge } from './auth/oidc.js';
 import { ClientMetadataResolver, type ClientMetadataFetcher } from './auth/client-metadata.js';
 import { createOAuthRoutes } from './auth/routes.js';
+import {
+  BASELINE_SECURITY_HEADERS,
+  buildWebCsp,
+  inlineScriptHashes,
+  webStaticSecurityHeaders,
+} from './web/security-headers.js';
 import { createBearerAuthMiddleware } from './auth/middleware.js';
 import { createPat } from './auth/tokens.js';
 import { createMcpHandler } from './mcp/handler.js';
@@ -138,6 +144,12 @@ export async function createDistralApp(
     : undefined);
 
   const app = new Hono();
+  app.use('*', async (c, next) => {
+    await next();
+    for (const [name, value] of Object.entries(BASELINE_SECURITY_HEADERS)) {
+      if (!c.res.headers.has(name)) c.res.headers.set(name, value);
+    }
+  });
   applyBodyLimits(app);
   // One failed sign-in counter for the OAuth sign-in page and the web login.
   const failedSignIns = createFailedSignInCounter();
@@ -175,6 +187,9 @@ export async function createDistralApp(
   // Static Web/PWA reader assets (when apps/web is built)
   const webDistDir = resolveWebDistDir(config.webDistDir);
   if (webDistDir) {
+    const staticSecurityHeaders = webStaticSecurityHeaders(
+      buildWebCsp(inlineScriptHashes(fs.readFileSync(path.join(webDistDir, 'index.html'), 'utf8'))),
+    );
     app.get('*', (c) => {
       const reqPath = c.req.path;
       if (
@@ -198,6 +213,7 @@ export async function createDistralApp(
         return new Response(data, {
           status: 200,
           headers: {
+            ...staticSecurityHeaders,
             'content-type': contentType,
             ...(rel.startsWith('assets/')
               ? { 'cache-control': 'public, max-age=31536000, immutable' }
@@ -214,6 +230,7 @@ export async function createDistralApp(
         return new Response(indexHtml, {
           status: 200,
           headers: {
+            ...staticSecurityHeaders,
             'content-type': 'text/html; charset=utf-8',
             'cache-control': 'no-cache',
           },

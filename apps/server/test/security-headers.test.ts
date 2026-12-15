@@ -1,0 +1,102 @@
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createDistralApp, type DistralAppInstance } from '../src/app.js';
+import { loadServerConfig } from '../src/config.js';
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  while (cleanups.length > 0) await cleanups.pop()!();
+});
+
+const THEME_SCRIPT = "document.documentElement.dataset.theme = 'light';";
+const INDEX_HTML = `<!doctype html><html><head><script>${THEME_SCRIPT}</script></head>
+<body><div id="root"></div><script type="module" src="/assets/app.js"></script></body></html>`;
+
+async function boot(): Promise<DistralAppInstance> {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'distral-headers-data-'));
+  const webDir = await fs.mkdtemp(path.join(os.tmpdir(), 'distral-headers-web-'));
+  cleanups.push(() => fs.rm(dataDir, { recursive: true, force: true }));
+  cleanups.push(() => fs.rm(webDir, { recursive: true, force: true }));
+  await fs.writeFile(path.join(webDir, 'index.html'), INDEX_HTML);
+  await fs.mkdir(path.join(webDir, 'assets'));
+  await fs.writeFile(path.join(webDir, 'assets', 'app.js'), 'console.log(1);');
+  const app = await createDistralApp(
+    loadServerConfig({
+      PORT: '0',
+      HOST: '127.0.0.1',
+      BASE_URL: 'http://127.0.0.1:3997',
+      DATA_DIR: dataDir,
+      WEB_DIST_DIR: webDir,
+      LOCAL_ADMIN_USERNAME: 'admin',
+      LOCAL_ADMIN_PASSWORD: 'admin-password',
+      JWT_SECRET: 'security-headers-test-jwt-secret-32ch',
+    }),
+  );
+  cleanups.push(() => app.close());
+  return app;
+}
+
+describe('web app security headers', () => {
+  it('serves index.html and assets with a CSP that pins the inline theme script', async () => {
+    const app = await boot();
+    const hash = createHash('sha256').update(THEME_SCRIPT, 'utf8').digest('base64');
+
+    for (const url of ['/', '/some/client/route', '/assets/app.js']) {
+      const res = await app.app.request(url);
+      expect(res.status, url).toBe(200);
+      const csp = res.headers.get('content-security-policy') ?? '';
+      expect(csp, url).toContain(`script-src 'self' 'sha256-${hash}'`);
+      expect(csp, url).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+      expect(csp, url).toContain("object-src 'none'");
+      expect(csp, url).toContain("frame-ancestors 'none'");
+      expect(res.headers.get('x-frame-options'), url).toBe('DENY');
+      expect(res.headers.get('x-content-type-options'), url).toBe('nosniff');
+      expect(res.headers.get('referrer-policy'), url).toBe('same-origin');
+    }
+  });
+
+  it('sends nosniff and Referrer-Policy on API responses and keeps the OAuth pages own CSP', async () => {
+    const app = await boot();
+    const health = await app.app.request('/health');
+    expect(health.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(health.headers.get('referrer-policy')).toBe('same-origin');
+
+    const authorize = await app.app.request('/oauth/authorize');
+    expect(authorize.headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
+    expect(authorize.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+});
+
+describe('internal API errors', () => {
+  it('logs the real error and returns a generic message with a request ID', async () => {
+    const app = await boot();
+    const login = await app.app.request('/api/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'admin-password' }),
+    });
+    expect(login.status).toBe(200);
+    const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+
+    const secret = 'SQLITE_ERROR: no such table pages_fts at /data/private/index.db';
+    vi.spyOn(app.knowledge, 'getSchema').mockRejectedValue(new Error(secret));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const res = await app.app.request('/api/schema', { headers: { cookie } });
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as { code: string; message: string; request_id: string };
+    expect(body.code).toBe('INTERNAL_ERROR');
+    expect(JSON.stringify(body)).not.toContain('SQLITE_ERROR');
+    expect(body.request_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(body.message).toContain(body.request_id);
+    expect(res.headers.get('x-request-id')).toBe(body.request_id);
+
+    const line = logged.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
+    expect(line).toContain(body.request_id);
+    expect(line).toContain('SQLITE_ERROR');
+  });
+});

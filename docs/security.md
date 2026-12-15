@@ -15,6 +15,21 @@ maintainers rather than in a public issue.
 - **Static files.** The web reader is served by Distral's own handler, which
   resolves every path and refuses anything outside the built web folder. It
   does not use `@hono/node-server`'s `serveStatic`.
+- **Security headers.** Every web reader file is served with a
+  Content-Security-Policy. Scripts may load only from the same origin, plus
+  the inline theme script in `index.html`, which is allowed by its SHA-256
+  hash. The server computes that hash from the built file when it starts.
+  The policy also blocks plugins (`object-src 'none'`) and framing
+  (`frame-ancestors 'none'`, `X-Frame-Options: DENY`). Inline styles are
+  allowed because React style props and Mermaid diagrams use them. Images
+  may load over https so pages can embed them. Every response also sends
+  `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`. The
+  code is in `apps/server/src/web/security-headers.ts`.
+- **Error messages.** An unexpected error is logged in full with a request
+  ID. The client gets only `INTERNAL_ERROR`, a generic message and that
+  request ID, both on `/api` (also in the `X-Request-Id` header) and in MCP
+  tool results. Raw exception text such as SQL or file paths stays in the
+  server log.
 - **Git access.** Revision ids are checked against `^[a-f0-9]{7,40}$` and page
   paths are normalised before they reach git, so user input is never passed
   to git as an option.

@@ -1,4 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { internalError } from '../internal-error.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import {
@@ -51,13 +52,13 @@ function errResult(err: unknown): CallToolResult {
       ],
     };
   }
-  const message = err instanceof Error ? err.message : String(err);
+  const body = internalError(err, 'MCP tool call');
   return {
     isError: true,
     content: [
       {
         type: 'text',
-        text: JSON.stringify({ code: 'INTERNAL_ERROR', message }, null, 2),
+        text: JSON.stringify(body, null, 2),
       },
     ],
   };
