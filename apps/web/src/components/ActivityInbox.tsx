@@ -491,6 +491,11 @@ export function ActivityInbox({
                             <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                             Committed
                           </span>
+                        ) : entry.outcome === 'staged' ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--bg-hover)] text-[var(--ink-muted)]">
+                            <Clock className="w-3 h-3" aria-hidden="true" />
+                            Waiting for save
+                          </span>
                         ) : entry.outcome === 'conflict' ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--status-amber-bg)] text-[var(--status-amber)]">
                             <AlertTriangle className="w-3 h-3" aria-hidden="true" />

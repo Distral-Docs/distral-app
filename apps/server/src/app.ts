@@ -83,6 +83,8 @@ export async function createDistralApp(
     store: gitStore,
     index: searchIndex,
     audit: auditStore,
+    assetStagingDir: path.join(config.dataDir, 'asset-staging'),
+    publicBaseUrl: config.baseUrl,
   });
   await knowledge.init();
 

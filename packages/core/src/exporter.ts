@@ -1,5 +1,14 @@
-import { deflateRawSync } from 'node:zlib';
-import { normalizeAssetPath, type PageFrontmatter } from '@distral/shared';
+import { deflateRaw } from 'node:zlib';
+import { promisify } from 'node:util';
+import { normalizeAssetPath, ValidationError, type PageFrontmatter } from '@distral/shared';
+
+const deflateRawAsync = promisify(deflateRaw);
+
+/** Largest total of uncompressed page and image bytes one export may hold. */
+export const MAX_EXPORT_BYTES = 256 * 1024 * 1024;
+/** Classic ZIP (no ZIP64) limits: entry count is a UInt16, sizes and offsets are UInt32. */
+const ZIP_MAX_ENTRIES = 0xffff;
+const ZIP_MAX_UINT32 = 0xffffffff;
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -43,10 +52,17 @@ export interface ZipEntryInput {
 }
 
 /**
- * Pure-Node standard PKZIP writer using built-in `zlib.deflateRawSync`.
+ * Pure-Node standard PKZIP writer using built-in `zlib.deflateRaw` (off the event loop).
  * Avoids extra external dependencies and sets UTF-8 filename flag (bit 11).
+ * Writes classic ZIP only, so it refuses archives that would overflow the
+ * 16-bit entry count or the 32-bit size and offset fields instead of writing a corrupt file.
  */
-export function buildZipArchive(entries: ZipEntryInput[]): Buffer {
+export async function buildZipArchive(entries: ZipEntryInput[]): Promise<Buffer> {
+  if (entries.length > ZIP_MAX_ENTRIES) {
+    throw new ValidationError(
+      `Export has ${entries.length} files; a ZIP export holds at most ${ZIP_MAX_ENTRIES}. Export one space at a time.`,
+    );
+  }
   const localChunks: Buffer[] = [];
   const centralChunks: Buffer[] = [];
   let offset = 0;
@@ -55,6 +71,12 @@ export function buildZipArchive(entries: ZipEntryInput[]): Buffer {
     const cleanName = entry.name.replace(/\\/g, '/').replace(/^\/+/, '');
     const nameBuf = Buffer.from(cleanName, 'utf8');
     const rawData = entry.data;
+    if (nameBuf.length > 0xffff) {
+      throw new ValidationError(`File name too long for a ZIP entry: ${cleanName.slice(0, 80)}…`);
+    }
+    if (rawData.length >= ZIP_MAX_UINT32) {
+      throw new ValidationError(`File too large for a ZIP export: ${cleanName}`);
+    }
     const rawCrc = crc32(rawData);
 
     const lower = cleanName.toLowerCase();
@@ -65,7 +87,7 @@ export function buildZipArchive(entries: ZipEntryInput[]): Buffer {
     let method = 0;
     let payload = rawData;
     if (!shouldStore) {
-      const deflated = deflateRawSync(rawData);
+      const deflated = await deflateRawAsync(rawData);
       if (deflated.length < rawData.length) {
         method = 8;
         payload = deflated;
@@ -111,9 +133,15 @@ export function buildZipArchive(entries: ZipEntryInput[]): Buffer {
 
     centralChunks.push(centralHeader, nameBuf);
     offset += localHeader.length + nameBuf.length + payload.length;
+    if (offset >= ZIP_MAX_UINT32) {
+      throw new ValidationError('Export is larger than 4 GB, which a ZIP export cannot hold. Export one space at a time.');
+    }
   }
 
   const centralDir = Buffer.concat(centralChunks);
+  if (offset + centralDir.length >= ZIP_MAX_UINT32) {
+    throw new ValidationError('Export is larger than 4 GB, which a ZIP export cannot hold. Export one space at a time.');
+  }
   const eocd = Buffer.alloc(22);
   eocd.writeUInt32LE(0x06054b50, 0);
   eocd.writeUInt16LE(0, 4);
@@ -127,40 +155,102 @@ export function buildZipArchive(entries: ZipEntryInput[]): Buffer {
   return Buffer.concat([...localChunks, centralDir, eocd]);
 }
 
+export interface AssetUrlOptions {
+  /**
+   * Origins (scheme + host + port) whose absolute `/api/assets/` URLs count as this
+   * server's images. Absolute URLs on any other origin are left alone. When omitted,
+   * any origin counts.
+   */
+  origins?: string[];
+}
+
 /**
- * Extracts normalized `assets/<workspace>/<file>` paths referenced in Markdown body.
+ * Finds image references in Markdown: `/api/assets/...` (optionally with an origin),
+ * and bare `assets/...` used as a Markdown link target or an `<img src>`.
  */
-export function extractReferencedAssetPaths(markdown: string): string[] {
-  const found = new Set<string>();
-  const patterns = [
-    /!\[[^\]]*\]\(\s*(?:\/api\/)?(assets\/[^)\s]+)(?:\s+"[^"]*")?\s*\)/gi,
-    /<img\b[^>]*\bsrc=["'](?:\/api\/)?(assets\/[^"']+)["'][^>]*>/gi,
-  ];
-  for (const regex of patterns) {
-    for (const match of markdown.matchAll(regex)) {
-      const candidate = match[1]?.trim();
-      if (!candidate) continue;
-      try {
-        found.add(normalizeAssetPath(candidate));
-      } catch {
-        // Ignore invalid/non-raster paths
-      }
-    }
+const ASSET_URL_REGEX =
+  /(https?:\/\/[^/\s"'()<>]+)?\/api\/(assets\/[^\s"'()<>]+)|(?<=\]\(\s*|\bsrc=["'])(assets\/[^\s"'()<>]+)/gi;
+
+function originOf(url: string): string | null {
+  try {
+    return new URL(url).origin.toLowerCase();
+  } catch {
+    return null;
   }
+}
+
+/**
+ * Calls `replace` for every image reference that points at a Distral asset and
+ * substitutes its return value (or leaves the text unchanged when it returns null).
+ * Extraction and rewriting both go through this, so they always agree on what counts.
+ */
+export function mapAssetUrls(
+  markdown: string,
+  replace: (assetPath: string) => string | null,
+  options?: AssetUrlOptions,
+): string {
+  const origins = options?.origins
+    ?.map((o) => originOf(o))
+    .filter((o): o is string => o !== null);
+  return markdown.replace(
+    ASSET_URL_REGEX,
+    (match: string, origin: string | undefined, apiPath: string | undefined, barePath: string | undefined) => {
+      if (origin && origins && !origins.includes(origin.toLowerCase())) return match;
+      const candidate = apiPath ?? barePath;
+      if (!candidate) return match;
+      let assetPath: string;
+      try {
+        assetPath = normalizeAssetPath(candidate);
+      } catch {
+        return match;
+      }
+      const next = replace(assetPath);
+      return next ?? match;
+    },
+  );
+}
+
+/**
+ * Extracts normalized `assets/<workspace>/<file>` paths referenced in Markdown.
+ */
+export function extractReferencedAssetPaths(markdown: string, options?: AssetUrlOptions): string[] {
+  const found = new Set<string>();
+  mapAssetUrls(
+    markdown,
+    (assetPath) => {
+      found.add(assetPath);
+      return null;
+    },
+    options,
+  );
   return [...found];
 }
 
 /**
- * Rewrites `/api/assets/...` URLs in exported Markdown files to relative paths
- * pointing to the top-level `assets/` folder in an exported ZIP archive.
+ * Rewrites asset URLs in exported Markdown files to relative paths pointing to
+ * the top-level `assets/` folder in an exported ZIP archive.
  */
-export function rewriteAssetUrlsForExport(markdown: string, pagePath: string): string {
+export function rewriteAssetUrlsForExport(
+  markdown: string,
+  pagePath: string,
+  options?: AssetUrlOptions,
+): string {
   const depth = Math.max(0, pagePath.split('/').length - 1);
   const relPrefix = depth > 0 ? '../'.repeat(depth) : '';
-  return markdown.replace(
-    /(https?:\/\/[^/\s"')]+)?\/api\/assets\//g,
-    `${relPrefix}assets/`,
-  );
+  return mapAssetUrls(markdown, (assetPath) => `${relPrefix}${assetPath}`, options);
+}
+
+/**
+ * Rewrites asset URLs to absolute `https://host/api/assets/...` URLs, for exports
+ * that leave the app as a single Markdown file with no images beside it.
+ */
+export function absolutizeAssetUrls(
+  markdown: string,
+  baseUrl: string,
+  options?: AssetUrlOptions,
+): string {
+  const base = baseUrl.replace(/\/+$/, '');
+  return mapAssetUrls(markdown, (assetPath) => `${base}/api/${assetPath}`, options);
 }
 
 export interface ExportablePageRecord {

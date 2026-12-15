@@ -12,7 +12,7 @@ export interface AuditEntryInput {
   pagePaths: string[];
   sources: SourceRef[];
   commitSha?: string;
-  outcome: 'committed' | 'rejected' | 'conflict';
+  outcome: 'committed' | 'rejected' | 'conflict' | 'staged';
   errorCode?: string;
   summary: string;
 }

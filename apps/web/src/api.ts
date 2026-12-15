@@ -133,7 +133,7 @@ export interface AuditRecord {
   pagePaths: string[];
   sources: SourceRef[];
   commitSha?: string;
-  outcome: 'committed' | 'rejected' | 'conflict';
+  outcome: 'committed' | 'rejected' | 'conflict' | 'staged';
   errorCode?: string;
   summary: string;
 }
@@ -372,7 +372,8 @@ export interface UploadedAssetResponse {
   mime_type: string;
   size_bytes: number;
   content_hash: string;
-  revision: string;
+  /** Uploads wait outside Git until a page that uses them is saved. */
+  staged: true;
 }
 
 export class ApiError extends Error {
