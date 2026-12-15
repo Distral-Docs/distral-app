@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AuthPrincipal } from '@distral/shared';
+import { PolicyError, type AuthPrincipal } from '@distral/shared';
 import {
   AuditStore,
   GitKnowledgeStore,
@@ -65,6 +65,31 @@ const update = (knowledge: KnowledgeService, revision: string, changes: { conten
     authorization_basis: basis,
     ...changes,
   });
+
+describe('who may verify', () => {
+  it('refuses agents, so a page is never verified by the agent that wrote it', async () => {
+    const { knowledge, verified } = await setup();
+    for (const agent of [
+      { ...human, subject: 'coding-agent', authType: 'pat' as const, actorType: 'agent' as const },
+      { ...human, subject: 'claude-connector', authType: 'oauth' as const, actorType: 'agent' as const },
+      { ...human, subject: 'no-actor-type', actorType: undefined },
+    ]) {
+      const attempt = knowledge.verifyPage(agent, {
+        page_path: 'wiki/lantern/runbook.md',
+        expected_revision: verified.revision,
+        actor: agent.subject,
+        client: 'test',
+        authorization_basis: basis,
+      });
+      await expect(attempt).rejects.toBeInstanceOf(PolicyError);
+      await expect(attempt).rejects.toMatchObject({ code: 'POLICY_VIOLATION' });
+    }
+    // Agents can still read how fresh the page is.
+    const agent: AuthPrincipal = { ...human, actorType: 'agent' };
+    const listed = await knowledge.listFreshness(agent, {});
+    expect(listed.pages.some((p) => p.page_path === 'wiki/lantern/runbook.md')).toBe(true);
+  });
+});
 
 describe('verification and edits', () => {
   it('clears the verified stamp when the text changes', async () => {
