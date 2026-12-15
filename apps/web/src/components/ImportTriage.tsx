@@ -242,7 +242,7 @@ export function ImportTriage({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white cursor-pointer transition"
+                className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] cursor-pointer transition"
               >
                 Choose files
               </button>
@@ -301,7 +301,7 @@ export function ImportTriage({
                   type="button"
                   disabled={busy}
                   onClick={runAnalyze}
-                  className="px-4 py-2 rounded-lg text-xs font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 shadow-[var(--shadow-xs)] cursor-pointer transition"
+                  className="px-4 py-2 rounded-lg text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 shadow-[var(--shadow-xs)] cursor-pointer transition"
                 >
                   {busy ? 'Analyzing…' : 'Analyze & Classify'}
                 </button>
@@ -458,7 +458,7 @@ export function ImportTriage({
               type="button"
               disabled={busy}
               onClick={runExecute}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 shadow-[var(--shadow-xs)] cursor-pointer transition"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 shadow-[var(--shadow-xs)] cursor-pointer transition"
             >
               <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
               <span>{busy ? 'Executing…' : 'Execute Triage Plan'}</span>
@@ -521,7 +521,7 @@ export function ImportTriage({
               <button
                 type="button"
                 onClick={onOpenActivity}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
               >
                 <GitMerge className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Review Synthesized Proposals</span>

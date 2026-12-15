@@ -230,7 +230,7 @@ export function TokensModal({
             </label>
             <button
               type="submit"
-              className="px-3.5 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-medium rounded-[7px] shadow-[var(--shadow-xs)] cursor-pointer transition"
+              className="px-3.5 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] font-medium rounded-[7px] shadow-[var(--shadow-xs)] cursor-pointer transition"
             >
               Create Token
             </button>

@@ -620,7 +620,7 @@ export function PageEditor({
             aria-disabled={!canSave}
             onClick={() => void saveDocument()}
             title={`Save · ${MOD}S`}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 aria-disabled:opacity-60 rounded-[7px] shadow-[var(--shadow-xs)] transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 aria-disabled:opacity-60 rounded-[7px] shadow-[var(--shadow-xs)] transition cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{saving ? 'Saving…' : mode === 'create' ? 'Create page' : 'Save changes'}</span>
@@ -674,7 +674,7 @@ export function PageEditor({
                 <button
                   type="button"
                   onClick={restoreDraft}
-                  className="px-3 py-1.5 rounded-[7px] font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
+                  className="px-3 py-1.5 rounded-[7px] font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
                 >
                   Restore edits
                 </button>
@@ -717,7 +717,7 @@ export function PageEditor({
                     type="button"
                     onClick={saveMineOnTop}
                     disabled={saving}
-                    className="px-3 py-1.5 rounded-[7px] font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+                    className="px-3 py-1.5 rounded-[7px] font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
                   >
                     Save mine on top
                   </button>

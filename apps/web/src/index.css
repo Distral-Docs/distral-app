@@ -3,32 +3,39 @@
 :root {
   color-scheme: light;
 
-  /* Swiss Daylight — crisp pure reading paper paired with neutral alabaster rails */
+  /* Ribbon Daylight: white paper, graphite ink, and the logo's red-violet glow kept for live marks */
   --bg-canvas: #FFFFFF;
-  --bg-sidebar: #F6F7F9;
-  --bg-subtle: #F1F3F6;
+  --bg-sidebar: #F7F7F9;
+  --bg-subtle: #F1F1F5;
   --bg-card: #FFFFFF;
-  --bg-hover: rgba(15, 23, 42, 0.045);
-  --bg-active: rgba(15, 23, 42, 0.08);
+  --bg-hover: rgba(20, 18, 32, 0.045);
+  --bg-active: rgba(20, 18, 32, 0.08);
 
-  --ink-primary: #111318;
-  --ink-body: #262A34;
-  --ink-secondary: #4B5263;
-  --ink-muted: #666E80;
-  --ink-faint: #848C9C; /* ≥3:1 on every surface: icons, rules, placeholders. Text labels use --ink-muted (≥4.5:1). */
+  --ink-primary: #0F1014;
+  --ink-body: #25262D;
+  --ink-secondary: #4A4C57;
+  --ink-muted: #646776;
+  --ink-faint: #858897; /* ≥3:1 on every surface: icons, rules, placeholders. Text labels use --ink-muted (≥4.5:1). */
 
-  --border-subtle: #E5E8EF;
-  --border-default: #CFD5E1;
+  --border-subtle: #E7E7EC;
+  --border-default: #D2D2DB;
 
-  /* Distral Signal palette: one red, used sparingly for brand and "live" marks */
+  /* Distral Signal: the red of the ribbon's glow, used sparingly for brand and "live" marks */
   --signal-red: #D6312A;
   --signal-red-soft: rgba(214, 49, 42, 0.08);
+  /* The violet half of the glow */
+  --signal-violet: #6A3FE0;
+  /* The glow itself, red into violet, for thin brand rules and indicators only */
+  --signal-glow: linear-gradient(90deg, #E8432F 0%, #C73A6E 48%, #6A3FE0 100%);
+  --signal-glow-v: linear-gradient(180deg, #E8432F 0%, #C73A6E 48%, #6A3FE0 100%);
 
-  --accent: #1446A0;
-  --accent-hover: #0E357D;
-  --accent-soft: rgba(20, 70, 160, 0.09);
+  /* Interactive accent: the glow's violet, deepened for AA text contrast on white */
+  --accent: #5B33D1;
+  --accent-hover: #4824B3;
+  --accent-soft: rgba(91, 51, 209, 0.08);
+  --accent-ink: #FFFFFF; /* text on a filled accent button */
 
-  --sector-bg: #111318;
+  --sector-bg: #0F1014;
   --sector-ink: #FFFFFF;
 
   --status-green: #047857;
@@ -41,53 +48,59 @@
   --status-red-bg: rgba(239, 68, 68, 0.09);
   --status-red-border: rgba(239, 68, 68, 0.25);
 
-  --code-bg: #14171E;
-  --code-header-bg: #1A1E27;
-  --code-border: rgba(15, 23, 42, 0.12);
-  --code-ink: #E5E7EB;
+  /* Code blocks use the ribbon's graphite in both themes */
+  --code-bg: #131418;
+  --code-header-bg: #1A1B21;
+  --code-border: rgba(20, 18, 32, 0.12);
+  --code-ink: #E6E6EB;
 
-  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05), 0 0 0 1px rgba(15, 23, 42, 0.03);
-  --shadow-sm: 0 3px 10px -2px rgba(15, 23, 42, 0.08), 0 1px 3px -1px rgba(15, 23, 42, 0.04);
+  --shadow-xs: 0 1px 2px rgba(20, 18, 32, 0.05), 0 0 0 1px rgba(20, 18, 32, 0.03);
+  --shadow-sm: 0 3px 10px -2px rgba(20, 18, 32, 0.08), 0 1px 3px -1px rgba(20, 18, 32, 0.04);
   --shadow-dialog:
-    0 24px 54px -12px rgba(15, 23, 42, 0.2),
-    0 0 0 1px rgba(15, 23, 42, 0.06);
+    0 24px 54px -12px rgba(20, 18, 32, 0.22),
+    0 0 0 1px rgba(20, 18, 32, 0.06);
 
-  --scrollbar-thumb: rgba(15, 23, 42, 0.16);
+  --scrollbar-thumb: rgba(20, 18, 32, 0.16);
   --scrollbar-track: transparent;
 
-  --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  /* Geist: a tight geometric grotesk that sits beside the "distral docs" wordmark */
+  --font-sans: "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
 
-  /* Distral Signal, night */
-  --bg-canvas: #0E1014;
-  --bg-sidebar: #13161C;
-  --bg-subtle: #191D25;
-  --bg-card: #151820;
-  --bg-hover: rgba(255, 255, 255, 0.055);
-  --bg-active: rgba(255, 255, 255, 0.095);
+  /* Ribbon Night: graphite surfaces like the ribbon itself, with the glow showing through */
+  --bg-canvas: #0C0C10;
+  --bg-sidebar: #111116;
+  --bg-subtle: #18181F;
+  --bg-card: #141419;
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --bg-active: rgba(255, 255, 255, 0.09);
 
-  --ink-primary: #F5F5F4;
-  --ink-body: #D6D8DE;
-  --ink-secondary: #9CA3AF;
-  --ink-muted: #7C8494;
-  --ink-faint: #6B7385;
+  --ink-primary: #F4F4F6;
+  --ink-body: #D5D5DC;
+  --ink-secondary: #A2A3AF;
+  --ink-muted: #8A8C99;
+  --ink-faint: #6C6E7C;
 
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-default: rgba(255, 255, 255, 0.14);
+  --border-subtle: rgba(255, 255, 255, 0.075);
+  --border-default: rgba(255, 255, 255, 0.135);
 
   --signal-red: #F5544A;
   --signal-red-soft: rgba(245, 84, 74, 0.14);
+  --signal-violet: #9B7BFF;
+  --signal-glow: linear-gradient(90deg, #F5544A 0%, #D9457F 48%, #8C6BFF 100%);
+  --signal-glow-v: linear-gradient(180deg, #F5544A 0%, #D9457F 48%, #8C6BFF 100%);
 
-  --accent: #5B9BFF;
-  --accent-hover: #3B82F6;
-  --accent-soft: rgba(91, 155, 255, 0.14);
+  --accent: #A68DFF;
+  --accent-hover: #BBA7FF;
+  --accent-soft: rgba(166, 141, 255, 0.13);
+  --accent-ink: #0C0C10;
 
-  --sector-bg: #F5F5F4;
-  --sector-ink: #0E1014;
+  --sector-bg: #F4F4F6;
+  --sector-ink: #0C0C10;
 
   --status-green: #34D399;
   --status-green-bg: rgba(16, 185, 129, 0.14);
@@ -99,24 +112,23 @@
   --status-red-bg: rgba(239, 68, 68, 0.14);
   --status-red-border: rgba(248, 113, 113, 0.28);
 
-  --code-bg: #14171E;
-  --code-header-bg: #1A1E27;
-  --code-border: rgba(255, 255, 255, 0.09);
-  --code-ink: #E5E7EB;
+  --code-bg: #111116;
+  --code-header-bg: #17171D;
+  --code-border: rgba(255, 255, 255, 0.08);
+  --code-ink: #E6E6EB;
 
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
-  --shadow-sm: 0 2px 8px -1px rgba(0, 0, 0, 0.42);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-sm: 0 2px 8px -1px rgba(0, 0, 0, 0.45);
   --shadow-dialog:
-    0 24px 60px -12px rgba(0, 0, 0, 0.72),
-    0 0 0 1px rgba(255, 255, 255, 0.1);
+    0 24px 60px -12px rgba(0, 0, 0, 0.75),
+    0 0 0 1px rgba(255, 255, 255, 0.09);
 
-  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.15);
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
     line-height: 1.5;
@@ -142,7 +154,7 @@
   }
 
   ::selection {
-    background-color: color-mix(in oklab, var(--accent) 20%, transparent);
+    background-color: color-mix(in oklab, var(--accent) 22%, transparent);
   }
 }
 
@@ -197,6 +209,50 @@
 [data-theme="dark"] .brand-dark {
   display: block;
 }
+/* On graphite, a faint halo of the glow lifts the dark ribbon off the surface. */
+[data-theme="dark"] .brand-dark {
+  filter: drop-shadow(0 0 14px rgba(140, 107, 255, 0.18)) drop-shadow(0 0 4px rgba(245, 84, 74, 0.1));
+}
+
+/* Thin red-to-violet rule, as in the logo's inner edge. */
+.glow-rule {
+  position: relative;
+}
+.glow-rule::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  block-size: 2px;
+  background: var(--signal-glow);
+  pointer-events: none;
+}
+
+/* Small "you are here" capsule in navigation. */
+.glow-dot {
+  inline-size: 0.375rem;
+  block-size: 0.375rem;
+  border-radius: 999px;
+  background: var(--signal-glow);
+  box-shadow: 0 0 6px color-mix(in oklab, var(--signal-red) 45%, transparent);
+}
+
+/* Active outline entry: vertical glow instead of a flat border. */
+.glow-edge {
+  border-inline-start: 2px solid transparent;
+  border-image: var(--signal-glow-v) 1;
+}
+
+@media (forced-colors: active) {
+  .glow-rule::before,
+  .glow-dot {
+    background: Highlight;
+  }
+  .glow-edge {
+    border-image: none;
+    border-inline-start-color: Highlight;
+  }
+}
 
 .source-chip {
   display: inline-flex;
@@ -222,8 +278,19 @@
 /* Subtle architectural grid backdrop for authentication screen */
 .auth-backdrop {
   background-color: var(--bg-sidebar);
-  background-image: radial-gradient(var(--border-default) 1px, transparent 1px);
-  background-size: 24px 24px;
+  background-image:
+    radial-gradient(60rem 36rem at 18% 8%, color-mix(in oklab, var(--signal-red) 9%, transparent), transparent 62%),
+    radial-gradient(56rem 40rem at 86% 96%, color-mix(in oklab, var(--signal-violet) 11%, transparent), transparent 62%),
+    radial-gradient(var(--border-default) 1px, transparent 1px);
+  background-size: auto, auto, 24px 24px;
+}
+[data-theme="dark"] .auth-backdrop {
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(60rem 36rem at 18% 8%, rgba(245, 84, 74, 0.11), transparent 62%),
+    radial-gradient(56rem 40rem at 86% 96%, rgba(140, 107, 255, 0.14), transparent 62%),
+    radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: auto, auto, 24px 24px;
 }
 
 /* Native <dialog> top-layer entry & exit animations */
@@ -337,8 +404,8 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
 
 .doc-prose h1 {
   font-size: 1.75rem;
-  font-weight: 600;
-  letter-spacing: -0.025em;
+  font-weight: 650;
+  letter-spacing: -0.03em;
   line-height: 1.24;
   color: var(--ink-primary);
   margin-block-start: 2rem;
@@ -451,6 +518,9 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
 
 .doc-prose blockquote {
   border-inline-start: 3px solid var(--border-default);
+  border-image: var(--signal-glow-v) 1;
+  border-block: 0;
+  border-inline-end: 0;
   background: var(--bg-subtle);
   padding: 0.75rem 1.1rem;
   border-radius: 0 0.5rem 0.5rem 0;
@@ -625,6 +695,9 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   }
   dialog.app-dialog {
     border: 2px solid CanvasText;
+  }
+  .doc-prose blockquote {
+    border-image: none;
   }
 }
 

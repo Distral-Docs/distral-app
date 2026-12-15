@@ -248,7 +248,7 @@ export function ActivityInbox({
                         type="button"
                         disabled={verifyingPath === item.page_path}
                         onClick={() => void verifyNow(item.page_path, item.revision)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-[7px] shadow-[var(--shadow-xs)] cursor-pointer shrink-0"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-[7px] shadow-[var(--shadow-xs)] cursor-pointer shrink-0"
                       >
                         <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{verifyingPath === item.page_path ? 'Verifying…' : 'Verify now'}</span>
@@ -366,7 +366,7 @@ export function ActivityInbox({
                         disabled={busyId === prop.id}
                         onClick={() => resolve(prop.id, 'approve')}
                         aria-label={`Approve and merge the proposal for ${prop.target_path}`}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-[7px] shadow-[var(--shadow-xs)] cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-[7px] shadow-[var(--shadow-xs)] cursor-pointer"
                       >
                         <Check className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{busyId === prop.id ? 'Merging…' : 'Approve & merge'}</span>

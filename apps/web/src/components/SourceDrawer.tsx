@@ -97,7 +97,7 @@ export function SourceDrawer({
                   href={source.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white transition"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] transition"
                 >
                   <span>Open source</span>
                   <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />

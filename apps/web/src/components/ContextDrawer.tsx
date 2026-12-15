@@ -210,7 +210,7 @@ export function ContextDrawer({
           <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Comments</span>
           {openComments.length > 0 && (
-            <span className="tabular px-1.5 py-0.2 text-[10px] font-semibold rounded-full bg-[var(--accent)] text-white">
+            <span className="tabular px-1.5 py-0.2 text-[10px] font-semibold rounded-full bg-[var(--accent)] text-[var(--accent-ink)]">
               {openComments.length}
             </span>
           )}
@@ -236,7 +236,7 @@ export function ContextDrawer({
                         style={{ paddingInlineStart: h.level === 3 ? '1.35rem' : '0.85rem' }}
                         className={`block py-1 -ml-px border-l-2 transition-colors truncate ${
                           isActive
-                            ? 'border-[var(--signal-red)] text-[var(--ink-primary)] font-medium'
+                            ? 'glow-edge text-[var(--ink-primary)] font-medium'
                             : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                         }`}
                       >
@@ -528,7 +528,7 @@ export function ContextDrawer({
               <button
                 type="submit"
                 disabled={posting || !commentBody.trim()}
-                className="px-3 py-1 rounded-md text-xs font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+                className="px-3 py-1 rounded-md text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
               >
                 {posting ? 'Posting…' : 'Post'}
               </button>
@@ -583,7 +583,7 @@ export function ContextDrawer({
                       type="button"
                       disabled={busyCommentId === cmt.id}
                       onClick={() => handleResolveComment(cmt.id, 'merge')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
                     >
                       <GitMerge className="w-3 h-3" aria-hidden="true" />
                       <span>Merge into Doc</span>
