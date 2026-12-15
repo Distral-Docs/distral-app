@@ -29,6 +29,11 @@ in the Activity inbox; both verify the revision you are looking at, and a newer 
 in the meantime returns `REVISION_CONFLICT` instead of being stamped unseen. Over
 HTTP it is `POST /api/page/verify` with `page_path` and `expected_revision`.
 
+Only a person can verify. The call needs a signed-in web session or a token issued
+for a person (for example `npm run pat:create -w @distral/server -- --actor-type human`). Agent tokens, including
+PATs and the OAuth tokens chatbots get over MCP, are refused with `POLICY_VIOLATION`,
+so an agent can never mark its own work as checked. There is no MCP tool for it.
+
 A verification vouches for the text someone read. When an update changes the page's
 text or title, Distral removes `verified_at` and `verified_by`, and the page shows as
 unverified until it is checked again. Changes to tags, properties, relations or links
@@ -38,4 +43,5 @@ keep the verification.
 
 `list_freshness` lists every page you can read with its state, review interval and
 days remaining, and `read_page` includes the same `freshness` for one page. Use them
-to find stale pages worth an update.
+to find stale pages worth an update. Agents cannot verify pages; they can tell the
+person which pages are due for a check.
