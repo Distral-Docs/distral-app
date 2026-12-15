@@ -40,6 +40,7 @@ export function PageEditor({
   initialPage,
   onSaved,
   onCancel,
+  onDirtyChange,
 }: {
   mode: 'create' | 'edit';
   theme?: ThemeMode;
@@ -47,6 +48,8 @@ export function PageEditor({
   initialPage?: PageReadResponse;
   onSaved: (pagePath: string) => void;
   onCancel: () => void;
+  /** Reports whether the form differs from what was loaded, so leaving can warn first. */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [pagePath, setPagePath] = useState(
@@ -61,6 +64,17 @@ export function PageEditor({
   const [editorView, setEditorView] = useState<EditorView>('canvas');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const initialSnapshot = useRef(
+    JSON.stringify([pagePath, title, pageType, status, tagsText, content, changeSummary]),
+  );
+  const dirty =
+    JSON.stringify([pagePath, title, pageType, status, tagsText, content, changeSummary]) !==
+    initialSnapshot.current;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
   const saveDocument = useCallback(async () => {
     setError(null);

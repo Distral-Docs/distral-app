@@ -129,6 +129,23 @@ export function App() {
   /** Path and query of the route on screen, to tell real navigation from in-page #anchor jumps. */
   const appliedUrlRef = useRef<string | null>(null);
   const treeRef = useRef<PageTreeNode[]>([]);
+  /** True while the editor holds changes that aren't saved yet. */
+  const editorDirtyRef = useRef(false);
+  const [editorDirty, setEditorDirty] = useState(false);
+  const handleDirtyChange = useCallback((dirty: boolean) => {
+    editorDirtyRef.current = dirty;
+    setEditorDirty(dirty);
+  }, []);
+  /** Asks before throwing away unsaved edits. Returns true when it's fine to leave. */
+  const confirmLeave = useCallback(() => {
+    if (!editorDirtyRef.current) return true;
+    const ok = window.confirm('You have unsaved changes. Leave without saving?');
+    if (ok) {
+      editorDirtyRef.current = false;
+      setEditorDirty(false);
+    }
+    return ok;
+  }, []);
   const online = useOnline();
 
   const notify = useCallback((msg: string) => {
@@ -272,7 +289,8 @@ export function App() {
 
   /** Moves to a route and records it in browser history, so links, refresh and Back work. */
   const navigate = useCallback(
-    (route: Route, opts: { replace?: boolean } = {}) => {
+    (route: Route, opts: { replace?: boolean; force?: boolean } = {}) => {
+      if (!opts.force && !confirmLeave()) return;
       const url = routeToUrl(route);
       if (url !== currentLocation()) {
         if (opts.replace) window.history.replaceState(null, '', url);
@@ -280,7 +298,7 @@ export function App() {
       }
       void applyRoute(route);
     },
-    [applyRoute],
+    [applyRoute, confirmLeave],
   );
 
   const selectPage = useCallback(
@@ -316,11 +334,27 @@ export function App() {
     const onPopState = () => {
       // Table-of-contents links change only the #hash; the page on screen stays.
       if (currentLocation() === appliedUrlRef.current) return;
+      if (!confirmLeave()) {
+        // Undo the Back or Forward step so the address still matches the open editor.
+        if (appliedUrlRef.current) window.history.pushState(null, '', appliedUrlRef.current);
+        return;
+      }
       void applyRoute(parseUrl(window.location.pathname, window.location.search));
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [applyRoute, signedIn]);
+  }, [applyRoute, signedIn, confirmLeave]);
+
+  // Closing the tab, reloading or typing a new address while edits are unsaved gets the browser's own warning.
+  useEffect(() => {
+    if (!editorDirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [editorDirty]);
 
   useEffect(() => {
     const base = 'Distral Docs';
@@ -378,6 +412,7 @@ export function App() {
   }, [view, page, searchOpen, tokensOpen, activeSource]);
 
   async function handleLogout() {
+    if (!confirmLeave()) return;
     try {
       await api.logout();
     } catch {
@@ -642,19 +677,22 @@ export function App() {
                 theme={theme}
                 initialPathPrefix={createPrefix}
                 initialPage={editorMode === 'edit' && page ? page : undefined}
+                onDirtyChange={handleDirtyChange}
                 onSaved={async (savedPath) => {
+                  handleDirtyChange(false);
                   await refreshLists();
                   // Replace the editor's address so Back doesn't reopen an empty editor.
-                  navigate({ kind: 'page', path: savedPath }, { replace: true });
+                  navigate({ kind: 'page', path: savedPath }, { replace: true, force: true });
                   notify('Document committed');
                 }}
                 onCancel={() => {
+                  if (!confirmLeave()) return;
                   if (editorMode === 'edit' && page) {
                     runViewTransition(() => setView('reader'), 'doc-heading');
                   } else if (activePath && page) {
-                    navigate({ kind: 'page', path: activePath }, { replace: true });
+                    navigate({ kind: 'page', path: activePath }, { replace: true, force: true });
                   } else {
-                    navigate({ kind: 'home' }, { replace: true });
+                    navigate({ kind: 'home' }, { replace: true, force: true });
                   }
                 }}
               />
