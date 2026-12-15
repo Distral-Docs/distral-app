@@ -8,7 +8,6 @@
   "packages": {
     ".": {
       "release-type": "node",
-      "package-name": "distral-docs",
       "changelog-path": "CHANGELOG.md",
       "changelog-sections": [
         {
