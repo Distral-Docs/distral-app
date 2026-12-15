@@ -60,7 +60,7 @@ export interface PageFrontmatter {
   superseded_by: string | null;
   superseded_decisions: SupersededDecision[];
   /** Typed properties declared in _schema/ontology.yaml. */
-  properties?: Record<string, string | number | boolean | string[]>;
+  properties?: Record<string, PropertyValue>;
   /** Typed relations to other pages. */
   relations?: Array<{ rel: string; to: string }>;
   last_modified_by?: {
@@ -243,6 +243,84 @@ export interface ImportExecuteResult {
   skipped: number;
 }
 
+export type PropertyValue = string | number | boolean | string[];
+export type PropertyType = 'string' | 'number' | 'boolean' | 'date' | 'enum' | 'string_list' | 'page_ref';
+
+export interface PropertyDefinition {
+  type: PropertyType;
+  description?: string;
+  values?: string[];
+}
+
+export interface OntologyType {
+  description?: string;
+  properties: Record<string, PropertyDefinition>;
+  required_properties: string[];
+  additional_properties: boolean;
+  required_sections: string[];
+}
+
+export interface OntologyRelation {
+  description?: string;
+  from: string[];
+  to: string[];
+  inverse?: string;
+  max?: number;
+}
+
+export interface Ontology {
+  version: number;
+  enforcement: 'reject' | 'warn';
+  types: Record<string, OntologyType | undefined>;
+  relations: Record<string, OntologyRelation>;
+}
+
+export interface SchemaResponse {
+  allowed_page_types: string[];
+  workspaces: Array<{ slug: string; name: string; description?: string }>;
+  tags: string[];
+  ontology: Ontology | null;
+  ontology_summary: string | null;
+}
+
+export interface OntologyIssue {
+  field: string;
+  code: string;
+  message: string;
+  allowed?: string[];
+}
+
+export interface ValidateResponse {
+  has_ontology: boolean;
+  enforcement: 'reject' | 'warn' | null;
+  issues: OntologyIssue[];
+}
+
+export interface GraphNode {
+  path: string;
+  page_id: string;
+  title: string;
+  workspace: string;
+  page_type: string;
+  status: string;
+  updated_at: string;
+}
+
+export type GraphEdgeKind = 'relation' | 'related' | 'supersedes' | 'wikilink';
+
+export interface GraphEdge {
+  source: string;
+  target: string;
+  kind: GraphEdgeKind;
+  rel?: string;
+}
+
+export interface GraphResponse {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  unresolved: Array<{ source: string; target: string; kind: string }>;
+}
+
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
@@ -309,6 +387,8 @@ export const api = {
     tags?: string[];
     content_markdown: string;
     change_summary?: string;
+    properties?: Record<string, PropertyValue>;
+    relations?: Array<{ rel: string; to: string }>;
   }) =>
     apiFetch<{ page_id: string; page_path: string; revision: string }>('/api/page', {
       method: 'POST',
@@ -323,10 +403,26 @@ export const api = {
     tags?: string[];
     content_markdown: string;
     change_summary?: string;
+    properties?: Record<string, PropertyValue>;
+    relations?: Array<{ rel: string; to: string }>;
   }) =>
     apiFetch<{ page_id: string; page_path: string; revision: string }>('/api/page', {
       method: 'PUT',
       body: JSON.stringify(body),
+    }),
+  schema: () => apiFetch<SchemaResponse>('/api/schema'),
+  graph: () => apiFetch<GraphResponse>('/api/graph'),
+  validatePage: (body: {
+    page_path?: string;
+    page_type: string;
+    properties?: Record<string, PropertyValue>;
+    relations?: Array<{ rel: string; to: string }>;
+    content_markdown?: string;
+  }, signal?: AbortSignal) =>
+    apiFetch<ValidateResponse>('/api/page/validate', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal,
     }),
   getRevision: (sha: string) =>
     apiFetch<{ mode: 'detail'; revision: RevisionDetail; audit_records: AuditRecord[] }>(

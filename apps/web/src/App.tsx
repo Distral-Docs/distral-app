@@ -5,6 +5,7 @@ import {
   ChevronRight,
   History,
   Menu,
+  Network,
   PanelRight,
   Pencil,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ import {
 import { ActivityInbox } from './components/ActivityInbox';
 import { ContextDrawer } from './components/ContextDrawer';
 import { ImportTriage } from './components/ImportTriage';
+import { GraphView } from './components/GraphView';
 import { LoginScreen } from './components/LoginScreen';
 import { extractHeadings, MarkdownRenderer } from './components/MarkdownRenderer';
 import { PageEditor } from './components/PageEditor';
@@ -104,7 +106,8 @@ export function App() {
   const [page, setPage] = useState<PageReadResponse | null>(null);
   const [proposals, setProposals] = useState<ChangeProposal[]>([]);
   const [activity, setActivity] = useState<AuditRecord[]>([]);
-  const [view, setView] = useState<'reader' | 'editor' | 'activity' | 'import'>('reader');
+  const [view, setView] = useState<'reader' | 'editor' | 'activity' | 'import' | 'graph'>('reader');
+  const [graphFocus, setGraphFocus] = useState<string | undefined>(undefined);
   const [editorMode, setEditorMode] = useState<'create' | 'edit'>('edit');
   const [createPrefix, setCreatePrefix] = useState<string | undefined>(undefined);
   const [drawerOpen, setDrawerOpen] = useState(true);
@@ -252,6 +255,11 @@ export function App() {
           setPageProblem(null);
           runViewTransition(() => setView('import'), 'import-heading');
           return;
+        case 'graph':
+          setPageProblem(null);
+          setGraphFocus(route.focus);
+          runViewTransition(() => setView('graph'), 'graph-heading');
+          return;
         case 'new':
           setPageProblem(null);
           setCreatePrefix(route.prefix);
@@ -361,6 +369,7 @@ export function App() {
     let title = base;
     if (view === 'activity') title = `Review & Activity · ${base}`;
     else if (view === 'import') title = `Import & Triage · ${base}`;
+    else if (view === 'graph') title = `Knowledge Graph · ${base}`;
     else if (view === 'editor')
       title =
         editorMode === 'create'
@@ -496,6 +505,7 @@ export function App() {
           void refreshLists();
         }}
         onOpenImport={() => navigate({ kind: 'import' })}
+        onOpenGraph={() => navigate({ kind: 'graph' })}
         onOpenNewPage={() => navigate({ kind: 'new' })}
         onOpenNewPageInSpace={(dirPath) => {
           const cleanDir = dirPath.endsWith('/') ? dirPath : `${dirPath}/`;
@@ -531,6 +541,12 @@ export function App() {
                   <span className="text-[var(--ink-primary)] font-medium truncate">
                     Review &amp; Activity
                   </span>
+                </>
+              ) : view === 'graph' ? (
+                <>
+                  <span className="hidden sm:inline">Workspace</span>
+                  <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
+                  <span className="text-[var(--ink-primary)] font-medium truncate">Knowledge Graph</span>
                 </>
               ) : view === 'import' ? (
                 <>
@@ -612,6 +628,16 @@ export function App() {
 
               <button
                 type="button"
+                onClick={() => navigate({ kind: 'graph', focus: page.page_path })}
+                title="Show this page in the knowledge graph"
+                aria-label="Show this page in the knowledge graph"
+                className="p-1.5 rounded-[7px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
+              >
+                <Network className="w-4 h-4" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
                 aria-pressed={drawerOpen}
                 onClick={() => setDrawerOpen((d) => !d)}
                 className={`p-1.5 rounded-[7px] transition cursor-pointer ${
@@ -652,6 +678,18 @@ export function App() {
                 theme={theme}
                 onOpenPage={selectPage}
                 onRefresh={() => refreshLists()}
+              />
+            )}
+
+            {view === 'graph' && (
+              <GraphView
+                initialFocus={graphFocus}
+                onOpenPage={selectPage}
+                onFocusChange={(path) => {
+                  const url = routeToUrl({ kind: 'graph', focus: path ?? undefined });
+                  window.history.replaceState(null, '', url);
+                  appliedUrlRef.current = currentLocation();
+                }}
               />
             )}
 

@@ -1,0 +1,841 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  ArrowRight,
+  Crosshair,
+  ExternalLink,
+  List,
+  Maximize2,
+  Minus,
+  Network,
+  Plus,
+  RefreshCw,
+  Search,
+  X,
+} from 'lucide-react';
+import { api, type GraphEdge, type GraphNode, type GraphResponse, type Ontology } from '../api';
+import {
+  ForceLayout,
+  NO_FILTERS,
+  buildGraphModel,
+  edgeKey,
+  edgeKeyLabel,
+  fitTransform,
+  graphFacets,
+  linksOf,
+  matchNodes,
+  nodeRadius,
+  typeColor,
+  type GraphFilters,
+} from '../ui/graph-logic';
+
+type Transform = { x: number; y: number; k: number };
+
+function edgeStyle(edge: GraphEdge): { stroke: string; dash?: string; width: number } {
+  switch (edge.kind) {
+    case 'relation':
+      return { stroke: 'var(--accent)', width: 1.6 };
+    case 'supersedes':
+      return { stroke: 'var(--status-amber)', width: 1.4, dash: '6 3' };
+    case 'related':
+      return { stroke: 'var(--ink-muted)', width: 1.1, dash: '2 3' };
+    default:
+      return { stroke: 'var(--ink-faint)', width: 1 };
+  }
+}
+
+function describeEdge(edge: GraphEdge): string {
+  if (edge.kind === 'relation') return (edge.rel ?? '').replace(/_/g, ' ');
+  if (edge.kind === 'wikilink') return 'links to';
+  return edge.kind;
+}
+
+/**
+ * The knowledge graph: every page you can read and the links between them,
+ * typed relations first. Filter by page type, relation or workspace, focus on
+ * one page's neighbourhood, and open pages from the side panel. A list view
+ * gives the same information in a table for keyboard and screen reader use.
+ */
+export function GraphView({
+  initialFocus,
+  onOpenPage,
+  onFocusChange,
+}: {
+  initialFocus?: string;
+  onOpenPage: (path: string) => void;
+  /** Lets the app keep the focused page in the address bar. */
+  onFocusChange?: (path: string | null) => void;
+}) {
+  const [data, setData] = useState<GraphResponse | null>(null);
+  const [ontology, setOntology] = useState<Ontology | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [filters, setFilters] = useState<GraphFilters>(NO_FILTERS);
+  const [selected, setSelected] = useState<string | null>(initialFocus ?? null);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [mode, setMode] = useState<'graph' | 'list'>('graph');
+  const [showUnresolved, setShowUnresolved] = useState(false);
+  const [transform, setTransform] = useState<Transform>({ x: 0, y: 0, k: 1 });
+  const [, setTick] = useState(0);
+  const [size, setSize] = useState({ width: 800, height: 560 });
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const layoutRef = useRef<ForceLayout | null>(null);
+  const frameRef = useRef<number | null>(null);
+  const fittedRef = useRef(false);
+  const lastTapRef = useRef<{ path: string; time: number } | null>(null);
+  const dragRef = useRef<
+    | { kind: 'pan'; startX: number; startY: number; origin: Transform; moved: boolean }
+    | { kind: 'node'; path: string; startX: number; startY: number; moved: boolean }
+    | null
+  >(null);
+
+  const load = useCallback(async () => {
+    setLoadError(null);
+    try {
+      const [graph, schema] = await Promise.all([api.graph(), api.schema().catch(() => null)]);
+      setData(graph);
+      setOntology(schema?.ontology ?? null);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'The graph could not be loaded.');
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    if (initialFocus) {
+      setSelected(initialFocus);
+      setFilters((f) => ({ ...f, focus: f.focus ? { ...f.focus, path: initialFocus } : f.focus }));
+    }
+  }, [initialFocus]);
+
+  const model = useMemo(() => (data ? buildGraphModel(data, filters) : null), [data, filters]);
+  const facets = useMemo(() => (data ? graphFacets(data) : null), [data]);
+  const byPath = useMemo(() => new Map((data?.nodes ?? []).map((n) => [n.path, n])), [data]);
+  const matches = useMemo(() => matchNodes(model?.nodes ?? [], query), [model, query]);
+  // The canvas only exists once there is something to draw; effects that attach to it wait for this.
+  const canvasReady = Boolean(model && model.nodes.length > 0);
+  const sortedNodes = useMemo(
+    () => [...(model?.nodes ?? [])].sort((a, b) => a.title.localeCompare(b.title)),
+    [model],
+  );
+
+  // Measure the canvas.
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      setSize({ width: Math.max(320, entry.contentRect.width), height: Math.max(360, entry.contentRect.height) });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [mode, canvasReady]);
+
+  const fit = useCallback(() => {
+    const layout = layoutRef.current;
+    if (!layout) return;
+    setTransform(fitTransform(layout.bounds(), size.width, size.height));
+  }, [size]);
+
+  // (Re)build the layout when the visible graph changes, keeping known positions.
+  useEffect(() => {
+    if (!model || mode !== 'graph') return;
+    if (!layoutRef.current) layoutRef.current = new ForceLayout(model.nodes, model.edges);
+    else layoutRef.current.setGraph(model.nodes, model.edges);
+    const layout = layoutRef.current;
+    if (!fittedRef.current) setTransform({ x: size.width / 2, y: size.height / 2, k: 1 });
+    const reduceMotion =
+      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion || model.nodes.length > 600) {
+      layout.settle(reduceMotion ? 400 : 250);
+      setTick((t) => t + 1);
+      setTransform(fitTransform(layout.bounds(), size.width, size.height));
+      fittedRef.current = true;
+      return;
+    }
+    let frames = 0;
+    const run = () => {
+      for (let i = 0; i < 3; i++) layout.step();
+      frames++;
+      setTick((t) => t + 1);
+      if (frames === 25 && !fittedRef.current) {
+        fittedRef.current = true;
+        setTransform(fitTransform(layout.bounds(), size.width, size.height));
+      }
+      if (layout.alpha > 0.02) frameRef.current = requestAnimationFrame(run);
+      else if (!fittedRef.current) {
+        fittedRef.current = true;
+        setTransform(fitTransform(layout.bounds(), size.width, size.height));
+      }
+    };
+    frameRef.current = requestAnimationFrame(run);
+    return () => {
+      if (frameRef.current) cancelAnimationFrame(frameRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model, mode]);
+
+  const reheat = () => {
+    const layout = layoutRef.current;
+    if (!layout) return;
+    layout.alpha = Math.max(layout.alpha, 0.3);
+    const run = () => {
+      for (let i = 0; i < 2; i++) layout.step();
+      setTick((t) => t + 1);
+      if (layout.alpha > 0.02) frameRef.current = requestAnimationFrame(run);
+    };
+    if (frameRef.current) cancelAnimationFrame(frameRef.current);
+    frameRef.current = requestAnimationFrame(run);
+  };
+
+  function select(path: string | null) {
+    setSelected(path);
+    onFocusChange?.(path);
+  }
+
+  function zoomBy(factor: number, cx = size.width / 2, cy = size.height / 2) {
+    setTransform((t) => {
+      const k = Math.min(4, Math.max(0.1, t.k * factor));
+      const ratio = k / t.k;
+      return { k, x: cx - (cx - t.x) * ratio, y: cy - (cy - t.y) * ratio };
+    });
+  }
+
+  function toGraph(clientX: number, clientY: number) {
+    const rect = wrapRef.current!.getBoundingClientRect();
+    return { x: (clientX - rect.left - transform.x) / transform.k, y: (clientY - rect.top - transform.y) / transform.k };
+  }
+
+  // Wheel zoom must be non-passive to stop the page scrolling.
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      zoomBy(Math.exp(-e.deltaY * 0.0015), e.clientX - rect.left, e.clientY - rect.top);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, size, canvasReady]);
+
+  function onBackgroundPointerDown(e: ReactPointerEvent<SVGSVGElement>) {
+    if (e.button !== 0) return;
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    dragRef.current = { kind: 'pan', startX: e.clientX, startY: e.clientY, origin: transform, moved: false };
+  }
+
+  function onPointerMove(e: ReactPointerEvent<SVGSVGElement>) {
+    const drag = dragRef.current;
+    if (!drag) return;
+    if (drag.kind === 'pan') {
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+      setTransform({ ...drag.origin, x: drag.origin.x + dx, y: drag.origin.y + dy });
+    } else {
+      const p = layoutRef.current?.points.get(drag.path);
+      if (!p) return;
+      if (!drag.moved && Math.abs(e.clientX - drag.startX) + Math.abs(e.clientY - drag.startY) <= 3) return;
+      const g = toGraph(e.clientX, e.clientY);
+      p.x = g.x;
+      p.y = g.y;
+      p.fixed = true;
+      drag.moved = true;
+      setTick((t) => t + 1);
+    }
+  }
+
+  function onPointerUp() {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    if (!drag) return;
+    if (drag.kind === 'pan' && !drag.moved) select(null);
+    if (drag.kind === 'node' && drag.moved) reheat();
+    if (drag.kind === 'node' && !drag.moved) {
+      // Pointer capture sends the release to the canvas, so taps and double taps are told apart here.
+      const now = Date.now();
+      const last = lastTapRef.current;
+      if (last && last.path === drag.path && now - last.time < 400) {
+        lastTapRef.current = null;
+        onOpenPage(drag.path);
+      } else {
+        lastTapRef.current = { path: drag.path, time: now };
+        select(drag.path);
+      }
+    }
+  }
+
+  const focusDepth = filters.focus?.depth ?? 0;
+  function setFocusDepth(depth: number) {
+    setFilters((f) => ({ ...f, focus: depth > 0 && selected ? { path: selected, depth } : null }));
+    fittedRef.current = false;
+  }
+
+  function toggle(set: 'hiddenTypes' | 'hiddenEdges', key: string) {
+    setFilters((f) => {
+      const next = new Set(f[set]);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return { ...f, [set]: next };
+    });
+  }
+
+  // Keyboard on the canvas: arrows move between pages, Enter opens, +/- zoom, 0 fits.
+  function onCanvasKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      zoomBy(1.25);
+    } else if (e.key === '-' || e.key === '_') {
+      e.preventDefault();
+      zoomBy(0.8);
+    } else if (e.key === '0') {
+      e.preventDefault();
+      fit();
+    } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      if (sortedNodes.length === 0) return;
+      e.preventDefault();
+      const idx = selected ? sortedNodes.findIndex((n) => n.path === selected) : -1;
+      const delta = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+      const next = sortedNodes[(idx + delta + sortedNodes.length) % sortedNodes.length]!;
+      select(next.path);
+      const p = layoutRef.current?.points.get(next.path);
+      if (p) setTransform((t) => ({ ...t, x: size.width / 2 - p.x * t.k, y: size.height / 2 - p.y * t.k }));
+    } else if (e.key === 'Enter' && selected) {
+      e.preventDefault();
+      onOpenPage(selected);
+    } else if (e.key === 'Escape' && selected) {
+      e.preventDefault();
+      select(null);
+    }
+  }
+
+  if (loadError) {
+    return (
+      <div className="max-w-[740px] mx-auto px-6 sm:px-10 pt-16 text-center space-y-3" role="alert">
+        <p className="text-[15px] font-medium text-[var(--ink-primary)]">The graph didn’t load.</p>
+        <p className="text-[13px] text-[var(--ink-muted)]">{loadError}</p>
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[7px] text-xs font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
+        >
+          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+  if (!data || !model || !facets) {
+    return (
+      <div className="px-6 pt-16 text-center text-[13px] text-[var(--ink-muted)]" aria-busy="true">
+        Loading the knowledge graph…
+      </div>
+    );
+  }
+
+  const selectedNode = selected ? byPath.get(selected) ?? null : null;
+  const selectedLinks = selected ? linksOf(model.edges, selected) : null;
+  const neighbors = new Set<string>();
+  const activeId = hovered ?? selected;
+  if (activeId) {
+    for (const e of model.edges) {
+      if (e.source === activeId) neighbors.add(e.target);
+      if (e.target === activeId) neighbors.add(e.source);
+    }
+  }
+  const dimOthers = Boolean(activeId) || matches.size > 0;
+  const points = layoutRef.current?.points;
+  const orphanCount = data.nodes.filter(
+    (n) => !data.edges.some((e) => e.source === n.path || e.target === n.path),
+  ).length;
+  const typedCount = data.edges.filter((e) => e.kind === 'relation').length;
+  const inverseName = (rel?: string) => (rel ? ontology?.relations[rel]?.inverse : undefined);
+
+  const chip = (active: boolean) =>
+    `inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11.5px] border transition cursor-pointer ${
+      active
+        ? 'border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--ink-primary)]'
+        : 'border-transparent bg-transparent text-[var(--ink-muted)] line-through decoration-[var(--ink-faint)]'
+    }`;
+
+  const detailsPanel = selectedNode && selectedLinks && (
+    <aside
+      aria-label="Selected page"
+      className="lg:w-[300px] shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3 self-start"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p aria-live="polite" className="text-[14px] font-semibold text-[var(--ink-primary)] break-words">
+            {selectedNode.title}
+          </p>
+          <p className="text-[11px] font-mono text-[var(--ink-muted)] break-all">{selectedNode.path}</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => select(null)}
+          aria-label="Close page details"
+          className="p-1 rounded text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] cursor-pointer"
+        >
+          <X className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-1.5 text-[11px]">
+        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">
+          <span className="w-2 h-2 rounded-full" style={{ background: typeColor(selectedNode.page_type) }} aria-hidden="true" />
+          {selectedNode.page_type}
+        </span>
+        <span className="px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">{selectedNode.status}</span>
+        <span className="px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">{selectedNode.workspace}</span>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => onOpenPage(selectedNode.path)}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[7px] text-xs font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
+        >
+          <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+          Open page
+        </button>
+        <button
+          type="button"
+          onClick={() => setFocusDepth(focusDepth > 0 ? 0 : 1)}
+          aria-pressed={focusDepth > 0}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[7px] text-xs font-medium border border-[var(--border-default)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+        >
+          <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
+          {focusDepth > 0 ? 'Show whole graph' : 'Show nearby only'}
+        </button>
+      </div>
+      {[
+        { title: 'Links from this page', list: selectedLinks.outgoing, other: (e: GraphEdge) => e.target, outgoing: true },
+        { title: 'Links to this page', list: selectedLinks.incoming, other: (e: GraphEdge) => e.source, outgoing: false },
+      ].map((group) => (
+        <div key={group.title}>
+          <h3 className="text-[11.5px] font-semibold uppercase tracking-wide text-[var(--ink-muted)] mb-1">
+            {group.title} ({group.list.length})
+          </h3>
+          {group.list.length === 0 ? (
+            <p className="text-[12px] text-[var(--ink-muted)]">None shown.</p>
+          ) : (
+            <ul className="space-y-0.5">
+              {group.list.map((e, i) => {
+                const other = byPath.get(group.other(e));
+                const label = group.outgoing
+                  ? describeEdge(e)
+                  : e.kind === 'relation'
+                    ? (inverseName(e.rel) ?? `${describeEdge(e)} (from)`).replace(/_/g, ' ')
+                    : e.kind === 'wikilink'
+                      ? 'linked from'
+                      : describeEdge(e);
+                return (
+                  <li key={`${e.source}-${e.target}-${e.kind}-${e.rel ?? ''}-${i}`}>
+                    <button
+                      type="button"
+                      onClick={() => select(group.other(e))}
+                      className="w-full text-left flex items-center gap-1.5 px-1.5 py-1 rounded-md hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      <span
+                        className={`shrink-0 text-[10.5px] px-1.5 py-0.5 rounded ${
+                          e.kind === 'relation'
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                            : 'bg-[var(--bg-subtle)] text-[var(--ink-muted)]'
+                        }`}
+                      >
+                        {label}
+                      </span>
+                      <ArrowRight className="w-3 h-3 shrink-0 text-[var(--ink-faint)]" aria-hidden="true" />
+                      <span className="min-w-0 truncate text-[12.5px] text-[var(--ink-primary)]">
+                        {other?.title ?? group.other(e)}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      ))}
+    </aside>
+  );
+
+  return (
+    <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-6 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 id="graph-heading" tabIndex={-1} className="flex items-center gap-2 text-[22px] font-semibold tracking-[-0.02em] text-[var(--ink-primary)] focus:outline-none">
+            <Network className="w-5 h-5 text-[var(--accent)]" aria-hidden="true" />
+            Knowledge graph
+          </h1>
+          <p className="text-[12.5px] text-[var(--ink-muted)]">
+            {data.nodes.length} pages · {data.edges.length} links, {typedCount} typed · {orphanCount} unlinked
+            {data.unresolved.length > 0 && (
+              <>
+                {' · '}
+                <button
+                  type="button"
+                  onClick={() => setShowUnresolved((v) => !v)}
+                  aria-expanded={showUnresolved}
+                  className="underline decoration-dotted text-[var(--status-amber)] cursor-pointer"
+                >
+                  {data.unresolved.length} broken {data.unresolved.length === 1 ? 'link' : 'links'}
+                </button>
+              </>
+            )}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
+            <Search className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+            <span className="sr-only">Find a page in the graph</span>
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  const first = sortedNodes.find((n) => matches.has(n.path));
+                  if (first) select(first.path);
+                }
+              }}
+              placeholder="Find a page"
+              className="bg-transparent text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none w-36 sm:w-48"
+            />
+          </label>
+          <div role="group" aria-label="Graph layout" className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
+            {(['graph', 'list'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setMode(m)}
+                aria-pressed={mode === m}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer ${
+                  mode === m ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]' : 'text-[var(--ink-secondary)]'
+                }`}
+              >
+                {m === 'graph' ? <Network className="w-3.5 h-3.5" aria-hidden="true" /> : <List className="w-3.5 h-3.5" aria-hidden="true" />}
+                {m === 'graph' ? 'Graph' : 'List'}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {showUnresolved && (
+        <div className="rounded-xl border border-[var(--status-amber-border)] bg-[var(--status-amber-bg)] p-3 text-[12px] text-[var(--ink-secondary)]">
+          <p className="font-medium text-[var(--ink-primary)] mb-1">Links that point at pages that don’t exist</p>
+          <ul className="space-y-0.5 max-h-40 overflow-auto app-scroll">
+            {data.unresolved.map((u, i) => (
+              <li key={i}>
+                <button type="button" onClick={() => onOpenPage(u.source)} className="underline decoration-dotted cursor-pointer">
+                  {byPath.get(u.source)?.title ?? u.source}
+                </button>{' '}
+                → <span className="font-mono">{u.target}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Filters */}
+      <div className="space-y-2">
+        <div role="group" aria-label="Page types" className="flex flex-wrap items-center gap-1">
+          <span className="text-[11.5px] font-medium text-[var(--ink-muted)] mr-1">Types</span>
+          {facets.types.map(({ type, count }) => {
+            const on = !filters.hiddenTypes.has(type);
+            return (
+              <button key={type} type="button" aria-pressed={on} onClick={() => toggle('hiddenTypes', type)} className={chip(on)}>
+                <span className="w-2 h-2 rounded-full" style={{ background: typeColor(type), opacity: on ? 1 : 0.35 }} aria-hidden="true" />
+                {type} <span className="text-[var(--ink-faint)]">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+        {facets.edgeKeys.length > 0 && (
+          <div role="group" aria-label="Link kinds" className="flex flex-wrap items-center gap-1">
+            <span className="text-[11.5px] font-medium text-[var(--ink-muted)] mr-1">Links</span>
+            {facets.edgeKeys.map(({ key, count }) => {
+              const on = !filters.hiddenEdges.has(key);
+              return (
+                <button key={key} type="button" aria-pressed={on} onClick={() => toggle('hiddenEdges', key)} className={chip(on)}>
+                  <svg width="18" height="6" aria-hidden="true">
+                    <line
+                      x1="0"
+                      y1="3"
+                      x2="18"
+                      y2="3"
+                      strokeWidth="2"
+                      stroke={edgeStyle({ source: '', target: '', kind: key.startsWith('rel:') ? 'relation' : (key as GraphEdge['kind']) }).stroke}
+                      strokeDasharray={edgeStyle({ source: '', target: '', kind: key.startsWith('rel:') ? 'relation' : (key as GraphEdge['kind']) }).dash}
+                    />
+                  </svg>
+                  {edgeKeyLabel(key)} <span className="text-[var(--ink-faint)]">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-3 text-[12px] text-[var(--ink-secondary)]">
+          {facets.workspaces.length > 1 && (
+            <label className="inline-flex items-center gap-1.5">
+              Workspace
+              <select
+                value={filters.workspace ?? ''}
+                onChange={(e) => setFilters((f) => ({ ...f, workspace: e.target.value || null }))}
+                className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 py-0.5 cursor-pointer"
+              >
+                <option value="">All</option>
+                {facets.workspaces.map((w) => (
+                  <option key={w} value={w}>
+                    {w}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="inline-flex items-center gap-1.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={filters.hideOrphans}
+              onChange={(e) => setFilters((f) => ({ ...f, hideOrphans: e.target.checked }))}
+              className="accent-[var(--accent)]"
+            />
+            Hide unlinked pages
+          </label>
+          {selected && (
+            <label className="inline-flex items-center gap-1.5">
+              Around the selected page
+              <select
+                value={focusDepth}
+                onChange={(e) => setFocusDepth(Number(e.target.value))}
+                className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 py-0.5 cursor-pointer"
+              >
+                <option value={0}>Whole graph</option>
+                <option value={1}>1 link away</option>
+                <option value={2}>2 links away</option>
+                <option value={3}>3 links away</option>
+              </select>
+            </label>
+          )}
+        </div>
+      </div>
+
+      {model.nodes.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-[var(--border-default)] p-10 text-center text-[13px] text-[var(--ink-muted)]">
+          {data.nodes.length === 0
+            ? 'No pages yet. Pages and their links show up here as the wiki grows.'
+            : 'The filters hide every page. Turn a type or link kind back on to see pages.'}
+        </div>
+      ) : mode === 'list' ? (
+        <div className="flex flex-col lg:flex-row gap-4">
+          <div className="flex-1 min-w-0 overflow-x-auto rounded-xl border border-[var(--border-subtle)]">
+            <table className="w-full text-[12.5px]">
+              <caption className="sr-only">Pages and their links, filtered as above</caption>
+              <thead className="bg-[var(--bg-subtle)] text-left text-[11.5px] text-[var(--ink-muted)]">
+                <tr>
+                  <th scope="col" className="px-3 py-2 font-medium">Page</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Type</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Links from</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Links to</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sortedNodes.map((n) => {
+                  const l = linksOf(model.edges, n.path);
+                  const isMatch = matches.size === 0 || matches.has(n.path);
+                  return (
+                    <tr
+                      key={n.path}
+                      className={`border-t border-[var(--border-subtle)] ${selected === n.path ? 'bg-[var(--accent-soft)]' : ''} ${
+                        isMatch ? '' : 'opacity-50'
+                      }`}
+                    >
+                      <th scope="row" className="px-3 py-1.5 text-left font-normal">
+                        <button
+                          type="button"
+                          onClick={() => select(n.path)}
+                          aria-pressed={selected === n.path}
+                          className="text-left font-medium text-[var(--ink-primary)] hover:underline cursor-pointer"
+                        >
+                          {n.title}
+                        </button>
+                      </th>
+                      <td className="px-3 py-1.5">
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-full" style={{ background: typeColor(n.page_type) }} aria-hidden="true" />
+                          {n.page_type}
+                        </span>
+                      </td>
+                      <td className="px-3 py-1.5 text-[var(--ink-secondary)]">
+                        {l.outgoing.map((e) => `${describeEdge(e)} ${byPath.get(e.target)?.title ?? e.target}`).join('; ') || '—'}
+                      </td>
+                      <td className="px-3 py-1.5 text-[var(--ink-secondary)]">
+                        {l.incoming.map((e) => `${byPath.get(e.source)?.title ?? e.source} (${describeEdge(e)})`).join('; ') || '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {detailsPanel}
+        </div>
+      ) : (
+        <div className="flex flex-col lg:flex-row gap-4">
+          <div
+            ref={wrapRef}
+            tabIndex={0}
+            role="application"
+            aria-roledescription="knowledge graph"
+            aria-label={`Knowledge graph with ${model.nodes.length} pages and ${model.edges.length} links. Arrow keys move between pages, Enter opens the selected page, plus and minus zoom, 0 fits the graph. The list view shows the same links as a table.`}
+            onKeyDown={onCanvasKeyDown}
+            className="relative flex-1 min-w-0 h-[62vh] min-h-[380px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] overflow-hidden focus-visible:outline-2 focus-visible:outline-[var(--accent)] touch-none select-none"
+          >
+            <svg
+              width={size.width}
+              height={size.height}
+              onPointerDown={onBackgroundPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+              onPointerCancel={onPointerUp}
+              className="block cursor-grab active:cursor-grabbing"
+              aria-hidden="true"
+            >
+              <defs>
+                <marker id="graph-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke" />
+                </marker>
+              </defs>
+              <g transform={`translate(${transform.x},${transform.y}) scale(${transform.k})`}>
+                {points &&
+                  model.edges.map((e, i) => {
+                    const a = points.get(e.source);
+                    const b = points.get(e.target);
+                    if (!a || !b) return null;
+                    const style = edgeStyle(e);
+                    const touches = activeId && (e.source === activeId || e.target === activeId);
+                    const faded = dimOthers && !touches && !(matches.has(e.source) && matches.has(e.target));
+                    const rb = nodeRadius(model.degree.get(e.target) ?? 0);
+                    const dx = b.x - a.x;
+                    const dy = b.y - a.y;
+                    const d = Math.hypot(dx, dy) || 1;
+                    const x2 = b.x - (dx / d) * (rb + 2);
+                    const y2 = b.y - (dy / d) * (rb + 2);
+                    const showLabel = e.kind === 'relation' && (touches || transform.k > 1.6);
+                    return (
+                      <g key={`${e.source}|${e.target}|${edgeKey(e)}|${i}`} opacity={faded ? 0.12 : touches ? 1 : 0.7}>
+                        <line
+                          x1={a.x}
+                          y1={a.y}
+                          x2={x2}
+                          y2={y2}
+                          stroke={style.stroke}
+                          strokeWidth={(touches ? style.width + 0.8 : style.width) / Math.sqrt(transform.k)}
+                          strokeDasharray={style.dash}
+                          markerEnd={e.kind === 'relation' || e.kind === 'supersedes' ? 'url(#graph-arrow)' : undefined}
+                        />
+                        {showLabel && (
+                          <text
+                            x={(a.x + x2) / 2}
+                            y={(a.y + y2) / 2 - 3}
+                            textAnchor="middle"
+                            fontSize={10 / transform.k}
+                            fill="var(--accent)"
+                            stroke="var(--bg-card)"
+                            strokeWidth={3 / transform.k}
+                            paintOrder="stroke"
+                          >
+                            {describeEdge(e)}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                {points &&
+                  model.nodes.map((n: GraphNode) => {
+                    const p = points.get(n.path);
+                    if (!p) return null;
+                    const r = nodeRadius(model.degree.get(n.path) ?? 0);
+                    const isSel = n.path === selected;
+                    const isNear = neighbors.has(n.path);
+                    const isMatch = matches.has(n.path);
+                    const faded = dimOthers && !isSel && !isNear && n.path !== activeId && !isMatch;
+                    const showLabel = isSel || isNear || isMatch || n.path === hovered || transform.k > 0.95 || model.nodes.length <= 30;
+                    return (
+                      <g
+                        key={n.path}
+                        transform={`translate(${p.x},${p.y})`}
+                        opacity={faded ? 0.2 : 1}
+                        className="cursor-pointer"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          (e.currentTarget.ownerSVGElement as Element | null)?.setPointerCapture(e.pointerId);
+                          dragRef.current = { kind: 'node', path: n.path, startX: e.clientX, startY: e.clientY, moved: false };
+                        }}
+                        onPointerEnter={() => setHovered(n.path)}
+                        onPointerLeave={() => setHovered((h) => (h === n.path ? null : h))}
+                      >
+                        {(isSel || isMatch) && (
+                          <circle r={r + 4} fill="none" stroke={isSel ? 'var(--ink-primary)' : 'var(--status-amber)'} strokeWidth={2 / transform.k} />
+                        )}
+                        <circle
+                          r={r}
+                          fill={typeColor(n.page_type)}
+                          stroke="var(--bg-card)"
+                          strokeWidth={1.5}
+                          opacity={n.status === 'archived' || n.status === 'superseded' ? 0.55 : 1}
+                        />
+                        {showLabel && (
+                          <text
+                            y={r + 12 / transform.k}
+                            textAnchor="middle"
+                            fontSize={(isSel ? 12.5 : 11) / transform.k}
+                            fontWeight={isSel ? 600 : 400}
+                            fill="var(--ink-primary)"
+                            stroke="var(--bg-card)"
+                            strokeWidth={3 / transform.k}
+                            paintOrder="stroke"
+                          >
+                            {n.title.length > 36 ? `${n.title.slice(0, 34)}…` : n.title}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+              </g>
+            </svg>
+
+            <div className="absolute right-2 bottom-2 flex flex-col gap-1">
+              {[
+                { label: 'Zoom in', icon: Plus, run: () => zoomBy(1.25) },
+                { label: 'Zoom out', icon: Minus, run: () => zoomBy(0.8) },
+                { label: 'Fit graph to view', icon: Maximize2, run: fit },
+              ].map(({ label, icon: Icon, run }) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={run}
+                  aria-label={label}
+                  title={label}
+                  className="p-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] shadow-[var(--shadow-xs)] cursor-pointer"
+                >
+                  <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+            {!selected && (
+              <p className="absolute left-3 bottom-2 text-[11px] text-[var(--ink-muted)] pointer-events-none">
+                Click a page to see its links · double-click to open · drag to move
+              </p>
+            )}
+          </div>
+          {detailsPanel}
+        </div>
+      )}
+    </div>
+  );
+}

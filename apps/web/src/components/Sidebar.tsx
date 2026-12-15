@@ -11,6 +11,7 @@ import {
   Plus,
   Search,
   Sun,
+  Network,
   Upload,
   X,
 } from 'lucide-react';
@@ -141,6 +142,7 @@ export function Sidebar({
   onOpenSearch,
   onOpenActivity,
   onOpenImport,
+  onOpenGraph,
   onOpenNewPage,
   onOpenNewPageInSpace,
   onOpenTokens,
@@ -151,7 +153,7 @@ export function Sidebar({
   tree: PageTreeNode[];
   activePath: string | null;
   pendingCount: number;
-  view: 'reader' | 'editor' | 'activity' | 'import';
+  view: 'reader' | 'editor' | 'activity' | 'import' | 'graph';
   theme: ThemeMode;
   openMobile: boolean;
   onCloseMobile: () => void;
@@ -159,6 +161,7 @@ export function Sidebar({
   onOpenSearch: () => void;
   onOpenActivity: () => void;
   onOpenImport: () => void;
+  onOpenGraph: () => void;
   onOpenNewPage: () => void;
   onOpenNewPageInSpace: (dirPath: string) => void;
   onOpenTokens: () => void;
@@ -267,6 +270,33 @@ export function Sidebar({
               <span>Import &amp; Triage</span>
             </span>
             {view === 'import' && (
+              <span
+                aria-hidden="true"
+                className="w-1.5 h-1.5 rounded-full bg-[var(--sbb-red)]"
+              />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenGraph}
+            aria-current={view === 'graph' ? 'page' : undefined}
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-[13px] rounded-[7px] transition-colors cursor-pointer ${
+              view === 'graph'
+                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
+                : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Network
+                className={`w-4 h-4 ${
+                  view === 'graph' ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-faint)]'
+                }`}
+                aria-hidden="true"
+              />
+              <span>Knowledge Graph</span>
+            </span>
+            {view === 'graph' && (
               <span
                 aria-hidden="true"
                 className="w-1.5 h-1.5 rounded-full bg-[var(--sbb-red)]"

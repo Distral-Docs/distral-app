@@ -37,6 +37,8 @@ const fields: DraftFields = {
   tagsText: 'oauth',
   content: '## Overview\n\nHello',
   changeSummary: 'wip',
+  properties: { spec_status: 'draft' },
+  relations: [{ rel: 'implements', to: 'wiki/lantern/decision.md' }],
 };
 
 describe('checkPagePath', () => {

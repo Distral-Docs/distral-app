@@ -37,6 +37,7 @@ export function ContextDrawer({
   const { frontmatter, backlinks, outgoing_links } = page;
   const nonSourceLinks = outgoing_links.filter((l) => l.link_type !== 'source');
   const properties = Object.entries(frontmatter.properties ?? {});
+  const relations = frontmatter.relations ?? [];
   const relationLabel = (linkType: string) =>
     linkType.startsWith('rel:') ? linkType.slice(4).replace(/_/g, ' ') : null;
   const [tab, setTab] = useState<'outline' | 'comments'>('outline');
@@ -262,6 +263,32 @@ export function ContextDrawer({
                   </div>
                 ))}
               </dl>
+            </section>
+          )}
+
+          {/* Typed relations from the ontology */}
+          {relations.length > 0 && (
+            <section>
+              <h3 className="text-[12px] font-semibold text-[var(--ink-primary)] mb-2.5">
+                Relations ({relations.length})
+              </h3>
+              <ul className="space-y-1">
+                {relations.map((r, i) => (
+                  <li key={`${r.rel}-${r.to}-${i}`}>
+                    <button
+                      type="button"
+                      disabled={!r.to.endsWith('.md')}
+                      onClick={() => onSelectPage(r.to)}
+                      className="w-full flex items-center gap-2 px-2 py-1 rounded-md enabled:hover:bg-[var(--bg-hover)] text-left enabled:cursor-pointer"
+                    >
+                      <span className="shrink-0 text-[10.5px] px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)]">
+                        {r.rel.replace(/_/g, ' ')}
+                      </span>
+                      <span className="min-w-0 truncate font-mono text-[11.5px] text-[var(--ink-primary)]">{r.to}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </section>
           )}
 
