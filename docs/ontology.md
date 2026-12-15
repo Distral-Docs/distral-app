@@ -77,8 +77,38 @@ Call `get_schema` once before writing typed data. It returns the allowed page ty
 
 A relation target in a workspace the writer cannot read counts as missing, so relations never reveal pages outside a token's workspaces.
 
+## In the web app
+
+The page editor reads the ontology and builds the form from it:
+
+- The page type list comes from the wiki's allowed types. Picking a type shows a "<type> details" section with one field per declared property: a checkbox for `boolean`, a list for `enum`, a page picker for `page_ref`, a date field for `date`, a number field for `number`, and a comma list for `string_list`. Required fields are marked.
+- Relations are rows of "relation, target page". The relation list only offers relations this page type may start, and the page picker greys out pages whose type the relation does not accept. The editor flags a link to the page itself and rows past a relation's `max` straight away.
+- Required sections show as chips that tick off as the headings appear in the body, with a button that adds the missing headings.
+- About half a second after you stop typing, the editor asks the server to check the whole draft (`POST /api/page/validate`) and shows each issue next to its field. The server is the only judge, so the form and agents can never disagree. Properties the type does not declare are listed with a remove button.
+
+The **Knowledge Graph** (sidebar, or the graph button on any page) draws every page you can read and the links between them:
+
+- Colour shows the page type. Typed relations are solid lines with arrows, wikilinks are dashed, `related` links dotted, and `supersedes` links amber.
+- Filter by page type, by relation or link kind, and by workspace; hide pages with no links; or show only the pages one to three links from the selected page.
+- Click a page to see its typed relations in both directions (using each relation's `inverse` name), double-click or press "Open page" to read it, drag to move it, scroll (or pinch on a trackpad) to zoom. On the focused canvas, arrow keys step through pages, Enter opens one, `+`/`-` zoom and `0` fits the graph.
+- The header counts pages, links, typed links, unlinked pages and broken links. Broken links open into a list.
+- The List view shows the same pages and links as a table.
+
+Links to pages in workspaces you cannot read are left out of the graph entirely.
+
+REST endpoints used by the web app (session or bearer token):
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /api/schema` | Allowed page types, workspaces, tags and the parsed ontology |
+| `POST /api/page/validate` | `{ has_ontology, enforcement, issues }` for a draft page (nothing is written) |
+| `GET /api/graph` | `{ nodes, edges, unresolved }` for every page the caller can read |
+
+`POST /api/page` and `PUT /api/page` take `properties` and `relations`; a rejected write answers 422 with `code: ONTOLOGY_VIOLATION` and the issues.
+
 ## Not yet
 
 - `propose_change` does not take properties or relations yet; approved proposals keep the page's existing typed data.
-- There is no query tool that filters pages by property or walks relations beyond one hop; `read_page` shows one hop in each direction.
+- There is no MCP query tool that filters pages by property or walks relations beyond one hop; `read_page` shows one hop in each direction. The web graph can show up to three hops around a page.
+- The ontology file itself is edited as YAML; the web app does not have an ontology editor yet.
 - Renaming or superseding a page does not rewrite relations that point at its old path. Use page ids as targets when a page is likely to move.

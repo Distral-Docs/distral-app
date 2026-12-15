@@ -199,6 +199,7 @@ export interface FlatPageItem {
   title: string;
   workspace: string;
   status?: string;
+  page_type?: string;
 }
 
 export function flattenTreeFiles(nodes: PageTreeNode[]): FlatPageItem[] {
@@ -215,6 +216,7 @@ export function flattenTreeFiles(nodes: PageTreeNode[]): FlatPageItem[] {
           title: node.title || formatSpaceName(formatPageSlug(node.path)),
           workspace: node.workspace || currentWorkspace,
           status: node.status,
+          page_type: node.page_type,
         });
       }
     }

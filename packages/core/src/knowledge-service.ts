@@ -379,6 +379,118 @@ export class KnowledgeService {
     };
   }
 
+  /** Finds a relation target the caller may read; pages in other workspaces count as missing. */
+  private relationResolver(principal: AuthPrincipal) {
+    return (ref: string) => {
+      const found = this.index.findPage(ref);
+      if (!found) return null;
+      if (!principal.workspaces.includes('*') && !principal.workspaces.includes(found.workspace)) return null;
+      return { path: found.path, page_type: found.page_type as PageType };
+    };
+  }
+
+  /**
+   * Checks a draft against the ontology without writing anything, so editors
+   * can show problems while the person types. Same rules as create/update.
+   */
+  async validatePage(
+    principal: AuthPrincipal,
+    input: {
+      page_path?: string;
+      page_type: PageType;
+      properties?: Record<string, PropertyValue>;
+      relations?: TypedRelation[];
+      content_markdown?: string;
+    },
+  ): Promise<{ has_ontology: boolean; enforcement: 'reject' | 'warn' | null; issues: OntologyIssue[] }> {
+    this.policy.assertScope(principal, 'knowledge:read');
+    const ontology = await this.policy.loadOntology();
+    if (!ontology) return { has_ontology: false, enforcement: null, issues: [] };
+    let pagePath = '';
+    if (input.page_path) {
+      try {
+        pagePath = normalizeWikiPath(input.page_path);
+      } catch {
+        pagePath = '';
+      }
+    }
+    const issues = validateAgainstOntology({
+      ontology,
+      frontmatter: {
+        page_type: input.page_type,
+        properties: input.properties ?? {},
+        relations: this.normalizeRelations(input.relations ?? []),
+      },
+      body: input.content_markdown ?? '',
+      pagePath,
+      pageId: pagePath ? derivePageIdFromPath(pagePath) : '',
+      resolveTarget: this.relationResolver(principal),
+    });
+    return { has_ontology: true, enforcement: ontology.enforcement, issues };
+  }
+
+  /**
+   * Pages the caller can read and the links between them: typed relations,
+   * related, supersedes and wikilinks. Links to pages the caller cannot read are
+   * left out entirely; links to pages that don't exist are listed as unresolved.
+   */
+  async getGraph(principal: AuthPrincipal): Promise<{
+    nodes: Array<{
+      path: string;
+      page_id: string;
+      title: string;
+      workspace: string;
+      page_type: string;
+      status: string;
+      updated_at: string;
+    }>;
+    edges: Array<{ source: string; target: string; kind: 'relation' | 'related' | 'supersedes' | 'wikilink'; rel?: string }>;
+    unresolved: Array<{ source: string; target: string; kind: string }>;
+  }> {
+    this.policy.assertScope(principal, 'knowledge:read');
+    const visible = this.index.listIndexedPages(principal.workspaces);
+    const byPath = new Map(visible.map((n) => [n.path, n]));
+    const byId = new Map(visible.map((n) => [n.page_id, n.path]));
+    const resolve = (target: string): string | null | 'hidden' => {
+      const viaId = byId.get(target);
+      if (viaId) return viaId;
+      let normalized: string;
+      try {
+        normalized = normalizeWikiPath(target);
+      } catch {
+        return null;
+      }
+      if (byPath.has(normalized)) return normalized;
+      // Exists but outside the caller's workspaces: say nothing about it.
+      return this.index.findPage(target) ? 'hidden' : null;
+    };
+    const edges: Array<{ source: string; target: string; kind: 'relation' | 'related' | 'supersedes' | 'wikilink'; rel?: string }> = [];
+    const unresolved: Array<{ source: string; target: string; kind: string }> = [];
+    const seen = new Set<string>();
+    for (const link of this.index.listPageLinks()) {
+      if (!byPath.has(link.source_path)) continue;
+      const kind = link.link_type.startsWith('rel:')
+        ? ('relation' as const)
+        : link.link_type === 'related' || link.link_type === 'supersedes' || link.link_type === 'wikilink'
+          ? link.link_type
+          : null;
+      if (!kind) continue;
+      const target = resolve(link.target_path);
+      if (target === 'hidden') continue;
+      if (!target) {
+        unresolved.push({ source: link.source_path, target: link.target_path, kind: link.link_type });
+        continue;
+      }
+      if (target === link.source_path) continue;
+      const rel = kind === 'relation' ? link.link_type.slice(4) : undefined;
+      const key = `${link.source_path}\u0000${target}\u0000${kind}\u0000${rel ?? ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      edges.push({ source: link.source_path, target, kind, ...(rel ? { rel } : {}) });
+    }
+    return { nodes: visible, edges, unresolved };
+  }
+
   /** Relation targets are stored as wiki paths unless given as page ids. */
   private normalizeRelations(relations: TypedRelation[]): TypedRelation[] {
     const seen = new Set<string>();
@@ -430,13 +542,7 @@ export class KnowledgeService {
       body,
       pagePath,
       pageId: frontmatter.id,
-      resolveTarget: (ref) => {
-        const found = this.index.findPage(ref);
-        if (!found) return null;
-        // A page in a workspace this caller cannot read counts as missing.
-        if (!principal.workspaces.includes('*') && !principal.workspaces.includes(found.workspace)) return null;
-        return { path: found.path, page_type: found.page_type as PageType };
-      },
+      resolveTarget: this.relationResolver(principal),
     });
     if (issues.length > 0 && ontology.enforcement === 'reject') {
       throw new OntologyViolationError(

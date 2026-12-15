@@ -17,7 +17,9 @@ import {
   Table2,
   X,
 } from 'lucide-react';
-import { api, ApiError, type PageReadResponse } from '../api';
+import { api, ApiError, type OntologyIssue, type PageReadResponse, type SchemaResponse } from '../api';
+import { addMissingSections, cleanRelations } from '../ui/ontology-logic';
+import { TypedFields } from './TypedFields';
 import type { ThemeMode } from '../ui/platform';
 import { LivingCanvas } from './LivingCanvas';
 import { MarkdownRenderer } from './MarkdownRenderer';
@@ -96,6 +98,8 @@ export function PageEditor({
     tagsText: (initialPage?.frontmatter.tags ?? []).join(', '),
     content: initialPage?.content_markdown ?? '## Overview\n\n',
     changeSummary: '',
+    properties: { ...(initialPage?.frontmatter.properties ?? {}) },
+    relations: (initialPage?.frontmatter.relations ?? []).map((r) => ({ rel: r.rel, to: r.to })),
   }).current;
   const [pagePath, setPagePath] = useState(initialFields.pagePath);
   const [pathTouched, setPathTouched] = useState(mode === 'edit');
@@ -105,6 +109,11 @@ export function PageEditor({
   const [tagsText, setTagsText] = useState(initialFields.tagsText);
   const [content, setContent] = useState(initialFields.content);
   const [changeSummary, setChangeSummary] = useState(initialFields.changeSummary);
+  const [properties, setProperties] = useState(initialFields.properties);
+  const [relations, setRelations] = useState(initialFields.relations);
+  const [schema, setSchema] = useState<SchemaResponse | null>(null);
+  const [issues, setIssues] = useState<OntologyIssue[]>([]);
+  const [checking, setChecking] = useState(false);
   const [baseRevision, setBaseRevision] = useState<string | null>(initialPage?.revision ?? null);
   const [editorView, setEditorView] = useState<EditorView>('canvas');
   const [saving, setSaving] = useState(false);
@@ -113,7 +122,69 @@ export function PageEditor({
   const [conflict, setConflict] = useState<PageReadResponse | null>(null);
   const [showTheirs, setShowTheirs] = useState(false);
 
-  const fields: DraftFields = { pagePath, title, pageType, status, tagsText, content, changeSummary };
+  const fields: DraftFields = {
+    pagePath,
+    title,
+    pageType,
+    status,
+    tagsText,
+    content,
+    changeSummary,
+    properties,
+    relations,
+  };
+  const ontology = schema?.ontology ?? null;
+
+  // The wiki's page types and ontology decide which fields the editor shows.
+  useEffect(() => {
+    let alive = true;
+    api
+      .schema()
+      .then((res) => alive && setSchema(res))
+      .catch(() => {
+        // Without the schema the editor still works with the built-in page types.
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Live ontology check: the server's own rules, shortly after typing stops.
+  const relationsJson = JSON.stringify(relations);
+  const propertiesJson = JSON.stringify(properties);
+  useEffect(() => {
+    if (!ontology) {
+      setIssues([]);
+      return;
+    }
+    const controller = new AbortController();
+    setChecking(true);
+    const timer = window.setTimeout(() => {
+      api
+        .validatePage(
+          {
+            page_path: mode === 'edit' ? initialPage?.page_path : pagePath,
+            page_type: pageType,
+            properties,
+            relations: cleanRelations(relations),
+            content_markdown: content,
+          },
+          controller.signal,
+        )
+        .then((res) => setIssues(res.issues))
+        .catch(() => {
+          // Offline or aborted: keep the last result; saving will check again.
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setChecking(false);
+        });
+    }, 450);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ontology, pageType, propertiesJson, relationsJson, content, pagePath, mode]);
   const dirty = !sameFields(fields, initialFields);
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -143,7 +214,7 @@ export function PageEditor({
     }, 600);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, dirty, pendingDraft, baseRevision, pagePath, title, pageType, status, tagsText, content, changeSummary]);
+  }, [key, dirty, pendingDraft, baseRevision, pagePath, title, pageType, status, tagsText, content, changeSummary, propertiesJson, relationsJson]);
 
   // Leaving inside the app means they chose to discard (the app asks first); closing the tab keeps it.
   useEffect(
@@ -161,6 +232,8 @@ export function PageEditor({
     setTagsText(f.tagsText);
     setContent(f.content);
     setChangeSummary(f.changeSummary);
+    setProperties(f.properties);
+    setRelations(f.relations);
   }
 
   function restoreDraft() {
@@ -200,6 +273,8 @@ export function PageEditor({
             tags,
             content_markdown: content,
             change_summary: changeSummary.trim() || undefined,
+            properties,
+            relations: cleanRelations(relations),
           });
           clearDraft(key);
           onSaved(res.page_path);
@@ -213,6 +288,8 @@ export function PageEditor({
             tags,
             content_markdown: content,
             change_summary: changeSummary.trim() || undefined,
+            properties,
+            relations: cleanRelations(relations),
           });
           clearDraft(key);
           setConflict(null);
@@ -228,6 +305,14 @@ export function PageEditor({
               'Someone saved a newer version while you were editing, and it couldn’t be loaded. Your text is still here; try saving again in a moment.',
             );
           }
+        } else if (err instanceof ApiError && err.code === 'ONTOLOGY_VIOLATION') {
+          const found = Array.isArray(err.details?.issues) ? (err.details!.issues as OntologyIssue[]) : [];
+          setIssues(found);
+          setError(
+            found.length === 1
+              ? "This page doesn't fit the wiki's ontology yet. Fix the field marked below, then save again."
+              : "This page doesn't fit the wiki's ontology yet. Fix the fields marked below, then save again.",
+          );
         } else if (err instanceof ApiError && err.status === 409 && mode === 'create') {
           setError('A page already exists at this path. Pick another path or open that page to edit it.');
         } else {
@@ -237,7 +322,7 @@ export function PageEditor({
         setSaving(false);
       }
     },
-    [baseRevision, changeSummary, content, initialPage, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, status, tagsText, title, titleMissing],
+    [baseRevision, changeSummary, content, initialPage, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, properties, relations, status, tagsText, title, titleMissing],
   );
 
   function submit(e: FormEvent) {
@@ -263,6 +348,8 @@ export function PageEditor({
       tagsText: conflict.frontmatter.tags.join(', '),
       content: conflict.content_markdown,
       changeSummary: '',
+      properties: { ...(conflict.frontmatter.properties ?? {}) },
+      relations: (conflict.frontmatter.relations ?? []).map((r) => ({ rel: r.rel, to: r.to })),
     });
     setBaseRevision(conflict.revision);
     setConflict(null);
@@ -349,6 +436,8 @@ export function PageEditor({
       wrap('`', 'code');
     }
   }
+
+  const pageTypes = schema?.allowed_page_types?.length ? schema.allowed_page_types : PAGE_TYPES;
 
   const stats = wordStats(content);
   const saveState = saving
@@ -613,7 +702,7 @@ export function PageEditor({
               onChange={(e) => setPageType(e.target.value)}
               className="bg-transparent font-medium text-[var(--ink-primary)] focus:outline-none cursor-pointer"
             >
-              {(PAGE_TYPES.includes(pageType) ? PAGE_TYPES : [pageType, ...PAGE_TYPES]).map((pt) => (
+              {(pageTypes.includes(pageType) ? pageTypes : [pageType, ...pageTypes]).map((pt) => (
                 <option key={pt} value={pt}>
                   {pt}
                 </option>
@@ -663,6 +752,23 @@ export function PageEditor({
           </label>
         </div>
       </div>
+
+      {schema && (
+        <TypedFields
+          ontology={ontology}
+          pageType={pageType}
+          pagePath={mode === 'edit' ? (initialPage?.page_path ?? pagePath) : pathCheck.ok ? pathCheck.path : pagePath}
+          properties={properties}
+          onPropertiesChange={setProperties}
+          relations={relations}
+          onRelationsChange={setRelations}
+          pages={pages}
+          issues={issues}
+          checking={checking}
+          content={content}
+          onAddSections={(missing) => setContent((c) => addMissingSections(c, missing))}
+        />
+      )}
 
       <div className={showTheirs && conflict ? 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start' : ''}>
         <div className="min-w-0">

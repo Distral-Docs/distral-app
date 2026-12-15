@@ -77,6 +77,7 @@ export function findWikilinkQuery(text: string, caret: number): WikilinkQuery | 
 export interface LinkablePage {
   path: string;
   title: string;
+  page_type?: string;
 }
 
 /** Ranks pages for the wikilink menu: title starts-with, then word match, then path match. */
@@ -141,6 +142,10 @@ export interface DraftFields {
   tagsText: string;
   content: string;
   changeSummary: string;
+  /** Typed properties from the ontology. */
+  properties: Record<string, string | number | boolean | string[]>;
+  /** Typed relations, including rows still being filled in. */
+  relations: Array<{ rel: string; to: string }>;
 }
 
 export interface StoredDraft {
@@ -201,6 +206,15 @@ export function loadDraft(
       tagsText: String(f.tagsText ?? ''),
       content: String(f.content ?? ''),
       changeSummary: String(f.changeSummary ?? ''),
+      properties:
+        f.properties && typeof f.properties === 'object' && !Array.isArray(f.properties)
+          ? (f.properties as DraftFields['properties'])
+          : {},
+      relations: Array.isArray(f.relations)
+        ? f.relations
+            .filter((r): r is { rel: string; to: string } => !!r && typeof r === 'object')
+            .map((r) => ({ rel: String(r.rel ?? ''), to: String(r.to ?? '') }))
+        : [],
     };
     return {
       version: 1,
@@ -229,7 +243,9 @@ export function sameFields(a: DraftFields, b: DraftFields): boolean {
     a.status === b.status &&
     a.tagsText === b.tagsText &&
     a.content === b.content &&
-    a.changeSummary === b.changeSummary
+    a.changeSummary === b.changeSummary &&
+    JSON.stringify(a.properties) === JSON.stringify(b.properties) &&
+    JSON.stringify(a.relations) === JSON.stringify(b.relations)
   );
 }
 
