@@ -12,3 +12,4 @@ export * from './import-triage.js';
 export * from './diff3.js';
 export * from './ontology.js';
 export * from './exporter.js';
+export * from './state-db.js';

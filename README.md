@@ -2,7 +2,7 @@
 
 **The assistant thinks. The user directs persistence. Distral remembers.**
 
-Distral Docs is a persistent, model-agnostic MCP knowledge layer and Modern Swiss Wiki reader backed by canonical Git + Markdown storage and a derived, rebuildable SQLite search index. Assistants and coding agents reason in their own context and read or write concise, versioned Markdown documentation through a single authenticated Streamable HTTP `/mcp` endpoint.
+Distral Docs is a persistent, model-agnostic MCP knowledge layer and Modern Swiss Wiki reader backed by canonical Git + Markdown storage, a derived, rebuildable SQLite search index, and a small SQLite state database for the audit log, review proposals and comments. Assistants and coding agents reason in their own context and read or write concise, versioned Markdown documentation through a single authenticated Streamable HTTP `/mcp` endpoint.
 
 ---
 
