@@ -40,6 +40,8 @@ export interface CommitMetadata {
   summary: string;
   actor: string;
   client: string;
+  /** The signed-in user or credential that made the change, when it differs from `actor`. */
+  subject?: string;
   pageIds: string[];
   intent?: string;
   sources?: SourceRef[];
@@ -612,6 +614,9 @@ export class GitKnowledgeStore {
         `Distral-Actor: ${meta.actor}`,
         `Distral-Client: ${meta.client}`,
       ];
+      if (meta.subject && meta.subject !== meta.actor) {
+        trailerLines.push(`Distral-User: ${meta.subject.replace(/\r?\n/g, ' ')}`);
+      }
       for (const pageId of meta.pageIds) {
         trailerLines.push(`Distral-Page-Id: ${pageId}`);
       }

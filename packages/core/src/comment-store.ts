@@ -199,6 +199,7 @@ export class CommentService {
       throw new ValidationError('Comment body cannot be empty.');
     }
     const page = await this.knowledge.readPage(principal, { page_path: input.page_path });
+    this.knowledge.policy.assertWorkspaceWrite(principal, page.frontmatter.workspace);
     const comment: PageComment = {
       id: `cmt_${randomUUID().slice(0, 12)}`,
       page_path: page.page_path,
@@ -255,7 +256,7 @@ export class CommentService {
     }
 
     const existing = rowToComment(row);
-    this.knowledge.policy.assertWorkspaceAccess(principal, existing.workspace);
+    this.knowledge.policy.assertWorkspaceWrite(principal, existing.workspace);
     const now = new Date().toISOString();
 
     if (input.action === 'reopen') {
@@ -341,7 +342,7 @@ export class CommentService {
       .get(commentId) as Record<string, unknown> | undefined;
     if (!row) return false;
     const existing = rowToComment(row);
-    this.knowledge.policy.assertWorkspaceAccess(principal, existing.workspace);
+    this.knowledge.policy.assertWorkspaceWrite(principal, existing.workspace);
     this.db.prepare(`DELETE FROM page_comments WHERE id = ?`).run(commentId);
     return true;
   }

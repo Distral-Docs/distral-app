@@ -7,6 +7,7 @@ import { ClientMetadataResolver, isMetadataClientId } from './client-metadata.js
 import type { OidcBridge } from './oidc.js';
 import type { AuthStore } from './store.js';
 import { clientIp, createFailedSignInCounter, WindowCounter } from './rate-limit.js';
+import { ROLE_SCOPES, SignInRefusedError, userForSignIn } from './users.js';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
   AUTH_CODE_TTL_MS,
@@ -677,6 +678,19 @@ export function createOAuthRoutes(deps: {
         return c.json({ error: 'invalid_client', error_description: 'Unknown client_id' }, 400);
       }
 
+      // Create the user on first sign-in (or accept their invite), and never grant a chatbot
+      // more than the user's role allows.
+      let user;
+      try {
+        user = userForSignIn(store, identity, { defaultRole: config.defaultRole, ownerEmails: config.ownerEmails });
+      } catch (err) {
+        if (err instanceof SignInRefusedError) {
+          return c.json({ error: 'access_denied', error_description: err.message }, 403);
+        }
+        throw err;
+      }
+      const grantedScopes = pending.scopes.filter((s) => ROLE_SCOPES[user.role].includes(s));
+
       // Signing in upstream proves who the user is, not that they meant to connect
       // this client. Ask them, showing where the code will be sent.
       const consentId = randomBytes(24).toString('base64url');
@@ -685,7 +699,7 @@ export function createOAuthRoutes(deps: {
         clientName: client.client_name,
         redirectUri: pending.redirect_uri,
         subject: identity.subject,
-        scopes: pending.scopes,
+        scopes: grantedScopes,
         codeChallenge: pending.client_code_challenge,
         resource: pending.resource,
         state: pending.client_state,
@@ -695,7 +709,7 @@ export function createOAuthRoutes(deps: {
         renderConsentPage({
           clientName: client.client_name,
           redirectUri: pending.redirect_uri,
-          scopes: pending.scopes,
+          scopes: grantedScopes,
           resource: pending.resource,
           subject: identity.subject,
           consentId,

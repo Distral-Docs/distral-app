@@ -94,6 +94,24 @@ export class PolicyEngine {
     }
   }
 
+  /**
+   * Writes need more than read access: a user granted read-only access to a
+   * workspace can see it but not change it.
+   */
+  assertWorkspaceWrite(principal: AuthPrincipal, workspace: string): void {
+    this.assertWorkspaceAccess(principal, workspace);
+    const writable = principal.writeWorkspaces ?? principal.workspaces;
+    if (writable.includes('*') || writable.includes(workspace)) return;
+    throw new AuthorizationError(
+      'WORKSPACE_FORBIDDEN',
+      `Principal can read workspace "${workspace}" but not change it`,
+      {
+        requested_workspace: workspace,
+        writable_workspaces: writable,
+      },
+    );
+  }
+
   assertMutationAuthorization(
     principal: AuthPrincipal,
     policy: WorkspacePolicy,
@@ -101,6 +119,7 @@ export class PolicyEngine {
     workspace: string,
     basis?: AuthorizationBasis,
   ): void {
+    this.assertWorkspaceWrite(principal, workspace);
     if (!policy.require_mutation_intent) {
       return;
     }

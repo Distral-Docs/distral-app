@@ -46,6 +46,7 @@ import {
 } from './components/StatePanels';
 import { Toast } from './components/Toast';
 import { TokensModal } from './components/TokensModal';
+import { UsersModal } from './components/UsersModal';
 import {
   estimateReadingMinutes,
   flattenTreeFiles,
@@ -131,6 +132,7 @@ export function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
   const [loadingPage, setLoadingPage] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -583,6 +585,14 @@ export function App() {
           setMobileNavOpen(false);
           setTokensOpen(true);
         }}
+        onOpenMembers={
+          auth.principal.role === 'owner' || auth.principal.role === 'admin'
+            ? () => {
+                setMobileNavOpen(false);
+                setMembersOpen(true);
+              }
+            : undefined
+        }
         onToggleTheme={toggleTheme}
         onLogout={handleLogout}
         subject={auth.principal.subject}
@@ -1218,6 +1228,13 @@ export function App() {
         onClose={() => setActiveSource(null)}
       />
       <TokensModal open={tokensOpen} onClose={() => setTokensOpen(false)} onNotify={notify} />
+      <UsersModal
+        open={membersOpen}
+        onClose={() => setMembersOpen(false)}
+        currentUserId={auth.principal.userId}
+        currentRole={auth.principal.role}
+        onNotify={notify}
+      />
       <Toast message={toastMsg} />
     </div>
   );

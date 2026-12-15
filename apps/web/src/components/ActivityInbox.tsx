@@ -530,9 +530,12 @@ export function ActivityInbox({
                       <td className="py-3 px-3 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
                           <span className="w-4 h-4 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-primary)] text-[10px] font-semibold inline-flex items-center justify-center">
-                            {entry.actor.charAt(0).toUpperCase()}
+                            {(entry.user_name ?? entry.actor).charAt(0).toUpperCase()}
                           </span>
-                          <span className="font-mono text-[11.5px]">{entry.actor}</span>
+                          <span className="text-[12px] text-[var(--ink-primary)]">{entry.user_name ?? entry.actor}</span>
+                          {entry.user_name && entry.user_name !== entry.actor && entry.actor !== entry.subject && (
+                            <span className="font-mono text-[11px] text-[var(--ink-muted)]">via {entry.actor}</span>
+                          )}
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">

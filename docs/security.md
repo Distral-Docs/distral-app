@@ -67,6 +67,33 @@ maintainers rather than in a public issue.
 - Session cookies from before these changes are refused, so everyone signs in
   once more after upgrading.
 
+## Users, roles and workspaces
+
+- Everyone who can sign in is a user in `auth.db`, created the first time
+  they sign in. In local mode the built-in admin account is the first owner.
+  With OIDC, the first person to sign in becomes the owner, and so does
+  anyone listed in `DISTRAL_OWNER_EMAILS`. Everyone else gets
+  `DISTRAL_DEFAULT_ROLE` (`editor` unless you set `viewer` or `admin`), or the
+  role their invite names.
+- Four roles: **owner** (everything, including managing admins and owners),
+  **admin** (every workspace, members, access tokens and the search index),
+  **editor** (read and write) and **viewer** (read only).
+- Editors and viewers can be limited to some workspaces, each with read or
+  write access. A user with read access to a workspace can see it but not
+  change it, comment on it or approve proposals in it.
+- A credential never gets more than its user: a session, access token or
+  chatbot (OAuth) token is cut down to the user's current role and grants on
+  every request. Deactivating a user ends their sessions and revokes their
+  access tokens at once.
+- Admins manage editors and viewers; only owners add, change or remove admins
+  and owners. Nobody changes their own role, and the last active owner cannot
+  be demoted or deactivated.
+- Every change records the signed-in user in the audit log, the activity feed
+  and a `Distral-User` commit trailer (when an agent names itself as the
+  actor).
+- Tokens created with `npm run pat:create` for a subject that is not a user
+  keep exactly the scopes they were created with.
+
 ## How it is checked
 
 - Unit and end-to-end tests run on every pull request (`npm test`).
