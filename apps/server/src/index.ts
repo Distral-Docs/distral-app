@@ -9,6 +9,12 @@ async function main(): Promise<void> {
   const config = loadServerConfig(process.env);
   const stopTracing = await startTracing(process.env, DISTRAL_VERSION, logger);
   const instance = await createDistralApp(config);
+  if (process.env.DISTRAL_LICENSE_KEY) {
+    // Community builds don't read license keys; say so rather than ignore it quietly.
+    logger.warn('DISTRAL_LICENSE_KEY is set, but this is a Community build; running with Community features', {
+      edition: instance.features.edition,
+    });
+  }
 
   const server = serve(
     {

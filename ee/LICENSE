@@ -1,0 +1,40 @@
+Distral Commercial License
+
+Copyright (c) 2026 Distral. All rights reserved.
+
+This license covers every file in the `ee/` directory of this repository and
+its subdirectories (the "Commercial Software"). Files outside `ee/` are licensed
+under the Apache License, Version 2.0 (see the LICENSE file at the root of the
+repository), and nothing in this license limits your rights under that license.
+
+1. Development and testing. You may copy, modify and run the Commercial
+   Software only to develop, test and evaluate Distral, and to contribute
+   changes back to the project.
+
+2. Production use. Any other use of the Commercial Software, including use in
+   production or to serve end users, requires a valid Distral Enterprise or
+   Distral Cloud subscription, and is limited to the number of users and the
+   features your license key covers.
+
+3. Modifications. Modified versions of the Commercial Software remain subject
+   to this license.
+
+4. License keys. You may not remove, disable or work around the license-key
+   check, or any other feature limit, in the Commercial Software.
+
+5. Redistribution. You may not sell, sublicense, rent or otherwise make the
+   Commercial Software available to others, except as part of an unmodified
+   copy of this repository that keeps this license with it.
+
+6. Termination. Your rights under this license end automatically if you break
+   any of its terms, or when your subscription ends, except for the rights in
+   section 1.
+
+7. No warranty. THE COMMERCIAL SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY
+   OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT WILL
+   DISTRAL BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM OR
+   IN CONNECTION WITH THE COMMERCIAL SOFTWARE OR ITS USE.
+
+For a subscription, or for terms other than these, contact the Distral
+maintainers through the repository.

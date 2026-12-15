@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { COMMUNITY_FEATURES, type FeatureSet } from '@distral/shared';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Hono } from 'hono';
@@ -46,6 +47,7 @@ export interface DistralAppInstance {
   authStore: AuthStore;
   searchIndex: SqliteSearchIndex;
   metrics: DistralMetrics;
+  features: FeatureSet;
   close(): void;
 }
 
@@ -85,12 +87,19 @@ export interface DistralAppOptions {
   clientMetadataFetcher?: ClientMetadataFetcher;
   /** Replaces the upstream OIDC provider (tests). */
   oidcBridge?: Pick<OidcBridge, 'buildAuthorizationUrl' | 'exchangeCode'>;
+  /**
+   * The edition and paid features to run with. Community builds leave this
+   * out and get `COMMUNITY_FEATURES`; an Enterprise or Cloud build passes the
+   * set its license allows.
+   */
+  features?: FeatureSet;
 }
 
 export async function createDistralApp(
   config: ServerConfig,
   options: DistralAppOptions = {},
 ): Promise<DistralAppInstance> {
+  const features = options.features ?? COMMUNITY_FEATURES;
   const gitStore = new GitKnowledgeStore(config.repoDir);
   const searchIndex = new SqliteSearchIndex(config.indexDbPath);
   // The search index is rebuildable from Git; the audit log, proposals and
@@ -179,6 +188,7 @@ export async function createDistralApp(
       service: 'distral-docs',
       version: DISTRAL_VERSION,
       commit: DISTRAL_COMMIT,
+      edition: features.edition,
       auth_mode: config.authMode,
       mcp_endpoint: `${config.baseUrl}/mcp`,
       llm_assist_enabled: assist.isEnabled(),
@@ -208,7 +218,7 @@ export async function createDistralApp(
   app.use('/mcp/*', bearerAuth);
   app.route('/mcp', createMcpHandler({ knowledge, proposals, metrics }));
 
-  app.route('/api', createWebApiRoutes({ config, authStore, knowledge, proposals, comments, assist, failedSignIns }));
+  app.route('/api', createWebApiRoutes({ config, authStore, knowledge, proposals, comments, assist, failedSignIns, features }));
 
   // Static Web/PWA reader assets (when apps/web is built)
   const webDistDir = resolveWebDistDir(config.webDistDir);
@@ -277,6 +287,7 @@ export async function createDistralApp(
     authStore,
     searchIndex,
     metrics,
+    features,
     close() {
       searchIndex.close();
       stateDb.close();

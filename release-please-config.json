@@ -83,6 +83,11 @@
         },
         {
           "type": "json",
+          "path": "ee/packages/licensing/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
           "path": "package-lock.json",
           "jsonpath": "$.packages['packages/shared'].version"
         },
@@ -100,6 +105,11 @@
           "type": "json",
           "path": "package-lock.json",
           "jsonpath": "$.packages['apps/web'].version"
+        },
+        {
+          "type": "json",
+          "path": "package-lock.json",
+          "jsonpath": "$.packages['ee/packages/licensing'].version"
         }
       ]
     }

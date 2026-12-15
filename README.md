@@ -94,3 +94,19 @@ Signing in to the web UI with a token gives a session with exactly that token's 
 | `list_proposals` | `knowledge:read` | List pending or resolved change proposals |
 | `resolve_proposal` | `knowledge:write` | Approve (commit atomically) or reject a pending change proposal |
 | `capture_raw_source` | `raw:write` | Explicit opt-in capture to `raw/` (disabled unless enabled in `_schema/workspace-policy.yaml`) |
+
+## License
+
+Distral Docs is open core:
+
+- Everything outside the [`ee/`](ee/) folder is licensed under the
+  [Apache License 2.0](LICENSE). That is the whole of Distral Community: the
+  wiki, the MCP server, the web app and search.
+- Code in [`ee/`](ee/) is under the [Distral Commercial License](ee/LICENSE).
+  You can read, run and change it to develop and test Distral; production use
+  needs a Distral Enterprise or Cloud subscription.
+
+The Apache-2.0 code never depends on `ee/`, and the Community Docker image
+doesn't contain it. A server runs with every paid feature off unless it's given
+a licensed feature set; `GET /api/features` and `/health` show the edition. See
+[`ee/README.md`](ee/README.md) for how paid features plug in.

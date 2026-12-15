@@ -8,7 +8,7 @@ const read = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
 const root = read('package.json').version;
 const manifest = read('.release-please-manifest.json')['.'];
 const lock = read('package-lock.json');
-const workspaces = ['packages/shared', 'packages/core', 'apps/server', 'apps/web'];
+const workspaces = ['packages/shared', 'packages/core', 'apps/server', 'apps/web', 'ee/packages/licensing'];
 
 const found = [
   ['.release-please-manifest.json', manifest],
