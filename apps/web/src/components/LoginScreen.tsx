@@ -44,7 +44,7 @@ export function LoginScreen({
   return (
     <div className="min-h-screen auth-backdrop flex items-center justify-center p-6">
       <div className="w-full max-w-[400px] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-2xl overflow-hidden shadow-[var(--shadow-dialog)]">
-        <div className="h-[3px] w-full bg-[var(--signal-red)]" aria-hidden="true" />
+        <div className="h-[3px] w-full bg-[image:var(--signal-glow)]" aria-hidden="true" />
         <div className="p-7 sm:p-8 space-y-6">
         <div className="space-y-3 text-center">
           <div className="flex justify-center">
@@ -168,7 +168,7 @@ export function LoginScreen({
           <button
             type="submit"
             disabled={busy}
-            className="w-full py-2.5 px-4 text-sm font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-lg shadow-[var(--shadow-xs)] flex items-center justify-center gap-2 transition cursor-pointer"
+            className="w-full py-2.5 px-4 text-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-lg shadow-[var(--shadow-xs)] flex items-center justify-center gap-2 transition cursor-pointer"
           >
             <span>{busy ? 'Signing in…' : 'Continue'}</span>
             <ArrowRight className="w-4 h-4" aria-hidden="true" />

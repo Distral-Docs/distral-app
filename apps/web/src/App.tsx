@@ -25,6 +25,7 @@ import {
   type SourceRef,
 } from './api';
 import { ActivityInbox } from './components/ActivityInbox';
+import { BrandMark } from './components/BrandMark';
 import { ContextDrawer } from './components/ContextDrawer';
 import { ImportTriage } from './components/ImportTriage';
 import { GraphView } from './components/GraphView';
@@ -629,6 +630,9 @@ export function App() {
               <Menu className="w-4 h-4" />
             </button>
 
+            {/* The sidebar (and its wordmark) is hidden on small screens, so the mark rides in the header. */}
+            <BrandMark className="lg:hidden w-5 h-5" />
+
             <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[13px] text-[var(--ink-muted)] min-w-0">
               {view === 'activity' ? (
                 <>
@@ -666,7 +670,7 @@ export function App() {
                   </span>
                 </>
               ) : (
-                <span className="text-[var(--ink-primary)] font-medium">Distral Canon</span>
+                <span className="text-[var(--ink-primary)] font-medium">Distral Docs</span>
               )}
             </nav>
           </div>

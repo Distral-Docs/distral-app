@@ -133,7 +133,7 @@ function SpaceBranch({
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="w-1.5 h-1.5 rounded-full bg-[var(--signal-red)]"
+                    className="glow-dot"
                   />
                 )}
               </span>
@@ -197,7 +197,7 @@ export function Sidebar({
   const rail = (
     <nav
       aria-label="Workspace navigation"
-      className="h-full flex flex-col bg-[var(--bg-sidebar)] border-t-2 border-t-[var(--signal-red)] border-r border-[var(--border-subtle)] w-[256px] select-none"
+      className="glow-rule h-full flex flex-col bg-[var(--bg-sidebar)] pt-0.5 border-r border-[var(--border-subtle)] w-[256px] select-none"
     >
       {/* Swiss-style header lockup */}
       <div className="h-[52px] px-3.5 flex items-center justify-between shrink-0">
@@ -254,7 +254,7 @@ export function Sidebar({
             </span>
             <span className="flex items-center gap-1.5">
               {pendingCount > 0 && (
-                <span className="tabular px-1.5 py-0.5 text-[11px] font-semibold bg-[var(--accent)] text-white rounded-full leading-none">
+                <span className="tabular px-1.5 py-0.5 text-[11px] font-semibold bg-[var(--accent)] text-[var(--accent-ink)] rounded-full leading-none">
                   {pendingCount}
                 </span>
               )}
@@ -269,7 +269,7 @@ export function Sidebar({
               {view === 'activity' && (
                 <span
                   aria-hidden="true"
-                  className="w-1.5 h-1.5 rounded-full bg-[var(--signal-red)]"
+                  className="glow-dot"
                 />
               )}
             </span>
@@ -296,7 +296,7 @@ export function Sidebar({
             {view === 'import' && (
               <span
                 aria-hidden="true"
-                className="w-1.5 h-1.5 rounded-full bg-[var(--signal-red)]"
+                className="glow-dot"
               />
             )}
           </button>
@@ -323,7 +323,7 @@ export function Sidebar({
             {view === 'graph' && (
               <span
                 aria-hidden="true"
-                className="w-1.5 h-1.5 rounded-full bg-[var(--signal-red)]"
+                className="glow-dot"
               />
             )}
           </button>
