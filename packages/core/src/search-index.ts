@@ -10,6 +10,85 @@ import {
   type PageType,
 } from '@distral/shared';
 import type { GitKnowledgeStore } from './git-store.js';
+import { migrate, type Migration } from './migrations.js';
+
+/** Schema history for search_index. Append only; see migrations.ts. */
+export const SEARCH_INDEX_MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: 'baseline (v0.1.0)',
+    up: (db) =>
+      db.exec(`
+      CREATE TABLE IF NOT EXISTS pages (
+        path TEXT PRIMARY KEY,
+        page_id TEXT NOT NULL,
+        workspace TEXT NOT NULL,
+        title TEXT NOT NULL,
+        page_type TEXT NOT NULL,
+        status TEXT NOT NULL,
+        tags_json TEXT NOT NULL,
+        frontmatter_json TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        revision TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        is_raw INTEGER NOT NULL DEFAULT 0
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_pages_id ON pages(page_id);
+      CREATE INDEX IF NOT EXISTS idx_pages_workspace ON pages(workspace);
+
+      CREATE TABLE IF NOT EXISTS chunks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        page_path TEXT NOT NULL REFERENCES pages(path) ON DELETE CASCADE,
+        heading_path TEXT NOT NULL,
+        content TEXT NOT NULL,
+        token_count INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_chunks_page ON chunks(page_path);
+
+      CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+        heading_path,
+        content,
+        content='chunks',
+        content_rowid='id',
+        tokenize='porter unicode61'
+      );
+
+      CREATE TRIGGER IF NOT EXISTS chunks_ai AFTER INSERT ON chunks BEGIN
+        INSERT INTO chunks_fts(rowid, heading_path, content)
+        VALUES (new.id, new.heading_path, new.content);
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN
+        INSERT INTO chunks_fts(chunks_fts, rowid, heading_path, content)
+        VALUES ('delete', old.id, old.heading_path, old.content);
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS chunks_au AFTER UPDATE ON chunks BEGIN
+        INSERT INTO chunks_fts(chunks_fts, rowid, heading_path, content)
+        VALUES ('delete', old.id, old.heading_path, old.content);
+        INSERT INTO chunks_fts(rowid, heading_path, content)
+        VALUES (new.id, new.heading_path, new.content);
+      END;
+
+      CREATE TABLE IF NOT EXISTS chunk_embeddings (
+        chunk_id INTEGER PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE,
+        dims INTEGER NOT NULL,
+        vector_blob BLOB NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS links (
+        source_path TEXT NOT NULL REFERENCES pages(path) ON DELETE CASCADE,
+        target_path TEXT NOT NULL,
+        link_type TEXT NOT NULL,
+        PRIMARY KEY (source_path, target_path, link_type)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_links_target ON links(target_path);
+      `),
+  },
+];
 
 export interface EmbeddingProvider {
   readonly modelName: string;
@@ -188,75 +267,8 @@ export class SqliteSearchIndex implements SearchIndex {
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = ON;
-
-      CREATE TABLE IF NOT EXISTS pages (
-        path TEXT PRIMARY KEY,
-        page_id TEXT NOT NULL,
-        workspace TEXT NOT NULL,
-        title TEXT NOT NULL,
-        page_type TEXT NOT NULL,
-        status TEXT NOT NULL,
-        tags_json TEXT NOT NULL,
-        frontmatter_json TEXT NOT NULL,
-        content_hash TEXT NOT NULL,
-        revision TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        is_raw INTEGER NOT NULL DEFAULT 0
-      );
-
-      CREATE INDEX IF NOT EXISTS idx_pages_id ON pages(page_id);
-      CREATE INDEX IF NOT EXISTS idx_pages_workspace ON pages(workspace);
-
-      CREATE TABLE IF NOT EXISTS chunks (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        page_path TEXT NOT NULL REFERENCES pages(path) ON DELETE CASCADE,
-        heading_path TEXT NOT NULL,
-        content TEXT NOT NULL,
-        token_count INTEGER NOT NULL
-      );
-
-      CREATE INDEX IF NOT EXISTS idx_chunks_page ON chunks(page_path);
-
-      CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
-        heading_path,
-        content,
-        content='chunks',
-        content_rowid='id',
-        tokenize='porter unicode61'
-      );
-
-      CREATE TRIGGER IF NOT EXISTS chunks_ai AFTER INSERT ON chunks BEGIN
-        INSERT INTO chunks_fts(rowid, heading_path, content)
-        VALUES (new.id, new.heading_path, new.content);
-      END;
-
-      CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN
-        INSERT INTO chunks_fts(chunks_fts, rowid, heading_path, content)
-        VALUES ('delete', old.id, old.heading_path, old.content);
-      END;
-
-      CREATE TRIGGER IF NOT EXISTS chunks_au AFTER UPDATE ON chunks BEGIN
-        INSERT INTO chunks_fts(chunks_fts, rowid, heading_path, content)
-        VALUES ('delete', old.id, old.heading_path, old.content);
-        INSERT INTO chunks_fts(rowid, heading_path, content)
-        VALUES (new.id, new.heading_path, new.content);
-      END;
-
-      CREATE TABLE IF NOT EXISTS chunk_embeddings (
-        chunk_id INTEGER PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE,
-        dims INTEGER NOT NULL,
-        vector_blob BLOB NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS links (
-        source_path TEXT NOT NULL REFERENCES pages(path) ON DELETE CASCADE,
-        target_path TEXT NOT NULL,
-        link_type TEXT NOT NULL,
-        PRIMARY KEY (source_path, target_path, link_type)
-      );
-
-      CREATE INDEX IF NOT EXISTS idx_links_target ON links(target_path);
     `);
+    migrate(this.db, 'search_index', SEARCH_INDEX_MIGRATIONS);
   }
 
   async indexWikiPage(params: {

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { migrate, type Migration } from './migrations.js';
 
 /**
  * Tables that hold state nothing else can rebuild: the audit log, review
@@ -10,6 +11,21 @@ import { DatabaseSync } from 'node:sqlite';
  */
 export const STATE_TABLES = ['audit_log', 'proposals', 'page_comments'] as const;
 
+/** Schema history for state.db's own bookkeeping. Append only; see migrations.ts. */
+export const STATE_META_MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: 'baseline (state.db)',
+    up: (db) =>
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS state_meta (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
+      `),
+  },
+];
+
 const LEGACY_IMPORT_KEY = 'legacy_index_import';
 
 /** Opens (or creates) the state database in WAL mode. */
@@ -18,13 +34,8 @@ export function openStateDb(dbPath: string): DatabaseSync {
     fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
   }
   const db = new DatabaseSync(dbPath);
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    CREATE TABLE IF NOT EXISTS state_meta (
-      key TEXT PRIMARY KEY,
-      value TEXT NOT NULL
-    );
-  `);
+  db.exec('PRAGMA journal_mode = WAL;');
+  migrate(db, 'state_meta', STATE_META_MIGRATIONS);
   return db;
 }
 

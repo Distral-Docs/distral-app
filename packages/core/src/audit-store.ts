@@ -1,6 +1,37 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import type { SourceRef } from '@distral/shared';
+import { migrate, type Migration } from './migrations.js';
+
+/** Schema history for audit_log. Append only; see migrations.ts. */
+export const AUDIT_LOG_MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: 'baseline (v0.1.0)',
+    up: (db) =>
+      db.exec(`
+      CREATE TABLE IF NOT EXISTS audit_log (
+        id TEXT PRIMARY KEY,
+        timestamp TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        client TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        operation TEXT NOT NULL,
+        workspace TEXT NOT NULL,
+        page_ids_json TEXT NOT NULL,
+        page_paths_json TEXT NOT NULL,
+        source_refs_json TEXT NOT NULL,
+        commit_sha TEXT,
+        outcome TEXT NOT NULL,
+        error_code TEXT,
+        summary TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_audit_commit ON audit_log(commit_sha);
+      CREATE INDEX IF NOT EXISTS idx_audit_workspace ON audit_log(workspace, timestamp DESC);
+      `),
+  },
+];
 
 export interface AuditEntryInput {
   actor: string;
@@ -30,27 +61,7 @@ export class AuditStore {
   }
 
   init(): void {
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS audit_log (
-        id TEXT PRIMARY KEY,
-        timestamp TEXT NOT NULL,
-        actor TEXT NOT NULL,
-        client TEXT NOT NULL,
-        subject TEXT NOT NULL,
-        operation TEXT NOT NULL,
-        workspace TEXT NOT NULL,
-        page_ids_json TEXT NOT NULL,
-        page_paths_json TEXT NOT NULL,
-        source_refs_json TEXT NOT NULL,
-        commit_sha TEXT,
-        outcome TEXT NOT NULL,
-        error_code TEXT,
-        summary TEXT NOT NULL
-      );
-
-      CREATE INDEX IF NOT EXISTS idx_audit_commit ON audit_log(commit_sha);
-      CREATE INDEX IF NOT EXISTS idx_audit_workspace ON audit_log(workspace, timestamp DESC);
-    `);
+    migrate(this.db, 'audit_log', AUDIT_LOG_MIGRATIONS);
   }
 
   record(entry: AuditEntryInput): AuditRecord {
