@@ -27,14 +27,15 @@ jobs:
   promote-image:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write # upload SBOM and provenance to the GitHub Release
       packages: write
+      id-token: write # keyless cosign signing
     outputs:
       version: ${{ steps.ref.outputs.version }}
       digest: ${{ steps.promote.outputs.digest }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -61,10 +62,10 @@ jobs:
           echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -104,6 +105,42 @@ jobs:
             echo "Tags: ${tags[*]//-t /}"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Keyless signature (Sigstore, GitHub OIDC identity) on the promoted digest.
+      # Verify with:
+      #   cosign verify ghcr.io/distral-docs/distral-app:X.Y.Z \
+      #     --certificate-identity-regexp '^https://github.com/Distral-Docs/distral-app/' \
+      #     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign the image
+        env:
+          IMAGE: ${{ steps.ref.outputs.image }}
+          DIGEST: ${{ steps.promote.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
+
+      # The SBOM and SLSA provenance CI attached to the image, also as files on
+      # the GitHub Release so people can read them without a registry client.
+      - name: Attach SBOM and provenance to the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ steps.ref.outputs.image }}
+          DIGEST: ${{ steps.promote.outputs.digest }}
+          TAG: ${{ steps.ref.outputs.tag }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools inspect "$IMAGE@$DIGEST" --format '{{ json .SBOM }}' > "distral-docs-$TAG.sbom.spdx.json"
+          docker buildx imagetools inspect "$IMAGE@$DIGEST" --format '{{ json .Provenance }}' > "distral-docs-$TAG.provenance.json"
+          for f in "distral-docs-$TAG.sbom.spdx.json" "distral-docs-$TAG.provenance.json"; do
+            [ -s "$f" ] && [ "$(head -c 4 "$f")" != "null" ] || { echo "Missing attestation in $f" >&2; exit 1; }
+          done
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+              "distral-docs-$TAG.sbom.spdx.json" "distral-docs-$TAG.provenance.json"
+          else
+            echo "No GitHub Release for $TAG; attestations stay on the image only." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   # Each release adds a data-directory fixture so the upgrade test keeps
   # checking that later releases can open data written by this one.
   upgrade-fixture:
@@ -114,13 +151,13 @@ jobs:
       pull-requests: write
     steps:
       - name: Checkout main
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "24"
           cache: npm
