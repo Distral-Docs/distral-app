@@ -7,25 +7,15 @@ export function BrandMark({ className = 'w-6 h-6' }: { className?: string }) {
       aria-hidden="true"
       className={className}
     >
-      <rect width="32" height="32" rx="8" fill="var(--brand-surface)" />
-      <rect
-        x="0.75"
-        y="0.75"
-        width="30.5"
-        height="30.5"
-        rx="7.25"
-        stroke="var(--brand-ring)"
-        strokeWidth="1.5"
-      />
+      <rect width="32" height="32" rx="7" fill="var(--sbb-red)" />
+      {/* Balanced Swiss rail bar */}
+      <rect x="6" y="14.6" width="20" height="2.8" rx="0.7" fill="#FFFFFF" />
+      {/* Precision D/station-arrow geometry */}
       <path
-        d="M9.5 9.5h6.75c4.694 0 8.25 2.86 8.25 6.5s-3.556 6.5-8.25 6.5H9.5V9.5Z"
-        fill="#F9FAFB"
+        d="M11 8.5h5.5c4.55 0 7.75 3.15 7.75 7.5s-3.2 7.5-7.75 7.5H11V8.5Zm3.4 3.3v8.4h2.1c2.55 0 4.3-1.65 4.3-4.2s-1.75-4.2-4.3-4.2h-2.1Z"
+        fill="#FFFFFF"
       />
-      <path
-        d="M13.25 13v6h2.75c2.65 0 4.25-1.22 4.25-3s-1.6-3-4.25-3h-2.75Z"
-        fill="var(--brand-surface)"
-      />
-      <circle cx="24" cy="23.5" r="2.25" fill="#3B82F6" />
+      <rect x="6.5" y="10.2" width="2.6" height="11.6" rx="0.6" fill="#FFFFFF" />
     </svg>
   );
 }

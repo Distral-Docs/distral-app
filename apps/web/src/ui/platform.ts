@@ -29,7 +29,7 @@ export function useTheme() {
     document.documentElement.dataset.theme = theme;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', theme === 'dark' ? '#0D0E11' : '#FFFFFF');
+      meta.setAttribute('content', theme === 'dark' ? '#0E1014' : '#FCFBF9');
     }
     try {
       localStorage.setItem('distral-theme', theme);

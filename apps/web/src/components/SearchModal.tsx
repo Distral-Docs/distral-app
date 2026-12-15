@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Copy,
   CornerDownLeft,
   FileText,
   Inbox,
@@ -43,7 +44,7 @@ type EmptyCommandEntry =
       id: string;
       label: string;
       hint: string;
-      icon: 'new' | 'activity' | 'tokens' | 'theme';
+      icon: 'new' | 'activity' | 'tokens' | 'theme' | 'copy';
       run: () => void;
     };
 
@@ -59,6 +60,7 @@ export function SearchModal({
   onOpenActivity,
   onOpenTokens,
   onToggleTheme,
+  onCopyMarkdown,
 }: {
   open: boolean;
   pages: FlatPageItem[];
@@ -69,6 +71,7 @@ export function SearchModal({
   onOpenActivity: () => void;
   onOpenTokens: () => void;
   onToggleTheme: () => void;
+  onCopyMarkdown?: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -125,6 +128,21 @@ export function SearchModal({
       item,
     }));
     const actions: EmptyCommandEntry[] = [
+      ...(onCopyMarkdown
+        ? [
+            {
+              kind: 'action' as const,
+              id: 'copy-md',
+              label: 'Copy current page Markdown',
+              hint: 'Document',
+              icon: 'copy' as const,
+              run: () => {
+                onCopyMarkdown();
+                onClose();
+              },
+            },
+          ]
+        : []),
       {
         kind: 'action',
         id: 'new-doc',
@@ -171,7 +189,7 @@ export function SearchModal({
       },
     ];
     return [...pageEntries, ...actions];
-  }, [pages, theme, onClose, onOpenNewPage, onOpenActivity, onOpenTokens, onToggleTheme]);
+  }, [pages, theme, onClose, onOpenNewPage, onOpenActivity, onOpenTokens, onToggleTheme, onCopyMarkdown]);
 
   const entries: CommandEntry[] = useMemo(() => {
     if (!query.trim()) return emptyEntries;
@@ -315,6 +333,8 @@ export function SearchModal({
                           }`}
                           aria-hidden="true"
                         />
+                      ) : entry.icon === 'copy' ? (
+                        <Copy className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
                       ) : entry.icon === 'new' ? (
                         <Plus className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
                       ) : entry.icon === 'activity' ? (

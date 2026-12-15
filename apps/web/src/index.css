@@ -3,51 +3,55 @@
 :root {
   color-scheme: light;
 
-  --bg-canvas: #FFFFFF;
-  --bg-sidebar: #F9FAFB;
-  --bg-subtle: #F4F5F7;
+  --bg-canvas: #FCFBF9;
+  --bg-sidebar: #F3F4F6;
+  --bg-subtle: #EEEFF2;
   --bg-card: #FFFFFF;
-  --bg-hover: rgba(17, 19, 24, 0.045);
-  --bg-active: rgba(17, 19, 24, 0.075);
+  --bg-hover: rgba(18, 19, 22, 0.045);
+  --bg-active: rgba(18, 19, 22, 0.075);
 
-  --ink-primary: #111318;
-  --ink-body: #272A30;
-  --ink-secondary: #4B5563;
-  --ink-muted: #6B7280;
-  --ink-faint: #9CA3AF;
+  --ink-primary: #121316;
+  --ink-body: #252830;
+  --ink-secondary: #474D59;
+  --ink-muted: #666D7A;
+  --ink-faint: #9299A6;
 
-  --border-subtle: #EBECEF;
-  --border-default: #DCDFE5;
+  --border-subtle: #E5E7EC;
+  --border-default: #D4D8E0;
 
-  --accent: #2563EB;
-  --accent-hover: #1D4ED8;
-  --accent-soft: rgba(37, 99, 235, 0.08);
+  /* SBB CFF FFS Signal Palette */
+  --sbb-red: #EB0000;
+  --sbb-red-soft: rgba(235, 0, 0, 0.08);
+
+  --accent: #143A8A;
+  --accent-hover: #0F2D6E;
+  --accent-soft: rgba(20, 58, 138, 0.085);
+
+  --sector-bg: #121316;
+  --sector-ink: #FCFBF9;
 
   --status-green: #047857;
   --status-green-bg: rgba(16, 185, 129, 0.1);
   --status-green-border: rgba(16, 185, 129, 0.25);
-  --status-amber: #B45309;
-  --status-amber-bg: rgba(245, 158, 11, 0.1);
-  --status-amber-border: rgba(245, 158, 11, 0.28);
+  --status-amber: #9A5B00;
+  --status-amber-bg: rgba(245, 158, 11, 0.09);
+  --status-amber-border: rgba(180, 83, 9, 0.28);
   --status-red: #B91C1C;
   --status-red-bg: rgba(239, 68, 68, 0.09);
   --status-red-border: rgba(239, 68, 68, 0.25);
 
-  --code-bg: #111318;
-  --code-header-bg: #181A20;
-  --code-border: rgba(17, 19, 24, 0.14);
+  --code-bg: #13151A;
+  --code-header-bg: #191C24;
+  --code-border: rgba(18, 19, 22, 0.14);
   --code-ink: #E5E7EB;
 
-  --brand-surface: #111318;
-  --brand-ring: rgba(17, 19, 24, 0.08);
-
-  --shadow-xs: 0 1px 2px rgba(17, 19, 24, 0.04);
-  --shadow-sm: 0 2px 6px -1px rgba(17, 19, 24, 0.06), 0 1px 2px -1px rgba(17, 19, 24, 0.04);
+  --shadow-xs: 0 1px 2px rgba(18, 19, 22, 0.04);
+  --shadow-sm: 0 2px 6px -1px rgba(18, 19, 22, 0.06), 0 1px 2px -1px rgba(18, 19, 22, 0.04);
   --shadow-dialog:
-    0 24px 54px -12px rgba(17, 19, 24, 0.22),
-    0 0 0 1px rgba(17, 19, 24, 0.06);
+    0 24px 54px -12px rgba(18, 19, 22, 0.22),
+    0 0 0 1px rgba(18, 19, 22, 0.06);
 
-  --scrollbar-thumb: rgba(17, 19, 24, 0.16);
+  --scrollbar-thumb: rgba(18, 19, 22, 0.16);
   --scrollbar-track: transparent;
 
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -57,43 +61,47 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --bg-canvas: #0D0E11;
-  --bg-sidebar: #111216;
-  --bg-subtle: #16181D;
-  --bg-card: #14161B;
+  /* SBB Night Express */
+  --bg-canvas: #0E1014;
+  --bg-sidebar: #13161C;
+  --bg-subtle: #191D25;
+  --bg-card: #151820;
   --bg-hover: rgba(255, 255, 255, 0.055);
   --bg-active: rgba(255, 255, 255, 0.095);
 
-  --ink-primary: #F3F4F6;
-  --ink-body: #D1D5DB;
+  --ink-primary: #F5F5F4;
+  --ink-body: #D6D8DE;
   --ink-secondary: #9CA3AF;
-  --ink-muted: #788090;
-  --ink-faint: #555B68;
+  --ink-muted: #7C8494;
+  --ink-faint: #575E6E;
 
-  --border-subtle: rgba(255, 255, 255, 0.075);
-  --border-default: rgba(255, 255, 255, 0.13);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-default: rgba(255, 255, 255, 0.14);
 
-  --accent: #60A5FA;
+  --sbb-red: #FF3B30;
+  --sbb-red-soft: rgba(255, 59, 48, 0.14);
+
+  --accent: #5B9BFF;
   --accent-hover: #3B82F6;
-  --accent-soft: rgba(96, 165, 250, 0.12);
+  --accent-soft: rgba(91, 155, 255, 0.14);
+
+  --sector-bg: #F5F5F4;
+  --sector-ink: #0E1014;
 
   --status-green: #34D399;
   --status-green-bg: rgba(16, 185, 129, 0.14);
   --status-green-border: rgba(52, 211, 153, 0.28);
   --status-amber: #FBBF24;
-  --status-amber-bg: rgba(245, 158, 11, 0.14);
+  --status-amber-bg: rgba(245, 158, 11, 0.11);
   --status-amber-border: rgba(251, 191, 36, 0.28);
   --status-red: #F87171;
   --status-red-bg: rgba(239, 68, 68, 0.14);
   --status-red-border: rgba(248, 113, 113, 0.28);
 
-  --code-bg: #14161C;
-  --code-header-bg: #191C24;
+  --code-bg: #14171E;
+  --code-header-bg: #1A1E27;
   --code-border: rgba(255, 255, 255, 0.09);
   --code-ink: #E5E7EB;
-
-  --brand-surface: #1C1F26;
-  --brand-ring: rgba(255, 255, 255, 0.14);
 
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
   --shadow-sm: 0 2px 8px -1px rgba(0, 0, 0, 0.42);
@@ -172,7 +180,7 @@
   max-block-size: 46lh;
 }
 
-/* Subtle dot-grid backdrop for authentication screen */
+/* Subtle architectural grid backdrop for authentication screen */
 .auth-backdrop {
   background-color: var(--bg-sidebar);
   background-image: radial-gradient(var(--border-default) 1px, transparent 1px);
@@ -255,7 +263,7 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   text-wrap: balance;
 }
 
-/* Linear / Mintlify grade documentation prose */
+/* Swiss-Modern editorial reading prose */
 .doc-prose {
   color: var(--ink-body);
   font-size: 0.95rem;
@@ -425,10 +433,11 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   font-size: inherit;
 }
 
-/* Modern Mintlify/Notion bordered data table */
+/* Swiss Timetable Header Rule + Modern Rounded Card Table */
 .doc-table-wrap {
   margin-block: 1.5rem;
   border: 1px solid var(--border-subtle);
+  border-top: 2px solid var(--ink-primary);
   border-radius: 0.625rem;
   overflow-x: auto;
   background: var(--bg-card);
@@ -439,6 +448,7 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .doc-prose thead {
@@ -447,8 +457,9 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
 
 .doc-prose th {
   text-align: start;
-  font-size: 0.75rem;
+  font-size: 0.73rem;
   font-weight: 600;
+  letter-spacing: 0.02em;
   color: var(--ink-secondary);
   padding: 0.65rem 1rem;
   border-bottom: 1px solid var(--border-subtle);
@@ -476,15 +487,21 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   margin-block: 2rem;
 }
 
-/* Protected Human Lock Callout */
+/* Whisper-Until-Hovered Protected Human Lock Callout */
 .human-lock-block {
   position: relative;
   border: 1px solid var(--status-amber-border);
   border-inline-start: 3px solid var(--status-amber);
-  background: var(--status-amber-bg);
+  background: color-mix(in oklab, var(--status-amber-bg) 78%, transparent);
   padding: 0.9rem 1.1rem;
   margin-block: 1.35rem;
   border-radius: 0.625rem;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.human-lock-block:hover,
+.human-lock-block:focus-within {
+  background: var(--status-amber-bg);
 }
 
 .human-lock-pill {
@@ -495,6 +512,13 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   font-weight: 600;
   color: var(--status-amber);
   margin-block-end: 0.4rem;
+  opacity: 0.72;
+  transition: opacity 0.2s ease;
+}
+
+.human-lock-block:hover .human-lock-pill,
+.human-lock-block:focus-within .human-lock-pill {
+  opacity: 1;
 }
 
 .human-lock-block p:first-child {

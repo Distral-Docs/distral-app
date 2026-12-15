@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ChevronRight,
+  Copy,
   ExternalLink,
   ListTree,
   ShieldAlert,
@@ -15,10 +16,12 @@ export function ContextDrawer({
   page,
   headings,
   onSelectPage,
+  onCopyMarkdown,
 }: {
   page: PageReadResponse;
   headings: TocHeading[];
   onSelectPage: (path: string) => void;
+  onCopyMarkdown?: () => void;
 }) {
   const { frontmatter, backlinks, outgoing_links } = page;
   const nonSourceLinks = outgoing_links.filter((l) => l.link_type !== 'source');
@@ -60,10 +63,10 @@ export function ContextDrawer({
 
   return (
     <aside
-      aria-label="Document outline & metadata"
-      className="w-full xl:w-[248px] shrink-0 border-t xl:border-t-0 border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-6 xl:pl-2 xl:pr-6 py-8 xl:py-10 space-y-7 text-[12.5px] xl:overflow-y-auto app-scroll"
+      aria-label="Document outline & provenance"
+      className="w-full xl:w-[252px] shrink-0 border-t xl:border-t-0 border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-6 xl:pl-2 xl:pr-6 py-8 xl:py-10 space-y-7 text-[12.5px] xl:overflow-y-auto app-scroll"
     >
-      {/* Live ScrollSpy On This Page */}
+      {/* Live SBB Red ScrollSpy On This Page */}
       {headings.length > 0 && (
         <section>
           <h3 className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--ink-primary)] mb-3">
@@ -81,7 +84,7 @@ export function ContextDrawer({
                     style={{ paddingInlineStart: h.level === 3 ? '1.35rem' : '0.85rem' }}
                     className={`block py-1 -ml-px border-l-2 transition-colors truncate ${
                       isActive
-                        ? 'border-[var(--accent)] text-[var(--ink-primary)] font-medium'
+                        ? 'border-[var(--sbb-red)] text-[var(--ink-primary)] font-medium'
                         : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                     }`}
                   >
@@ -94,39 +97,45 @@ export function ContextDrawer({
         </section>
       )}
 
-      {/* Provenance & Citations */}
+      {/* Provenance & Citations with SBB Sector Index Badges */}
       {frontmatter.sources.length > 0 && (
         <section>
           <h3 className="text-[12px] font-semibold text-[var(--ink-primary)] mb-2.5">
-            Citations ({frontmatter.sources.length})
+            Provenance &amp; citations ({frontmatter.sources.length})
           </h3>
           <ul className="space-y-1.5">
-            {frontmatter.sources.map((src, i) => (
-              <li
-                key={i}
-                className="group flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--bg-subtle)]/70 border border-[var(--border-subtle)]"
-              >
-                <div className="min-w-0 flex items-center gap-1.5">
-                  <span className="text-[10.5px] font-medium text-[var(--ink-muted)] shrink-0">
-                    {src.type === 'linear_issue' ? 'Linear' : src.type}
-                  </span>
-                  <span className="font-mono text-[11.5px] font-medium text-[var(--ink-primary)] truncate">
-                    {src.ref}
-                  </span>
-                </div>
-                {src.url && (
-                  <a
-                    href={src.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label={`Open ${src.ref}`}
-                    className="text-[var(--ink-faint)] group-hover:text-[var(--accent)] shrink-0 transition-colors"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                  </a>
-                )}
-              </li>
-            ))}
+            {frontmatter.sources.map((src, i) => {
+              const sectorCode = `S${String(i + 1).padStart(2, '0')}`;
+              return (
+                <li
+                  key={i}
+                  className="group flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--bg-subtle)]/75 border border-[var(--border-subtle)]"
+                >
+                  <div className="min-w-0 flex items-center gap-2">
+                    <span className="tabular font-mono text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
+                      {sectorCode}
+                    </span>
+                    <span className="font-mono text-[11.5px] font-medium text-[var(--ink-primary)] truncate">
+                      {src.ref}
+                    </span>
+                    <span className="text-[11px] text-[var(--ink-muted)] shrink-0">
+                      {src.type === 'linear_issue' ? 'Linear' : src.type}
+                    </span>
+                  </div>
+                  {src.url && (
+                    <a
+                      href={src.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label={`Open ${src.ref}`}
+                      className="text-[var(--ink-faint)] group-hover:text-[var(--accent)] shrink-0 transition-colors"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                    </a>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
@@ -215,7 +224,7 @@ export function ContextDrawer({
         </section>
       )}
 
-      {/* Progressive Disclosure: Technical Metadata */}
+      {/* Progressive Disclosure: Document & Canonical Details */}
       <details className="pt-4 border-t border-[var(--border-subtle)] group">
         <summary className="list-none flex items-center justify-between cursor-pointer text-[12px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)]">
           <span>Document details</span>
@@ -224,24 +233,36 @@ export function ContextDrawer({
             aria-hidden="true"
           />
         </summary>
-        <dl className="mt-3 space-y-2 text-[11.5px] font-mono text-[var(--ink-secondary)] tabular">
-          <div>
-            <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Canonical Path</dt>
-            <dd className="break-all">{page.page_path}</dd>
-          </div>
-          <div>
-            <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Page ID</dt>
-            <dd className="break-all">{frontmatter.id}</dd>
-          </div>
-          <div>
-            <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Head Commit</dt>
-            <dd className="break-all">{page.revision.slice(0, 12)}</dd>
-          </div>
-          <div>
-            <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Content SHA-256</dt>
-            <dd className="break-all">{page.content_hash.slice(0, 16)}…</dd>
-          </div>
-        </dl>
+        <div className="mt-3 space-y-3">
+          {onCopyMarkdown && (
+            <button
+              type="button"
+              onClick={onCopyMarkdown}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11.5px] font-medium bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border border-[var(--border-subtle)] cursor-pointer transition-colors"
+            >
+              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Copy raw Markdown</span>
+            </button>
+          )}
+          <dl className="space-y-2 text-[11.5px] font-mono text-[var(--ink-secondary)] tabular">
+            <div>
+              <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Canonical Path</dt>
+              <dd className="break-all">{page.page_path}</dd>
+            </div>
+            <div>
+              <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Page ID</dt>
+              <dd className="break-all">{frontmatter.id}</dd>
+            </div>
+            <div>
+              <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Head Commit</dt>
+              <dd className="break-all">{page.revision.slice(0, 12)}</dd>
+            </div>
+            <div>
+              <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Content SHA-256</dt>
+              <dd className="break-all">{page.content_hash.slice(0, 16)}…</dd>
+            </div>
+          </dl>
+        </div>
       </details>
     </aside>
   );

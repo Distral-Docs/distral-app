@@ -62,6 +62,12 @@ export function ActivityInbox({
       {/* Header */}
       <header className="pb-5 border-b border-[var(--border-subtle)] flex flex-wrap items-end justify-between gap-4">
         <div>
+          <div className="inline-flex items-center gap-2 mb-1.5">
+            <span className="px-1.5 py-0.5 rounded-[4px] bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-[10px] font-semibold uppercase tracking-[0.06em]">
+              Timetable
+            </span>
+            <span className="text-[12px] text-[var(--ink-muted)]">Station Control</span>
+          </div>
           <h1
             id="activity-heading"
             tabIndex={-1}
@@ -81,7 +87,7 @@ export function ActivityInbox({
                 ['all', 'All'],
                 ['pending', `Pending (${pending.length})`],
                 ['resolved', `Resolved (${resolved.length})`],
-                ['audit', `Audit Log (${activity.length})`],
+                ['audit', `Timetable (${activity.length})`],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -257,11 +263,11 @@ export function ActivityInbox({
         </section>
       )}
 
-      {/* Audit Log */}
+      {/* Audit Timetable */}
       {showAudit && (
         <section className="space-y-3">
           <h2 className="text-xs font-semibold text-[var(--ink-secondary)]">
-            Audit log ({activity.length})
+            Mutation timetable ({activity.length})
           </h2>
 
           {activity.length === 0 ? (

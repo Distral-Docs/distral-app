@@ -19,26 +19,26 @@ async function ensureMermaid(theme: ThemeMode) {
       themeVariables:
         theme === 'dark'
           ? {
-              background: '#14161B',
-              primaryColor: '#1E222B',
-              primaryTextColor: '#F3F4F6',
+              background: '#151820',
+              primaryColor: '#1E2330',
+              primaryTextColor: '#F5F5F4',
               primaryBorderColor: '#4B5563',
               lineColor: '#9CA3AF',
               secondaryColor: '#1E293B',
               secondaryTextColor: '#E5E7EB',
-              tertiaryColor: '#16181D',
-              edgeLabelBackground: '#14161B',
+              tertiaryColor: '#191D25',
+              edgeLabelBackground: '#151820',
               fontSize: '13px',
             }
           : {
               background: '#FFFFFF',
-              primaryColor: '#F8FAFC',
-              primaryTextColor: '#111318',
+              primaryColor: '#F8F9FA',
+              primaryTextColor: '#121316',
               primaryBorderColor: '#CBD5E1',
-              lineColor: '#475569',
-              secondaryColor: '#EFF6FF',
-              secondaryTextColor: '#1E293B',
-              tertiaryColor: '#F9FAFB',
+              lineColor: '#474D59',
+              secondaryColor: '#EEF3FF',
+              secondaryTextColor: '#143A8A',
+              tertiaryColor: '#FCFBF9',
               edgeLabelBackground: '#FFFFFF',
               fontSize: '13px',
             },
@@ -412,7 +412,7 @@ export function MarkdownRenderer({
             <div key={i} className="human-lock-block">
               <div className="human-lock-pill">
                 <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Protected section · Human-locked</span>
+                <span>Human-locked · Protected</span>
               </div>
               <div dangerouslySetInnerHTML={{ __html: html }} />
             </div>

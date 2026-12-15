@@ -39,7 +39,7 @@ function SpaceBranch({
           const isClosed = Boolean(collapsed[node.path]);
           return (
             <li key={node.path} className={depth === 0 ? 'pt-1.5 first:pt-0' : 'pt-0.5'}>
-              <div className="group flex items-center justify-between gap-1 rounded-md hover:bg-[var(--bg-hover)] pr-1 transition-colors">
+              <div className="group flex items-center justify-between gap-1 rounded-[7px] hover:bg-[var(--bg-hover)] pr-1 transition-colors">
                 <button
                   type="button"
                   aria-expanded={!isClosed}
@@ -59,8 +59,8 @@ function SpaceBranch({
                 <button
                   type="button"
                   onClick={() => onNewPageInSpace(node.path)}
-                  title={`New page in ${formatSpaceName(node.name)}`}
-                  aria-label={`New page in ${formatSpaceName(node.name)}`}
+                  title={`New document in ${formatSpaceName(node.name)}`}
+                  aria-label={`New document in ${formatSpaceName(node.name)}`}
                   className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] transition cursor-pointer shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -88,7 +88,7 @@ function SpaceBranch({
               type="button"
               onClick={() => onSelect(node.path)}
               aria-current={isActive ? 'page' : undefined}
-              className={`group w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-[13px] text-left transition-colors cursor-pointer ${
+              className={`group w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-[7px] text-[13px] text-left transition-colors cursor-pointer ${
                 isActive
                   ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
@@ -98,7 +98,7 @@ function SpaceBranch({
                 <FileText
                   className={`w-3.5 h-3.5 shrink-0 ${
                     isActive
-                      ? 'text-[var(--accent)]'
+                      ? 'text-[var(--ink-primary)]'
                       : 'text-[var(--ink-faint)] group-hover:text-[var(--ink-muted)]'
                   }`}
                   aria-hidden="true"
@@ -107,11 +107,19 @@ function SpaceBranch({
                   {node.title || formatSpaceName(formatPageSlug(node.path))}
                 </span>
               </span>
-              {node.status === 'superseded' && (
-                <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-[var(--status-amber-bg)] text-[var(--status-amber)] shrink-0">
-                  Old
-                </span>
-              )}
+              <span className="flex items-center gap-1.5 shrink-0">
+                {node.status === 'superseded' && (
+                  <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-[var(--status-amber-bg)] text-[var(--status-amber)]">
+                    Old
+                  </span>
+                )}
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="w-1.5 h-1.5 rounded-full bg-[var(--sbb-red)]"
+                  />
+                )}
+              </span>
             </button>
           </li>
         );
@@ -162,15 +170,15 @@ export function Sidebar({
       aria-label="Workspace navigation"
       className="h-full flex flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] w-[256px] select-none"
     >
-      {/* Header Lockup */}
+      {/* SBB Swiss Header Lockup */}
       <div className="h-[52px] px-3.5 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <BrandMark className="w-6 h-6 shrink-0" />
-          <span className="font-semibold text-[14px] tracking-[-0.015em] text-[var(--ink-primary)] truncate">
+          <span className="font-semibold text-[14.5px] tracking-[-0.02em] text-[var(--ink-primary)] truncate">
             Distral
           </span>
-          <span className="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-[var(--bg-subtle)] text-[var(--ink-muted)] border border-[var(--border-subtle)]">
-            Docs
+          <span className="text-[10.5px] font-mono uppercase tracking-[0.06em] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-muted)] border border-[var(--border-subtle)]">
+            Canon
           </span>
         </div>
         <button
@@ -203,7 +211,7 @@ export function Sidebar({
           <button
             type="button"
             onClick={onOpenActivity}
-            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-[13px] rounded-md transition-colors cursor-pointer ${
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-[13px] rounded-[7px] transition-colors cursor-pointer ${
               view === 'activity'
                 ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
                 : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
@@ -212,23 +220,31 @@ export function Sidebar({
             <span className="flex items-center gap-2">
               <Inbox
                 className={`w-4 h-4 ${
-                  view === 'activity' ? 'text-[var(--accent)]' : 'text-[var(--ink-faint)]'
+                  view === 'activity' ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-faint)]'
                 }`}
                 aria-hidden="true"
               />
               <span>Review &amp; Activity</span>
             </span>
-            {pendingCount > 0 && (
-              <span className="tabular px-1.5 py-0.5 text-[11px] font-semibold bg-[var(--accent)] text-white rounded-full leading-none">
-                {pendingCount}
-              </span>
-            )}
+            <span className="flex items-center gap-1.5">
+              {pendingCount > 0 && (
+                <span className="tabular px-1.5 py-0.5 text-[11px] font-semibold bg-[var(--accent)] text-white rounded-full leading-none">
+                  {pendingCount}
+                </span>
+              )}
+              {view === 'activity' && (
+                <span
+                  aria-hidden="true"
+                  className="w-1.5 h-1.5 rounded-full bg-[var(--sbb-red)]"
+                />
+              )}
+            </span>
           </button>
 
           <button
             type="button"
             onClick={onOpenNewPage}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[13px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-md transition-colors cursor-pointer"
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[13px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-[7px] transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4 text-[var(--ink-faint)]" aria-hidden="true" />
             <span>New Document</span>
@@ -237,7 +253,7 @@ export function Sidebar({
       </div>
 
       {/* Spaces Tree */}
-      <div className="flex-1 overflow-y-auto px-2.5 pt-2 pb-4 border-t border-[var(--border-subtle)] app-scroll">
+      <div className="flex-1 overflow-y-auto px-2.5 pt-2.5 pb-4 border-t border-[var(--border-subtle)] app-scroll">
         <div className="px-2 mb-1.5 text-[11.5px] font-medium text-[var(--ink-faint)]">
           Spaces
         </div>
@@ -258,13 +274,13 @@ export function Sidebar({
         <button
           type="button"
           onClick={onOpenTokens}
-          className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[12.5px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-md transition-colors cursor-pointer"
+          className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[12.5px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-[7px] transition-colors cursor-pointer"
         >
           <KeyRound className="w-3.5 h-3.5 text-[var(--ink-faint)]" aria-hidden="true" />
           <span>MCP &amp; API Keys</span>
         </button>
 
-        <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-md">
+        <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-[7px]">
           <div className="flex items-center gap-2 min-w-0">
             <span
               aria-hidden="true"

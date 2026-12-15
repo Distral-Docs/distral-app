@@ -2,9 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  Check,
   ChevronRight,
-  Copy,
   History,
   Menu,
   PanelRight,
@@ -25,7 +23,7 @@ import { extractHeadings, MarkdownRenderer } from './components/MarkdownRenderer
 import { PageEditor } from './components/PageEditor';
 import { SearchModal } from './components/SearchModal';
 import { Sidebar } from './components/Sidebar';
-import { TimeScrubBar } from './components/TimeScrubBar';
+import { MiniTransitTrack, TimeScrubBar } from './components/TimeScrubBar';
 import { Toast } from './components/Toast';
 import { TokensModal } from './components/TokensModal';
 import {
@@ -62,11 +60,11 @@ export function App() {
   const [createPrefix, setCreatePrefix] = useState<string | undefined>(undefined);
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [selectedRevSha, setSelectedRevSha] = useState<string | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
   const [loadingPage, setLoadingPage] = useState(false);
-  const [copiedPage, setCopiedPage] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -165,6 +163,7 @@ export function App() {
     setMobileNavOpen(false);
     setActivePath(pagePath);
     setHistoryOpen(false);
+    setSelectedRevSha(null);
     setLoadingPage(true);
     try {
       const res = await api.readPage(pagePath);
@@ -185,13 +184,11 @@ export function App() {
     setTree([]);
   }
 
-  async function handleCopyMarkdown() {
+  const handleCopyMarkdown = useCallback(async () => {
     if (!page) return;
     await navigator.clipboard?.writeText(page.content_markdown);
-    setCopiedPage(true);
     notify('Markdown copied to clipboard');
-    setTimeout(() => setCopiedPage(false), 1600);
-  }
+  }, [page, notify]);
 
   const tocHeadings = useMemo(
     () => (page ? extractHeadings(page.content_markdown, page.frontmatter.title) : []),
@@ -271,8 +268,8 @@ export function App() {
       />
 
       <div className="flex-1 min-w-0 flex flex-col lg:h-screen lg:overflow-hidden">
-        {/* Sticky Frosted Header Bar */}
-        <header className="h-[52px] sticky top-0 z-20 border-b border-[var(--border-subtle)] px-4 lg:px-7 flex items-center justify-between gap-3 bg-[var(--bg-canvas)]/85 backdrop-blur-md shrink-0">
+        {/* Sticky Frosted Wayfinding Header */}
+        <header className="h-[52px] sticky top-0 z-20 border-b border-[var(--border-subtle)] px-4 lg:px-7 flex items-center justify-between gap-3 bg-[var(--bg-canvas)]/88 backdrop-blur-md shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -286,8 +283,8 @@ export function App() {
             <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[13px] text-[var(--ink-muted)] min-w-0">
               {view === 'activity' ? (
                 <>
-                  <span>Workspace</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
+                  <span className="hidden sm:inline">Workspace</span>
+                  <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
                   <span className="text-[var(--ink-primary)] font-medium truncate">
                     Review &amp; Activity
                   </span>
@@ -321,37 +318,21 @@ export function App() {
                   </span>
                 </>
               ) : (
-                <span className="text-[var(--ink-primary)] font-medium">Distral Docs</span>
+                <span className="text-[var(--ink-primary)] font-medium">Distral Canon</span>
               )}
             </nav>
           </div>
 
           {view === 'reader' && page && (
             <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={handleCopyMarkdown}
-                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[12.5px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-[7px] transition cursor-pointer"
-                title="Copy page Markdown"
-              >
-                {copiedPage ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-[var(--status-green)]" aria-hidden="true" />
-                    <span>Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
-                    <span>Copy</span>
-                  </>
-                )}
-              </button>
-
               {revisionCount > 0 && (
                 <button
                   type="button"
                   aria-expanded={historyOpen}
-                  onClick={() => setHistoryOpen((prev) => !prev)}
+                  onClick={() => {
+                    setHistoryOpen((prev) => !prev);
+                    setSelectedRevSha(null);
+                  }}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[12.5px] font-medium rounded-[7px] transition cursor-pointer ${
                     historyOpen
                       ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
@@ -433,11 +414,15 @@ export function App() {
                   <div className="text-xs text-[var(--ink-muted)]">Loading document…</div>
                 ) : page ? (
                   <article>
-                    {/* Modern Documentation Header */}
+                    {/* SBB Signboard + High-Trust Wiki Header */}
                     <header className="mb-8 pb-6 border-b border-[var(--border-subtle)]">
-                      <div className="text-[12.5px] font-medium text-[var(--accent)] mb-2">
-                        {formatSpaceName(page.frontmatter.workspace)} ·{' '}
-                        {formatSpaceName(page.frontmatter.page_type)}
+                      <div className="flex items-center gap-2 mb-3">
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-[4px] bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-[10.5px] font-semibold uppercase tracking-[0.06em]">
+                          {page.frontmatter.workspace}
+                        </span>
+                        <span className="text-[12.5px] font-medium text-[var(--ink-muted)]">
+                          {formatSpaceName(page.frontmatter.page_type)}
+                        </span>
                       </div>
 
                       <h1
@@ -448,7 +433,7 @@ export function App() {
                         {page.frontmatter.title}
                       </h1>
 
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-[var(--ink-muted)]">
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 text-[12.5px] text-[var(--ink-muted)]">
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                           {page.frontmatter.status === 'superseded' ? (
                             <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--status-amber)] bg-[var(--status-amber-bg)] border border-[var(--status-amber-border)] px-2 py-0.5 rounded-full">
@@ -458,7 +443,7 @@ export function App() {
                           ) : (
                             <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--status-green)] bg-[var(--status-green-bg)] border border-[var(--status-green-border)] px-2 py-0.5 rounded-full">
                               <span className="w-1.5 h-1.5 rounded-full bg-[var(--status-green)]" />
-                              <span>Active Canon</span>
+                              <span>Verified · Active Canon</span>
                             </span>
                           )}
 
@@ -485,25 +470,46 @@ export function App() {
                           </span>
                         </div>
 
-                        {page.frontmatter.tags.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {page.frontmatter.tags.map((t) => (
-                              <span
-                                key={t}
-                                className="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] text-[11.5px] font-medium"
-                              >
-                                {t}
-                              </span>
-                            ))}
-                          </div>
-                        )}
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          {revisionCount > 0 && (
+                            <MiniTransitTrack
+                              revisions={page.recent_revisions ?? []}
+                              currentRevision={page.revision}
+                              onSelectPass={(sha) => {
+                                setHistoryOpen(true);
+                                setSelectedRevSha(sha);
+                              }}
+                              onToggleHistory={() => {
+                                setHistoryOpen((prev) => !prev);
+                                setSelectedRevSha(null);
+                              }}
+                            />
+                          )}
+
+                          {page.frontmatter.tags.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {page.frontmatter.tags.map((t) => (
+                                <span
+                                  key={t}
+                                  className="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] text-[11.5px] font-medium"
+                                >
+                                  {t}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
                       </div>
 
                       {historyOpen && (
                         <TimeScrubBar
                           revisions={page.recent_revisions ?? []}
                           currentRevision={page.revision}
-                          onClose={() => setHistoryOpen(false)}
+                          initialSelectedSha={selectedRevSha}
+                          onClose={() => {
+                            setHistoryOpen(false);
+                            setSelectedRevSha(null);
+                          }}
                         />
                       )}
                     </header>
@@ -517,7 +523,7 @@ export function App() {
                       onNotify={notify}
                     />
 
-                    {/* Document Footer + Prev/Next Navigation */}
+                    {/* Document Footer + SBB Directional Platform Cards */}
                     <footer className="mt-14 pt-6 border-t border-[var(--border-subtle)] space-y-6">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
                         <button
@@ -539,6 +545,7 @@ export function App() {
                             type="button"
                             onClick={() => {
                               setHistoryOpen(true);
+                              setSelectedRevSha(null);
                               document.getElementById('reader-scroll-container')?.scrollTo({ top: 0, behavior: 'smooth' });
                             }}
                             className="font-mono text-[11px] tabular px-2 py-0.5 rounded-md bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer transition-colors"
@@ -554,11 +561,11 @@ export function App() {
                             <button
                               type="button"
                               onClick={() => selectPage(prevPage.path)}
-                              className="group text-left p-4 rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-default)] hover:bg-[var(--bg-subtle)]/50 transition cursor-pointer"
+                              className="group text-left p-4 rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-default)] hover:bg-[var(--bg-subtle)]/60 transition cursor-pointer"
                             >
                               <div className="flex items-center gap-1.5 text-[11.5px] text-[var(--ink-muted)] mb-1">
                                 <ArrowLeft className="w-3.5 h-3.5 group-hover:-translate-x-0.5 transition-transform" aria-hidden="true" />
-                                <span>Previous</span>
+                                <span>Previous · {formatSpaceName(prevPage.workspace)}</span>
                               </div>
                               <div className="text-[14px] font-semibold text-[var(--ink-primary)] truncate">
                                 {prevPage.title}
@@ -572,10 +579,10 @@ export function App() {
                             <button
                               type="button"
                               onClick={() => selectPage(nextPage.path)}
-                              className="group text-right p-4 rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-default)] hover:bg-[var(--bg-subtle)]/50 transition cursor-pointer"
+                              className="group text-right p-4 rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-default)] hover:bg-[var(--bg-subtle)]/60 transition cursor-pointer"
                             >
                               <div className="flex items-center justify-end gap-1.5 text-[11.5px] text-[var(--ink-muted)] mb-1">
-                                <span>Next</span>
+                                <span>{formatSpaceName(nextPage.workspace)} · Next</span>
                                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
                               </div>
                               <div className="text-[14px] font-semibold text-[var(--ink-primary)] truncate">
@@ -597,7 +604,12 @@ export function App() {
           </main>
 
           {view === 'reader' && page && drawerOpen && (
-            <ContextDrawer page={page} headings={tocHeadings} onSelectPage={selectPage} />
+            <ContextDrawer
+              page={page}
+              headings={tocHeadings}
+              onSelectPage={selectPage}
+              onCopyMarkdown={handleCopyMarkdown}
+            />
           )}
         </div>
       </div>
@@ -621,6 +633,7 @@ export function App() {
         }}
         onOpenTokens={() => setTokensOpen(true)}
         onToggleTheme={toggleTheme}
+        onCopyMarkdown={view === 'reader' && page ? handleCopyMarkdown : undefined}
       />
       <TokensModal open={tokensOpen} onClose={() => setTokensOpen(false)} onNotify={notify} />
       <Toast message={toastMsg} />
