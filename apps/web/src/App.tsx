@@ -630,7 +630,7 @@ export function App() {
               <Menu className="w-4 h-4" />
             </button>
 
-            {/* The sidebar (and its wordmark) is hidden on small screens, so the mark rides in the header. */}
+            {/* The sidebar (and its logo) is hidden on small screens, so the mark rides in the header. */}
             <BrandMark className="lg:hidden w-5 h-5" />
 
             <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[13px] text-[var(--ink-muted)] min-w-0">
