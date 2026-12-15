@@ -177,7 +177,7 @@ export const OntologySchema = z.object({
   version: z.number().int().positive(),
   /** reject: a write that breaks the ontology fails with the issues listed. warn: it commits and returns them. */
   enforcement: z.enum(['reject', 'warn']).default('reject'),
-  types: z.record(PageTypeSchema, OntologyTypeSchema).default({}),
+  types: z.partialRecord(PageTypeSchema, OntologyTypeSchema).default({}),
   relations: z.record(RelationNameSchema, OntologyRelationSchema).default({}),
 });
 export type Ontology = z.infer<typeof OntologySchema>;

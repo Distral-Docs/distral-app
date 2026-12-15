@@ -10,7 +10,7 @@ maintainers rather than in a public issue.
   parsing: 4 MiB on `/mcp` and `/api`, 64 KiB on `/oauth/*`. Oversized bodies
   get `413 payload_too_large`, including streamed bodies that send no
   `Content-Length`. This also keeps very large inputs away from schema
-  validation (see the zod advisory below). Limits live in
+  validation. Limits live in
   `apps/server/src/limits.ts`.
 - **Static files.** The web reader is served by Distral's own handler, which
   resolves every path and refuses anything outside the built web folder. It
@@ -44,15 +44,9 @@ maintainers rather than in a public issue.
 
 ## Open items
 
-Dependency advisories reported by `npm audit --omit=dev` on 2026-12-15. Each
-fix needs a major-version upgrade, so they are tracked here until that
-upgrade is tested.
-
-| Package | Advisory | Exposure in Distral |
-| --- | --- | --- |
-| `simple-git` 3.x | GHSA-g4wm-2vf7-vfgr, GHSA-858h-whjf-mvg5, GHSA-x6jw-m9v5-85vh (critical). Fixed in 4.x. | Low. Distral only passes validated revision ids and normalised paths, but the upgrade should still happen. |
-| `zod` 3.x | Memory use when validating oversized collections (high). Fixed in 4.x. | Reduced by the body size limits above. |
-| `@hono/node-server` 1.x | GHSA-rmxm-3fg6-px4f, `serveStatic` path decoding (moderate). Fixed in 2.x. | Not used: Distral does not call `serveStatic`. |
+`npm audit --omit=dev` reports no known issues as of 2026-12-15. The
+advisories found earlier that day were fixed by upgrading `simple-git` to
+4.x, `zod` to 4.x and `@hono/node-server` to 2.x.
 
 Other open items:
 
