@@ -17,7 +17,9 @@
     "test": "vitest run",
     "dev": "npm run dev --workspace=@distral/server",
     "start": "npm run start --workspace=@distral/server",
-    "pat:create": "npm run pat:create --workspace=@distral/server --"
+    "pat:create": "npm run pat:create --workspace=@distral/server --",
+    "eval:merge": "tsx scripts/merge-eval.ts",
+    "eval:route": "tsx scripts/route-eval.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.19.9",

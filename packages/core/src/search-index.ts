@@ -68,6 +68,11 @@ export interface SearchIndex {
   removePage(pagePath: string): void;
   rebuildFromStore(store: GitKnowledgeStore): Promise<{ indexedPages: number; indexedRaw: number }>;
   search(query: SearchQuery): Promise<SearchHit[]>;
+  /**
+   * How many wiki pages (not raw captures) contain each term, plus the total
+   * page count, within the allowed workspaces. Used for absolute relevance.
+   */
+  pageFrequencies(terms: string[], allowedWorkspaces: string[]): { totalPages: number; df: Map<string, number> };
   getBacklinks(pagePath: string, pageId?: string): LinkRecord[];
   getOutgoingLinks(pagePath: string): LinkRecord[];
   findPageById(pageId: string): { path: string; workspace: string } | null;
@@ -626,6 +631,31 @@ export class SqliteSearchIndex implements SearchIndex {
       revision: row.revision,
       is_raw: row.is_raw === 1,
     }));
+  }
+
+  pageFrequencies(terms: string[], allowedWorkspaces: string[]): { totalPages: number; df: Map<string, number> } {
+    const all = allowedWorkspaces.includes('*');
+    if (!all && allowedWorkspaces.length === 0) return { totalPages: 0, df: new Map() };
+    const wsSql = all ? '' : ` AND p.workspace IN (${allowedWorkspaces.map(() => '?').join(',')})`;
+    const wsParams = all ? [] : allowedWorkspaces;
+    const total = this.db
+      .prepare(`SELECT COUNT(*) AS n FROM pages p WHERE p.is_raw = 0${wsSql}`)
+      .get(...wsParams) as unknown as { n: number };
+    const stmt = this.db.prepare(
+      `SELECT COUNT(DISTINCT c.page_path) AS n
+       FROM chunks_fts
+       JOIN chunks c ON c.id = chunks_fts.rowid
+       JOIN pages p ON p.path = c.page_path
+       WHERE chunks_fts MATCH ? AND p.is_raw = 0${wsSql}`,
+    );
+    const df = new Map<string, number>();
+    for (const term of new Set(terms)) {
+      const clean = term.replace(/[^a-z0-9_]/gi, '');
+      if (!clean) continue;
+      const row = stmt.get(`"${clean}"`, ...wsParams) as unknown as { n: number };
+      df.set(term, row.n);
+    }
+    return { totalPages: total.n, df };
   }
 
   getBacklinks(pagePath: string, pageId?: string): LinkRecord[] {

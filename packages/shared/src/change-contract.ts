@@ -121,6 +121,13 @@ export const ConflictHunkSchema = z.object({
 });
 export type ConflictHunk = z.infer<typeof ConflictHunkSchema>;
 
+export const MergeNoteSchema = z.object({
+  section_heading: z.string(),
+  kind: z.enum(['kept_both_insertions', 'heading_renamed']),
+  detail: z.string(),
+});
+export type MergeNote = z.infer<typeof MergeNoteSchema>;
+
 export const ReconciliationResultSchema = z.object({
   status: z.enum(['clean_merge', 'conflicts_detected']),
   base_revision: z.string(),
@@ -128,6 +135,8 @@ export const ReconciliationResultSchema = z.object({
   proposed_markdown: z.string(),
   unified_diff: z.string(),
   conflicts: z.array(ConflictHunkSchema),
+  /** Non-conflicting decisions a reviewer may want to check (e.g. both insertions kept). */
+  merge_notes: z.array(MergeNoteSchema).optional(),
   derived_mermaid_diagram: z.string().optional(),
   provider_metadata: ProviderMetadataSchema,
 });
