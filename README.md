@@ -17,6 +17,7 @@ Distral Docs is a persistent, model-agnostic MCP knowledge layer and Modern Swis
   - Heading-aware Markdown chunking indexed into SQLite `FTS5` (`porter unicode61`), optional `EmbeddingProvider` cosine RRF fusion (`k = 60`), backlinks graph, and full rebuild from Git.
 - **Optional Routing & Reconciliation (`@distral/core` Phase 2):**
   - Deterministic zero-LLM `TopicRouter` (`suggest_route`), 3-way Markdown reconciler (`reconcile_conflict`), and reviewable `ChangeProposal` queue (`propose_change`, `list_proposals`, `resolve_proposal`).
+  - Merge and routing quality are measured on test corpora in CI; see [docs/evaluation.md](docs/evaluation.md) (merge: 42/42 cases, routing: 30/32).
   - Optional opt-in `LlmAssistProvider` (`ollama`, `openai_compatible`, `anthropic`, `gemini`) disabled by default; generates reviewable proposals only.
 - **Authenticated MCP & Web/PWA Reader (`@distral/server` + `@distral/web`):**
   - Streamable HTTP `/mcp` (13 focused tools + `document-implementation` prompt).

@@ -21,14 +21,46 @@ function slugifyPathSegment(input: string): string {
   );
 }
 
-function tokenize(text: string): Set<string> {
-  return new Set(
-    text
-      .toLowerCase()
-      .split(/[^a-z0-9_]+/i)
-      .filter((t) => t.length >= 2),
-  );
+const STOPWORDS = new Set(
+  (
+    'a an and are as at be been but by can could do does for from had has have how i if in into is it its ' +
+    'let more most must need needs no not of on one only or our out should so some than that the their them ' +
+    'then there these they this those to too up us use used uses using was we were what when where which who ' +
+    'why will with would you your also about after again all any before both each every few just like new ' +
+    'other over per same such very via add adds added change changes changed update updates updated make ' +
+    'move moves goes go get gets keep set sets show shows want wants told ask asked'
+  ).split(' '),
+);
+
+/**
+ * Truncation stemmer: plural "s" off, then the first five letters. Cheap, needs
+ * no dictionary, and matches "expiry"/"expiring"/"expires" or "remind"/"reminder",
+ * which is what agents' paraphrases need.
+ */
+function stem(word: string): string {
+  let w = word;
+  if (w.length > 4 && w.endsWith('ies')) w = `${w.slice(0, -3)}y`;
+  else if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') && !w.endsWith('us')) w = w.slice(0, -1);
+  return w.length > 5 ? w.slice(0, 5) : w;
 }
+
+/** Content words of a text, lowercased, without stopwords or bare numbers. */
+function contentWords(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 2 && !STOPWORDS.has(t) && !/^\d+$/.test(t));
+}
+
+function stems(text: string): Set<string> {
+  return new Set(contentWords(text).map(stem));
+}
+
+/** Routing thresholds on the absolute relevance score (0 to 1). */
+export const ROUTE_UPDATE_THRESHOLD = 0.5;
+export const ROUTE_REVIEW_THRESHOLD = 0.3;
+/** When the best two pages are this close, ask for review instead of picking one. */
+const AMBIGUOUS_MARGIN = 0.05;
 
 export class TopicRouter {
   private readonly store: GitKnowledgeStore;
@@ -59,22 +91,39 @@ export class TopicRouter {
 
     this.policy.assertWorkspaceAccess(principal, workspace);
 
-    const queryText = [input.topic, input.summary ?? '', ...(input.tags ?? [])]
-      .join(' ')
-      .trim();
+    // Topic words first, so they survive the search's term budget.
+    const topicWords = contentWords([input.topic, ...(input.tags ?? [])].join(' '));
+    const summaryWords = contentWords(input.summary ?? '');
+    const queryWords = [...new Set([...topicWords, ...summaryWords])];
     const limit = Math.min(Math.max(input.limit ?? 5, 1), 10);
 
-    const searchHits = queryText
-      ? await this.index.search({
-          query: queryText,
-          limit: 12,
-          allowedWorkspaces: principal.workspaces,
-          workspace: input.workspace,
-          includeRaw: false,
-        })
-      : [];
+    const searchHits =
+      queryWords.length > 0
+        ? await this.index.search({
+            query: queryWords.join(' '),
+            limit: 12,
+            allowedWorkspaces: principal.workspaces,
+            workspace: input.workspace,
+            includeRaw: false,
+          })
+        : [];
 
-    const topicTokens = tokenize(input.topic);
+    // Weight each query word by how rare it is across the wiki (IDF), and topic
+    // words double, so a page that matches the distinctive words of the request
+    // scores high and a page that only shares common words scores low. Words the
+    // wiki has never seen weigh the most, which is what makes a new topic read as new.
+    const { totalPages, df } = this.index.pageFrequencies(queryWords, principal.workspaces);
+    const n = Math.max(totalPages, 1);
+    const topicStems = new Set(topicWords.map(stem));
+    const weights = new Map<string, number>();
+    for (const word of queryWords) {
+      const key = stem(word);
+      const idf = Math.log(1 + n / ((df.get(word) ?? 0) + 0.5));
+      const weight = idf * (topicStems.has(key) ? 2 : 1);
+      weights.set(key, Math.max(weights.get(key) ?? 0, weight));
+    }
+    const totalWeight = [...weights.values()].reduce((sum, w) => sum + w, 0);
+    const topicWeight = [...topicStems].reduce((sum, k) => sum + (weights.get(k) ?? 0), 0);
     const inputTags = new Set((input.tags ?? []).map((t) => t.toLowerCase()));
 
     const candidates: RoutingCandidate[] = [];
@@ -88,25 +137,31 @@ export class TopicRouter {
       }
 
       const reasons: string[] = ['bm25_match'];
-      let combinedScore = Math.min(hit.score * 25, 0.55);
+      const headings = stored.body
+        .split('\n')
+        .filter((l) => /^#{1,6}\s/.test(l))
+        .join(' ');
+      const labelStems = stems(`${stored.frontmatter.title} ${stored.frontmatter.tags.join(' ')} ${headings}`);
+      const pageStems = new Set([...labelStems, ...stems(stored.body)]);
 
-      const titleTokens = tokenize(stored.frontmatter.title);
-      const overlapCount = [...topicTokens].filter((t) => titleTokens.has(t)).length;
-      if (topicTokens.size > 0 && overlapCount > 0) {
-        const titleRatio = overlapCount / topicTokens.size;
-        combinedScore += titleRatio * 0.3;
-        reasons.push('title_overlap');
-      }
+      let matched = 0;
+      for (const [key, weight] of weights) if (pageStems.has(key)) matched += weight;
+      let labelMatched = 0;
+      for (const key of topicStems) if (labelStems.has(key)) labelMatched += weights.get(key) ?? 0;
+
+      const coverage = totalWeight > 0 ? matched / totalWeight : 0;
+      const labelCoverage = topicWeight > 0 ? labelMatched / topicWeight : 0;
+      let combinedScore = 0.8 * coverage + 0.2 * labelCoverage;
+      if (labelMatched > 0) reasons.push('title_overlap');
 
       const pageTags = new Set(stored.frontmatter.tags.map((t) => t.toLowerCase()));
       const sharedTags = [...inputTags].filter((t) => pageTags.has(t));
       if (sharedTags.length > 0) {
-        combinedScore += Math.min(sharedTags.length * 0.1, 0.2);
+        combinedScore += Math.min(sharedTags.length * 0.05, 0.1);
         reasons.push(`tag_overlap:${sharedTags.join(',')}`);
       }
 
       if (stored.frontmatter.workspace === workspace) {
-        combinedScore += 0.05;
         reasons.push('workspace_match');
       }
 
@@ -125,11 +180,12 @@ export class TopicRouter {
     candidates.sort((a, b) => b.score - a.score);
     const topCandidates = candidates.slice(0, limit);
     const topScore = topCandidates[0]?.score ?? 0;
+    const secondScore = topCandidates[1]?.score ?? 0;
 
     let recommended_action: RoutingSuggestion['recommended_action'] = 'create_new';
-    if (topScore >= 0.65) {
-      recommended_action = 'update_existing';
-    } else if (topScore >= 0.35) {
+    if (topScore >= ROUTE_UPDATE_THRESHOLD) {
+      recommended_action = topScore - secondScore < AMBIGUOUS_MARGIN ? 'review_overlap' : 'update_existing';
+    } else if (topScore >= ROUTE_REVIEW_THRESHOLD) {
       recommended_action = 'review_overlap';
     }
 
