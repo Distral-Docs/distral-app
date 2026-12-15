@@ -8,6 +8,36 @@ import {
   type AuthPrincipal,
 } from '@distral/shared';
 import type { KnowledgeService } from './knowledge-service.js';
+import { migrate, type Migration } from './migrations.js';
+
+/** Schema history for page_comments. Append only; see migrations.ts. */
+export const PAGE_COMMENT_MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: 'baseline (v0.1.0)',
+    up: (db) =>
+      db.exec(`
+      CREATE TABLE IF NOT EXISTS page_comments (
+        id TEXT PRIMARY KEY,
+        page_path TEXT NOT NULL,
+        workspace TEXT NOT NULL,
+        section_heading TEXT,
+        quote_text TEXT,
+        body TEXT NOT NULL,
+        suggested_markdown TEXT,
+        author TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        created_at TEXT NOT NULL,
+        resolved_at TEXT,
+        resolved_by TEXT,
+        merged_revision TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_page_comments_path
+        ON page_comments(page_path, created_at DESC);
+      `),
+  },
+];
 
 export type CommentStatus = 'open' | 'resolved' | 'merged';
 
@@ -135,26 +165,7 @@ export class CommentService {
   }
 
   init(): void {
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS page_comments (
-        id TEXT PRIMARY KEY,
-        page_path TEXT NOT NULL,
-        workspace TEXT NOT NULL,
-        section_heading TEXT,
-        quote_text TEXT,
-        body TEXT NOT NULL,
-        suggested_markdown TEXT,
-        author TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'open',
-        created_at TEXT NOT NULL,
-        resolved_at TEXT,
-        resolved_by TEXT,
-        merged_revision TEXT
-      );
-
-      CREATE INDEX IF NOT EXISTS idx_page_comments_path
-        ON page_comments(page_path, created_at DESC);
-    `);
+    migrate(this.db, 'page_comments', PAGE_COMMENT_MIGRATIONS);
   }
 
   listComments(

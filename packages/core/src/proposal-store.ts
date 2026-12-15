@@ -25,6 +25,38 @@ import type { LlmAssistProvider } from './assist-provider.js';
 import type { KnowledgeService } from './knowledge-service.js';
 import { computeUnifiedDiff, reconcileMarkdownThreeWay } from './reconciler.js';
 import { TopicRouter, type RouteSuggestInput } from './router.js';
+import { migrate, type Migration } from './migrations.js';
+
+/** Schema history for proposals. Append only; see migrations.ts. */
+export const PROPOSAL_MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: 'baseline (v0.1.0)',
+    up: (db) =>
+      db.exec(`
+      CREATE TABLE IF NOT EXISTS proposals (
+        id TEXT PRIMARY KEY,
+        workspace TEXT NOT NULL,
+        operation TEXT NOT NULL,
+        target_path TEXT NOT NULL,
+        status TEXT NOT NULL,
+        base_revision TEXT,
+        base_content_hash TEXT,
+        proposal_json TEXT NOT NULL,
+        unified_diff TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        created_by TEXT NOT NULL,
+        resolved_at TEXT,
+        resolved_by TEXT,
+        resolution_note TEXT,
+        committed_revision TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_proposals_status ON proposals(status, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_proposals_workspace ON proposals(workspace, created_at DESC);
+      `),
+  },
+];
 
 export interface ReconcileConflictInput {
   page_path: string;
@@ -104,28 +136,7 @@ export class ProposalService {
   }
 
   init(): void {
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS proposals (
-        id TEXT PRIMARY KEY,
-        workspace TEXT NOT NULL,
-        operation TEXT NOT NULL,
-        target_path TEXT NOT NULL,
-        status TEXT NOT NULL,
-        base_revision TEXT,
-        base_content_hash TEXT,
-        proposal_json TEXT NOT NULL,
-        unified_diff TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        created_by TEXT NOT NULL,
-        resolved_at TEXT,
-        resolved_by TEXT,
-        resolution_note TEXT,
-        committed_revision TEXT
-      );
-
-      CREATE INDEX IF NOT EXISTS idx_proposals_status ON proposals(status, created_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_proposals_workspace ON proposals(workspace, created_at DESC);
-    `);
+    migrate(this.db, 'proposals', PROPOSAL_MIGRATIONS);
   }
 
   async suggestRoute(principal: AuthPrincipal, input: RouteSuggestInput): Promise<RoutingSuggestion> {

@@ -2,6 +2,103 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Scope } from '@distral/shared';
+import { migrate, type Migration } from '@distral/core';
+
+/** Schema history for auth.db. Append only; see packages/core/src/migrations.ts. */
+export const AUTH_MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: 'baseline (v0.1.0)',
+    up: (db) =>
+      db.exec(`
+      CREATE TABLE IF NOT EXISTS oauth_clients (
+        client_id TEXT PRIMARY KEY,
+        client_secret_hash TEXT,
+        client_name TEXT NOT NULL,
+        redirect_uris_json TEXT NOT NULL,
+        grant_types_json TEXT NOT NULL,
+        token_endpoint_auth_method TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS oauth_auth_codes (
+        code_hash TEXT PRIMARY KEY,
+        client_id TEXT NOT NULL,
+        redirect_uri TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        scopes_json TEXT NOT NULL,
+        workspaces_json TEXT NOT NULL,
+        code_challenge TEXT NOT NULL,
+        code_challenge_method TEXT NOT NULL,
+        resource TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        used_at INTEGER
+      );
+
+      CREATE TABLE IF NOT EXISTS oauth_refresh_tokens (
+        token_hash TEXT PRIMARY KEY,
+        family_id TEXT NOT NULL,
+        client_id TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        scopes_json TEXT NOT NULL,
+        workspaces_json TEXT NOT NULL,
+        resource TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        revoked_at INTEGER,
+        replaced_by_hash TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_rt_family ON oauth_refresh_tokens(family_id);
+
+      CREATE TABLE IF NOT EXISTS oauth_pending_oidc (
+        state TEXT PRIMARY KEY,
+        nonce TEXT NOT NULL,
+        oidc_code_verifier TEXT NOT NULL,
+        client_id TEXT NOT NULL,
+        redirect_uri TEXT NOT NULL,
+        client_state TEXT,
+        client_code_challenge TEXT NOT NULL,
+        scopes_json TEXT NOT NULL,
+        resource TEXT NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
+
+
+      CREATE TABLE IF NOT EXISTS personal_access_tokens (
+        id TEXT PRIMARY KEY,
+        token_hash TEXT UNIQUE NOT NULL,
+        label TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        client_id TEXT NOT NULL,
+        scopes_json TEXT NOT NULL,
+        workspaces_json TEXT NOT NULL,
+        task_policy_id TEXT,
+        actor_type TEXT NOT NULL DEFAULT 'agent',
+        created_at TEXT NOT NULL,
+        expires_at INTEGER,
+        revoked_at INTEGER
+      );
+      `),
+  },
+  {
+    version: 2,
+    name: 'web sessions (revocable sign-in)',
+    up: (db) =>
+      db.exec(`
+      CREATE TABLE IF NOT EXISTS web_sessions (
+        id TEXT PRIMARY KEY,
+        subject TEXT NOT NULL,
+        pat_id TEXT,
+        password_fp TEXT,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        revoked_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_web_sessions_subject ON web_sessions(subject);
+      `),
+  },
+];
+
 
 export interface OAuthClientRecord {
   client_id: string;
@@ -94,85 +191,8 @@ export class AuthStore {
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = ON;
-
-      CREATE TABLE IF NOT EXISTS oauth_clients (
-        client_id TEXT PRIMARY KEY,
-        client_secret_hash TEXT,
-        client_name TEXT NOT NULL,
-        redirect_uris_json TEXT NOT NULL,
-        grant_types_json TEXT NOT NULL,
-        token_endpoint_auth_method TEXT NOT NULL,
-        created_at TEXT NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS oauth_auth_codes (
-        code_hash TEXT PRIMARY KEY,
-        client_id TEXT NOT NULL,
-        redirect_uri TEXT NOT NULL,
-        subject TEXT NOT NULL,
-        scopes_json TEXT NOT NULL,
-        workspaces_json TEXT NOT NULL,
-        code_challenge TEXT NOT NULL,
-        code_challenge_method TEXT NOT NULL,
-        resource TEXT NOT NULL,
-        expires_at INTEGER NOT NULL,
-        used_at INTEGER
-      );
-
-      CREATE TABLE IF NOT EXISTS oauth_refresh_tokens (
-        token_hash TEXT PRIMARY KEY,
-        family_id TEXT NOT NULL,
-        client_id TEXT NOT NULL,
-        subject TEXT NOT NULL,
-        scopes_json TEXT NOT NULL,
-        workspaces_json TEXT NOT NULL,
-        resource TEXT NOT NULL,
-        expires_at INTEGER NOT NULL,
-        revoked_at INTEGER,
-        replaced_by_hash TEXT
-      );
-
-      CREATE INDEX IF NOT EXISTS idx_rt_family ON oauth_refresh_tokens(family_id);
-
-      CREATE TABLE IF NOT EXISTS oauth_pending_oidc (
-        state TEXT PRIMARY KEY,
-        nonce TEXT NOT NULL,
-        oidc_code_verifier TEXT NOT NULL,
-        client_id TEXT NOT NULL,
-        redirect_uri TEXT NOT NULL,
-        client_state TEXT,
-        client_code_challenge TEXT NOT NULL,
-        scopes_json TEXT NOT NULL,
-        resource TEXT NOT NULL,
-        expires_at INTEGER NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS web_sessions (
-        id TEXT PRIMARY KEY,
-        subject TEXT NOT NULL,
-        pat_id TEXT,
-        password_fp TEXT,
-        created_at INTEGER NOT NULL,
-        expires_at INTEGER NOT NULL,
-        revoked_at INTEGER
-      );
-      CREATE INDEX IF NOT EXISTS idx_web_sessions_subject ON web_sessions(subject);
-
-      CREATE TABLE IF NOT EXISTS personal_access_tokens (
-        id TEXT PRIMARY KEY,
-        token_hash TEXT UNIQUE NOT NULL,
-        label TEXT NOT NULL,
-        subject TEXT NOT NULL,
-        client_id TEXT NOT NULL,
-        scopes_json TEXT NOT NULL,
-        workspaces_json TEXT NOT NULL,
-        task_policy_id TEXT,
-        actor_type TEXT NOT NULL DEFAULT 'agent',
-        created_at TEXT NOT NULL,
-        expires_at INTEGER,
-        revoked_at INTEGER
-      );
     `);
+    migrate(this.db, 'auth', AUTH_MIGRATIONS);
   }
 
   saveClient(client: OAuthClientRecord): void {

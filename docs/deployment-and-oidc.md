@@ -130,4 +130,10 @@ git pull
 docker compose up -d --build
 ```
 
+**Database changes run on their own.** Each SQLite database (`index.db`, `state.db`, `auth.db`) records which numbered schema migrations it has had, in a `schema_migrations` table. On start, the server applies any new ones, each in its own transaction, and logs nothing if there are none. `PRAGMA user_version` on each file shows how many have been applied.
+
+- Take a backup before upgrading (see above). A migration that fails is rolled back and the server refuses to start, so the data stays as it was.
+- **Downgrades are refused.** If a newer release has already migrated a database, an older server stops with "written by a newer Distral release". Restore the backup you took before the upgrade, or run the newer release.
+- Every release is tested by booting it on data written by earlier releases (`apps/server/test/upgrade-from-releases.test.ts`).
+
 For optional Forgejo/GitHub two-way Git sync, see [git-remote-sync.md](git-remote-sync.md).
