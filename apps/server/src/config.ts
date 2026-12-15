@@ -11,6 +11,20 @@ import {
   type UserRole,
 } from '@distral/shared';
 
+/** "https://accounts.google.com" → "Google", "https://auth.example.com/application/o/distral/" → "auth.example.com". */
+function providerNameFromIssuer(issuer: string): string {
+  const host = new URL(issuer).hostname;
+  const known: Record<string, string> = {
+    'accounts.google.com': 'Google',
+    'login.microsoftonline.com': 'Microsoft',
+    'gitlab.com': 'GitLab',
+  };
+  if (known[host]) return known[host];
+  if (host.endsWith('.okta.com')) return 'Okta';
+  if (host.endsWith('.auth0.com')) return 'Auth0';
+  return host;
+}
+
 const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(0).max(65535).default(3333),
   HOST: z.string().min(1).default('127.0.0.1'),
@@ -24,6 +38,7 @@ const EnvSchema = z.object({
   OIDC_CLIENT_ID: z.string().min(1).optional(),
   OIDC_CLIENT_SECRET: z.string().min(1).optional(),
   OIDC_SCOPES: z.string().default('openid profile email'),
+  OIDC_PROVIDER_NAME: z.string().min(1).max(60).optional(),
   OIDC_ALLOWED_EMAILS: z.string().optional(),
   OIDC_ALLOWED_DOMAINS: z.string().optional(),
   OIDC_ALLOW_ANY_USER: z.enum(['true', 'false']).default('false'),
@@ -61,6 +76,8 @@ export interface ServerConfig {
     clientId: string;
     clientSecret?: string;
     scopes: string;
+    /** Shown on the sign-in button: "Continue with <providerName>". */
+    providerName: string;
     /** Exact email addresses allowed to sign in (lowercased). */
     allowedEmails: string[];
     /** Email domains allowed to sign in, without "@" (lowercased). */
@@ -142,6 +159,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       clientId: parsed.OIDC_CLIENT_ID,
       clientSecret: parsed.OIDC_CLIENT_SECRET,
       scopes: parsed.OIDC_SCOPES,
+      providerName: parsed.OIDC_PROVIDER_NAME ?? providerNameFromIssuer(parsed.OIDC_ISSUER_URL),
       allowedEmails,
       allowedDomains,
       allowAnyUser,

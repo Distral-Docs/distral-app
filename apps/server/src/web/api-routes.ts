@@ -30,7 +30,8 @@ import type { ServerConfig } from '../config.js';
 import type { AuthStore } from '../auth/store.js';
 import { clientIp, createFailedSignInCounter, type WindowCounter } from '../auth/rate-limit.js';
 import { createPat, hashToken, isPatActive, safeEqualStrings, verifyAccessToken, verifyPat } from '../auth/tokens.js';
-import { applyUserAccess, assertCanManage, UserAdminError } from '../auth/users.js';
+import { applyUserAccess, assertCanManage, ROLE_SCOPES, SignInRefusedError, UserAdminError, userForSignIn } from '../auth/users.js';
+import { redirectWithSignInError, type OidcIdentity } from '../auth/routes.js';
 
 const SESSION_COOKIE_NAME = 'distral_session';
 const SESSION_AUDIENCE = 'distral-web-ui';
@@ -208,6 +209,47 @@ function handleApiError(c: Context, err: unknown) {
   return c.json(body, 500);
 }
 
+/**
+ * Finishes a person's OIDC sign-in to the web app: finds or creates their
+ * user (accepting an invite), opens a session with their role's rights, and
+ * sends them back to the page they started from.
+ */
+export function createWebSignInCompleter(deps: { config: ServerConfig; authStore: AuthStore }) {
+  const { config, authStore } = deps;
+  return async (c: Context, identity: OidcIdentity, returnTo: string): Promise<Response> => {
+    let user;
+    try {
+      user = userForSignIn(
+        authStore,
+        { subject: identity.subject, email: identity.email, displayName: identity.name },
+        { defaultRole: config.defaultRole, ownerEmails: config.ownerEmails },
+      );
+    } catch (err) {
+      if (err instanceof SignInRefusedError) return redirectWithSignInError(c, err.message);
+      throw err;
+    }
+    const principal: AuthPrincipal = {
+      subject: user.subject!,
+      clientId: 'distral-web-ui',
+      // The session may hold every scope: each request cuts it down to the user's role at that
+      // moment, so a promotion or demotion applies without signing in again.
+      scopes: [...ROLE_SCOPES.owner],
+      workspaces: ['*'],
+      authType: 'oauth',
+      actorType: 'human',
+    };
+    const { jwt, maxAge } = await mintSessionCookie(config, authStore, { principal });
+    setCookie(c, SESSION_COOKIE_NAME, jwt, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure: config.baseUrl.startsWith('https://'),
+      path: '/',
+      maxAge,
+    });
+    return c.redirect(returnTo, 302);
+  };
+}
+
 export function createWebApiRoutes(deps: {
   config: ServerConfig;
   authStore: AuthStore;
@@ -229,6 +271,7 @@ export function createWebApiRoutes(deps: {
     return c.json({
       authenticated: Boolean(principal),
       auth_mode: config.authMode,
+      ...(config.oidc ? { oidc: { provider_name: config.oidc.providerName, start_url: '/oauth/web/start' } } : {}),
       ...(principal ? { principal } : {}),
       llm_assist: {
         enabled: assist.isEnabled(),

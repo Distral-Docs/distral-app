@@ -28,7 +28,7 @@ import {
 import { createBearerAuthMiddleware } from './auth/middleware.js';
 import { createPat } from './auth/tokens.js';
 import { createMcpHandler } from './mcp/handler.js';
-import { createWebApiRoutes } from './web/api-routes.js';
+import { createWebApiRoutes, createWebSignInCompleter } from './web/api-routes.js';
 import { applyBodyLimits } from './limits.js';
 import { createFailedSignInCounter } from './auth/rate-limit.js';
 
@@ -177,6 +177,7 @@ export async function createDistralApp(
       oidcBridge,
       failedPasswords: failedSignIns,
       clientMetadata: new ClientMetadataResolver(options.clientMetadataFetcher),
+      completeWebSignIn: createWebSignInCompleter({ config, authStore }),
     }),
   );
 
