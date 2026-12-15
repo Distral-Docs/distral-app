@@ -37,7 +37,15 @@ export default defineConfig({
         globPatterns: ['**/*.{html,js,css,svg,png,woff2,webmanifest}'],
         // Large chunks that only some diagrams load (e.g. the 1.5 MB ELK layout engine) are not
         // downloaded at install; they are cached the first time a page needs them (see below).
-        maximumFileSizeToCacheInBytes: PRECACHE_MAX_BYTES,
+        // Filtered here rather than with maximumFileSizeToCacheInBytes, which fails CI builds
+        // with a warning for every file it skips.
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+        manifestTransforms: [
+          (entries) => ({
+            manifest: entries.filter((entry) => entry.size <= PRECACHE_MAX_BYTES),
+            warnings: [],
+          }),
+        ],
         runtimeCaching: [
           {
             // Network-first for app navigations so deploys take effect immediately. Offline, any
