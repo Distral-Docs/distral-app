@@ -78,6 +78,8 @@ export interface SearchIndex {
   /** Every page-to-page link (typed relations, related, supersedes, wikilinks), for the graph view. */
   listPageLinks(): LinkRecord[];
   findPageById(pageId: string): { path: string; workspace: string } | null;
+  /** Workspaces that hold at least one wiki page, with page counts, within the allowed workspaces. */
+  listWorkspaceCounts(allowedWorkspaces: string[]): Array<{ workspace: string; page_count: number }>;
   /** Looks a page up by path or page id. */
   findPage(ref: string): { path: string; page_id: string; workspace: string; page_type: string } | null;
   listIndexedPages(allowedWorkspaces: string[]): Array<{
@@ -731,6 +733,17 @@ export class SqliteSearchIndex implements SearchIndex {
       .prepare('SELECT path, page_id, workspace, page_type FROM pages WHERE path = ? AND is_raw = 0 LIMIT 1')
       .get(path) as { path: string; page_id: string; workspace: string; page_type: string } | undefined;
     return byPath ?? null;
+  }
+
+  listWorkspaceCounts(allowedWorkspaces: string[]): Array<{ workspace: string; page_count: number }> {
+    const all = allowedWorkspaces.includes('*');
+    if (!all && allowedWorkspaces.length === 0) return [];
+    const wsSql = all ? '' : ` AND workspace IN (${allowedWorkspaces.map(() => '?').join(',')})`;
+    return this.db
+      .prepare(
+        `SELECT workspace, COUNT(*) AS page_count FROM pages WHERE is_raw = 0${wsSql} GROUP BY workspace ORDER BY workspace`,
+      )
+      .all(...(all ? [] : allowedWorkspaces)) as unknown as Array<{ workspace: string; page_count: number }>;
   }
 
   findPageById(pageId: string): { path: string; workspace: string } | null {

@@ -7,6 +7,7 @@ import {
   PolicyError,
   ValidationError,
   inferWorkspaceFromPath,
+  assertNewPagePath,
   normalizeWikiPath,
   parseCanonicalMarkdown,
   type AuthPrincipal,
@@ -359,6 +360,8 @@ export class ProposalService {
     let proposedTitle = input.title || normalizedPath;
 
     if (operation === 'create') {
+      // Reject nameless files up front, not only when the proposal is approved.
+      assertNewPagePath(normalizedPath);
       this.knowledge.policy.assertWorkspaceAccess(principal, workspace);
       this.knowledge.policy.assertMutationAuthorization(
         principal,

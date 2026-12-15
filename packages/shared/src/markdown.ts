@@ -57,6 +57,30 @@ export function normalizeWikiPath(input: string): string {
 }
 
 /**
+ * Extra check for paths that are about to become new pages. `normalizeWikiPath`
+ * turns "distral/" into "wiki/distral/.md", which is a hidden file with no name;
+ * existing pages like that stay readable, but nothing new may be created there.
+ * Returns the normalized path.
+ */
+export function assertNewPagePath(input: string): string {
+  const normalized = normalizeWikiPath(input);
+  const segments = normalized.split('/');
+  const fileName = segments[segments.length - 1]!;
+  const stem = fileName.replace(/\.md$/, '');
+  if (!stem || /^\.+$/.test(stem) || !/[\p{L}\p{N}]/u.test(stem)) {
+    throw new ValidationError(
+      `Invalid page path "${input}": the file name is empty. Use a name like wiki/<workspace>/<topic>.md`,
+    );
+  }
+  if (segments.some((seg) => seg.startsWith('.'))) {
+    throw new ValidationError(
+      `Invalid page path "${input}": file and folder names can't start with "."`,
+    );
+  }
+  return normalized;
+}
+
+/**
  * Normalizes and validates an asset path so binary assets remain strictly confined to `assets/`.
  */
 const ALLOWED_ASSET_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);

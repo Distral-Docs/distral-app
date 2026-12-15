@@ -30,6 +30,13 @@ export function checkPagePath(input: string): PathCheck {
   if (segments.length < 3) {
     return { ok: false, error: 'Put the page inside a workspace, like wiki/default/topic.md.' };
   }
+  const stem = segments[segments.length - 1]!.replace(/\.md$/, '');
+  if (!stem || !/[\p{L}\p{N}]/u.test(stem)) {
+    return { ok: false, error: 'Add a file name, like wiki/default/topic.md.' };
+  }
+  if (segments.some((seg) => seg.startsWith('.'))) {
+    return { ok: false, error: 'File and folder names can’t start with ".".' };
+  }
   return { ok: true, path: segments.join('/') };
 }
 

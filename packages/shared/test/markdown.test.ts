@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ValidationError,
+  assertNewPagePath,
   chunkMarkdownByHeadings,
   derivePageIdFromPath,
   extractWikilinks,
@@ -98,5 +99,14 @@ describe('shared markdown & schema utilities', () => {
       valid: false,
       violatedBlocks: [0],
     });
+  });
+
+  it('rejects nameless or hidden file names for new pages but still reads them', () => {
+    expect(normalizeWikiPath('lantern/')).toBe('wiki/lantern/.md');
+    for (const bad of ['lantern/', 'wiki/lantern/.md', 'wiki/lantern/..md', 'wiki/lantern/_.md', 'wiki/.cache/a.md']) {
+      expect(() => assertNewPagePath(bad)).toThrow(ValidationError);
+    }
+    expect(assertNewPagePath('lantern/release-plan')).toBe('wiki/lantern/release-plan.md');
+    expect(assertNewPagePath('wiki/lantern/v2.md')).toBe('wiki/lantern/v2.md');
   });
 });
