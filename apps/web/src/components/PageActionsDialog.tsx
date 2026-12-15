@@ -94,7 +94,7 @@ export function PageActionsDialog({
   }
 
   const inputClass =
-    'w-full px-2.5 py-1.5 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-lg focus:border-[var(--accent)] focus:outline-none text-[13px] text-[var(--ink-primary)]';
+    'w-full px-2.5 py-1.5 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none text-sm text-[var(--ink-primary)]';
 
   return (
     <dialog
@@ -106,7 +106,7 @@ export function PageActionsDialog({
       <div className="px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           <div
-            className={`w-7 h-7 rounded-lg flex items-center justify-center ${
+            className={`w-7 h-7 rounded-sm flex items-center justify-center ${
               action === 'delete'
                 ? 'bg-[var(--status-red-bg)] text-[var(--status-red)]'
                 : 'bg-[var(--accent-soft)] text-[var(--accent)]'
@@ -126,17 +126,17 @@ export function PageActionsDialog({
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="p-1.5 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          className="p-1.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      <div className="p-5 bg-[var(--bg-card)] text-[13px] space-y-4">
+      <div className="p-5 bg-[var(--bg-card)] text-sm space-y-4">
         {error && (
           <div
             role="alert"
-            className="rounded-lg border border-[var(--status-red-border)] bg-[var(--status-red-bg)] px-3 py-2 text-[12px] text-[var(--status-red)]"
+            className="rounded-sm border border-[var(--status-red-border)] bg-[var(--status-red-bg)] px-3 py-2 text-xs text-[var(--status-red)]"
           >
             {error}
           </div>
@@ -150,7 +150,7 @@ export function PageActionsDialog({
               in Git.
             </p>
             {linkingPages > 0 && (
-              <p className="text-[12px] text-[var(--status-amber)]">
+              <p className="text-xs text-[var(--status-amber)]">
                 {linkingPages} page(s) link here. Their links stop working
                 until the page is restored.
               </p>
@@ -159,7 +159,7 @@ export function PageActionsDialog({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3 py-1.5 rounded-[7px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                className="px-3 py-1.5 rounded-sm text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
               >
                 Cancel
               </button>
@@ -167,7 +167,7 @@ export function PageActionsDialog({
                 type="button"
                 disabled={busy}
                 onClick={handleDelete}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[7px] font-medium bg-[var(--status-red)] text-white hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm font-medium bg-[var(--status-red)] text-white hover:opacity-90 disabled:opacity-60 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                 {busy ? 'Deleting…' : 'Move to trash'}
@@ -177,12 +177,12 @@ export function PageActionsDialog({
         ) : (
           <form onSubmit={handleMove} className="space-y-3.5">
             <label className="block space-y-1">
-              <span className="text-[12px] font-medium text-[var(--ink-secondary)]">Title</span>
+              <span className="text-xs font-medium text-[var(--ink-secondary)]">Title</span>
               <input className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} required />
             </label>
             <div className="grid grid-cols-[1fr_1fr] gap-2">
               <label className="block space-y-1">
-                <span className="text-[12px] font-medium text-[var(--ink-secondary)]">Folder</span>
+                <span className="text-xs font-medium text-[var(--ink-secondary)]">Folder</span>
                 <input
                   className={inputClass}
                   value={folder}
@@ -191,26 +191,26 @@ export function PageActionsDialog({
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-[12px] font-medium text-[var(--ink-secondary)]">File name</span>
+                <span className="text-xs font-medium text-[var(--ink-secondary)]">File name</span>
                 <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required />
               </label>
             </div>
-            <p className="text-[11.5px] text-[var(--ink-muted)] font-mono break-all">{nextPath}</p>
-            <p className="text-[12px] text-[var(--ink-muted)] leading-relaxed">
+            <p className="text-2xs text-[var(--ink-muted)] font-mono break-all">{nextPath}</p>
+            <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
               Links, backlinks and relations on other pages are updated in the same commit.
             </p>
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3 py-1.5 rounded-[7px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                className="px-3 py-1.5 rounded-sm text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={busy || (!pathChanged && !titleChanged)}
-                className="px-3.5 py-1.5 rounded-[7px] font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] disabled:opacity-50 cursor-pointer"
+                className="px-3.5 py-1.5 rounded-sm font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] disabled:opacity-50 cursor-pointer"
               >
                 {busy ? 'Saving…' : 'Save'}
               </button>

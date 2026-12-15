@@ -312,7 +312,7 @@ export function SearchModal({
             }
           }}
           placeholder="Search docs, headings, or run an action…"
-          className="flex-1 text-[14px] bg-transparent focus:outline-none text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)]"
+          className="flex-1 text-base bg-transparent focus:outline-none text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)]"
         />
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -322,7 +322,7 @@ export function SearchModal({
             onClick={() => setCaseSensitive((c) => !c)}
             title="Match case"
             aria-label="Match case"
-            className={`px-2 py-1 text-[11px] font-mono rounded-md border transition cursor-pointer ${
+            className={`px-2 py-1 text-2xs font-mono rounded-sm border transition cursor-pointer ${
               caseSensitive
                 ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
                 : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-default)]'
@@ -337,7 +337,7 @@ export function SearchModal({
             onClick={() => setWholeWord((w) => !w)}
             title="Match whole words"
             aria-label="Match whole words"
-            className={`px-2 py-1 text-[11px] font-mono rounded-md border transition cursor-pointer ${
+            className={`px-2 py-1 text-2xs font-mono rounded-sm border transition cursor-pointer ${
               wholeWord
                 ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
                 : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-default)]'
@@ -352,7 +352,7 @@ export function SearchModal({
             onClick={() => setUseRegex((r) => !r)}
             title="Use regular expression"
             aria-label="Use regular expression"
-            className={`px-2 py-1 text-[11px] font-mono rounded-md border transition cursor-pointer ${
+            className={`px-2 py-1 text-2xs font-mono rounded-sm border transition cursor-pointer ${
               useRegex
                 ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
                 : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-default)]'
@@ -367,7 +367,7 @@ export function SearchModal({
             onClick={() => setIncludeRaw((r) => !r)}
             title="Include raw captures"
             aria-label="Include raw captures"
-            className={`px-2 py-1 text-[11px] font-mono rounded-md border transition cursor-pointer ${
+            className={`px-2 py-1 text-2xs font-mono rounded-sm border transition cursor-pointer ${
               includeRaw
                 ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
                 : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-default)]'
@@ -380,7 +380,7 @@ export function SearchModal({
             type="button"
             onClick={onClose}
             aria-label="Close command palette"
-            className="p-1 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -418,7 +418,7 @@ export function SearchModal({
             <div className="text-xs text-[var(--ink-secondary)]">
               Nothing matches “{query}”.
             </div>
-            <div className="text-[11.5px] text-[var(--ink-muted)]">
+            <div className="text-2xs text-[var(--ink-muted)]">
               {rawHits.length > 0 && matcher.active
                 ? `${rawHits.length} page${rawHits.length === 1 ? '' : 's'} matched before the Aa, W or .* filters. Turn one off to see them.`
                 : includeRaw
@@ -431,7 +431,7 @@ export function SearchModal({
         {!loading && !query.trim() && (
           <>
             {pages.length > 0 && (
-              <div role="presentation" className="px-2.5 pt-1 pb-1 text-[11px] font-medium text-[var(--ink-muted)]">
+              <div role="presentation" className="px-2.5 pt-1 pb-1 text-2xs font-medium text-[var(--ink-muted)]">
                 Pages
               </div>
             )}
@@ -443,7 +443,7 @@ export function SearchModal({
               return (
                 <div role="presentation" key={entry.kind === 'page' ? entry.item.path : entry.id}>
                   {isFirstAction && (
-                    <div role="presentation" className="px-2.5 pt-2.5 pb-1 text-[11px] font-medium text-[var(--ink-muted)]">
+                    <div role="presentation" className="px-2.5 pt-2.5 pb-1 text-2xs font-medium text-[var(--ink-muted)]">
                       Quick actions
                     </div>
                   )}
@@ -455,7 +455,7 @@ export function SearchModal({
                     tabIndex={-1}
                     onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => runEntry(entry)}
-                    className={`w-full text-left px-3 py-2 rounded-lg flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                    className={`w-full text-left px-3 py-2 rounded-sm flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                       isSelected ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]'
                     }`}
                   >
@@ -487,12 +487,12 @@ export function SearchModal({
                         <Moon className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
                       )}
 
-                      <span className="text-[13.5px] font-medium text-[var(--ink-primary)] truncate">
+                      <span className="text-sm font-medium text-[var(--ink-primary)] truncate">
                         {entry.kind === 'page' ? entry.item.title : entry.label}
                       </span>
                     </div>
 
-                    <span className="text-[11px] text-[var(--ink-muted)] px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] shrink-0">
+                    <span className="text-2xs text-[var(--ink-muted)] px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] shrink-0">
                       {entry.kind === 'page' ? formatSpaceName(entry.item.workspace) : entry.hint}
                     </span>
                   </button>
@@ -518,7 +518,7 @@ export function SearchModal({
                 tabIndex={-1}
                 onMouseEnter={() => setActiveIndex(idx)}
                 onClick={() => selectHitIfValid(hit)}
-                className={`w-full text-left px-3 py-2.5 rounded-lg transition-colors cursor-pointer ${
+                className={`w-full text-left px-3 py-2.5 rounded-sm transition-colors cursor-pointer ${
                   isSelected ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]'
                 }`}
               >
@@ -530,14 +530,14 @@ export function SearchModal({
                       }`}
                       aria-hidden="true"
                     />
-                    <span className="text-[13.5px] font-semibold text-[var(--ink-primary)] truncate">
+                    <span className="text-sm font-semibold text-[var(--ink-primary)] truncate">
                       {hit.title}
                     </span>
-                    <span className="text-[11.5px] text-[var(--ink-muted)] truncate">
+                    <span className="text-2xs text-[var(--ink-muted)] truncate">
                       {hit.heading_path}
                     </span>
                   </div>
-                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] shrink-0">
+                  <span className="text-2xs font-medium px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] shrink-0">
                     {hit.is_raw ? 'Raw capture · read only' : formatSpaceName(hit.workspace)}
                   </span>
                 </div>
@@ -546,7 +546,7 @@ export function SearchModal({
                     part.match ? (
                       <mark
                         key={pIdx}
-                        className="bg-[var(--accent-soft)] text-[var(--accent)] font-medium px-0.5 rounded"
+                        className="bg-[var(--accent-soft)] text-[var(--accent)] font-medium px-0.5 rounded-sm"
                       >
                         {part.text}
                       </mark>
@@ -567,7 +567,7 @@ export function SearchModal({
       </div>
 
       {/* Footer Hints */}
-      <div className="px-4 py-2.5 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between text-[11.5px] text-[var(--ink-muted)]">
+      <div className="px-4 py-2.5 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between text-2xs text-[var(--ink-muted)]">
         <div className="flex items-center gap-3">
           <span>↑↓ Navigate</span>
           <span className="inline-flex items-center gap-1">

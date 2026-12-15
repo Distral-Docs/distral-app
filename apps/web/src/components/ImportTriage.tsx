@@ -171,24 +171,24 @@ export function ImportTriage({
       <header className="pb-5 border-b border-[var(--border-subtle)] flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="inline-flex items-center gap-2 mb-1.5">
-            <span className="px-1.5 py-0.5 rounded-[4px] bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-[10px] font-semibold uppercase tracking-[0.06em]">
+            <span className="px-1.5 py-0.5 rounded-sm bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-2xs font-semibold uppercase tracking-[0.06em]">
               Import
             </span>
-            <span className="text-[12px] text-[var(--ink-muted)]">60-Second Escape Flow</span>
+            <span className="text-xs text-[var(--ink-muted)]">60-Second Escape Flow</span>
           </div>
           <h1
             id="import-heading"
             tabIndex={-1}
-            className="doc-headline text-2xl sm:text-[26px] font-semibold tracking-[-0.02em] text-[var(--ink-primary)] focus:outline-none"
+            className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)] focus:outline-none"
           >
             Import &amp; Confluence Triage
           </h1>
-          <p className="mt-1 text-[13px] text-[var(--ink-muted)]">
+          <p className="mt-1 text-sm text-[var(--ink-muted)]">
             Convert HTML exports and Markdown into clean canonical pages—automatically sorting fresh canon, overlapping drafts (N → 1), and stale zombies.
           </p>
         </div>
 
-        <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs">
+        <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs">
           <span className="font-medium text-[var(--ink-muted)]">Target space</span>
           <input
             type="text"
@@ -202,7 +202,7 @@ export function ImportTriage({
       {error && (
         <div
           role="alert"
-          className="p-3.5 rounded-xl text-xs text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)]"
+          className="p-3.5 rounded-lg text-xs text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)]"
         >
           {error}
         </div>
@@ -217,9 +217,9 @@ export function ImportTriage({
               e.preventDefault();
               void handleFilesSelected(e.dataTransfer.files);
             }}
-            className="p-7 rounded-2xl border-2 border-dashed border-[var(--border-default)] bg-[var(--bg-card)] text-center space-y-3"
+            className="p-7 rounded-lg border-2 border-dashed border-[var(--border-default)] bg-[var(--bg-card)] text-center space-y-3"
           >
-            <div className="w-10 h-10 mx-auto rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
+            <div className="w-10 h-10 mx-auto rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
               <FileUp className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
@@ -242,14 +242,14 @@ export function ImportTriage({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] cursor-pointer transition"
+                className="px-3.5 py-1.5 rounded-sm text-xs font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] cursor-pointer transition"
               >
                 Choose files
               </button>
               <button
                 type="button"
                 onClick={() => setStaged(SAMPLE_CONFLUENCE_EXPORT)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] text-[var(--ink-primary)] border border-[var(--border-subtle)] cursor-pointer transition"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm text-xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] text-[var(--ink-primary)] border border-[var(--border-subtle)] cursor-pointer transition"
               >
                 <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
                 <span>Load sample Confluence export</span>
@@ -258,7 +258,7 @@ export function ImportTriage({
           </div>
 
           {/* Quick Paste Snippet */}
-          <div className="p-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] space-y-3">
+          <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[var(--ink-primary)]">
                 Or paste a document snippet
@@ -268,7 +268,7 @@ export function ImportTriage({
                 value={pasteName}
                 onChange={(e) => setPasteName(e.target.value)}
                 placeholder="filename.md or export.html"
-                className="px-2.5 py-1 text-xs font-mono rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none w-48"
+                className="px-2.5 py-1 text-xs font-mono rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none w-48"
               />
             </div>
             <textarea
@@ -276,14 +276,14 @@ export function ImportTriage({
               onChange={(e) => setPasteBody(e.target.value)}
               rows={4}
               placeholder="Paste Confluence HTML or Markdown text here…"
-              className="w-full p-3 text-xs font-mono rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:border-[var(--accent)] focus:outline-none"
+              className="w-full p-3 text-xs font-mono rounded-sm bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:border-[var(--accent)] focus:outline-none"
             />
             <div className="flex justify-end">
               <button
                 type="button"
                 disabled={!pasteBody.trim()}
                 onClick={addPastedDoc}
-                className="px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] text-[var(--ink-primary)] disabled:opacity-45 cursor-pointer"
+                className="px-3 py-1.5 rounded-sm text-xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] text-[var(--ink-primary)] disabled:opacity-45 cursor-pointer"
               >
                 Add to batch
               </button>
@@ -301,12 +301,12 @@ export function ImportTriage({
                   type="button"
                   disabled={busy}
                   onClick={runAnalyze}
-                  className="px-4 py-2 rounded-lg text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 shadow-[var(--shadow-xs)] cursor-pointer transition"
+                  className="px-4 py-2 rounded-sm text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 shadow-[var(--shadow-xs)] cursor-pointer transition"
                 >
                   {busy ? 'Analyzing…' : 'Analyze & Classify'}
                 </button>
               </div>
-              <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-xl bg-[var(--bg-card)] overflow-hidden">
+              <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg bg-[var(--bg-card)] overflow-hidden">
                 {staged.map((doc, i) => (
                   <div key={`${doc.filename}-${i}`} className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
                     <div className="flex items-center gap-2 min-w-0">
@@ -339,25 +339,25 @@ export function ImportTriage({
         <div className="space-y-5">
           {/* 3-Bucket Summary Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            <div className="p-3.5 rounded-xl border border-[var(--status-green-border)] bg-[var(--status-green-bg)]">
+            <div className="p-3.5 rounded-lg border border-[var(--status-green-border)] bg-[var(--status-green-bg)]">
               <div className="font-semibold text-[var(--status-green)]">Active Canon</div>
               <div className="mt-1 text-xl font-semibold tabular text-[var(--ink-primary)]">
                 {countAction('active_canon')}
               </div>
             </div>
-            <div className="p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--accent-soft)]">
+            <div className="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--accent-soft)]">
               <div className="font-semibold text-[var(--accent)]">Synthesize N → 1</div>
               <div className="mt-1 text-xl font-semibold tabular text-[var(--ink-primary)]">
                 {countAction('synthesize')}
               </div>
             </div>
-            <div className="p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]">
+            <div className="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]">
               <div className="font-semibold text-[var(--ink-secondary)]">Archive</div>
               <div className="mt-1 text-xl font-semibold tabular text-[var(--ink-primary)]">
                 {countAction('archive')}
               </div>
             </div>
-            <div className="p-3.5 rounded-xl border border-[var(--status-amber-border)] bg-[var(--status-amber-bg)]">
+            <div className="p-3.5 rounded-lg border border-[var(--status-amber-border)] bg-[var(--status-amber-bg)]">
               <div className="font-semibold text-[var(--status-amber)]">Skip Zombies</div>
               <div className="mt-1 text-xl font-semibold tabular text-[var(--ink-primary)]">
                 {countAction('skip')}
@@ -372,18 +372,18 @@ export function ImportTriage({
               return (
                 <article
                   key={item.id}
-                  className="p-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] space-y-3.5"
+                  className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] space-y-3.5"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-[15px] font-semibold text-[var(--ink-primary)]">
+                        <h3 className="text-base font-semibold text-[var(--ink-primary)]">
                           {item.title}
                         </h3>
-                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] font-medium">
+                        <span className="text-2xs px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] font-medium">
                           {item.recommended_page_type}
                         </span>
-                        <span className="text-[11px] text-[var(--ink-muted)] tabular">
+                        <span className="text-2xs text-[var(--ink-muted)] tabular">
                           {item.word_count} words
                         </span>
                       </div>
@@ -393,7 +393,7 @@ export function ImportTriage({
                     </div>
 
                     {/* Segmented Action Picker */}
-                    <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 text-[11.5px]">
+                    <div className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 text-2xs">
                       {(
                         [
                           ['active_canon', 'Active Canon'],
@@ -406,7 +406,7 @@ export function ImportTriage({
                           key={actKey}
                           type="button"
                           onClick={() => setActions((prev) => ({ ...prev, [item.id]: actKey }))}
-                          className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer ${
+                          className={`px-2.5 py-1 rounded-sm font-medium transition cursor-pointer ${
                             currentAction === actKey
                               ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
                               : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
@@ -427,7 +427,7 @@ export function ImportTriage({
                         onChange={(e) =>
                           setTargets((prev) => ({ ...prev, [item.id]: e.target.value }))
                         }
-                        className="flex-1 min-w-[220px] px-2.5 py-1 rounded-md font-mono text-[11.5px] bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
+                        className="flex-1 min-w-[220px] px-2.5 py-1 rounded-sm font-mono text-2xs bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
                       />
                     </div>
                   )}
@@ -437,7 +437,7 @@ export function ImportTriage({
                       <ChevronRight className="w-3.5 h-3.5 transition-transform group-open:rotate-90" aria-hidden="true" />
                       <span>Preview converted Markdown</span>
                     </summary>
-                    <div className="mt-3 p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] max-h-72 overflow-y-auto app-scroll">
+                    <div className="mt-3 p-4 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-canvas)] max-h-72 overflow-y-auto app-scroll">
                       <MarkdownRenderer markdown={item.markdown} theme={theme} />
                     </div>
                   </details>
@@ -450,7 +450,7 @@ export function ImportTriage({
             <button
               type="button"
               onClick={() => setStage('intake')}
-              className="px-3.5 py-2 rounded-lg text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-subtle)] cursor-pointer"
+              className="px-3.5 py-2 rounded-sm text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-subtle)] cursor-pointer"
             >
               ← Back to Intake
             </button>
@@ -458,7 +458,7 @@ export function ImportTriage({
               type="button"
               disabled={busy}
               onClick={runExecute}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 shadow-[var(--shadow-xs)] cursor-pointer transition"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 shadow-[var(--shadow-xs)] cursor-pointer transition"
             >
               <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
               <span>{busy ? 'Executing…' : 'Execute Triage Plan'}</span>
@@ -469,7 +469,7 @@ export function ImportTriage({
 
       {/* Stage 3: Summary */}
       {stage === 'done' && result && (
-        <div className="p-6 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] space-y-5">
+        <div className="p-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] space-y-5">
           <div className="flex items-center gap-2.5">
             <CheckCircle2 className="w-5 h-5 text-[var(--status-green)]" aria-hidden="true" />
             <h2 className="text-base font-semibold text-[var(--ink-primary)]">
@@ -478,21 +478,21 @@ export function ImportTriage({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            <div className="p-3 rounded-lg bg-[var(--status-green-bg)] text-[var(--status-green)]">
+            <div className="p-3 rounded-sm bg-[var(--status-green-bg)] text-[var(--status-green)]">
               <div className="font-medium">Active Canon</div>
               <div className="text-lg font-semibold tabular mt-0.5">{result.created.length}</div>
             </div>
-            <div className="p-3 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
+            <div className="p-3 rounded-sm bg-[var(--accent-soft)] text-[var(--accent)]">
               <div className="font-medium">Synthesis Queued</div>
               <div className="text-lg font-semibold tabular mt-0.5">
                 {result.proposals_created.length}
               </div>
             </div>
-            <div className="p-3 rounded-lg bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">
+            <div className="p-3 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">
               <div className="font-medium">Archived</div>
               <div className="text-lg font-semibold tabular mt-0.5">{result.archived.length}</div>
             </div>
-            <div className="p-3 rounded-lg bg-[var(--bg-subtle)] text-[var(--ink-muted)]">
+            <div className="p-3 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-muted)]">
               <div className="font-medium">Skipped</div>
               <div className="text-lg font-semibold tabular mt-0.5">{result.skipped}</div>
             </div>
@@ -507,7 +507,7 @@ export function ImportTriage({
                     key={p}
                     type="button"
                     onClick={() => onOpenPage(p)}
-                    className="px-2.5 py-1 rounded-md font-mono bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] text-[var(--accent)] cursor-pointer"
+                    className="px-2.5 py-1 rounded-sm font-mono bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] text-[var(--accent)] cursor-pointer"
                   >
                     {p}
                   </button>
@@ -521,7 +521,7 @@ export function ImportTriage({
               <button
                 type="button"
                 onClick={onOpenActivity}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
               >
                 <GitMerge className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Review Synthesized Proposals</span>
@@ -535,7 +535,7 @@ export function ImportTriage({
                 setAnalyzed([]);
                 setResult(null);
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] text-[var(--ink-primary)] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm text-xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] text-[var(--ink-primary)] cursor-pointer"
             >
               <Archive className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Start another import</span>

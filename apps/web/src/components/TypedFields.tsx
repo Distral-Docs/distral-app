@@ -24,7 +24,7 @@ function FieldMessage({ id, messages, tone = 'red' }: { id: string; messages: st
   return (
     <p
       id={id}
-      className={`mt-1 text-[11.5px] ${tone === 'red' ? 'text-[var(--status-red)]' : 'text-[var(--ink-muted)]'}`}
+      className={`mt-1 text-2xs ${tone === 'red' ? 'text-[var(--status-red)]' : 'text-[var(--ink-muted)]'}`}
     >
       {messages.join(' ')}
     </p>
@@ -49,7 +49,7 @@ function PropertyInput({
   inputId: string;
 }) {
   const base =
-    'w-full rounded-lg border bg-[var(--bg-card)] px-2 py-1 text-[13px] text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)]';
+    'w-full rounded-sm border bg-[var(--bg-card)] px-2 py-1 text-sm text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)]';
   const border = invalid ? 'border-[var(--status-red-border)]' : 'border-[var(--border-subtle)] focus:border-[var(--accent)]';
   const common = {
     id: inputId,
@@ -61,7 +61,7 @@ function PropertyInput({
 
   if (def.type === 'boolean') {
     return (
-      <label className="inline-flex items-center gap-2 text-[13px] text-[var(--ink-secondary)] cursor-pointer">
+      <label className="inline-flex items-center gap-2 text-sm text-[var(--ink-secondary)] cursor-pointer">
         <input
           {...common}
           type="checkbox"
@@ -158,7 +158,7 @@ export function TypedFields({
   const uid = useId();
   if (!ontology) {
     return (
-      <p className="flex items-center gap-2 text-[12px] text-[var(--ink-muted)]">
+      <p className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
         <Info className="w-3.5 h-3.5" aria-hidden="true" />
         This wiki has no ontology file, so pages have no typed properties or relations.
       </p>
@@ -203,14 +203,14 @@ export function TypedFields({
       className={
         compact
           ? 'space-y-4'
-          : 'rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] p-4 sm:p-5 space-y-4'
+          : 'rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] p-4 sm:p-5 space-y-4'
       }
     >
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-subtle)]">
-        <h2 id={`${uid}-heading`} className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
+        <h2 id={`${uid}-heading`} className="text-2xs font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
           {humanizeName(pageType)} ontology
         </h2>
-        <span aria-live="polite" className="text-[11.5px] text-[var(--ink-muted)]">
+        <span aria-live="polite" className="text-2xs text-[var(--ink-muted)]">
           {checking ? (
             'Checking…'
           ) : totalProblems > 0 ? (
@@ -227,11 +227,11 @@ export function TypedFields({
           )}
         </span>
       </div>
-      {typeDescription && <p className="-mt-2 text-[12px] text-[var(--ink-muted)]">{typeDescription}</p>}
+      {typeDescription && <p className="-mt-2 text-xs text-[var(--ink-muted)]">{typeDescription}</p>}
 
       {/* Properties */}
       {fields.length === 0 && extra.length === 0 ? (
-        <p className="text-[12px] text-[var(--ink-muted)]">
+        <p className="text-xs text-[var(--ink-muted)]">
           {humanizeName(pageType)} pages have no typed properties.
         </p>
       ) : (
@@ -253,7 +253,7 @@ export function TypedFields({
             return (
               <div key={field.name} className="contents">
                 <dt className="pt-1.5">
-                  <label htmlFor={inputId} className="text-[12.5px] font-medium text-[var(--ink-secondary)]">
+                  <label htmlFor={inputId} className="text-xs font-medium text-[var(--ink-secondary)]">
                     {humanizeName(field.name)}
                     {field.required && (
                       <span className="text-[var(--status-red)]" aria-hidden="true">
@@ -289,7 +289,7 @@ export function TypedFields({
             return (
               <div key={name} className="contents">
                 <dt className="pt-1.5">
-                  <label htmlFor={inputId} className="text-[12.5px] font-medium text-[var(--ink-muted)]">
+                  <label htmlFor={inputId} className="text-xs font-medium text-[var(--ink-muted)]">
                     {humanizeName(name)}
                   </label>
                 </dt>
@@ -302,7 +302,7 @@ export function TypedFields({
                       onChange={(e) => setProp(name, e.target.value)}
                       aria-invalid={msgs.length > 0 || undefined}
                       aria-describedby={`${inputId}-msg`}
-                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 text-[13px] text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)]"
+                      className="w-full rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 text-sm text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)]"
                     />
                     <FieldMessage
                       id={`${inputId}-msg`}
@@ -318,7 +318,7 @@ export function TypedFields({
                     type="button"
                     onClick={() => setProp(name, undefined)}
                     aria-label={`Remove property ${humanizeName(name)}`}
-                    className="mt-1 p-1 rounded text-[var(--ink-muted)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    className="mt-1 p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -331,12 +331,12 @@ export function TypedFields({
 
       {/* Relations */}
       <div className="space-y-2">
-        <h3 className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--ink-secondary)]">
+        <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-secondary)]">
           <Waypoints className="w-3.5 h-3.5" aria-hidden="true" />
           Relations
         </h3>
         {relations.length === 0 && (
-          <p className="text-[12px] text-[var(--ink-muted)]">
+          <p className="text-xs text-[var(--ink-muted)]">
             {relOptions.length
               ? 'Connect this page to others with a named relation, like implements or depends on.'
               : `The ontology has no relations that start from ${humanizeName(pageType)} pages.`}
@@ -368,7 +368,7 @@ export function TypedFields({
                       onChange={(e) => setRow(i, { rel: e.target.value })}
                       aria-invalid={messages.length > 0 || undefined}
                       aria-describedby={messages.length ? msgId : undefined}
-                      className={`${compact ? 'flex-1 min-w-0' : ''} rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 text-[12.5px] text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)] cursor-pointer`}
+                      className={`${compact ? 'flex-1 min-w-0' : ''} rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 text-xs text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)] cursor-pointer`}
                     >
                       <option value="">Choose relation…</option>
                       {!known && row.rel && <option value={row.rel}>{humanizeName(row.rel)} (not allowed)</option>}
@@ -383,7 +383,7 @@ export function TypedFields({
                         type="button"
                         onClick={() => onRelationsChange(relations.filter((_, idx) => idx !== i))}
                         aria-label={`Remove relation ${i + 1}`}
-                        className="p-1 rounded text-[var(--ink-muted)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+                        className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
@@ -404,7 +404,7 @@ export function TypedFields({
                       type="button"
                       onClick={() => onRelationsChange(relations.filter((_, idx) => idx !== i))}
                       aria-label={`Remove relation ${i + 1}`}
-                      className="p-1.5 rounded text-[var(--ink-muted)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      className="p-1.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -413,7 +413,7 @@ export function TypedFields({
                 {messages.length > 0 ? (
                   <FieldMessage id={msgId} messages={messages} />
                 ) : def?.description ? (
-                  <p className="text-[11.5px] text-[var(--ink-muted)]">{def.description}</p>
+                  <p className="text-2xs text-[var(--ink-muted)]">{def.description}</p>
                 ) : null}
               </li>
             );
@@ -423,7 +423,7 @@ export function TypedFields({
           <button
             type="button"
             onClick={() => onRelationsChange([...relations, { rel: relOptions.length === 1 ? relOptions[0]!.name : '', to: '' }])}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)] cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)] cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             Add relation
@@ -434,12 +434,12 @@ export function TypedFields({
       {/* Required sections */}
       {sections.length > 0 && (
         <div className="space-y-1.5">
-          <h3 className="text-[12.5px] font-semibold text-[var(--ink-secondary)]">Sections this page needs</h3>
+          <h3 className="text-xs font-semibold text-[var(--ink-secondary)]">Sections this page needs</h3>
           <ul className="flex flex-wrap gap-1.5">
             {sections.map((s) => (
               <li
                 key={s.heading}
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[12px] border ${
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-xs border ${
                   s.present
                     ? 'border-[var(--status-green-border)] text-[var(--status-green)] bg-[var(--status-green-bg)]'
                     : 'border-[var(--border-default)] text-[var(--ink-secondary)] bg-[var(--bg-card)]'
@@ -459,7 +459,7 @@ export function TypedFields({
             <button
               type="button"
               onClick={() => onAddSections(missingSections)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)] cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)] cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               Add missing {missingSections.length === 1 ? 'heading' : 'headings'}
@@ -469,7 +469,7 @@ export function TypedFields({
       )}
 
       {otherIssues.length > 0 && (
-        <ul className="text-[11.5px] text-[var(--status-red)] list-disc pl-5">
+        <ul className="text-2xs text-[var(--status-red)] list-disc pl-5">
           {otherIssues.map((i, idx) => (
             <li key={idx}>{i.message}</li>
           ))}

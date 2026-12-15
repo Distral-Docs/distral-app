@@ -102,14 +102,14 @@ export function TokensModal({
     >
       <div className="px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
+          <div className="w-7 h-7 rounded-sm bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
             <KeyRound className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
             <h2 id="tokens-dialog-title" className="font-semibold text-sm text-[var(--ink-primary)]">
               MCP &amp; API Keys
             </h2>
-            <p className="text-[11.5px] text-[var(--ink-muted)]">
+            <p className="text-2xs text-[var(--ink-muted)]">
               Connect coding assistants and manage scoped personal access tokens
             </p>
           </div>
@@ -118,7 +118,7 @@ export function TokensModal({
           type="button"
           onClick={onClose}
           aria-label="Close tokens dialog"
-          className="p-1.5 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          className="p-1.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -126,9 +126,9 @@ export function TokensModal({
 
       <div className="p-5 max-h-[75dvh] overflow-y-auto app-scroll space-y-5 text-xs bg-[var(--bg-card)]">
         {/* MCP Endpoint */}
-        <div className="p-3.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-2">
+        <div className="p-3.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11.5px] font-semibold text-[var(--ink-primary)]">
+            <span className="text-2xs font-semibold text-[var(--ink-primary)]">
               Streamable HTTP MCP Endpoint
             </span>
             <button
@@ -139,7 +139,7 @@ export function TokensModal({
                 onNotify?.('MCP endpoint copied');
                 setTimeout(() => setCopiedEndpoint(false), 1600);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] text-[11px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] text-2xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
             >
               {copiedEndpoint ? (
                 <>
@@ -155,7 +155,7 @@ export function TokensModal({
             </button>
           </div>
           <div className="font-mono text-xs text-[var(--accent)] break-all">{mcpEndpoint}</div>
-          <div className="text-[11.5px] text-[var(--ink-muted)]">
+          <div className="text-2xs text-[var(--ink-muted)]">
             Supports OAuth 2.1 + PKCE + DCR (<code>/.well-known/oauth-protected-resource</code>) or
             scoped Bearer tokens below.
           </div>
@@ -164,7 +164,7 @@ export function TokensModal({
         {tokenError && (
           <div
             role="alert"
-            className="rounded-lg border border-[var(--status-red-border)] bg-[var(--status-red-bg)] px-3 py-2 text-[12px] text-[var(--status-red)]"
+            className="rounded-sm border border-[var(--status-red-border)] bg-[var(--status-red-bg)] px-3 py-2 text-xs text-[var(--status-red)]"
           >
             {tokenError}
           </div>
@@ -173,14 +173,14 @@ export function TokensModal({
         {/* Token Minter */}
         <form
           onSubmit={handleCreate}
-          className="space-y-3.5 rounded-xl border border-[var(--border-subtle)] p-4 bg-[var(--bg-card)]"
+          className="space-y-3.5 rounded-lg border border-[var(--border-subtle)] p-4 bg-[var(--bg-card)]"
         >
-          <div className="font-semibold text-[13px] text-[var(--ink-primary)]">
+          <div className="font-semibold text-sm text-[var(--ink-primary)]">
             Create Personal Access Token
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-[11.5px] font-medium text-[var(--ink-secondary)] mb-1">
+              <label className="block text-2xs font-medium text-[var(--ink-secondary)] mb-1">
                 Label
               </label>
               <input
@@ -188,11 +188,11 @@ export function TokensModal({
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
                 required
-                className="w-full px-2.5 py-1.5 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-lg focus:border-[var(--accent)] focus:outline-none"
+                className="w-full px-2.5 py-1.5 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none"
               />
             </div>
             <div>
-              <label className="block text-[11.5px] font-medium text-[var(--ink-secondary)] mb-1">
+              <label className="block text-2xs font-medium text-[var(--ink-secondary)] mb-1">
                 Workspaces
               </label>
               <input
@@ -200,18 +200,18 @@ export function TokensModal({
                 value={workspaces}
                 onChange={(e) => setWorkspaces(e.target.value)}
                 placeholder="* or distral,default"
-                className="w-full px-2.5 py-1.5 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-lg font-mono focus:border-[var(--accent)] focus:outline-none"
+                className="w-full px-2.5 py-1.5 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-sm font-mono focus:border-[var(--accent)] focus:outline-none"
               />
             </div>
             <div>
-              <label className="block text-[11.5px] font-medium text-[var(--ink-secondary)] mb-1">
+              <label className="block text-2xs font-medium text-[var(--ink-secondary)] mb-1">
                 Task Policy
               </label>
               <input
                 type="text"
                 value={taskPolicy}
                 onChange={(e) => setTaskPolicy(e.target.value)}
-                className="w-full px-2.5 py-1.5 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-lg font-mono focus:border-[var(--accent)] focus:outline-none"
+                className="w-full px-2.5 py-1.5 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-sm font-mono focus:border-[var(--accent)] focus:outline-none"
               />
             </div>
           </div>
@@ -230,7 +230,7 @@ export function TokensModal({
             </label>
             <button
               type="submit"
-              className="px-3.5 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] font-medium rounded-[7px] shadow-[var(--shadow-xs)] cursor-pointer transition"
+              className="px-3.5 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] font-medium rounded-sm shadow-[var(--shadow-xs)] cursor-pointer transition"
             >
               Create Token
             </button>
@@ -238,12 +238,12 @@ export function TokensModal({
         </form>
 
         {newToken && (
-          <div className="p-3.5 rounded-xl bg-[var(--status-green-bg)] border border-[var(--status-green-border)] space-y-2">
+          <div className="p-3.5 rounded-lg bg-[var(--status-green-bg)] border border-[var(--status-green-border)] space-y-2">
             <div className="font-semibold text-[var(--status-green)]">
               Copy this token now — it will not be shown again:
             </div>
             <div className="flex items-center gap-2">
-              <code className="flex-1 p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] font-mono text-[11px] break-all">
+              <code className="flex-1 p-2 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] font-mono text-2xs break-all">
                 {newToken}
               </code>
               <button
@@ -253,7 +253,7 @@ export function TokensModal({
                   setCopiedToken(true);
                   onNotify?.('Token copied');
                 }}
-                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] cursor-pointer text-[var(--status-green)] font-medium"
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] cursor-pointer text-[var(--status-green)] font-medium"
               >
                 {copiedToken ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copiedToken ? 'Copied' : 'Copy'}</span>
@@ -264,10 +264,10 @@ export function TokensModal({
 
         {/* Issued Tokens */}
         <div className="space-y-2">
-          <div className="text-[12px] font-semibold text-[var(--ink-secondary)]">
+          <div className="text-xs font-semibold text-[var(--ink-secondary)]">
             Issued tokens ({tokens.length})
           </div>
-          <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-xl overflow-hidden">
+          <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg overflow-hidden">
             {tokens.length === 0 ? (
               <div className="px-4 py-3.5 text-[var(--ink-muted)]">No PATs created yet.</div>
             ) : (
@@ -280,12 +280,12 @@ export function TokensModal({
                     <div className="font-medium text-[var(--ink-primary)] flex items-center gap-2">
                       <span>{tok.label}</span>
                       {tok.revoked_at && (
-                        <span className="text-[10.5px] font-medium px-1.5 py-0.5 rounded-full text-[var(--status-red)] bg-[var(--status-red-bg)]">
+                        <span className="text-2xs font-medium px-1.5 py-0.5 rounded-full text-[var(--status-red)] bg-[var(--status-red-bg)]">
                           Revoked
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] text-[var(--ink-muted)] font-mono">
+                    <div className="text-2xs text-[var(--ink-muted)] font-mono">
                       scopes: {tok.scopes.join(', ')} · workspaces: {tok.workspaces.join(',')}
                     </div>
                   </div>
@@ -293,7 +293,7 @@ export function TokensModal({
                     <button
                       type="button"
                       onClick={() => handleRevoke(tok.id)}
-                      className="p-1.5 text-[var(--status-red)] hover:bg-[var(--status-red-bg)] rounded-md cursor-pointer transition"
+                      className="p-1.5 text-[var(--status-red)] hover:bg-[var(--status-red-bg)] rounded-sm cursor-pointer transition"
                       title="Revoke token"
                       aria-label={`Revoke ${tok.label}`}
                     >
@@ -314,7 +314,7 @@ export function TokensModal({
           <button
             type="button"
             onClick={handleRebuild}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[var(--bg-subtle)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] rounded-[7px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[var(--bg-subtle)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] rounded-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer transition"
           >
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Rebuild Index</span>

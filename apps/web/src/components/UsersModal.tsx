@@ -104,21 +104,21 @@ export function UsersModal({
     >
       <div className="px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
+          <div className="w-7 h-7 rounded-sm bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
             <Users className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
             <h2 id="users-dialog-title" className="font-semibold text-sm text-[var(--ink-primary)]">
               Members
             </h2>
-            <p className="text-[11.5px] text-[var(--ink-muted)]">Who can sign in, their role, and which workspaces they see</p>
+            <p className="text-2xs text-[var(--ink-muted)]">Who can sign in, their role, and which workspaces they see</p>
           </div>
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close members dialog"
-          className="p-1.5 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          className="p-1.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -128,7 +128,7 @@ export function UsersModal({
         {error && (
           <div
             role="alert"
-            className="rounded-lg border border-[var(--status-red-border)] bg-[var(--status-red-bg)] px-3 py-2 text-[12px] text-[var(--status-red)]"
+            className="rounded-sm border border-[var(--status-red-border)] bg-[var(--status-red-bg)] px-3 py-2 text-xs text-[var(--status-red)]"
           >
             {error}
           </div>
@@ -136,10 +136,10 @@ export function UsersModal({
 
         <form
           onSubmit={handleInvite}
-          className="flex flex-wrap items-end gap-3 rounded-xl border border-[var(--border-subtle)] p-4"
+          className="flex flex-wrap items-end gap-3 rounded-lg border border-[var(--border-subtle)] p-4"
         >
           <div className="flex-1 min-w-[14rem]">
-            <label htmlFor="invite-email" className="block text-[11.5px] font-medium text-[var(--ink-secondary)] mb-1">
+            <label htmlFor="invite-email" className="block text-2xs font-medium text-[var(--ink-secondary)] mb-1">
               Invite by email
             </label>
             <input
@@ -149,18 +149,18 @@ export function UsersModal({
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="name@company.com"
-              className="w-full px-2.5 py-1.5 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-lg focus:border-[var(--accent)] focus:outline-none"
+              className="w-full px-2.5 py-1.5 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none"
             />
           </div>
           <div>
-            <label htmlFor="invite-role" className="block text-[11.5px] font-medium text-[var(--ink-secondary)] mb-1">
+            <label htmlFor="invite-role" className="block text-2xs font-medium text-[var(--ink-secondary)] mb-1">
               Role
             </label>
             <select
               id="invite-role"
               value={role}
               onChange={(e) => setRole(e.target.value as UserRole)}
-              className="px-2.5 py-1.5 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-lg"
+              className="px-2.5 py-1.5 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-sm"
             >
               {assignable.map((r) => (
                 <option key={r.value} value={r.value}>
@@ -171,17 +171,17 @@ export function UsersModal({
           </div>
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] font-medium rounded-[7px] cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] font-medium rounded-sm cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
             Invite
           </button>
-          <p className="basis-full text-[11.5px] text-[var(--ink-muted)]">
+          <p className="basis-full text-2xs text-[var(--ink-muted)]">
             They join the first time they sign in with that email.
           </p>
         </form>
 
-        <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-xl overflow-hidden">
+        <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg overflow-hidden">
           {users.map((u) => {
             const manageable = canManage(u);
             const restricted = u.role === 'editor' || u.role === 'viewer';
@@ -189,11 +189,11 @@ export function UsersModal({
               <div key={u.id} className="px-4 py-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="font-medium text-[13px] text-[var(--ink-primary)] truncate">
+                    <div className="font-medium text-sm text-[var(--ink-primary)] truncate">
                       {u.display_name ?? u.email ?? u.subject}
                       {u.id === currentUserId && <span className="ml-1.5 text-[var(--ink-muted)] font-normal">(you)</span>}
                     </div>
-                    <div className="text-[11.5px] text-[var(--ink-muted)] truncate">
+                    <div className="text-2xs text-[var(--ink-muted)] truncate">
                       {u.email ?? u.subject}
                       {u.status === 'invited' && ' · invited, has not signed in yet'}
                       {u.status === 'deactivated' && ' · deactivated'}
@@ -207,7 +207,7 @@ export function UsersModal({
                       onChange={(e) =>
                         run(() => api.updateUser(u.id, { role: e.target.value as UserRole }), 'Role updated')
                       }
-                      className="px-2 py-1 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-md disabled:opacity-60"
+                      className="px-2 py-1 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-sm disabled:opacity-60"
                     >
                       {(manageable ? assignable : ROLES).map((r) => (
                         <option key={r.value} value={r.value}>
@@ -224,7 +224,7 @@ export function UsersModal({
                             u.status === 'deactivated' ? 'Member restored' : 'Member deactivated',
                           )
                         }
-                        className="px-2.5 py-1 rounded-md border border-[var(--border-subtle)] hover:border-[var(--border-default)] text-[var(--ink-secondary)] cursor-pointer"
+                        className="px-2.5 py-1 rounded-sm border border-[var(--border-subtle)] hover:border-[var(--border-default)] text-[var(--ink-secondary)] cursor-pointer"
                       >
                         {u.status === 'deactivated' ? 'Restore' : 'Deactivate'}
                       </button>
@@ -233,7 +233,7 @@ export function UsersModal({
                 </div>
                 {restricted && (
                   <div className="flex flex-wrap items-center gap-2">
-                    <label htmlFor={`grants-${u.id}`} className="text-[11.5px] text-[var(--ink-secondary)]">
+                    <label htmlFor={`grants-${u.id}`} className="text-2xs text-[var(--ink-secondary)]">
                       Workspaces
                     </label>
                     <input
@@ -243,7 +243,7 @@ export function UsersModal({
                       value={grantDrafts[u.id] ?? ''}
                       onChange={(e) => setGrantDrafts((d) => ({ ...d, [u.id]: e.target.value }))}
                       placeholder="All workspaces"
-                      className="flex-1 min-w-[12rem] px-2 py-1 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-md font-mono disabled:opacity-60"
+                      className="flex-1 min-w-[12rem] px-2 py-1 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-sm font-mono disabled:opacity-60"
                     />
                     {manageable && (grantDrafts[u.id] ?? '') !== grantsToText(u.grants) && (
                       <button
@@ -251,7 +251,7 @@ export function UsersModal({
                         onClick={() =>
                           run(() => api.updateUser(u.id, { grants: textToGrants(grantDrafts[u.id] ?? '') }), 'Access updated')
                         }
-                        className="px-2.5 py-1 rounded-md bg-[var(--accent)] text-[var(--accent-ink)] cursor-pointer"
+                        className="px-2.5 py-1 rounded-sm bg-[var(--accent)] text-[var(--accent-ink)] cursor-pointer"
                       >
                         Save
                       </button>
@@ -262,7 +262,7 @@ export function UsersModal({
             );
           })}
         </div>
-        <p className="text-[11.5px] text-[var(--ink-muted)]">
+        <p className="text-2xs text-[var(--ink-muted)]">
           Workspaces: leave blank for all, or list them as <code>engineering:write, handbook:read</code>. Admins and
           owners always see every workspace.
         </p>

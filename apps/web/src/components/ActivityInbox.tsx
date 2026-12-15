@@ -97,25 +97,25 @@ export function ActivityInbox({
       <header className="pb-5 border-b border-[var(--border-subtle)] flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="inline-flex items-center gap-2 mb-1.5">
-            <span className="px-1.5 py-0.5 rounded-[4px] bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-[10px] font-semibold uppercase tracking-[0.06em]">
+            <span className="px-1.5 py-0.5 rounded-sm bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-2xs font-semibold uppercase tracking-[0.06em]">
               Timetable
             </span>
-            <span className="text-[12px] text-[var(--ink-muted)]">Station Control</span>
+            <span className="text-xs text-[var(--ink-muted)]">Station Control</span>
           </div>
           <h1
             id="activity-heading"
             tabIndex={-1}
-            className="doc-headline text-2xl sm:text-[26px] font-semibold tracking-[-0.02em] text-[var(--ink-primary)] focus:outline-none"
+            className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)] focus:outline-none"
           >
             Review &amp; Activity
           </h1>
-          <p className="mt-1 text-[13px] text-[var(--ink-muted)]">
+          <p className="mt-1 text-sm text-[var(--ink-muted)]">
             Approve agent-proposed edits, inspect conflict hunks, and trace canonical commits.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 text-xs">
+          <div className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 text-xs">
             {(
               [
                 ['all', 'All'],
@@ -130,7 +130,7 @@ export function ActivityInbox({
                 type="button"
                 aria-pressed={filter === key}
                 onClick={() => setFilter(key)}
-                className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer ${
+                className={`px-2.5 py-1 rounded-sm font-medium transition cursor-pointer ${
                   filter === key
                     ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
                     : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
@@ -144,7 +144,7 @@ export function ActivityInbox({
           <button
             type="button"
             onClick={onRefresh}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] rounded-[7px] shadow-[var(--shadow-xs)] transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] rounded-sm shadow-[var(--shadow-xs)] transition cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Refresh</span>
@@ -155,7 +155,7 @@ export function ActivityInbox({
       {error && (
         <div
           role="alert"
-          className="p-3.5 rounded-xl text-xs text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)] flex items-center gap-2"
+          className="p-3.5 rounded-lg text-xs text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)] flex items-center gap-2"
         >
           <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>{error}</span>
@@ -170,7 +170,7 @@ export function ActivityInbox({
               <ShieldCheck className="w-4 h-4 text-[var(--status-green)]" aria-hidden="true" />
               <span>Freshness SLAs · {freshness.default_review_interval_days}d default cycle</span>
             </h2>
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular">
+            <div className="flex flex-wrap items-center gap-1.5 text-2xs tabular">
               <span className="px-2 py-0.5 rounded-full bg-[var(--status-green-bg)] text-[var(--status-green)] border border-[var(--status-green-border)]">
                 {freshness.summary.verified} verified
               </span>
@@ -184,7 +184,7 @@ export function ActivityInbox({
           </div>
 
           {attentionPages.length === 0 ? (
-            <div className="p-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-[13px] flex flex-wrap items-center justify-between gap-3">
+            <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-sm flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="font-medium text-[var(--ink-primary)]">
                   No stale or expiring verifications.
@@ -202,7 +202,7 @@ export function ActivityInbox({
               )}
             </div>
           ) : (
-            <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-xl bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden">
+            <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden">
               {attentionPages.map((item) => {
                 const isStale = item.freshness.state === 'stale';
                 const rem = item.freshness.days_remaining;
@@ -220,22 +220,22 @@ export function ActivityInbox({
                   >
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="px-1.5 py-0.5 rounded bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-[10px] font-semibold uppercase">
+                        <span className="px-1.5 py-0.5 rounded-sm bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-2xs font-semibold uppercase">
                           {item.workspace}
                         </span>
                         <button
                           type="button"
                           onClick={() => onOpenPage(item.page_path)}
-                          className="font-medium text-[13.5px] text-[var(--ink-primary)] hover:text-[var(--accent)] truncate cursor-pointer"
+                          className="font-medium text-sm text-[var(--ink-primary)] hover:text-[var(--accent)] truncate cursor-pointer"
                         >
                           {item.title}
                         </button>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--status-amber-bg)] text-[var(--status-amber)] border border-[var(--status-amber-border)]">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-medium bg-[var(--status-amber-bg)] text-[var(--status-amber)] border border-[var(--status-amber-border)]">
                           <Clock className="w-3 h-3" aria-hidden="true" />
                           <span>{badgeText}</span>
                         </span>
                       </div>
-                      <div className="text-[11.5px] text-[var(--ink-muted)] font-mono">
+                      <div className="text-2xs text-[var(--ink-muted)] font-mono">
                         {item.page_path}
                         {item.freshness.verified_by
                           ? ` · last verified by ${item.freshness.verified_by}`
@@ -248,7 +248,7 @@ export function ActivityInbox({
                         type="button"
                         disabled={verifyingPath === item.page_path}
                         onClick={() => void verifyNow(item.page_path, item.revision)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-[7px] shadow-[var(--shadow-xs)] cursor-pointer shrink-0"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-sm shadow-[var(--shadow-xs)] cursor-pointer shrink-0"
                       >
                         <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{verifyingPath === item.page_path ? 'Verifying…' : 'Verify now'}</span>
@@ -261,8 +261,8 @@ export function ActivityInbox({
           )}
 
           {filter === 'freshness' && unverifiedActive.length > 0 && (
-            <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-xl bg-[var(--bg-card)] overflow-hidden">
-              <div className="px-4 py-2.5 bg-[var(--bg-subtle)] text-[11.5px] font-medium text-[var(--ink-secondary)]">
+            <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg bg-[var(--bg-card)] overflow-hidden">
+              <div className="px-4 py-2.5 bg-[var(--bg-subtle)] text-2xs font-medium text-[var(--ink-secondary)]">
                 Unverified active pages ({unverifiedActive.length})
               </div>
               {unverifiedActive.map((item) => (
@@ -278,7 +278,7 @@ export function ActivityInbox({
                     >
                       {item.title}
                     </button>
-                    <div className="text-[11px] font-mono text-[var(--ink-muted)]">
+                    <div className="text-2xs font-mono text-[var(--ink-muted)]">
                       {item.page_path} · SLA {item.freshness.review_interval_days}d
                     </div>
                   </div>
@@ -287,7 +287,7 @@ export function ActivityInbox({
                       type="button"
                       disabled={verifyingPath === item.page_path}
                       onClick={() => void verifyNow(item.page_path, item.revision)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[var(--ink-primary)] disabled:opacity-50 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-2xs font-medium rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[var(--ink-primary)] disabled:opacity-50 cursor-pointer"
                     >
                       <ShieldCheck className="w-3 h-3 text-[var(--status-green)]" aria-hidden="true" />
                       <span>{verifyingPath === item.page_path ? 'Verifying…' : 'Verify'}</span>
@@ -309,7 +309,7 @@ export function ActivityInbox({
           </h2>
 
           {pending.length === 0 ? (
-            <div className="p-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-[13px] text-[var(--ink-secondary)] space-y-1">
+            <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-sm text-[var(--ink-secondary)] space-y-1">
               <div className="font-medium text-[var(--ink-primary)]">Nothing waits for your review.</div>
               <div className="text-xs text-[var(--ink-muted)]">
                 When an agent’s edit touches a locked section or clashes with a recent change, it waits here
@@ -321,15 +321,15 @@ export function ActivityInbox({
               {pending.map((prop) => (
                 <article
                   key={prop.id}
-                  className="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl p-5 shadow-[var(--shadow-xs)] space-y-4"
+                  className="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg p-5 shadow-[var(--shadow-xs)] space-y-4"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="px-2 py-0.5 text-[11px] font-medium rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
+                        <span className="px-2 py-0.5 text-2xs font-medium rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
                           {prop.operation}
                         </span>
-                        <h3 className="font-semibold text-[15px] text-[var(--ink-primary)]">
+                        <h3 className="font-semibold text-base text-[var(--ink-primary)]">
                           {prop.proposed_title}
                         </h3>
                       </div>
@@ -356,7 +356,7 @@ export function ActivityInbox({
                         disabled={busyId === prop.id}
                         onClick={() => resolve(prop.id, 'reject')}
                         aria-label={`${prop.operation === 'create' ? 'Decline' : 'Keep the current page instead of'} the proposal for ${prop.target_path}`}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)] rounded-[7px] hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)] rounded-sm hover:opacity-90 disabled:opacity-50 cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{prop.operation === 'create' ? 'Decline' : 'Keep current'}</span>
@@ -366,7 +366,7 @@ export function ActivityInbox({
                         disabled={busyId === prop.id}
                         onClick={() => resolve(prop.id, 'approve')}
                         aria-label={`Approve and merge the proposal for ${prop.target_path}`}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-[7px] shadow-[var(--shadow-xs)] cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-sm shadow-[var(--shadow-xs)] cursor-pointer"
                       >
                         <Check className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{busyId === prop.id ? 'Merging…' : 'Approve & merge'}</span>
@@ -375,13 +375,13 @@ export function ActivityInbox({
                   </div>
 
                   {prop.conflicts.length > 0 && (
-                    <div className="p-3.5 rounded-lg bg-[var(--status-amber-bg)] border border-[var(--status-amber-border)] text-xs text-[var(--status-amber)] space-y-1">
+                    <div className="p-3.5 rounded-sm bg-[var(--status-amber-bg)] border border-[var(--status-amber-border)] text-xs text-[var(--status-amber)] space-y-1">
                       <div className="font-semibold flex items-center gap-1.5">
                         <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{prop.conflicts.length} Overlapping conflict(s) detected</span>
                       </div>
                       {prop.conflicts.map((c, idx) => (
-                        <div key={idx} className="font-mono text-[11px]">
+                        <div key={idx} className="font-mono text-2xs">
                           • {c.section_heading} ({c.reason})
                         </div>
                       ))}
@@ -389,8 +389,8 @@ export function ActivityInbox({
                   )}
 
                   {prop.derived_mermaid_diagram && (
-                    <div className="rounded-lg border border-[var(--border-subtle)] p-3.5 bg-[var(--bg-subtle)]/50">
-                      <div className="text-[11px] font-medium text-[var(--ink-muted)] mb-1">
+                    <div className="rounded-sm border border-[var(--border-subtle)] p-3.5 bg-[var(--bg-subtle)]/50">
+                      <div className="text-2xs font-medium text-[var(--ink-muted)] mb-1">
                         Derived diagram preview
                       </div>
                       <MarkdownRenderer
@@ -414,7 +414,7 @@ export function ActivityInbox({
           <h2 className="text-xs font-semibold text-[var(--ink-secondary)]">
             Resolved proposals ({resolved.length})
           </h2>
-          <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-xl bg-[var(--bg-card)] overflow-hidden">
+          <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg bg-[var(--bg-card)] overflow-hidden">
             {resolved.slice(0, 10).map((prop) => (
               <div
                 key={prop.id}
@@ -424,12 +424,12 @@ export function ActivityInbox({
               >
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
                   {prop.status === 'approved' ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium rounded-full text-[var(--status-green)] bg-[var(--status-green-bg)] px-2 py-0.5 shrink-0">
+                    <span className="inline-flex items-center gap-1 text-2xs font-medium rounded-full text-[var(--status-green)] bg-[var(--status-green-bg)] px-2 py-0.5 shrink-0">
                       <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                       Approved
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium rounded-full text-[var(--status-red)] bg-[var(--status-red-bg)] px-2 py-0.5 shrink-0">
+                    <span className="inline-flex items-center gap-1 text-2xs font-medium rounded-full text-[var(--status-red)] bg-[var(--status-red-bg)] px-2 py-0.5 shrink-0">
                       <XCircle className="w-3 h-3" aria-hidden="true" />
                       Rejected
                     </span>
@@ -444,7 +444,7 @@ export function ActivityInbox({
                   <span className="text-[var(--ink-muted)]">{prop.resolution_note}</span>
                 </div>
                 {prop.committed_revision && (
-                  <span className="font-mono text-[11px] px-2 py-0.5 rounded-md bg-[var(--bg-subtle)] text-[var(--ink-muted)] tabular shrink-0">
+                  <span className="font-mono text-2xs px-2 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-muted)] tabular shrink-0">
                     {prop.committed_revision.slice(0, 7)}
                   </span>
                 )}
@@ -462,14 +462,14 @@ export function ActivityInbox({
           </h2>
 
           {activity.length === 0 ? (
-            <div className="p-5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-xs text-[var(--ink-muted)]">
+            <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-xs text-[var(--ink-muted)]">
               No recorded mutations yet.
             </div>
           ) : (
-            <div className="overflow-x-auto border border-[var(--border-subtle)] rounded-xl bg-[var(--bg-card)] shadow-[var(--shadow-xs)]">
+            <div className="overflow-x-auto border border-[var(--border-subtle)] rounded-lg bg-[var(--bg-card)] shadow-[var(--shadow-xs)]">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="bg-[var(--bg-subtle)]">
-                  <tr className="border-b border-[var(--border-subtle)] text-[11.5px] font-medium text-[var(--ink-secondary)]">
+                  <tr className="border-b border-[var(--border-subtle)] text-2xs font-medium text-[var(--ink-secondary)]">
                     <th className="py-2.5 px-4 font-medium">Time</th>
                     <th className="py-2.5 px-3 font-medium">Status</th>
                     <th className="py-2.5 px-3 font-medium">Event</th>
@@ -480,7 +480,7 @@ export function ActivityInbox({
                 <tbody className="divide-y divide-[var(--border-subtle)]">
                   {activity.map((entry) => (
                     <tr key={entry.id} className="hover:bg-[var(--bg-hover)] transition-colors">
-                      <td className="py-3 px-4 font-mono text-[11.5px] text-[var(--ink-muted)] tabular whitespace-nowrap">
+                      <td className="py-3 px-4 font-mono text-2xs text-[var(--ink-muted)] tabular whitespace-nowrap">
                         {new Date(entry.timestamp).toLocaleTimeString([], {
                           hour: '2-digit',
                           minute: '2-digit',
@@ -488,22 +488,22 @@ export function ActivityInbox({
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
                         {entry.outcome === 'committed' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--status-green-bg)] text-[var(--status-green)]">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-medium bg-[var(--status-green-bg)] text-[var(--status-green)]">
                             <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                             Committed
                           </span>
                         ) : entry.outcome === 'staged' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--bg-hover)] text-[var(--ink-muted)]">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-medium bg-[var(--bg-hover)] text-[var(--ink-muted)]">
                             <Clock className="w-3 h-3" aria-hidden="true" />
                             Waiting for save
                           </span>
                         ) : entry.outcome === 'conflict' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--status-amber-bg)] text-[var(--status-amber)]">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-medium bg-[var(--status-amber-bg)] text-[var(--status-amber)]">
                             <AlertTriangle className="w-3 h-3" aria-hidden="true" />
                             Conflict
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--status-red-bg)] text-[var(--status-red)]">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-medium bg-[var(--status-red-bg)] text-[var(--status-red)]">
                             <XCircle className="w-3 h-3" aria-hidden="true" />
                             Rejected
                           </span>
@@ -511,7 +511,7 @@ export function ActivityInbox({
                       </td>
                       <td className="py-3 px-3">
                         <div className="font-medium text-[var(--ink-primary)]">{entry.summary}</div>
-                        <div className="text-[11.5px] text-[var(--ink-muted)]">
+                        <div className="text-2xs text-[var(--ink-muted)]">
                           {formatSpaceName(entry.workspace)}
                           {entry.pagePaths[0] && (
                             <>
@@ -529,18 +529,18 @@ export function ActivityInbox({
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
-                          <span className="w-4 h-4 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-primary)] text-[10px] font-semibold inline-flex items-center justify-center">
+                          <span className="w-4 h-4 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-primary)] text-2xs font-semibold inline-flex items-center justify-center">
                             {(entry.user_name ?? entry.actor).charAt(0).toUpperCase()}
                           </span>
-                          <span className="text-[12px] text-[var(--ink-primary)]">{entry.user_name ?? entry.actor}</span>
+                          <span className="text-xs text-[var(--ink-primary)]">{entry.user_name ?? entry.actor}</span>
                           {entry.user_name && entry.user_name !== entry.actor && entry.actor !== entry.subject && (
-                            <span className="font-mono text-[11px] text-[var(--ink-muted)]">via {entry.actor}</span>
+                            <span className="font-mono text-2xs text-[var(--ink-muted)]">via {entry.actor}</span>
                           )}
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         {entry.commitSha ? (
-                          <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-muted)] tabular">
+                          <span className="font-mono text-2xs px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-muted)] tabular">
                             {entry.commitSha.slice(0, 7)}
                           </span>
                         ) : (

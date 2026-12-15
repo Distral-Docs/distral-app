@@ -81,31 +81,31 @@ export function TrashModal({
     >
       <div className="px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-lg bg-[var(--bg-active)] text-[var(--ink-secondary)] flex items-center justify-center">
+          <div className="w-7 h-7 rounded-sm bg-[var(--bg-active)] text-[var(--ink-secondary)] flex items-center justify-center">
             <Trash2 className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
             <h2 id="trash-dialog-title" className="font-semibold text-sm text-[var(--ink-primary)]">
               Trash
             </h2>
-            <p className="text-[11.5px] text-[var(--ink-muted)]">Deleted pages you can see. Restore puts them back.</p>
+            <p className="text-2xs text-[var(--ink-muted)]">Deleted pages you can see. Restore puts them back.</p>
           </div>
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close trash"
-          className="p-1.5 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          className="p-1.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      <div className="p-5 max-h-[70dvh] overflow-y-auto app-scroll bg-[var(--bg-card)] text-[13px] space-y-3">
+      <div className="p-5 max-h-[70dvh] overflow-y-auto app-scroll bg-[var(--bg-card)] text-sm space-y-3">
         {error && (
           <div
             role="alert"
-            className="rounded-lg border border-[var(--status-red-border)] bg-[var(--status-red-bg)] px-3 py-2 text-[12px] text-[var(--status-red)]"
+            className="rounded-sm border border-[var(--status-red-border)] bg-[var(--status-red-bg)] px-3 py-2 text-xs text-[var(--status-red)]"
           >
             {error}
           </div>
@@ -115,16 +115,16 @@ export function TrashModal({
         ) : items.length === 0 ? (
           <p className="text-[var(--ink-muted)] py-6 text-center">The trash is empty.</p>
         ) : (
-          <ul className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)]">
+          <ul className="divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-subtle)]">
             {items.map((item) => (
               <li key={item.trash_path} className="px-4 py-3 space-y-2">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="font-medium text-[var(--ink-primary)] truncate">{item.title}</div>
-                    <div className="text-[11.5px] text-[var(--ink-muted)] truncate">
+                    <div className="text-2xs text-[var(--ink-muted)] truncate">
                       {formatSpaceName(item.workspace)} · {item.original_path.replace(/^wiki\//, '')}
                     </div>
-                    <div className="text-[11.5px] text-[var(--ink-faint)]">
+                    <div className="text-2xs text-[var(--ink-faint)]">
                       Deleted {when(item.deleted_at)}
                       {item.deleted_by ? ` by ${item.deleted_by}` : ''}
                     </div>
@@ -133,7 +133,7 @@ export function TrashModal({
                     type="button"
                     disabled={busy === item.trash_path}
                     onClick={() => restore(item)}
-                    className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[7px] text-[12.5px] font-medium border border-[var(--border-subtle)] hover:border-[var(--border-default)] hover:bg-[var(--bg-subtle)] text-[var(--ink-primary)] disabled:opacity-60 cursor-pointer"
+                    className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium border border-[var(--border-subtle)] hover:border-[var(--border-default)] hover:bg-[var(--bg-subtle)] text-[var(--ink-primary)] disabled:opacity-60 cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                     {busy === item.trash_path ? 'Restoring…' : 'Restore'}
@@ -141,7 +141,7 @@ export function TrashModal({
                 </div>
                 {restoreTo[item.trash_path] !== undefined && (
                   <label className="block space-y-1">
-                    <span className="text-[11.5px] text-[var(--ink-secondary)]">
+                    <span className="text-2xs text-[var(--ink-secondary)]">
                       A page now uses the old path. Restore it to:
                     </span>
                     <input
@@ -149,7 +149,7 @@ export function TrashModal({
                       onChange={(e) =>
                         setRestoreTo((prev) => ({ ...prev, [item.trash_path]: e.target.value }))
                       }
-                      className="w-full px-2.5 py-1.5 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-lg focus:border-[var(--accent)] focus:outline-none font-mono text-[12px]"
+                      className="w-full px-2.5 py-1.5 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none font-mono text-xs"
                     />
                   </label>
                 )}

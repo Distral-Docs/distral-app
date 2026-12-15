@@ -153,7 +153,7 @@ export function useWikilinkMenu({
       role="listbox"
       aria-label="Link to a page"
       style={{ top: pos.top, left: pos.left }}
-      className="absolute z-30 w-[280px] max-h-64 overflow-auto app-scroll rounded-xl border border-[var(--border-default)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] p-1"
+      className="absolute z-30 w-[280px] max-h-64 overflow-auto app-scroll rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] p-1"
     >
       {results.map((page, i) => (
         <li
@@ -166,16 +166,16 @@ export function useWikilinkMenu({
             pick(page);
           }}
           onMouseEnter={() => setActive(i)}
-          className={`flex items-start gap-2 px-2.5 py-2 rounded-lg cursor-pointer ${
+          className={`flex items-start gap-2 px-2.5 py-2 rounded-sm cursor-pointer ${
             i === active ? 'bg-[var(--accent-soft)]' : ''
           }`}
         >
           <FileText className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[var(--ink-muted)]" aria-hidden="true" />
           <span className="min-w-0">
-            <span className="block text-[13px] font-medium text-[var(--ink-primary)] truncate">
+            <span className="block text-sm font-medium text-[var(--ink-primary)] truncate">
               {page.title}
             </span>
-            <span className="block text-[11px] font-mono text-[var(--ink-muted)] truncate">
+            <span className="block text-2xs font-mono text-[var(--ink-muted)] truncate">
               {page.path}
             </span>
           </span>
