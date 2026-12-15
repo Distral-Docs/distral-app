@@ -44,6 +44,8 @@ export interface ServerConfig {
   dataDir: string;
   repoDir: string;
   indexDbPath: string;
+  /** Audit log, proposals and comments. Not rebuildable: back it up. */
+  stateDbPath: string;
   authDbPath: string;
   jwtSecret: string;
   authMode: 'local' | 'oidc';
@@ -145,6 +147,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     dataDir,
     repoDir: path.join(dataDir, 'repo'),
     indexDbPath: path.join(dataDir, 'index.db'),
+    stateDbPath: path.join(dataDir, 'state.db'),
     authDbPath: path.join(dataDir, 'auth.db'),
     jwtSecret,
     authMode: parsed.AUTH_MODE,

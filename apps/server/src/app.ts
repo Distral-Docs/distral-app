@@ -10,6 +10,8 @@ import {
   LlmAssistProvider,
   ProposalService,
   SqliteSearchIndex,
+  importLegacyStateFromIndex,
+  openStateDb,
 } from '@distral/core';
 import type { ServerConfig } from './config.js';
 import { AuthStore } from './auth/store.js';
@@ -79,7 +81,10 @@ export async function createDistralApp(
 ): Promise<DistralAppInstance> {
   const gitStore = new GitKnowledgeStore(config.repoDir);
   const searchIndex = new SqliteSearchIndex(config.indexDbPath);
-  const auditStore = new AuditStore(searchIndex.db);
+  // The search index is rebuildable from Git; the audit log, proposals and
+  // comments are not, so they live in their own database.
+  const stateDb = openStateDb(config.stateDbPath);
+  const auditStore = new AuditStore(stateDb);
   const knowledge = new KnowledgeService({
     store: gitStore,
     index: searchIndex,
@@ -91,17 +96,22 @@ export async function createDistralApp(
 
   const assist = new LlmAssistProvider(config.llmAssist);
   const proposals = new ProposalService({
-    db: searchIndex.db,
+    db: stateDb,
     knowledge,
     assist,
   });
   proposals.init();
 
   const comments = new CommentService({
-    db: searchIndex.db,
+    db: stateDb,
     knowledge,
   });
   comments.init();
+
+  const legacy = importLegacyStateFromIndex(stateDb, config.indexDbPath);
+  if (legacy.imported) {
+    console.log(`Moved audit log, proposals and comments from index.db to state.db: ${JSON.stringify(legacy.rows)}`);
+  }
 
   const authStore = new AuthStore(config.authDbPath);
   authStore.init();
@@ -225,6 +235,7 @@ export async function createDistralApp(
     searchIndex,
     close() {
       searchIndex.close();
+      stateDb.close();
       authStore.close();
     },
   };
