@@ -202,7 +202,7 @@ export function Sidebar({
       {/* Swiss-style header lockup */}
       <div className="h-[52px] px-3.5 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          <BrandWordmark className="h-9" />
+          <BrandWordmark />
           <span className="text-[10.5px] font-mono uppercase tracking-[0.06em] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-muted)] border border-[var(--border-subtle)]">
             Canon
           </span>

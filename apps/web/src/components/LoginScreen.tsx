@@ -48,7 +48,7 @@ export function LoginScreen({
         <div className="p-7 sm:p-8 space-y-6">
         <div className="space-y-3 text-center">
           <div className="flex justify-center">
-            <BrandWordmark className="h-14" />
+            <BrandWordmark markClassName="w-11 h-11" textClassName="text-[26px]" />
           </div>
           <div>
             <h1 className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">

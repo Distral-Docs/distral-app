@@ -3,12 +3,13 @@
 
 Sources (the master artwork, as supplied):
   brand/source/mark.png            the mark alone, on white
-  brand/source/wordmark-light.png  mark + "distral docs", on white
-  brand/source/wordmark-dark.png   mark + "distral docs", on near-black
+  brand/source/wordmark-dark.png   mark + a sample "distral docs", on near-black;
+                                   only its mark is used, for the dark variant
+  brand/source/wordmark-light.png  sample lockup on white, kept for reference
   brand/source/app-icon.png        the rounded app tile, on light grey
 
 Outputs in apps/web/public/:
-  brand/mark-{light,dark}.png, brand/wordmark-{light,dark}.png  (transparent)
+  brand/mark-{light,dark}.png  (transparent; the app sets "Distral Docs" as live text beside it)
   icon-192.png, icon-512.png, favicon.png   (the app tile, transparent corners)
   icon-maskable-512.png, apple-touch-icon.png  (full-bleed, for OS masks)
 
@@ -55,10 +56,6 @@ def trim(img: Image.Image, pad: int = 4) -> Image.Image:
     return img.crop((cols.min() - pad, rows.min() - pad, cols.max() + 1 + pad, rows.max() + 1 + pad))
 
 
-def to_height(img: Image.Image, h: int) -> Image.Image:
-    return img.resize((round(img.width * h / img.height), h), Image.LANCZOS)
-
-
 def centred(img: Image.Image, size: int, fill: float = 1.0) -> Image.Image:
     side = max(img.size)
     canvas = Image.new("RGBA", (side, side), (0, 0, 0, 0))
@@ -99,15 +96,11 @@ def save(img: Image.Image, rel: str) -> None:
 
 
 def main() -> None:
-    wordmark_light = trim(colour_to_alpha(load("wordmark-light.png"), LIGHT_BG))
     wordmark_dark_full = colour_to_alpha(load("wordmark-dark.png"), DARK_BG)
-    wordmark_dark = trim(wordmark_dark_full)
     mark_light = trim(colour_to_alpha(load("mark.png"), LIGHT_BG))
     mark_dark = trim(wordmark_dark_full.crop((0, 0, MARK_RIGHT_EDGE, wordmark_dark_full.height)))
     tile = app_tile()
 
-    save(to_height(wordmark_light, 168), "brand/wordmark-light.png")
-    save(to_height(wordmark_dark, 168), "brand/wordmark-dark.png")
     save(centred(mark_light, 192), "brand/mark-light.png")
     save(centred(mark_dark, 192), "brand/mark-dark.png")
     save(tile.resize((64, 64), Image.LANCZOS), "favicon.png")
