@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Scope } from '@distral/shared';
 import { migrate, type Migration } from '@distral/core';
+import { UserStore } from './user-store.js';
 
 /** Schema history for auth.db. Append only; see packages/core/src/migrations.ts. */
 export const AUTH_MIGRATIONS: readonly Migration[] = [
@@ -97,6 +98,32 @@ export const AUTH_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_web_sessions_subject ON web_sessions(subject);
       `),
   },
+  {
+    version: 3,
+    name: 'users, roles and workspace grants',
+    up: (db) =>
+      db.exec(`
+        CREATE TABLE users (
+          id TEXT PRIMARY KEY,
+          subject TEXT UNIQUE,
+          email TEXT,
+          display_name TEXT,
+          role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'editor', 'viewer')),
+          status TEXT NOT NULL CHECK (status IN ('invited', 'active', 'deactivated')),
+          invited_by TEXT,
+          created_at TEXT NOT NULL,
+          last_sign_in_at TEXT
+        );
+        CREATE UNIQUE INDEX idx_users_email ON users(lower(email)) WHERE email IS NOT NULL;
+
+        CREATE TABLE workspace_grants (
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          workspace TEXT NOT NULL,
+          access TEXT NOT NULL CHECK (access IN ('read', 'write')),
+          PRIMARY KEY (user_id, workspace)
+        );
+      `),
+  },
 ];
 
 
@@ -185,7 +212,11 @@ export class AuthStore {
       fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
     }
     this.db = new DatabaseSync(dbPath);
+    this.users = new UserStore(this.db);
   }
+
+  /** People who can sign in, their roles and workspace grants. */
+  readonly users: UserStore;
 
   init(): void {
     this.db.exec(`
@@ -533,6 +564,14 @@ export class AuthStore {
   }
 
   /** Ends every open session of one person ("sign out everywhere"). Returns how many were open. */
+  /** Revokes every access token issued to `subject`; returns how many. */
+  revokePatsForSubject(subject: string): number {
+    const res = this.db
+      .prepare('UPDATE personal_access_tokens SET revoked_at = ? WHERE subject = ? AND revoked_at IS NULL')
+      .run(Date.now(), subject);
+    return Number(res.changes);
+  }
+
   revokeWebSessionsForSubject(subject: string): number {
     const res = this.db
       .prepare('UPDATE web_sessions SET revoked_at = ? WHERE subject = ? AND revoked_at IS NULL AND expires_at > ?')

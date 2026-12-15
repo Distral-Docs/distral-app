@@ -18,6 +18,7 @@ import { AuthStore } from './auth/store.js';
 import { OidcBridge } from './auth/oidc.js';
 import { ClientMetadataResolver, type ClientMetadataFetcher } from './auth/client-metadata.js';
 import { createOAuthRoutes } from './auth/routes.js';
+import { ensureLocalAdminUser } from './auth/users.js';
 import {
   BASELINE_SECURITY_HEADERS,
   buildWebCsp,
@@ -121,6 +122,8 @@ export async function createDistralApp(
 
   const authStore = new AuthStore(config.authDbPath);
   authStore.init();
+  // In local mode the built-in admin account is the first owner.
+  if (config.authMode === 'local') ensureLocalAdminUser(authStore, config.localAdminUsername);
 
   if (config.bootstrapPat) {
     createPat(authStore, {

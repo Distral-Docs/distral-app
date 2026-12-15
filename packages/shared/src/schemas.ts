@@ -194,11 +194,23 @@ export type Ontology = z.infer<typeof OntologySchema>;
 export const ScopeSchema = z.enum(['knowledge:read', 'knowledge:write', 'raw:write', 'admin']);
 export type Scope = z.infer<typeof ScopeSchema>;
 
+export const UserRoleSchema = z.enum(['owner', 'admin', 'editor', 'viewer']);
+export type UserRole = z.infer<typeof UserRoleSchema>;
+
 export interface AuthPrincipal {
   subject: string;
   clientId: string;
   scopes: Scope[];
+  /** Workspaces this credential may read. `*` means all. */
   workspaces: string[];
+  /**
+   * Workspaces this credential may write. When absent, the same as
+   * `workspaces` (the behaviour before per-workspace grants existed).
+   */
+  writeWorkspaces?: string[];
+  /** Set when the credential belongs to a known user (see the users table). */
+  userId?: string;
+  role?: UserRole;
   authType: 'oauth' | 'pat';
   taskPolicyId?: string;
   actorType?: 'agent' | 'human';

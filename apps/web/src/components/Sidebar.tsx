@@ -7,6 +7,7 @@ import {
   Folder,
   Inbox,
   KeyRound,
+  Users,
   LogOut,
   Moon,
   Plus,
@@ -163,6 +164,7 @@ export function Sidebar({
   onOpenNewPageInSpace,
   onExportSpace,
   onOpenTokens,
+  onOpenMembers,
   onToggleTheme,
   onLogout,
   subject,
@@ -184,6 +186,8 @@ export function Sidebar({
   onOpenNewPageInSpace: (dirPath: string) => void;
   onExportSpace?: (workspace: string) => void;
   onOpenTokens: () => void;
+  /** Shown only to admins and owners. */
+  onOpenMembers?: () => void;
   onToggleTheme: () => void;
   onLogout: () => void;
   subject: string;
@@ -359,6 +363,16 @@ export function Sidebar({
 
       {/* Bottom Dock */}
       <div className="px-2.5 py-2.5 border-t border-[var(--border-subtle)] shrink-0 space-y-1.5">
+        {onOpenMembers && (
+          <button
+            type="button"
+            onClick={onOpenMembers}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[12.5px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-[7px] transition-colors cursor-pointer"
+          >
+            <Users className="w-3.5 h-3.5 text-[var(--ink-faint)]" aria-hidden="true" />
+            <span>Members</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={onOpenTokens}

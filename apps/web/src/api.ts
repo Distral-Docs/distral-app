@@ -6,7 +6,10 @@ export interface AuthMeResponse {
     clientId: string;
     scopes: string[];
     workspaces: string[];
+    writeWorkspaces?: string[];
     actorType?: 'agent' | 'human';
+    userId?: string;
+    role?: UserRole;
   };
   llm_assist: {
     enabled: boolean;
@@ -14,6 +17,26 @@ export interface AuthMeResponse {
     model: string | null;
     data_flow_disclosure: string;
   };
+}
+
+export type UserRole = 'owner' | 'admin' | 'editor' | 'viewer';
+
+export interface WorkspaceGrant {
+  workspace: string;
+  access: 'read' | 'write';
+}
+
+export interface DistralUser {
+  id: string;
+  subject: string | null;
+  email: string | null;
+  display_name: string | null;
+  role: UserRole;
+  status: 'invited' | 'active' | 'deactivated';
+  invited_by: string | null;
+  created_at: string;
+  last_sign_in_at: string | null;
+  grants: WorkspaceGrant[];
 }
 
 export interface PageTreeNode {
@@ -138,6 +161,8 @@ export interface AuditRecord {
   outcome: 'committed' | 'rejected' | 'conflict' | 'staged';
   errorCode?: string;
   summary: string;
+  /** Display name of the user behind the credential (activity feed only). */
+  user_name?: string;
 }
 
 export interface ConflictHunk {
@@ -571,6 +596,17 @@ export const api = {
   revokeToken: (id: string) =>
     apiFetch<{ revoked: boolean }>(`/api/admin/tokens/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+    }),
+  listUsers: () => apiFetch<{ users: DistralUser[] }>('/api/admin/users'),
+  inviteUser: (body: { email: string; role: UserRole; display_name?: string; grants?: WorkspaceGrant[] }) =>
+    apiFetch<{ user: DistralUser }>('/api/admin/users', { method: 'POST', body: JSON.stringify(body) }),
+  updateUser: (
+    id: string,
+    body: { role?: UserRole; status?: 'active' | 'deactivated'; display_name?: string; grants?: WorkspaceGrant[] },
+  ) =>
+    apiFetch<{ user: DistralUser }>(`/api/admin/users/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
     }),
   rebuildIndex: () =>
     apiFetch<{ indexedPages: number; indexedRaw: number }>('/api/admin/rebuild-index', {

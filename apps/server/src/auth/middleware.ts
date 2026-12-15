@@ -3,6 +3,7 @@ import type { AuthPrincipal } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import type { AuthStore } from './store.js';
 import { verifyAccessToken, verifyPat } from './tokens.js';
+import { applyUserAccess } from './users.js';
 
 export type AuthVariables = {
   principal: AuthPrincipal;
@@ -35,6 +36,9 @@ export function createBearerAuthMiddleware(deps: {
     } else {
       principal = await verifyAccessToken(config, token, expectedResource);
     }
+
+    // A deactivated user's tokens stop working; a user's role and grants cap every token they hold.
+    principal = applyUserAccess(principal, store);
 
     if (!principal) {
       c.header(
