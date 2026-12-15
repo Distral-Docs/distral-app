@@ -17,8 +17,8 @@
   },
   "dependencies": {
     "@distral/shared": "*",
-    "simple-git": "^3.27.0",
+    "simple-git": "^4.3.0",
     "yaml": "^2.7.0",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   }
 }
