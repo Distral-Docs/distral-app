@@ -1,12 +1,17 @@
 export interface AuthMeResponse {
   authenticated: boolean;
   auth_mode: 'local' | 'oidc';
+  /** Present when people sign in through an OIDC provider. */
+  oidc?: { provider_name: string; start_url: string };
   principal?: {
     subject: string;
     clientId: string;
     scopes: string[];
     workspaces: string[];
+    writeWorkspaces?: string[];
     actorType?: 'agent' | 'human';
+    userId?: string;
+    role?: UserRole;
   };
   llm_assist: {
     enabled: boolean;
@@ -14,6 +19,26 @@ export interface AuthMeResponse {
     model: string | null;
     data_flow_disclosure: string;
   };
+}
+
+export type UserRole = 'owner' | 'admin' | 'editor' | 'viewer';
+
+export interface WorkspaceGrant {
+  workspace: string;
+  access: 'read' | 'write';
+}
+
+export interface DistralUser {
+  id: string;
+  subject: string | null;
+  email: string | null;
+  display_name: string | null;
+  role: UserRole;
+  status: 'invited' | 'active' | 'deactivated';
+  invited_by: string | null;
+  created_at: string;
+  last_sign_in_at: string | null;
+  grants: WorkspaceGrant[];
 }
 
 export interface PageTreeNode {
@@ -138,6 +163,8 @@ export interface AuditRecord {
   outcome: 'committed' | 'rejected' | 'conflict' | 'staged';
   errorCode?: string;
   summary: string;
+  /** Display name of the user behind the credential (activity feed only). */
+  user_name?: string;
 }
 
 export interface ConflictHunk {
@@ -380,6 +407,17 @@ export interface UploadedAssetResponse {
   staged: true;
 }
 
+export interface TrashItem {
+  trash_path: string;
+  original_path: string;
+  page_id: string;
+  title: string;
+  workspace: string;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  revision: string;
+}
+
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
@@ -469,6 +507,25 @@ export const api = {
   }) =>
     apiFetch<{ page_id: string; page_path: string; revision: string }>('/api/page', {
       method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  movePage: (body: { page_path: string; expected_revision: string; new_path?: string; title?: string }) =>
+    apiFetch<{
+      page_id: string;
+      page_path: string;
+      previous_path: string;
+      revision: string;
+      updated_references: Array<{ page_path: string; count: number }>;
+    }>('/api/page/move', { method: 'POST', body: JSON.stringify(body) }),
+  deletePage: (body: { page_path: string; expected_revision: string }) =>
+    apiFetch<{ page_id: string; page_path: string; trash_path: string; revision: string; linked_from: string[] }>(
+      '/api/page/delete',
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  listTrash: () => apiFetch<{ items: TrashItem[] }>('/api/trash'),
+  restorePage: (body: { trash_path: string; restore_to?: string }) =>
+    apiFetch<{ page_id: string; page_path: string; revision: string }>('/api/trash/restore', {
+      method: 'POST',
       body: JSON.stringify(body),
     }),
   verifyPage: (body: {
@@ -571,6 +628,17 @@ export const api = {
   revokeToken: (id: string) =>
     apiFetch<{ revoked: boolean }>(`/api/admin/tokens/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+    }),
+  listUsers: () => apiFetch<{ users: DistralUser[] }>('/api/admin/users'),
+  inviteUser: (body: { email: string; role: UserRole; display_name?: string; grants?: WorkspaceGrant[] }) =>
+    apiFetch<{ user: DistralUser }>('/api/admin/users', { method: 'POST', body: JSON.stringify(body) }),
+  updateUser: (
+    id: string,
+    body: { role?: UserRole; status?: 'active' | 'deactivated'; display_name?: string; grants?: WorkspaceGrant[] },
+  ) =>
+    apiFetch<{ user: DistralUser }>(`/api/admin/users/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
     }),
   rebuildIndex: () =>
     apiFetch<{ indexedPages: number; indexedRaw: number }>('/api/admin/rebuild-index', {

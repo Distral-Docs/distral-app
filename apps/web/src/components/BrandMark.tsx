@@ -19,7 +19,7 @@ export function BrandMark({ className = 'w-6 h-6' }: { className?: string }) {
  */
 export function BrandWordmark({
   markClassName = 'w-7 h-7',
-  textClassName = 'text-[17px]',
+  textClassName = 'text-lg',
 }: {
   markClassName?: string;
   textClassName?: string;

@@ -36,7 +36,7 @@ export function useOnline(): boolean {
 }
 
 const buttonBase =
-  'inline-flex items-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium rounded-[7px] transition cursor-pointer';
+  'inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-sm transition cursor-pointer';
 const primaryButton = `${buttonBase} bg-[var(--ink-primary)] text-[var(--bg-canvas)] hover:opacity-90`;
 const secondaryButton = `${buttonBase} text-[var(--ink-primary)] bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] hover:bg-[var(--bg-subtle)]`;
 
@@ -55,17 +55,17 @@ function Panel({
 }) {
   return (
     <section aria-labelledby={headingId} className="py-6">
-      <div className="w-10 h-10 rounded-xl bg-[var(--bg-subtle)] text-[var(--ink-secondary)] flex items-center justify-center mb-4">
+      <div className="w-10 h-10 rounded-lg bg-[var(--bg-subtle)] text-[var(--ink-secondary)] flex items-center justify-center mb-4">
         {icon}
       </div>
       <h1
         id={headingId}
         tabIndex={-1}
-        className="doc-headline text-[22px] font-semibold tracking-[-0.02em] text-[var(--ink-primary)] focus:outline-none"
+        className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)] focus:outline-none"
       >
         {title}
       </h1>
-      <div className="mt-2 text-[14px] leading-relaxed text-[var(--ink-secondary)] max-w-[520px] space-y-2">
+      <div className="mt-2 text-base leading-relaxed text-[var(--ink-secondary)] max-w-[520px] space-y-2">
         {children}
       </div>
       {actions && <div className="mt-5 flex flex-wrap items-center gap-2">{actions}</div>}
@@ -86,13 +86,13 @@ export function ServerUnreachable({
     <div className="min-h-screen auth-backdrop flex items-center justify-center p-6">
       <div
         role="alert"
-        className="w-full max-w-[420px] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-2xl p-7 sm:p-8 shadow-[var(--shadow-dialog)] space-y-4"
+        className="w-full max-w-[420px] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg p-7 sm:p-8 shadow-[var(--shadow-dialog)] space-y-4"
       >
         <BrandMark className="w-8 h-8" />
         <h1 className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">
           {kind === 'offline' ? 'Can’t reach your Distral server' : 'Your Distral server returned an error'}
         </h1>
-        <p className="text-[13.5px] leading-relaxed text-[var(--ink-secondary)]">
+        <p className="text-sm leading-relaxed text-[var(--ink-secondary)]">
           {kind === 'offline'
             ? 'Check your connection, or check that the server is running. Your wiki is safe in its Git folder either way.'
             : 'The server is up but couldn’t answer. Its logs say why; restarting it usually clears this.'}
@@ -133,7 +133,7 @@ export function PageProblemPanel({
   onGoHome: () => void;
 }) {
   const code = (
-    <code className="font-mono text-[12.5px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-primary)] break-all">
+    <code className="font-mono text-xs px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-primary)] break-all">
       {problem.target}
     </code>
   );
@@ -285,31 +285,31 @@ export function EmptyWikiPanel({
       <h1
         id="empty-heading"
         tabIndex={-1}
-        className="doc-headline text-[26px] font-semibold tracking-[-0.025em] text-[var(--ink-primary)] focus:outline-none"
+        className="doc-headline text-xl font-semibold tracking-[-0.025em] text-[var(--ink-primary)] focus:outline-none"
       >
         Your wiki is empty
       </h1>
-      <p className="mt-2 text-[14px] text-[var(--ink-secondary)] max-w-[520px]">
+      <p className="mt-2 text-base text-[var(--ink-secondary)] max-w-[520px]">
         Pages appear here as you and your AI tools write them. Pick one way to start.
       </p>
       <ol className="mt-6 space-y-3">
         {steps.map((step, idx) => (
           <li
             key={step.title}
-            className="flex gap-4 p-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]"
+            className="flex gap-4 p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)]"
           >
             <span
               aria-hidden="true"
-              className="w-7 h-7 shrink-0 rounded-lg bg-[var(--bg-subtle)] text-[var(--ink-secondary)] flex items-center justify-center font-mono text-[11px] font-semibold"
+              className="w-7 h-7 shrink-0 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)] flex items-center justify-center font-mono text-2xs font-semibold"
             >
               {idx + 1}
             </span>
             <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-1.5 text-[14px] font-semibold text-[var(--ink-primary)]">
+              <div className="flex items-center gap-1.5 text-base font-semibold text-[var(--ink-primary)]">
                 {step.icon}
                 {step.title}
               </div>
-              <p className="mt-1 text-[13px] text-[var(--ink-secondary)]">{step.body}</p>
+              <p className="mt-1 text-sm text-[var(--ink-secondary)]">{step.body}</p>
               <div className="mt-3">{step.action}</div>
             </div>
           </li>
@@ -336,7 +336,7 @@ export function InlineBanner({
   return (
     <div
       role={tone === 'red' ? 'alert' : 'status'}
-      className={`mx-4 lg:mx-7 mt-3 px-3 py-2 rounded-lg border text-[12.5px] font-medium flex items-center justify-between gap-3 ${toneCls}`}
+      className={`mx-4 lg:mx-7 mt-3 px-3 py-2 rounded-sm border text-xs font-medium flex items-center justify-between gap-3 ${toneCls}`}
     >
       <span className="flex items-center gap-2 min-w-0">
         {tone === 'amber' ? (

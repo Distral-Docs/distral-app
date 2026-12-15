@@ -1,5 +1,28 @@
 @import "tailwindcss";
 
+/*
+ * Design tokens shared by Tailwind utilities and the hand-written CSS below.
+ * Type: six UI steps (2xs to xl) plus one display size for page titles, so
+ * the reader and the editor show a title at the same size.
+ * Corners: two radii. --radius-sm for controls, chips and inputs;
+ * --radius-lg for cards, panels, menus and dialogs. Pills use rounded-full.
+ */
+@theme static {
+  --text-*: initial;
+  --text-2xs: 0.6875rem; /* 11px: badges, metadata, keyboard hints */
+  --text-xs: 0.75rem; /* 12px: secondary UI text */
+  --text-sm: 0.8125rem; /* 13px: primary UI text */
+  --text-base: 0.9375rem; /* 15px: document body and inputs */
+  --text-lg: 1.125rem; /* 18px: section titles */
+  --text-xl: 1.5rem; /* 24px: view headings */
+  --text-display: 2rem; /* 32px: page titles */
+  --text-display--line-height: 1.18;
+
+  --radius-*: initial;
+  --radius-sm: 0.375rem; /* 6px */
+  --radius-lg: 0.75rem; /* 12px */
+}
+
 :root {
   color-scheme: light;
 
@@ -47,6 +70,9 @@
   --status-red: #B91C1C;
   --status-red-bg: rgba(239, 68, 68, 0.09);
   --status-red-border: rgba(239, 68, 68, 0.25);
+  --status-blue: #1D4ED8;
+  --status-blue-bg: rgba(59, 130, 246, 0.08);
+  --status-blue-border: rgba(59, 130, 246, 0.28);
 
   /* Code blocks use the ribbon's graphite in both themes */
   --code-bg: #131418;
@@ -111,6 +137,9 @@
   --status-red: #F87171;
   --status-red-bg: rgba(239, 68, 68, 0.14);
   --status-red-border: rgba(248, 113, 113, 0.28);
+  --status-blue: #93C5FD;
+  --status-blue-bg: rgba(59, 130, 246, 0.13);
+  --status-blue-border: rgba(147, 197, 253, 0.28);
 
   --code-bg: #111116;
   --code-header-bg: #17171D;
@@ -196,7 +225,7 @@
 .field-compact {
   field-sizing: content;
   width: 100%;
-  min-block-size: 1.75lh;
+  min-block-size: 1lh;
 }
 
 /* Logo: show the variant drawn for the current theme. */
@@ -259,7 +288,7 @@
   align-items: center;
   padding: 0.05rem 0.38rem;
   margin-inline: 0.1rem;
-  border-radius: 0.25rem;
+  border-radius: var(--radius-sm);
   background-color: var(--accent-soft);
   color: var(--accent);
   font-family: var(--font-mono);
@@ -298,7 +327,7 @@ dialog.app-dialog {
   margin: auto;
   padding: 0;
   border: 1px solid var(--border-subtle);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-lg);
   background-color: var(--bg-card);
   color: var(--ink-primary);
   box-shadow: var(--shadow-dialog);
@@ -397,13 +426,13 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
 /* Swiss-Modern editorial reading prose */
 .doc-prose {
   color: var(--ink-body);
-  font-size: 0.95rem;
+  font-size: var(--text-base);
   line-height: 1.72;
   overflow-wrap: break-word;
 }
 
 .doc-prose h1 {
-  font-size: 1.75rem;
+  font-size: var(--text-xl);
   font-weight: 650;
   letter-spacing: -0.03em;
   line-height: 1.24;
@@ -422,7 +451,7 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
 }
 
 .doc-prose h2 {
-  font-size: 1.25rem;
+  font-size: var(--text-lg);
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.32;
@@ -431,7 +460,7 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
 }
 
 .doc-prose h3 {
-  font-size: 1rem;
+  font-size: var(--text-base);
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.4;
@@ -446,9 +475,9 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   margin-inline-start: 0.4rem;
   width: 1.35rem;
   height: 1.35rem;
-  border-radius: 0.3rem;
+  border-radius: var(--radius-sm);
   font-family: var(--font-mono);
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--ink-faint);
   opacity: 0;
@@ -523,7 +552,7 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   border-inline-end: 0;
   background: var(--bg-subtle);
   padding: 0.75rem 1.1rem;
-  border-radius: 0 0.5rem 0.5rem 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   margin-block: 1.25rem;
   color: var(--ink-secondary);
   max-inline-size: 66ch;
@@ -538,11 +567,69 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   margin-block-end: 0;
 }
 
+/* GitHub-style alerts: > [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION] */
+.doc-callout {
+  --callout-ink: var(--status-blue);
+  --callout-bg: var(--status-blue-bg);
+  --callout-border: var(--status-blue-border);
+  border: 1px solid var(--callout-border);
+  border-inline-start: 3px solid var(--callout-ink);
+  background: var(--callout-bg);
+  border-radius: var(--radius-sm);
+  padding: 0.75rem 1rem;
+  margin-block: 1.25rem;
+  max-inline-size: 66ch;
+  text-wrap: pretty;
+}
+
+.doc-callout > :first-child {
+  margin-block-start: 0;
+}
+
+.doc-callout > :last-child {
+  margin-block-end: 0;
+}
+
+.doc-prose .doc-callout-title {
+  color: var(--callout-ink);
+  font-weight: 600;
+  font-size: var(--text-sm);
+  margin-block: 0;
+}
+
+.doc-prose .doc-callout-title + * {
+  margin-block-start: 0.25rem;
+}
+
+.doc-callout-tip {
+  --callout-ink: var(--status-green);
+  --callout-bg: var(--status-green-bg);
+  --callout-border: var(--status-green-border);
+}
+
+.doc-callout-important {
+  --callout-ink: var(--accent);
+  --callout-bg: var(--accent-soft);
+  --callout-border: color-mix(in oklab, var(--accent) 30%, transparent);
+}
+
+.doc-callout-warning {
+  --callout-ink: var(--status-amber);
+  --callout-bg: var(--status-amber-bg);
+  --callout-border: var(--status-amber-border);
+}
+
+.doc-callout-caution {
+  --callout-ink: var(--status-red);
+  --callout-bg: var(--status-red-bg);
+  --callout-border: var(--status-red-border);
+}
+
 .doc-prose code {
   background: var(--bg-subtle);
   border: 1px solid var(--border-subtle);
   color: var(--ink-primary);
-  border-radius: 0.35rem;
+  border-radius: var(--radius-sm);
   padding: 0.12rem 0.36rem;
   font-size: 0.85em;
 }
@@ -551,11 +638,11 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   background: var(--code-bg);
   color: var(--code-ink);
   padding: 1rem 1.15rem;
-  border-radius: 0.625rem;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--code-border);
   overflow-x: auto;
   margin-block: 1.25rem;
-  font-size: 0.83rem;
+  font-size: var(--text-sm);
   line-height: 1.6;
 }
 
@@ -572,7 +659,7 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   margin-block: 1.5rem;
   border: 1px solid var(--border-subtle);
   border-top: 2px solid var(--ink-primary);
-  border-radius: 0.625rem;
+  border-radius: var(--radius-lg);
   overflow-x: auto;
   background: var(--bg-card);
   box-shadow: var(--shadow-xs);
@@ -581,7 +668,7 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
 .doc-prose table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -591,7 +678,7 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
 
 .doc-prose th {
   text-align: start;
-  font-size: 0.73rem;
+  font-size: var(--text-2xs);
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--ink-secondary);
@@ -627,7 +714,7 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   height: auto;
   max-height: 540px;
   object-fit: contain;
-  border-radius: 0.75rem;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--border-subtle);
   background: var(--bg-card);
   box-shadow: var(--shadow-xs);
@@ -642,7 +729,7 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   background: color-mix(in oklab, var(--status-amber-bg) 78%, transparent);
   padding: 0.9rem 1.1rem;
   margin-block: 1.35rem;
-  border-radius: 0.625rem;
+  border-radius: var(--radius-lg);
   transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
@@ -655,7 +742,7 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 0.38rem;
-  font-size: 0.72rem;
+  font-size: var(--text-2xs);
   font-weight: 600;
   color: var(--status-amber);
   margin-block-end: 0.4rem;

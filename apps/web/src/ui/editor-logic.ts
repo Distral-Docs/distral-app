@@ -303,3 +303,27 @@ export function toggleWrap(
     selEnd: start + m + selected.length,
   };
 }
+
+/**
+ * Pages keep their title twice: in frontmatter and as a leading `# H1` in the
+ * body. The editor shows only the title field, so it takes the H1 off the body
+ * it edits, and puts it back, matching the title, when it saves.
+ */
+export function splitTitleHeading(markdown: string): {
+  body: string;
+  hasHeading: boolean;
+  heading: string | null;
+} {
+  const m = markdown.match(/^\s*#[ \t]+([^\r\n]*)(?:\r?\n|$)/);
+  if (!m) return { body: markdown, hasHeading: false, heading: null };
+  return {
+    body: markdown.slice(m[0].length).replace(/^(?:[ \t]*\r?\n)+/, ''),
+    hasHeading: true,
+    heading: m[1]!.replace(/\s+#+\s*$/, '').trim(),
+  };
+}
+
+export function withTitleHeading(title: string, body: string): string {
+  const rest = body.replace(/^\s+/, '');
+  return rest ? `# ${title.trim()}\n\n${rest}` : `# ${title.trim()}\n`;
+}

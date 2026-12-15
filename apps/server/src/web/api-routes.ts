@@ -14,6 +14,7 @@ import {
   ScopeSchema,
   TypedRelationSchema,
   SourceRefSchema,
+  UserRoleSchema,
   normalizeWikiPath,
   type AuthPrincipal,
   type Scope,
@@ -30,6 +31,8 @@ import type { ServerConfig } from '../config.js';
 import type { AuthStore } from '../auth/store.js';
 import { clientIp, createFailedSignInCounter, type WindowCounter } from '../auth/rate-limit.js';
 import { createPat, hashToken, isPatActive, safeEqualStrings, verifyAccessToken, verifyPat } from '../auth/tokens.js';
+import { applyUserAccess, assertCanManage, ROLE_SCOPES, SignInRefusedError, UserAdminError, userForSignIn } from '../auth/users.js';
+import { redirectWithSignInError, type OidcIdentity } from '../auth/routes.js';
 
 const SESSION_COOKIE_NAME = 'distral_session';
 const SESSION_AUDIENCE = 'distral-web-ui';
@@ -169,6 +172,14 @@ async function resolveWebPrincipal(
   config: ServerConfig,
   authStore: AuthStore,
 ): Promise<AuthPrincipal | null> {
+  return applyUserAccess(await resolveCredential(c, config, authStore), authStore);
+}
+
+async function resolveCredential(
+  c: Context,
+  config: ServerConfig,
+  authStore: AuthStore,
+): Promise<AuthPrincipal | null> {
   const cookieToken = getCookie(c, SESSION_COOKIE_NAME);
   if (cookieToken) {
     const p = await verifySessionCookie(config, authStore, cookieToken);
@@ -199,6 +210,47 @@ function handleApiError(c: Context, err: unknown) {
   return c.json(body, 500);
 }
 
+/**
+ * Finishes a person's OIDC sign-in to the web app: finds or creates their
+ * user (accepting an invite), opens a session with their role's rights, and
+ * sends them back to the page they started from.
+ */
+export function createWebSignInCompleter(deps: { config: ServerConfig; authStore: AuthStore }) {
+  const { config, authStore } = deps;
+  return async (c: Context, identity: OidcIdentity, returnTo: string): Promise<Response> => {
+    let user;
+    try {
+      user = userForSignIn(
+        authStore,
+        { subject: identity.subject, email: identity.email, displayName: identity.name },
+        { defaultRole: config.defaultRole, ownerEmails: config.ownerEmails },
+      );
+    } catch (err) {
+      if (err instanceof SignInRefusedError) return redirectWithSignInError(c, err.message);
+      throw err;
+    }
+    const principal: AuthPrincipal = {
+      subject: user.subject!,
+      clientId: 'distral-web-ui',
+      // The session may hold every scope: each request cuts it down to the user's role at that
+      // moment, so a promotion or demotion applies without signing in again.
+      scopes: [...ROLE_SCOPES.owner],
+      workspaces: ['*'],
+      authType: 'oauth',
+      actorType: 'human',
+    };
+    const { jwt, maxAge } = await mintSessionCookie(config, authStore, { principal });
+    setCookie(c, SESSION_COOKIE_NAME, jwt, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure: config.baseUrl.startsWith('https://'),
+      path: '/',
+      maxAge,
+    });
+    return c.redirect(returnTo, 302);
+  };
+}
+
 export function createWebApiRoutes(deps: {
   config: ServerConfig;
   authStore: AuthStore;
@@ -222,6 +274,7 @@ export function createWebApiRoutes(deps: {
     return c.json({
       authenticated: Boolean(principal),
       auth_mode: config.authMode,
+      ...(config.oidc ? { oidc: { provider_name: config.oidc.providerName, start_url: '/oauth/web/start' } } : {}),
       ...(principal ? { principal } : {}),
       llm_assist: {
         enabled: assist.isEnabled(),
@@ -256,6 +309,10 @@ export function createWebApiRoutes(deps: {
         failedSignIns.add(ip);
         return c.json({ code: 'UNAUTHORIZED', message: 'Invalid or expired PAT' }, 401);
       }
+      const patEffective = applyUserAccess(patPrincipal, authStore);
+      if (!patEffective) {
+        return c.json({ code: 'FORBIDDEN', message: 'This account has been deactivated.' }, 403);
+      }
       const { jwt, maxAge } = await mintSessionCookie(config, authStore, {
         principal: patPrincipal,
         patId: patRecord.id,
@@ -268,7 +325,7 @@ export function createWebApiRoutes(deps: {
         path: '/',
         maxAge,
       });
-      return c.json({ authenticated: true, principal: patPrincipal });
+      return c.json({ authenticated: true, principal: patEffective });
     }
 
     if (config.authMode !== 'local') {
@@ -292,6 +349,11 @@ export function createWebApiRoutes(deps: {
     }
 
     const principal = localAdminPrincipal(username);
+    const effective = applyUserAccess(principal, authStore);
+    if (!effective) {
+      return c.json({ code: 'FORBIDDEN', message: 'This account has been deactivated.' }, 403);
+    }
+    if (effective.userId) authStore.users.recordSignIn(effective.userId);
     const { jwt, maxAge } = await mintSessionCookie(config, authStore, {
       principal,
       passwordFingerprint: passwordFingerprint(config, password),
@@ -304,7 +366,7 @@ export function createWebApiRoutes(deps: {
       maxAge,
     });
 
-    return c.json({ authenticated: true, principal });
+    return c.json({ authenticated: true, principal: effective });
   });
 
   app.post('/auth/logout', async (c) => {
@@ -646,6 +708,87 @@ export function createWebApiRoutes(deps: {
     }
   });
 
+  app.post('/page/move', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      const body = z
+        .object({
+          page_path: z.string().min(1),
+          new_path: z.string().min(1).optional(),
+          title: z.string().min(1).max(200).optional(),
+          expected_revision: z.string().min(7).optional(),
+          expected_content_hash: z.string().min(16).optional(),
+        })
+        .parse(await c.req.json());
+      const res = await knowledge.movePage(principal, {
+        ...body,
+        actor: principal.subject,
+        client: 'distral-web-ui',
+        authorization_basis: {
+          mode: 'user_directed',
+          user_intent_summary: `Moved or renamed ${body.page_path} via Web UI`,
+        },
+      });
+      return c.json(res);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/page/delete', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      const body = z
+        .object({
+          page_path: z.string().min(1),
+          expected_revision: z.string().min(7).optional(),
+          expected_content_hash: z.string().min(16).optional(),
+        })
+        .parse(await c.req.json());
+      const res = await knowledge.deletePage(principal, {
+        ...body,
+        actor: principal.subject,
+        client: 'distral-web-ui',
+        authorization_basis: {
+          mode: 'user_directed',
+          user_intent_summary: `Deleted ${body.page_path} via Web UI`,
+        },
+      });
+      return c.json(res);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/trash', async (c) => {
+    try {
+      return c.json(await knowledge.listTrash(getPrincipal(c), { workspace: c.req.query('workspace') || undefined }));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/trash/restore', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      const body = z
+        .object({ trash_path: z.string().min(1), restore_to: z.string().min(1).optional() })
+        .parse(await c.req.json());
+      const res = await knowledge.restorePage(principal, {
+        ...body,
+        actor: principal.subject,
+        client: 'distral-web-ui',
+        authorization_basis: {
+          mode: 'user_directed',
+          user_intent_summary: `Restored ${body.trash_path} via Web UI`,
+        },
+      });
+      return c.json(res);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
   app.post('/page/link', async (c) => {
     try {
       const principal = getPrincipal(c);
@@ -706,10 +849,19 @@ export function createWebApiRoutes(deps: {
         knowledge.policy.assertWorkspaceAccess(principal, workspace);
       }
       const limit = c.req.query('limit') ? Number.parseInt(c.req.query('limit')!, 10) : 30;
-      const entries = knowledge.audit.query({ workspace, limit }).filter((e) => {
-        if (principal.workspaces.includes('*')) return true;
-        return principal.workspaces.includes(e.workspace);
-      });
+      const names = new Map<string, string>();
+      const userName = (subject: string) => {
+        if (!names.has(subject)) {
+          const u = authStore.users.findBySubject(subject);
+          names.set(subject, u?.display_name ?? u?.email ?? subject);
+        }
+        return names.get(subject)!;
+      };
+      const entries = knowledge.audit
+        .query({ workspace, limit })
+        .filter((e) => principal.workspaces.includes('*') || principal.workspaces.includes(e.workspace))
+        // Who made the change: the signed-in user behind the credential, by name.
+        .map((e) => ({ ...e, user_name: userName(e.subject) }));
       return c.json({ entries });
     } catch (err) {
       return handleApiError(c, err);
@@ -808,11 +960,98 @@ export function createWebApiRoutes(deps: {
 
   app.post('/admin/rebuild-index', async (c) => {
     try {
-      knowledge.policy.assertScope(getPrincipal(c), 'knowledge:write');
+      knowledge.policy.assertScope(getPrincipal(c), 'admin');
       const res = await knowledge.rebuildIndex();
       return c.json(res);
     } catch (err) {
       return handleApiError(c, err);
+    }
+  });
+
+  // ---- Users and roles -------------------------------------------------------------
+  const GrantSchema = z.object({ workspace: z.string().min(1), access: z.enum(['read', 'write']) });
+  const userAdminError = (c: Context, err: unknown) => {
+    if (err instanceof UserAdminError) {
+      const status = err.code === 'NOT_FOUND' ? 404 : err.code === 'CONFLICT' ? 409 : 403;
+      return c.json({ code: err.code, message: err.message }, status);
+    }
+    return handleApiError(c, err);
+  };
+
+  app.get('/admin/users', (c) => {
+    try {
+      knowledge.policy.assertScope(getPrincipal(c), 'admin');
+      return c.json({ users: authStore.users.list() });
+    } catch (err) {
+      return userAdminError(c, err);
+    }
+  });
+
+  /** Invite someone by email. They become active the first time they sign in with that email. */
+  app.post('/admin/users', async (c) => {
+    try {
+      const actor = getPrincipal(c);
+      knowledge.policy.assertScope(actor, 'admin');
+      const body = z
+        .object({
+          email: z.string().email(),
+          role: UserRoleSchema,
+          display_name: z.string().min(1).max(120).optional(),
+          grants: z.array(GrantSchema).max(200).optional(),
+        })
+        .parse(await c.req.json());
+      assertCanManage(authStore, actor, null, { role: body.role });
+      if (authStore.users.findByEmail(body.email)) {
+        throw new UserAdminError('CONFLICT', `A user with the email ${body.email} already exists.`);
+      }
+      const user = authStore.users.create({
+        subject: null,
+        email: body.email.toLowerCase(),
+        display_name: body.display_name ?? null,
+        role: body.role,
+        status: 'invited',
+        invited_by: actor.userId ?? actor.subject,
+      });
+      if (body.grants) authStore.users.setGrants(user.id, body.grants);
+      return c.json({ user: authStore.users.findById(user.id) }, 201);
+    } catch (err) {
+      return userAdminError(c, err);
+    }
+  });
+
+  /** Change a user's role, workspace grants or status (active / deactivated). */
+  app.patch('/admin/users/:id', async (c) => {
+    try {
+      const actor = getPrincipal(c);
+      knowledge.policy.assertScope(actor, 'admin');
+      const body = z
+        .object({
+          role: UserRoleSchema.optional(),
+          status: z.enum(['active', 'deactivated']).optional(),
+          display_name: z.string().min(1).max(120).optional(),
+          grants: z.array(GrantSchema).max(200).optional(),
+        })
+        .parse(await c.req.json());
+      const target = authStore.users.findById(c.req.param('id'));
+      if (!target) throw new UserAdminError('NOT_FOUND', 'No such user.');
+      assertCanManage(authStore, actor, target, { role: body.role, status: body.status });
+      if (body.status === 'active' && target.status === 'invited') {
+        throw new UserAdminError('CONFLICT', 'An invited user becomes active when they first sign in.');
+      }
+      authStore.users.update(target.id, {
+        role: body.role,
+        display_name: body.display_name,
+        status: body.status,
+      });
+      if (body.grants) authStore.users.setGrants(target.id, body.grants);
+      // Deactivation ends every session and access token the user holds, right away.
+      if (body.status === 'deactivated' && target.subject) {
+        authStore.revokeWebSessionsForSubject(target.subject);
+        authStore.revokePatsForSubject(target.subject);
+      }
+      return c.json({ user: authStore.users.findById(target.id) });
+    } catch (err) {
+      return userAdminError(c, err);
     }
   });
 
@@ -1040,7 +1279,7 @@ export function createWebApiRoutes(deps: {
         })
         .parse(await c.req.json());
 
-      knowledge.policy.assertWorkspaceAccess(principal, body.workspace);
+      knowledge.policy.assertWorkspaceWrite(principal, body.workspace);
 
       const created: string[] = [];
       const proposalsCreated: string[] = [];

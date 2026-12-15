@@ -307,11 +307,11 @@ export function LivingCanvas({
       <div
         role="listbox"
         aria-label="Insert block command menu"
-        className="mt-2 w-72 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] p-1.5 z-30"
+        className="mt-2 w-72 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] p-1.5 z-30"
       >
-        <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--ink-muted)] flex items-center justify-between">
+        <div className="px-2.5 py-1 text-2xs font-medium text-[var(--ink-muted)] flex items-center justify-between">
           <span>Insert block</span>
-          <span className="font-mono text-[10px]">↑↓ ↵ Esc</span>
+          <span className="font-mono text-2xs">↑↓ ↵ Esc</span>
         </div>
         {options.length === 0 ? (
           <div className="px-2.5 py-3 text-xs text-[var(--ink-muted)]">No matching block.</div>
@@ -325,18 +325,18 @@ export function LivingCanvas({
                   type="button"
                   onMouseEnter={() => setSlashIndex(idx)}
                   onClick={() => insertBlockAt(blockId, opt.kind, slashTarget.mode)}
-                  className={`w-full text-left px-2.5 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer ${
+                  className={`w-full text-left px-2.5 py-1.5 rounded-sm flex items-center gap-2.5 transition-colors cursor-pointer ${
                     selected ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]'
                   }`}
                 >
-                  <span className="w-7 h-7 rounded-md bg-[var(--bg-subtle)] text-[var(--ink-secondary)] flex items-center justify-center shrink-0">
+                  <span className="w-7 h-7 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)] flex items-center justify-center shrink-0">
                     <SlashIcon kind={opt.kind} />
                   </span>
                   <div className="min-w-0">
-                    <div className="text-[12.5px] font-medium text-[var(--ink-primary)] truncate">
+                    <div className="text-xs font-medium text-[var(--ink-primary)] truncate">
                       {opt.label}
                     </div>
-                    <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                    <div className="text-2xs text-[var(--ink-muted)] truncate">
                       {opt.description}
                     </div>
                   </div>
@@ -367,7 +367,7 @@ export function LivingCanvas({
 
   return (
     <div
-      className={`min-w-0 max-w-full space-y-1 rounded-2xl transition-colors ${
+      className={`min-w-0 max-w-full space-y-1 rounded-lg transition-colors ${
         isDragOver
           ? 'ring-2 ring-[var(--accent)] ring-dashed bg-[var(--accent-soft)]/40 p-2'
           : ''
@@ -424,7 +424,7 @@ export function LivingCanvas({
             type="button"
             onClick={() => appendBlock(kind)}
             title={`Add ${label}`}
-            className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1 px-1.5 py-1 rounded-sm text-2xs font-medium whitespace-nowrap text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer shrink-0"
           >
             <Icon
               className={`w-3.5 h-3.5 ${kind === 'human_lock' ? 'text-[var(--status-amber)]' : 'text-[var(--ink-muted)]'}`}
@@ -436,7 +436,7 @@ export function LivingCanvas({
         {onUploadImage ? (
           <label
             title="Upload image (PNG, JPEG, WebP, GIF)"
-            className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1 px-1.5 py-1 rounded-sm text-2xs font-medium whitespace-nowrap text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer shrink-0"
           >
             <ImagePlus className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
             <span>{uploadingBlockId ? 'Uploading…' : 'Image'}</span>
@@ -456,7 +456,7 @@ export function LivingCanvas({
             type="button"
             onClick={() => appendBlock('image')}
             title="Add image block"
-            className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-medium whitespace-nowrap text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1 px-1.5 py-1 rounded-sm text-2xs font-medium whitespace-nowrap text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer shrink-0"
           >
             <ImagePlus className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
             <span>Image</span>
@@ -468,7 +468,7 @@ export function LivingCanvas({
         <div
           key={block.id}
           data-block-id={block.id}
-          className="group relative flex items-start gap-1 sm:-ml-7 sm:pr-2 py-1.5 rounded-xl border border-transparent hover:border-[var(--border-subtle)] focus-within:border-[var(--border-default)] focus-within:bg-[var(--bg-card)] focus-within:shadow-[var(--shadow-xs)] transition-all max-w-full"
+          className="group relative flex items-start gap-1 sm:-ml-7 sm:pr-2 py-1.5 rounded-lg border border-transparent hover:border-[var(--border-subtle)] focus-within:border-[var(--border-default)] focus-within:bg-[var(--bg-card)] focus-within:shadow-[var(--shadow-xs)] transition-all max-w-full"
         >
           {/* Non-overlapping Left + Handle */}
           <div className="w-6 shrink-0 pt-1 flex justify-center">
@@ -484,15 +484,15 @@ export function LivingCanvas({
               }}
               title="Insert block below (/)"
               aria-label="Insert block below"
-              className="p-0.5 rounded text-[var(--ink-faint)] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition cursor-pointer"
+              className="p-0.5 rounded-sm text-[var(--ink-faint)] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
 
           <div className="flex-1 min-w-0">
-            {/* Top-Right Hover/Focus Controls (includes H1/H2/H3 for heading blocks) */}
-            <div className="float-right ml-2 mb-1 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+            {/* Hover/focus controls sit above the block's top edge so they take no room in the flow */}
+            <div className="absolute -top-3.5 right-2 z-10 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity">
               {block.kind === 'heading' ? (
                 <div role="group" aria-label="Heading level" className="inline-flex items-center gap-0.5 mr-0.5">
                   {([1, 2, 3] as const).map((lvl) => (
@@ -505,7 +505,7 @@ export function LivingCanvas({
                           b.kind === 'heading' ? { ...b, level: lvl } : b,
                         )
                       }
-                      className={`px-1.5 py-0.5 text-[10px] font-mono rounded transition cursor-pointer ${
+                      className={`px-1.5 py-0.5 text-2xs font-mono rounded-sm transition cursor-pointer ${
                         block.level === lvl
                           ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] font-semibold shadow-[var(--shadow-xs)]'
                           : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -516,7 +516,7 @@ export function LivingCanvas({
                   ))}
                 </div>
               ) : (
-                <span className="px-1.5 text-[10px] font-mono uppercase tracking-[0.04em] text-[var(--ink-muted)] hidden sm:inline">
+                <span className="px-1.5 text-2xs font-mono uppercase tracking-[0.04em] text-[var(--ink-muted)] hidden sm:inline">
                   {BLOCK_KIND_LABELS[block.kind]}
                 </span>
               )}
@@ -526,7 +526,7 @@ export function LivingCanvas({
                 onClick={() => moveBlock(block.id, -1)}
                 title="Move up"
                 aria-label="Move block up"
-                className="p-1 rounded text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] disabled:opacity-25 cursor-pointer"
+                className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] disabled:opacity-25 cursor-pointer"
               >
                 <ArrowUp className="w-3 h-3" aria-hidden="true" />
               </button>
@@ -536,7 +536,7 @@ export function LivingCanvas({
                 onClick={() => moveBlock(block.id, 1)}
                 title="Move down"
                 aria-label="Move block down"
-                className="p-1 rounded text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] disabled:opacity-25 cursor-pointer"
+                className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] disabled:opacity-25 cursor-pointer"
               >
                 <ArrowDown className="w-3 h-3" aria-hidden="true" />
               </button>
@@ -545,7 +545,7 @@ export function LivingCanvas({
                 onClick={() => removeBlock(block.id)}
                 title="Delete block"
                 aria-label="Delete block"
-                className="p-1 rounded text-[var(--ink-muted)] hover:text-[var(--status-red)] hover:bg-[var(--status-red-bg)] cursor-pointer"
+                className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--status-red)] hover:bg-[var(--status-red-bg)] cursor-pointer"
               >
                 <Trash2 className="w-3 h-3" aria-hidden="true" />
               </button>
@@ -574,10 +574,10 @@ export function LivingCanvas({
               }}
               className={`field-compact w-full bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] font-semibold focus:outline-none resize-none overflow-hidden ${
                 block.level === 1
-                  ? 'text-2xl tracking-[-0.025em] leading-[1.25]'
+                  ? 'text-xl tracking-[-0.025em] leading-[1.25]'
                   : block.level === 2
-                    ? 'text-[19px] tracking-[-0.02em] leading-[1.3]'
-                    : 'text-[16px] tracking-[-0.01em] leading-[1.35]'
+                    ? 'text-lg tracking-[-0.02em] leading-[1.3]'
+                    : 'text-base tracking-[-0.01em] leading-[1.35]'
               }`}
             />
           )}
@@ -635,7 +635,7 @@ export function LivingCanvas({
                     removeBlock(block.id, true);
                   }
                 }}
-                className="field-compact app-scroll bg-transparent text-[15px] leading-[1.72] text-[var(--ink-body)] placeholder:text-[var(--ink-faint)] focus:outline-none resize-none"
+                className="field-compact app-scroll bg-transparent text-base leading-[1.72] text-[var(--ink-body)] placeholder:text-[var(--ink-faint)] focus:outline-none resize-none"
               />
             </div>
           )}
@@ -656,7 +656,7 @@ export function LivingCanvas({
                         return { ...b, items };
                       })
                     }
-                    className="w-4 h-4 rounded accent-[var(--accent)] cursor-pointer shrink-0"
+                    className="w-4 h-4 rounded-sm accent-[var(--accent)] cursor-pointer shrink-0"
                   />
                   <input
                     type="text"
@@ -688,7 +688,7 @@ export function LivingCanvas({
                         });
                       }
                     }}
-                    className={`w-full bg-transparent text-[14.5px] focus:outline-none ${
+                    className={`w-full bg-transparent text-base focus:outline-none ${
                       item.checked ? 'line-through text-[var(--ink-muted)]' : 'text-[var(--ink-body)]'
                     }`}
                   />
@@ -703,7 +703,7 @@ export function LivingCanvas({
                       : b,
                   )
                 }
-                className="text-[11.5px] text-[var(--ink-muted)] hover:text-[var(--accent)] pl-6 cursor-pointer"
+                className="text-2xs text-[var(--ink-muted)] hover:text-[var(--accent)] pl-6 cursor-pointer"
               >
                 + Add item
               </button>
@@ -712,7 +712,7 @@ export function LivingCanvas({
 
           {block.kind === 'list' && (
             <div className="space-y-1.5">
-              <div className="flex items-center gap-2 text-[11px] text-[var(--ink-muted)] mb-1">
+              <div className="flex items-center gap-2 text-2xs text-[var(--ink-muted)] mb-1">
                 <button
                   type="button"
                   onClick={() =>
@@ -720,7 +720,7 @@ export function LivingCanvas({
                       b.kind === 'list' ? { ...b, ordered: !b.ordered } : b,
                     )
                   }
-                  className="px-2 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-subtle)] hover:text-[var(--ink-primary)] cursor-pointer"
+                  className="px-2 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] hover:text-[var(--ink-primary)] cursor-pointer"
                 >
                   {block.ordered ? '1. Ordered' : '• Bulleted'}
                 </button>
@@ -757,7 +757,7 @@ export function LivingCanvas({
                         });
                       }
                     }}
-                    className="w-full bg-transparent text-[14.5px] text-[var(--ink-body)] focus:outline-none"
+                    className="w-full bg-transparent text-base text-[var(--ink-body)] focus:outline-none"
                   />
                 </div>
               ))}
@@ -765,9 +765,9 @@ export function LivingCanvas({
           )}
 
           {block.kind === 'table' && (
-            <div className="my-2 border border-[var(--border-subtle)] border-t-2 border-t-[var(--ink-primary)] rounded-xl overflow-hidden bg-[var(--bg-card)] shadow-[var(--shadow-xs)] clear-both">
+            <div className="my-2 border border-[var(--border-subtle)] border-t-2 border-t-[var(--ink-primary)] rounded-lg overflow-hidden bg-[var(--bg-card)] shadow-[var(--shadow-xs)] clear-both">
               <div className="overflow-x-auto app-scroll">
-                <table className="w-full min-w-[420px] border-collapse text-[13px]">
+                <table className="w-full min-w-[420px] border-collapse text-sm">
                   <thead className="bg-[var(--bg-subtle)]">
                     <tr>
                       {block.headers.map((head, colIdx) => (
@@ -839,7 +839,7 @@ export function LivingCanvas({
                   </tbody>
                 </table>
               </div>
-              <div className="px-3 py-1.5 bg-[var(--bg-subtle)]/50 border-t border-[var(--border-subtle)] flex items-center gap-3 text-[11.5px] text-[var(--ink-muted)]">
+              <div className="px-3 py-1.5 bg-[var(--bg-subtle)]/50 border-t border-[var(--border-subtle)] flex items-center gap-3 text-2xs text-[var(--ink-muted)]">
                 <button
                   type="button"
                   onClick={() =>
@@ -875,7 +875,7 @@ export function LivingCanvas({
           )}
 
           {block.kind === 'blockquote' && (
-            <div className="border-l-[3px] border-[var(--border-default)] bg-[var(--bg-subtle)] px-4 py-2.5 rounded-r-lg">
+            <div className="border-l-[3px] border-[var(--border-default)] bg-[var(--bg-subtle)] px-4 py-2.5 rounded-r-sm">
               <LinkableTextarea
                 pages={pages}
                 aria-label="Callout quote"
@@ -885,15 +885,15 @@ export function LivingCanvas({
                     b.kind === 'blockquote' ? { ...b, text: val } : b,
                   )
                 }
-                className="field-compact app-scroll bg-transparent text-[14.5px] text-[var(--ink-secondary)] focus:outline-none resize-none"
+                className="field-compact app-scroll bg-transparent text-base text-[var(--ink-secondary)] focus:outline-none resize-none"
               />
             </div>
           )}
 
           {block.kind === 'code' && (
-            <div className="rounded-xl border border-[var(--code-border)] bg-[var(--code-bg)] overflow-hidden">
+            <div className="rounded-lg border border-[var(--code-border)] bg-[var(--code-bg)] overflow-hidden">
               <div className="px-3 py-1.5 bg-[var(--code-header-bg)] border-b border-white/10 flex items-center gap-2">
-                <span className="text-[11px] font-mono text-[#9CA3AF]">lang:</span>
+                <span className="text-2xs font-mono text-[#9CA3AF]">lang:</span>
                 <input
                   type="text"
                   value={block.language}
@@ -913,13 +913,13 @@ export function LivingCanvas({
                     b.kind === 'code' ? { ...b, code: e.target.value } : b,
                   )
                 }
-                className="field-compact app-scroll p-3.5 text-[13px] font-mono bg-transparent text-[var(--code-ink)] focus:outline-none resize-none"
+                className="field-compact app-scroll p-3.5 text-sm font-mono bg-transparent text-[var(--code-ink)] focus:outline-none resize-none"
               />
             </div>
           )}
 
           {block.kind === 'mermaid' && (
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-medium text-[var(--ink-secondary)]">Mermaid Diagram</span>
                 <button
@@ -927,7 +927,7 @@ export function LivingCanvas({
                   onClick={() =>
                     setEditingMermaidId((prev) => (prev === block.id ? null : block.id))
                   }
-                  className="px-2 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+                  className="px-2 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
                 >
                   {editingMermaidId === block.id ? 'Hide source' : 'Edit source'}
                 </button>
@@ -940,7 +940,7 @@ export function LivingCanvas({
                       b.kind === 'mermaid' ? { ...b, chart: e.target.value } : b,
                     )
                   }
-                  className="field-compact app-scroll p-3 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--ink-primary)] focus:outline-none resize-none"
+                  className="field-compact app-scroll p-3 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--ink-primary)] focus:outline-none resize-none"
                 />
               )}
               <MarkdownRenderer
@@ -963,20 +963,20 @@ export function LivingCanvas({
                     b.kind === 'human_lock' ? { ...b, text: e.target.value } : b,
                   )
                 }
-                className="field-compact app-scroll bg-transparent text-[14.5px] text-[var(--ink-body)] focus:outline-none resize-none"
+                className="field-compact app-scroll bg-transparent text-base text-[var(--ink-body)] focus:outline-none resize-none"
               />
             </div>
           )}
 
           {block.kind === 'image' && (
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
               {block.src ? (
                 <div className="space-y-2.5">
                   <img
                     src={block.src}
                     alt={block.alt || 'Document image'}
                     title={block.title || undefined}
-                    className="max-h-[380px] max-w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] object-contain"
+                    className="max-h-[380px] max-w-full rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)] object-contain"
                   />
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <input
@@ -989,7 +989,7 @@ export function LivingCanvas({
                           b.kind === 'image' ? { ...b, alt: e.target.value } : b,
                         )
                       }
-                      className="flex-1 min-w-[180px] px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+                      className="flex-1 min-w-[180px] px-2.5 py-1 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
                     />
                     <input
                       type="text"
@@ -1001,10 +1001,10 @@ export function LivingCanvas({
                           b.kind === 'image' ? { ...b, title: e.target.value } : b,
                         )
                       }
-                      className="flex-1 min-w-[140px] px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+                      className="flex-1 min-w-[140px] px-2.5 py-1 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
                     />
                     {onUploadImage && (
-                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer">
+                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer">
                         <Upload className="w-3 h-3" aria-hidden="true" />
                         <span>{uploadingBlockId === block.id ? 'Uploading…' : 'Replace'}</span>
                         <input
@@ -1022,20 +1022,20 @@ export function LivingCanvas({
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-lg border border-dashed border-[var(--border-default)] bg-[var(--bg-subtle)]/60">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-sm border border-dashed border-[var(--border-default)] bg-[var(--bg-subtle)]/60">
                   <div className="text-xs space-y-0.5">
                     <div className="font-medium text-[var(--ink-primary)]">
                       {uploadingBlockId === block.id
                         ? 'Uploading image…'
                         : 'Attach image (PNG, JPEG, WebP, GIF · max 3 MB)'}
                     </div>
-                    <div className="text-[11px] text-[var(--ink-muted)]">
+                    <div className="text-2xs text-[var(--ink-muted)]">
                       Pick a file, drag &amp; drop, or paste an image anywhere on the canvas.
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {onUploadImage && (
-                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer shadow-[var(--shadow-xs)]">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer shadow-[var(--shadow-xs)]">
                         <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{uploadingBlockId === block.id ? 'Uploading…' : 'Upload image'}</span>
                         <input
@@ -1068,10 +1068,10 @@ export function LivingCanvas({
         onClick={focusOrAppendParagraph}
         className="min-h-[120px] pt-3 cursor-text flex flex-col justify-start"
       >
-        <span className="text-[11.5px] text-[var(--ink-faint)] select-none">
-          Tip: type <kbd className="font-mono px-1 py-0.5 rounded bg-[var(--bg-subtle)]">## </kbd>,{' '}
-          <kbd className="font-mono px-1 py-0.5 rounded bg-[var(--bg-subtle)]">- </kbd>,{' '}
-          <kbd className="font-mono px-1 py-0.5 rounded bg-[var(--bg-subtle)]">/</kbd> for blocks, or drop an image.
+        <span className="text-2xs text-[var(--ink-faint)] select-none">
+          Tip: type <kbd className="font-mono px-1 py-0.5 rounded-sm bg-[var(--bg-subtle)]">## </kbd>,{' '}
+          <kbd className="font-mono px-1 py-0.5 rounded-sm bg-[var(--bg-subtle)]">- </kbd>,{' '}
+          <kbd className="font-mono px-1 py-0.5 rounded-sm bg-[var(--bg-subtle)]">/</kbd> for blocks, or drop an image.
         </span>
       </div>
     </div>

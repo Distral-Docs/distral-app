@@ -25,8 +25,8 @@ const SERVER_INSTRUCTIONS = [
   'Rules for assistants and coding agents:',
   '1. Search and read relevant canonical pages BEFORE writing so you know the current truth and current revision.',
   '2. Write concise, structured Markdown documentation (decisions, rationale, architecture, implementation notes, tests/evidence, limitations, follow-ups) — never dump full chat transcripts.',
-  '3. Every mutation (create_page, update_page, link_pages) requires an explicit authorization_basis (user_directed with user_intent_summary, or scoped_task_policy with policy_id and task_ref).',
-  '4. Always pass expected_revision (or expected_content_hash) on update_page and link_pages. If you receive REVISION_CONFLICT, re-read the page, reconcile your changes in context, and retry without overwriting another agent.',
+  '3. Every mutation (create_page, update_page, link_pages, move_page, delete_page, restore_page) requires an explicit authorization_basis (user_directed with user_intent_summary, or scoped_task_policy with policy_id and task_ref).',
+  '4. Always pass expected_revision (or expected_content_hash) on update_page, link_pages, move_page and delete_page. If you receive REVISION_CONFLICT, re-read the page, reconcile your changes in context, and retry without overwriting another agent.',
   '5. Preserve <!-- human:lock --> ... <!-- /human:lock --> blocks verbatim.',
   '6. Raw source capture (capture_raw_source) is opt-in and disabled by default; do not use it as the normal save path.',
   '7. Call get_schema once before writing typed data. Record facts other agents will query (status, owner, dates) as properties, and connections between pages as typed relations (depends_on, implements, decided_in ...). If a write returns ONTOLOGY_VIOLATION, fix the listed fields using the allowed values and retry.',
@@ -497,6 +497,83 @@ export function createDistralMcpServer(deps: {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async (args) => runTool(() => knowledge.listFreshness(principal, { workspace: args.workspace })),
+  );
+
+  // move_page
+  server.registerTool(
+    'move_page',
+    {
+      title: 'Move or Rename Page',
+      description:
+        'Move a page to a new path and/or give it a new title. Every wikilink, related link, supersede link and typed relation that pointed at the old path is updated in the same Git commit. The page keeps its id. Returns REVISION_CONFLICT on stale writes.',
+      inputSchema: {
+        page_path: z.string().min(1).describe('Current page path under wiki/'),
+        new_path: z.string().min(1).optional().describe('New page path under wiki/. Leave out to only rename the title.'),
+        title: z.string().min(1).max(200).optional().describe('New title'),
+        expected_revision: z.string().min(7).optional().describe('Expected current Git commit SHA of the page'),
+        expected_content_hash: z.string().min(16).optional().describe('Expected current SHA-256 content hash'),
+        actor: z.string().min(1),
+        client: z.string().min(1),
+        authorization_basis: AuthorizationBasisSchema,
+        change_summary: z.string().min(1).optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (args) => runTool(() => knowledge.movePage(principal, args)),
+  );
+
+  // delete_page
+  server.registerTool(
+    'delete_page',
+    {
+      title: 'Delete Page (to Trash)',
+      description:
+        'Move a page to the trash. People can restore it with restore_page; Git keeps its full history. Links to it are left in place and listed in linked_from so you can fix them. Only delete when the user asked for it.',
+      inputSchema: {
+        page_path: z.string().min(1).describe('Page path under wiki/'),
+        expected_revision: z.string().min(7).optional().describe('Expected current Git commit SHA of the page'),
+        expected_content_hash: z.string().min(16).optional().describe('Expected current SHA-256 content hash'),
+        actor: z.string().min(1),
+        client: z.string().min(1),
+        authorization_basis: AuthorizationBasisSchema,
+        change_summary: z.string().min(1).optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    },
+    async (args) => runTool(() => knowledge.deletePage(principal, args)),
+  );
+
+  // list_trash
+  server.registerTool(
+    'list_trash',
+    {
+      title: 'List Deleted Pages',
+      description: 'List pages in the trash that you can read, newest first, with where they came from.',
+      inputSchema: {
+        workspace: z.string().min(1).optional().describe('Only this workspace'),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async (args) => runTool(() => knowledge.listTrash(principal, args)),
+  );
+
+  // restore_page
+  server.registerTool(
+    'restore_page',
+    {
+      title: 'Restore Page from Trash',
+      description:
+        'Put a deleted page back at its old path, or at restore_to if a new page has taken that path.',
+      inputSchema: {
+        trash_path: z.string().min(1).describe('trash/<id>/wiki/... path from list_trash'),
+        restore_to: z.string().min(1).optional().describe('Restore to this path instead'),
+        actor: z.string().min(1),
+        client: z.string().min(1),
+        authorization_basis: AuthorizationBasisSchema,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (args) => runTool(() => knowledge.restorePage(principal, args)),
   );
 
   // Prompt for coding-agent Linear-to-Distral handoff

@@ -7,11 +7,14 @@ import {
   FileDown,
   History,
   Menu,
+  FolderInput,
+  MoreHorizontal,
   Network,
   PanelRight,
   Pencil,
   Printer,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import {
   api,
@@ -46,6 +49,9 @@ import {
 } from './components/StatePanels';
 import { Toast } from './components/Toast';
 import { TokensModal } from './components/TokensModal';
+import { UsersModal } from './components/UsersModal';
+import { TrashModal } from './components/TrashModal';
+import { PageActionsDialog, type PageAction } from './components/PageActionsDialog';
 import {
   estimateReadingMinutes,
   flattenTreeFiles,
@@ -131,6 +137,11 @@ export function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [trashOpen, setTrashOpen] = useState(false);
+  const [pageAction, setPageAction] = useState<PageAction | null>(null);
+  const [pageMenuOpen, setPageMenuOpen] = useState(false);
+  const pageMenuRef = useRef<HTMLDivElement>(null);
   const [loadingPage, setLoadingPage] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -464,6 +475,42 @@ export function App() {
     };
   }, [exportMenuOpen]);
 
+  useEffect(() => {
+    if (!pageMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (pageMenuRef.current && !pageMenuRef.current.contains(e.target as Node)) setPageMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPageMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [pageMenuOpen]);
+
+  /** Sidebar drag and drop: move a page into a folder, keeping its file name. */
+  const handleDropPage = useCallback(
+    async (pagePath: string, dirPath: string) => {
+      const fileName = pagePath.split('/').pop()!;
+      const target = `${dirPath.replace(/\/+$/, '')}/${fileName}`;
+      if (target === pagePath) return;
+      try {
+        const current = await api.readPage(pagePath);
+        const res = await api.movePage({ page_path: pagePath, expected_revision: current.revision, new_path: target });
+        await refreshLists();
+        if (activePath === pagePath) navigate({ kind: 'page', path: res.page_path }, { replace: true, force: true });
+        const n = res.updated_references.length;
+        notify(`Moved to ${formatSpaceName(dirPath.replace(/^wiki\//, ''))}${n ? ` · ${n} linking page${n === 1 ? '' : 's'} updated` : ''}`);
+      } catch (err) {
+        notify(err instanceof ApiError ? err.message : 'The page was not moved');
+      }
+    },
+    [activePath, navigate, notify, refreshLists],
+  );
+
   const triggerDownload = useCallback((url: string) => {
     const a = document.createElement('a');
     a.href = url;
@@ -514,6 +561,10 @@ export function App() {
   );
 
   const flatPages = useMemo(() => flattenTreeFiles(tree), [tree]);
+  const pageTitles = useMemo(
+    () => new Map(flatPages.map((item) => [item.path, item.title] as const)),
+    [flatPages],
+  );
 
   const { prevPage, nextPage } = useMemo(() => {
     if (!page) return { prevPage: null, nextPage: null };
@@ -540,7 +591,7 @@ export function App() {
   }
 
   if (!auth.authenticated || !auth.principal) {
-    return <LoginScreen authMode={auth.auth_mode} onLoggedIn={checkAuthAndLoad} />;
+    return <LoginScreen authMode={auth.auth_mode} oidc={auth.oidc} onLoggedIn={checkAuthAndLoad} />;
   }
 
   const pendingCount = proposals.filter((p) => p.status === 'pending_review').length;
@@ -550,11 +601,13 @@ export function App() {
   const authorActor = page?.frontmatter.last_modified_by?.actor ?? 'system';
   const authorInitial = authorActor.charAt(0).toUpperCase();
   const freshness = page ? describeFreshness(page.frontmatter, page.freshness) : null;
+  const canWrite = auth.principal.role !== 'viewer' && auth.principal.scopes.includes('knowledge:write');
 
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden flex bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
       <Sidebar
         tree={tree}
+        onGoHome={() => navigate({ kind: 'home' })}
         activePath={view === 'reader' || (view === 'editor' && editorMode === 'edit') ? activePath : null}
         pendingCount={pendingCount}
         staleCount={staleCount}
@@ -583,6 +636,19 @@ export function App() {
           setMobileNavOpen(false);
           setTokensOpen(true);
         }}
+        onOpenMembers={
+          auth.principal.role === 'owner' || auth.principal.role === 'admin'
+            ? () => {
+                setMobileNavOpen(false);
+                setMembersOpen(true);
+              }
+            : undefined
+        }
+        onOpenTrash={() => {
+          setMobileNavOpen(false);
+          setTrashOpen(true);
+        }}
+        onMovePage={canWrite ? (pagePath, dirPath) => void handleDropPage(pagePath, dirPath) : undefined}
         onToggleTheme={toggleTheme}
         onLogout={handleLogout}
         subject={auth.principal.subject}
@@ -624,7 +690,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              className="lg:hidden p-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-md cursor-pointer"
+              className="lg:hidden p-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm cursor-pointer"
               aria-label="Open navigation"
             >
               <Menu className="w-4 h-4" />
@@ -633,7 +699,7 @@ export function App() {
             {/* The sidebar (and its logo) is hidden on small screens, so the mark rides in the header. */}
             <BrandMark className="lg:hidden w-5 h-5" />
 
-            <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[13px] text-[var(--ink-muted)] min-w-0">
+            <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm text-[var(--ink-muted)] min-w-0">
               {view === 'activity' ? (
                 <>
                   <span className="hidden sm:inline">Workspace</span>
@@ -685,7 +751,7 @@ export function App() {
                     setHistoryOpen((prev) => !prev);
                     setSelectedRevSha(null);
                   }}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[12.5px] font-medium rounded-[7px] transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-sm transition cursor-pointer ${
                     historyOpen
                       ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                       : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
@@ -693,7 +759,7 @@ export function App() {
                 >
                   <History className="w-3.5 h-3.5" aria-hidden="true" />
                   <span className="hidden sm:inline">History</span>
-                  <span className="tabular text-[11px] opacity-80">({revisionCount})</span>
+                  <span className="tabular text-2xs opacity-80">({revisionCount})</span>
                 </button>
               )}
 
@@ -705,7 +771,7 @@ export function App() {
                     setView('editor');
                   });
                 }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[12.5px] font-medium text-[var(--ink-primary)] bg-[var(--bg-card)] hover:bg-[var(--bg-subtle)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] rounded-[7px] shadow-[var(--shadow-xs)] transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] bg-[var(--bg-card)] hover:bg-[var(--bg-subtle)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] rounded-sm shadow-[var(--shadow-xs)] transition cursor-pointer"
               >
                 <Pencil className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
                 <span>Edit</span>
@@ -718,7 +784,7 @@ export function App() {
                   aria-haspopup="menu"
                   onClick={() => setExportMenuOpen((prev) => !prev)}
                   title="Export Markdown, ZIP bundle, or Swiss PDF"
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[12.5px] font-medium rounded-[7px] transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-sm transition cursor-pointer ${
                     exportMenuOpen
                       ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                       : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
@@ -732,7 +798,7 @@ export function App() {
                   <div
                     role="menu"
                     aria-label="Export options"
-                    className="absolute right-0 mt-1.5 w-60 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] p-1.5 z-30 text-xs"
+                    className="absolute right-0 mt-1.5 w-60 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] p-1.5 z-30 text-xs"
                   >
                     <button
                       type="button"
@@ -742,7 +808,7 @@ export function App() {
                         triggerDownload(api.exportPageUrl(page.page_path));
                         notify('Downloading Markdown');
                       }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                     >
                       <FileDown className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
                       <span>Download page (.md)</span>
@@ -755,7 +821,7 @@ export function App() {
                         setExportMenuOpen(false);
                         window.setTimeout(() => window.print(), 60);
                       }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                     >
                       <Printer className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
                       <span>Print / Save Swiss PDF</span>
@@ -776,7 +842,7 @@ export function App() {
                         );
                         notify(`Exporting ${formatSpaceName(page.frontmatter.workspace)} (.zip)`);
                       }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
                       <span>Export {formatSpaceName(page.frontmatter.workspace)} (.zip)</span>
@@ -795,7 +861,7 @@ export function App() {
                         );
                         notify(`Exporting ${formatSpaceName(page.frontmatter.workspace)} bundle (.md)`);
                       }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                     >
                       <FileDown className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
                       <span>Compiled space (.md bundle)</span>
@@ -809,7 +875,7 @@ export function App() {
                         triggerDownload(api.exportBundleUrl({ format: 'zip' }));
                         notify('Exporting complete wiki (.zip)');
                       }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
                       <span>Export entire wiki (.zip)</span>
@@ -818,12 +884,65 @@ export function App() {
                 )}
               </div>
 
+              {canWrite && (
+                <div ref={pageMenuRef} className="relative">
+                  <button
+                    type="button"
+                    aria-expanded={pageMenuOpen}
+                    aria-haspopup="menu"
+                    onClick={() => setPageMenuOpen((prev) => !prev)}
+                    title="More page actions"
+                    aria-label="More page actions"
+                    className={`p-1.5 rounded-sm transition cursor-pointer ${
+                      pageMenuOpen
+                        ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                  {pageMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Page actions"
+                      className="absolute right-0 mt-1.5 w-52 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] p-1.5 z-30 text-xs"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setPageMenuOpen(false);
+                          setPageAction('move');
+                        }}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      >
+                        <FolderInput className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+                        <span>Rename or move…</span>
+                      </button>
+                      <div className="my-1 border-t border-[var(--border-subtle)]" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setPageMenuOpen(false);
+                          setPageAction('delete');
+                        }}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--status-red)] hover:bg-[var(--status-red-bg)] cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Delete…</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={() => navigate({ kind: 'graph', focus: page.page_path })}
                 title="Show this page in the knowledge graph"
                 aria-label="Show this page in the knowledge graph"
-                className="p-1.5 rounded-[7px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
+                className="p-1.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
               >
                 <Network className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -832,7 +951,7 @@ export function App() {
                 type="button"
                 aria-pressed={drawerOpen}
                 onClick={() => setDrawerOpen((d) => !d)}
-                className={`p-1.5 rounded-[7px] transition cursor-pointer ${
+                className={`p-1.5 rounded-sm transition cursor-pointer ${
                   drawerOpen
                     ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                     : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
@@ -930,14 +1049,14 @@ export function App() {
                     Loading page…
                   </div>
                 ) : page ? (
-                  <article className={mergeFlash ? 'tactile-merge-flash rounded-xl' : ''}>
+                  <article className={mergeFlash ? 'tactile-merge-flash rounded-lg' : ''}>
                     {/* Signboard + high-trust wiki header */}
                     <header className="mb-8 pb-6 border-b border-[var(--border-subtle)]">
                       <div className="flex items-center gap-2 mb-3">
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-[4px] bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-[10.5px] font-semibold uppercase tracking-[0.06em]">
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-2xs font-semibold uppercase tracking-[0.06em]">
                           {page.frontmatter.workspace}
                         </span>
-                        <span className="text-[12.5px] font-medium text-[var(--ink-muted)]">
+                        <span className="text-xs font-medium text-[var(--ink-muted)]">
                           {formatSpaceName(page.frontmatter.page_type)}
                         </span>
                       </div>
@@ -945,7 +1064,7 @@ export function App() {
                       <h1
                         id="doc-heading"
                         tabIndex={-1}
-                        className="doc-headline text-[30px] sm:text-[34px] font-semibold tracking-[-0.03em] leading-[1.18] text-[var(--ink-primary)] focus:outline-none"
+                        className="doc-headline text-display font-semibold tracking-[-0.03em] leading-[1.18] text-[var(--ink-primary)] focus:outline-none"
                       >
                         {page.frontmatter.title}
                       </h1>
@@ -953,7 +1072,7 @@ export function App() {
                       {page.frontmatter.superseded_by && (
                         <div
                           role="note"
-                          className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 rounded-lg border border-[var(--status-amber-border)] bg-[var(--status-amber-bg)] text-[13px] text-[var(--status-amber)]"
+                          className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 rounded-sm border border-[var(--status-amber-border)] bg-[var(--status-amber-bg)] text-sm text-[var(--status-amber)]"
                         >
                           <span>A newer page replaces this one.</span>
                           <button
@@ -966,12 +1085,12 @@ export function App() {
                         </div>
                       )}
 
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 text-[12.5px] text-[var(--ink-muted)]">
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 text-xs text-[var(--ink-muted)]">
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                           {freshness && (
                             <span
                               title={freshness.detail}
-                              className={`inline-flex items-center gap-1.5 text-[11.5px] font-medium border px-2 py-0.5 rounded-full ${FRESHNESS_TONE[freshness.tone]}`}
+                              className={`inline-flex items-center gap-1.5 text-2xs font-medium border px-2 py-0.5 rounded-full ${FRESHNESS_TONE[freshness.tone]}`}
                             >
                               <span
                                 aria-hidden="true"
@@ -988,7 +1107,7 @@ export function App() {
                               disabled={verifyingPage}
                               onClick={() => void handleVerifyPage(page.page_path, page.revision)}
                               title="Stamp human verification for the Freshness SLA"
-                              className="no-print inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:bg-[var(--bg-hover)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-50 transition cursor-pointer"
+                              className="no-print inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-medium border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:bg-[var(--bg-hover)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-50 transition cursor-pointer"
                             >
                               <ShieldCheck className="w-3 h-3 text-[var(--status-green)]" aria-hidden="true" />
                               <span>
@@ -1005,7 +1124,7 @@ export function App() {
                             <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
                               <span
                                 aria-hidden="true"
-                                className="w-4 h-4 rounded-full bg-[var(--bg-active)] text-[var(--ink-primary)] text-[10px] font-semibold inline-flex items-center justify-center"
+                                className="w-4 h-4 rounded-full bg-[var(--bg-active)] text-[var(--ink-primary)] text-2xs font-semibold inline-flex items-center justify-center"
                               >
                                 {authorInitial}
                               </span>
@@ -1045,7 +1164,7 @@ export function App() {
                               {page.frontmatter.tags.map((t) => (
                                 <span
                                   key={t}
-                                  className="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] text-[11.5px] font-medium"
+                                  className="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] text-2xs font-medium"
                                 >
                                   {t}
                                 </span>
@@ -1072,6 +1191,7 @@ export function App() {
                     <MarkdownRenderer
                       markdown={page.content_markdown}
                       pageTitle={page.frontmatter.title}
+                      pageTitles={pageTitles}
                       theme={theme}
                       onWikilinkClick={selectPage}
                       onOpenSourceIndex={(idx) => {
@@ -1111,7 +1231,7 @@ export function App() {
                               setSelectedRevSha(null);
                               document.getElementById('reader-scroll-container')?.scrollTo({ top: 0, behavior: 'smooth' });
                             }}
-                            className="font-mono text-[11px] tabular px-2 py-0.5 rounded-md bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer transition-colors"
+                            className="font-mono text-2xs tabular px-2 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer transition-colors"
                           >
                             rev {page.revision.slice(0, 7)}
                           </button>
@@ -1124,13 +1244,13 @@ export function App() {
                             <button
                               type="button"
                               onClick={() => selectPage(prevPage.path)}
-                              className="group text-left p-4 rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-default)] hover:bg-[var(--bg-subtle)]/60 transition cursor-pointer"
+                              className="group text-left p-4 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-default)] hover:bg-[var(--bg-subtle)]/60 transition cursor-pointer"
                             >
-                              <div className="flex items-center gap-1.5 text-[11.5px] text-[var(--ink-muted)] mb-1">
+                              <div className="flex items-center gap-1.5 text-2xs text-[var(--ink-muted)] mb-1">
                                 <ArrowLeft className="w-3.5 h-3.5 group-hover:-translate-x-0.5 transition-transform" aria-hidden="true" />
                                 <span>Previous · {formatSpaceName(prevPage.workspace)}</span>
                               </div>
-                              <div className="text-[14px] font-semibold text-[var(--ink-primary)] truncate">
+                              <div className="text-base font-semibold text-[var(--ink-primary)] truncate">
                                 {prevPage.title}
                               </div>
                             </button>
@@ -1142,13 +1262,13 @@ export function App() {
                             <button
                               type="button"
                               onClick={() => selectPage(nextPage.path)}
-                              className="group text-right p-4 rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-default)] hover:bg-[var(--bg-subtle)]/60 transition cursor-pointer"
+                              className="group text-right p-4 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-default)] hover:bg-[var(--bg-subtle)]/60 transition cursor-pointer"
                             >
-                              <div className="flex items-center justify-end gap-1.5 text-[11.5px] text-[var(--ink-muted)] mb-1">
+                              <div className="flex items-center justify-end gap-1.5 text-2xs text-[var(--ink-muted)] mb-1">
                                 <span>{formatSpaceName(nextPage.workspace)} · Next</span>
                                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
                               </div>
-                              <div className="text-[14px] font-semibold text-[var(--ink-primary)] truncate">
+                              <div className="text-base font-semibold text-[var(--ink-primary)] truncate">
                                 {nextPage.title}
                               </div>
                             </button>
@@ -1176,6 +1296,7 @@ export function App() {
             <ContextDrawer
               page={page}
               headings={tocHeadings}
+              pageTitles={pageTitles}
               onSelectPage={selectPage}
               onOpenSource={(source, sectorCode) => setActiveSource({ source, sectorCode })}
               onCopyMarkdown={handleCopyMarkdown}
@@ -1218,6 +1339,42 @@ export function App() {
         onClose={() => setActiveSource(null)}
       />
       <TokensModal open={tokensOpen} onClose={() => setTokensOpen(false)} onNotify={notify} />
+      <UsersModal
+        open={membersOpen}
+        onClose={() => setMembersOpen(false)}
+        currentUserId={auth.principal.userId}
+        currentRole={auth.principal.role}
+        onNotify={notify}
+      />
+      <TrashModal
+        open={trashOpen}
+        onClose={() => setTrashOpen(false)}
+        onRestored={async (pagePath) => {
+          await refreshLists();
+          notify('Page restored');
+          setTrashOpen(false);
+          navigate({ kind: 'page', path: pagePath });
+        }}
+      />
+      <PageActionsDialog
+        action={pageAction}
+        page={page}
+        onClose={() => setPageAction(null)}
+        onMoved={async (res) => {
+          setPageAction(null);
+          await refreshLists();
+          navigate({ kind: 'page', path: res.page_path }, { replace: true, force: true });
+          const n = res.updated_references.length;
+          notify(n ? `Saved · ${n} linking page${n === 1 ? '' : 's'} updated` : 'Saved');
+        }}
+        onDeleted={async () => {
+          setPageAction(null);
+          setPage(null);
+          await refreshLists();
+          navigate({ kind: 'home' }, { replace: true, force: true });
+          notify('Moved to trash');
+        }}
+      />
       <Toast message={toastMsg} />
     </div>
   );

@@ -36,6 +36,8 @@ import {
   parseTags,
   sameFields,
   saveDraft,
+  splitTitleHeading,
+  withTitleHeading,
   suggestPathFromTitle,
   toggleWrap,
   wordStats,
@@ -96,13 +98,17 @@ export function PageEditor({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // The title field stands in for the body's leading `# H1`, so the editor
+  // matches the reader; saving writes the H1 back from the title.
+  const loadedBody = useRef(splitTitleHeading(initialPage?.content_markdown ?? '')).current;
+  const keepTitleHeading = mode === 'create' || loadedBody.hasHeading;
   const initialFields = useRef<DraftFields>({
     pagePath: initialPage?.page_path ?? initialPathPrefix ?? 'wiki/default/',
     title: initialPage?.frontmatter.title ?? '',
     pageType: initialPage?.frontmatter.page_type ?? 'note',
     status: initialPage?.frontmatter.status ?? 'active',
     tagsText: (initialPage?.frontmatter.tags ?? []).join(', '),
-    content: initialPage?.content_markdown ?? '',
+    content: loadedBody.body,
     changeSummary: '',
     properties: { ...(initialPage?.frontmatter.properties ?? {}) },
     relations: (initialPage?.frontmatter.relations ?? []).map((r) => ({ rel: r.rel, to: r.to })),
@@ -182,7 +188,7 @@ export function PageEditor({
             page_type: pageType,
             properties,
             relations: cleanRelations(relations),
-            content_markdown: content,
+            content_markdown: keepTitleHeading ? withTitleHeading(title || 'Untitled', content) : content,
           },
           controller.signal,
         )
@@ -254,7 +260,12 @@ export function PageEditor({
 
   function restoreDraft() {
     if (!pendingDraft) return;
-    applyFields(pendingDraft.fields);
+    const draft = pendingDraft.fields;
+    // Drafts saved before the editor hid the H1 still carry it.
+    const split = splitTitleHeading(draft.content);
+    applyFields(
+      keepTitleHeading && split.heading === draft.title.trim() ? { ...draft, content: split.body } : draft,
+    );
     setPathTouched(true);
     // Keep the revision the draft started from, so a newer save shows up as a conflict, not a silent overwrite.
     if (mode === 'edit' && pendingDraft.baseRevision) setBaseRevision(pendingDraft.baseRevision);
@@ -280,7 +291,11 @@ export function PageEditor({
       setSaving(true);
       const tags = parseTags(tagsText);
       const parsedInterval = reviewIntervalDays ? Number.parseInt(reviewIntervalDays, 10) : undefined;
-      const bodyToSave = content.trim() ? content : `# ${title.trim()}\n`;
+      const bodyToSave = keepTitleHeading
+        ? withTitleHeading(title, content)
+        : content.trim()
+          ? content
+          : `# ${title.trim()}\n`;
       try {
         if (mode === 'create') {
           const res = await api.createPage({
@@ -342,7 +357,7 @@ export function PageEditor({
         setSaving(false);
       }
     },
-    [baseRevision, changeSummary, content, initialPage, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, properties, relations, reviewIntervalDays, status, tagsText, title, titleMissing],
+    [baseRevision, changeSummary, content, initialPage, keepTitleHeading, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, properties, relations, reviewIntervalDays, status, tagsText, title, titleMissing],
   );
 
   function saveMineOnTop() {
@@ -361,7 +376,9 @@ export function PageEditor({
       pageType: conflict.frontmatter.page_type,
       status: conflict.frontmatter.status,
       tagsText: conflict.frontmatter.tags.join(', '),
-      content: conflict.content_markdown,
+      content: keepTitleHeading
+        ? splitTitleHeading(conflict.content_markdown).body
+        : conflict.content_markdown,
       changeSummary: '',
       properties: { ...(conflict.frontmatter.properties ?? {}) },
       relations: (conflict.frontmatter.relations ?? []).map((r) => ({ rel: r.rel, to: r.to })),
@@ -448,7 +465,12 @@ export function PageEditor({
       e.preventDefault();
       wrap('*', 'italic text');
     } else if (k === 'k') {
+      // With text selected, ⌘K links it, as in most editors. Without a
+      // selection it falls through to the app and opens search.
+      const el = e.currentTarget;
+      if (el.selectionStart === el.selectionEnd) return;
       e.preventDefault();
+      e.stopPropagation();
       startLink();
     } else if (k === 'e') {
       e.preventDefault();
@@ -522,7 +544,7 @@ export function PageEditor({
       type="button"
       onClick={() => setEditorView(view)}
       aria-pressed={editorView === view}
-      className={`${extra || 'inline-flex'} items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition cursor-pointer ${
+      className={`${extra || 'inline-flex'} items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-sm transition cursor-pointer ${
         editorView === view
           ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
           : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
@@ -539,7 +561,7 @@ export function PageEditor({
       onClick={onClick}
       aria-label={shortcut ? `${label} (${shortcut})` : label}
       title={shortcut ? `${label} · ${shortcut}` : label}
-      className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+      className="p-1.5 rounded-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
     >
       <Icon className="w-3.5 h-3.5" aria-hidden="true" />
     </button>
@@ -563,14 +585,14 @@ export function PageEditor({
             <button
               type="button"
               onClick={onOpenMobileNav}
-              className="lg:hidden p-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-md cursor-pointer shrink-0"
+              className="lg:hidden p-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm cursor-pointer shrink-0"
               aria-label="Open navigation"
             >
               <Menu className="w-4 h-4" />
             </button>
           )}
 
-          <nav aria-label="Editor breadcrumb" className="hidden md:flex items-center gap-1.5 text-[13px] text-[var(--ink-muted)] min-w-0">
+          <nav aria-label="Editor breadcrumb" className="hidden md:flex items-center gap-1.5 text-sm text-[var(--ink-muted)] min-w-0">
             <span className="truncate">{mode === 'create' ? 'New Document' : 'Editing'}</span>
             {(mode === 'edit' || title.trim()) && (
               <>
@@ -585,7 +607,7 @@ export function PageEditor({
           <div
             role="group"
             aria-label="Editor layout"
-            className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 shrink-0"
+            className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 shrink-0"
           >
             {viewButton('canvas', 'Visual', LayoutList)}
             {viewButton('markdown', 'Markdown', PencilLine)}
@@ -596,7 +618,7 @@ export function PageEditor({
         <div className="flex items-center gap-2 shrink-0">
           <span
             aria-live="polite"
-            className={`hidden sm:inline-flex items-center gap-1.5 text-[11.5px] mr-1 ${
+            className={`hidden sm:inline-flex items-center gap-1.5 text-2xs mr-1 ${
               dirty ? 'text-[var(--status-amber)]' : 'text-[var(--ink-muted)]'
             }`}
           >
@@ -609,7 +631,7 @@ export function PageEditor({
           <button
             type="button"
             onClick={onCancel}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-[7px] transition cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm transition cursor-pointer"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Cancel</span>
@@ -620,7 +642,7 @@ export function PageEditor({
             aria-disabled={!canSave}
             onClick={() => void saveDocument()}
             title={`Save · ${MOD}S`}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 aria-disabled:opacity-60 rounded-[7px] shadow-[var(--shadow-xs)] transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 aria-disabled:opacity-60 rounded-sm shadow-[var(--shadow-xs)] transition cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{saving ? 'Saving…' : mode === 'create' ? 'Create page' : 'Save changes'}</span>
@@ -631,7 +653,7 @@ export function PageEditor({
             onClick={() => setInspectorOpen((prev) => !prev)}
             title="Toggle document details"
             aria-label="Toggle document details"
-            className={`relative p-1.5 rounded-[7px] transition cursor-pointer ${
+            className={`relative p-1.5 rounded-sm transition cursor-pointer ${
               showInspector
                 ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                 : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
@@ -659,7 +681,7 @@ export function PageEditor({
             {pendingDraft && (
               <div
                 role="status"
-                className="flex flex-wrap items-center gap-3 p-3.5 rounded-xl text-xs text-[var(--ink-secondary)] bg-[var(--bg-subtle)] border border-[var(--border-default)]"
+                className="flex flex-wrap items-center gap-3 p-3.5 rounded-lg text-xs text-[var(--ink-secondary)] bg-[var(--bg-subtle)] border border-[var(--border-default)]"
               >
                 <History className="w-4 h-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
                 <span className="flex-1 min-w-[200px]">
@@ -674,14 +696,14 @@ export function PageEditor({
                 <button
                   type="button"
                   onClick={restoreDraft}
-                  className="px-3 py-1.5 rounded-[7px] font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
+                  className="px-3 py-1.5 rounded-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
                 >
                   Restore edits
                 </button>
                 <button
                   type="button"
                   onClick={discardDraft}
-                  className="px-3 py-1.5 rounded-[7px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  className="px-3 py-1.5 rounded-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                 >
                   Discard
                 </button>
@@ -691,7 +713,7 @@ export function PageEditor({
             {conflict && (
               <div
                 role="alert"
-                className="space-y-3 p-4 rounded-xl text-xs text-[var(--ink-secondary)] bg-[var(--status-amber-bg)] border border-[var(--status-amber-border)]"
+                className="space-y-3 p-4 rounded-lg text-xs text-[var(--ink-secondary)] bg-[var(--status-amber-bg)] border border-[var(--status-amber-border)]"
               >
                 <div className="flex items-start gap-2.5">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[var(--status-amber)]" aria-hidden="true" />
@@ -709,7 +731,7 @@ export function PageEditor({
                     type="button"
                     onClick={() => setShowTheirs((v) => !v)}
                     aria-expanded={showTheirs}
-                    className="px-3 py-1.5 rounded-[7px] font-medium border border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    className="px-3 py-1.5 rounded-sm font-medium border border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                   >
                     {showTheirs ? 'Hide newer version' : 'Compare with newer version'}
                   </button>
@@ -717,14 +739,14 @@ export function PageEditor({
                     type="button"
                     onClick={saveMineOnTop}
                     disabled={saving}
-                    className="px-3 py-1.5 rounded-[7px] font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+                    className="px-3 py-1.5 rounded-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
                   >
                     Save mine on top
                   </button>
                   <button
                     type="button"
                     onClick={takeTheirs}
-                    className="px-3 py-1.5 rounded-[7px] font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    className="px-3 py-1.5 rounded-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                   >
                     Use their version
                   </button>
@@ -735,7 +757,7 @@ export function PageEditor({
             {error && (
               <div
                 role="alert"
-                className="flex items-start gap-2.5 p-3.5 rounded-xl text-xs text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)]"
+                className="flex items-start gap-2.5 p-3.5 rounded-lg text-xs text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)]"
               >
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{error}</span>
@@ -775,7 +797,7 @@ export function PageEditor({
                 required
                 aria-invalid={showTitleError || undefined}
                 aria-describedby={showTitleError ? 'editor-title-error' : undefined}
-                className="w-full text-[32px] sm:text-[36px] font-semibold tracking-[-0.03em] leading-[1.15] bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none"
+                className="w-full text-display font-semibold tracking-[-0.03em] leading-[1.15] bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none"
               />
               {showTitleError && (
                 <p id="editor-title-error" className="mt-1.5 text-xs text-[var(--status-red)]">
@@ -802,7 +824,7 @@ export function PageEditor({
                         : 'space-y-4'
                     }
                   >
-                    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden">
+                    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden">
                       <div
                         role="toolbar"
                         aria-label="Formatting"
@@ -843,7 +865,7 @@ export function PageEditor({
                           onClick={() => markdownFileInputRef.current?.click()}
                           aria-label="Upload image (PNG, JPEG, WebP, GIF)"
                           title="Upload image"
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-2xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 cursor-pointer"
                         >
                           <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>{uploadingImage ? 'Uploading…' : 'Image'}</span>
@@ -859,7 +881,7 @@ export function PageEditor({
                           }
                           aria-label="Insert human lock section, which AI edits can't change"
                           title="Insert human lock section"
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[var(--status-amber)] hover:bg-[var(--status-amber-bg)] cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-2xs font-medium text-[var(--status-amber)] hover:bg-[var(--status-amber-bg)] cursor-pointer"
                         >
                           <Lock className="w-3 h-3" aria-hidden="true" />
                           <span>Lock</span>
@@ -907,15 +929,15 @@ export function PageEditor({
                           }}
                           {...wikilinks.comboboxProps}
                           placeholder="Write canonical Markdown… Type [[ to link a page."
-                          className="field-grow app-scroll p-4 text-[13.5px] font-mono bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none leading-relaxed resize-none w-full"
+                          className="field-grow app-scroll p-4 text-sm font-mono bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none leading-relaxed resize-none w-full"
                         />
                         {wikilinks.menu}
                       </div>
                     </div>
 
                     {editorView === 'split' && !showTheirs && (
-                      <div className="p-6 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl shadow-[var(--shadow-xs)] min-h-[24rem]">
-                        <MarkdownRenderer markdown={effectiveContent} pageTitle={title} theme={theme} />
+                      <div className="p-6 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg shadow-[var(--shadow-xs)] min-h-[24rem]">
+                        <MarkdownRenderer markdown={effectiveContent} theme={theme} />
                       </div>
                     )}
                   </div>
@@ -925,12 +947,12 @@ export function PageEditor({
               {showTheirs && conflict && (
                 <section
                   aria-label="Newer version, read only"
-                  className="rounded-xl border border-[var(--status-amber-border)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden"
+                  className="rounded-lg border border-[var(--status-amber-border)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden"
                 >
-                  <div className="px-3 py-2 border-b border-[var(--border-subtle)] bg-[var(--status-amber-bg)] text-[11.5px] font-medium text-[var(--ink-secondary)]">
+                  <div className="px-3 py-2 border-b border-[var(--border-subtle)] bg-[var(--status-amber-bg)] text-2xs font-medium text-[var(--ink-secondary)]">
                     Newer version · {conflict.frontmatter.title} · read only
                   </div>
-                  <pre className="app-scroll max-h-[70vh] overflow-auto p-4 text-[12.5px] font-mono whitespace-pre-wrap text-[var(--ink-secondary)]">
+                  <pre className="app-scroll max-h-[70vh] overflow-auto p-4 text-xs font-mono whitespace-pre-wrap text-[var(--ink-secondary)]">
                     {conflict.content_markdown}
                   </pre>
                 </section>
@@ -946,10 +968,10 @@ export function PageEditor({
             className="w-full xl:w-[292px] shrink-0 border-t xl:border-t-0 xl:border-l border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/55 px-5 py-6 space-y-5 text-xs xl:overflow-y-auto app-scroll"
           >
             <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-subtle)]">
-              <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
+              <h2 className="text-2xs font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
                 Document details
               </h2>
-              <span className="text-[11px] tabular text-[var(--ink-muted)]">
+              <span className="text-2xs tabular text-[var(--ink-muted)]">
                 {stats.words.toLocaleString()} {stats.words === 1 ? 'word' : 'words'}
                 {stats.minutes > 0 && ` · ${stats.minutes}m`}
               </span>
@@ -957,7 +979,7 @@ export function PageEditor({
 
             {mode === 'create' && (
               <div className="space-y-1.5">
-                <label className="block text-[11.5px] font-medium text-[var(--ink-secondary)]">
+                <label className="block text-2xs font-medium text-[var(--ink-secondary)]">
                   Git path
                   <input
                     type="text"
@@ -971,7 +993,7 @@ export function PageEditor({
                     spellCheck={false}
                     aria-invalid={Boolean(pathProblem && (pathTouched || triedSave)) || undefined}
                     aria-describedby="editor-path-hint"
-                    className={`mt-1 w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border font-mono text-[11.5px] text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)] ${
+                    className={`mt-1 w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border font-mono text-2xs text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)] ${
                       pathProblem && (pathTouched || triedSave)
                         ? 'border-[var(--status-red-border)]'
                         : 'border-[var(--border-subtle)] focus:border-[var(--accent)]'
@@ -980,7 +1002,7 @@ export function PageEditor({
                 </label>
                 <p
                   id="editor-path-hint"
-                  className={`text-[11px] leading-snug ${
+                  className={`text-2xs leading-snug ${
                     pathProblem && (pathTouched || triedSave)
                       ? 'text-[var(--status-red)]'
                       : 'text-[var(--ink-muted)]'
@@ -998,14 +1020,14 @@ export function PageEditor({
             )}
 
             <div className="grid grid-cols-[64px_1fr] gap-y-2.5 gap-x-2 items-center">
-              <label htmlFor="inspector-type" className="text-[11.5px] font-medium text-[var(--ink-muted)]">
+              <label htmlFor="inspector-type" className="text-2xs font-medium text-[var(--ink-muted)]">
                 Type
               </label>
               <select
                 id="inspector-type"
                 value={pageType}
                 onChange={(e) => setPageType(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium focus:outline-none focus:border-[var(--accent)] cursor-pointer"
+                className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium focus:outline-none focus:border-[var(--accent)] cursor-pointer"
               >
                 {(pageTypes.includes(pageType) ? pageTypes : [pageType, ...pageTypes]).map((pt) => (
                   <option key={pt} value={pt}>
@@ -1014,14 +1036,14 @@ export function PageEditor({
                 ))}
               </select>
 
-              <label htmlFor="inspector-status" className="text-[11.5px] font-medium text-[var(--ink-muted)]">
+              <label htmlFor="inspector-status" className="text-2xs font-medium text-[var(--ink-muted)]">
                 Status
               </label>
               <select
                 id="inspector-status"
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium focus:outline-none focus:border-[var(--accent)] cursor-pointer"
+                className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium focus:outline-none focus:border-[var(--accent)] cursor-pointer"
               >
                 {STATUSES.map((st) => (
                   <option key={st} value={st}>
@@ -1030,7 +1052,7 @@ export function PageEditor({
                 ))}
               </select>
 
-              <label htmlFor="inspector-sla" className="text-[11.5px] font-medium text-[var(--ink-muted)]">
+              <label htmlFor="inspector-sla" className="text-2xs font-medium text-[var(--ink-muted)]">
                 SLA
               </label>
               <select
@@ -1038,7 +1060,7 @@ export function PageEditor({
                 aria-label="Freshness review interval"
                 value={reviewIntervalDays}
                 onChange={(e) => setReviewIntervalDays(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium focus:outline-none focus:border-[var(--accent)] cursor-pointer"
+                className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium focus:outline-none focus:border-[var(--accent)] cursor-pointer"
               >
                 <option value="">Default (60d)</option>
                 <option value="30">30 days</option>
@@ -1048,7 +1070,7 @@ export function PageEditor({
                 <option value="365">365 days</option>
               </select>
 
-              <label htmlFor="inspector-tags" className="text-[11.5px] font-medium text-[var(--ink-muted)]">
+              <label htmlFor="inspector-tags" className="text-2xs font-medium text-[var(--ink-muted)]">
                 Tags
               </label>
               <div>
@@ -1059,14 +1081,14 @@ export function PageEditor({
                   onChange={(e) => setTagsText(e.target.value)}
                   placeholder="architecture, oauth"
                   aria-describedby="editor-tags-hint"
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none focus:border-[var(--accent)]"
+                  className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none focus:border-[var(--accent)]"
                 />
                 <span id="editor-tags-hint" className="sr-only">
                   Separate tags with commas.
                 </span>
               </div>
 
-              <label htmlFor="inspector-note" className="text-[11.5px] font-medium text-[var(--ink-muted)]">
+              <label htmlFor="inspector-note" className="text-2xs font-medium text-[var(--ink-muted)]">
                 Note
               </label>
               <input
@@ -1075,7 +1097,7 @@ export function PageEditor({
                 value={changeSummary}
                 onChange={(e) => setChangeSummary(e.target.value)}
                 placeholder="Optional commit note…"
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none focus:border-[var(--accent)]"
+                className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none focus:border-[var(--accent)]"
               />
             </div>
 
@@ -1099,7 +1121,7 @@ export function PageEditor({
               </div>
             )}
 
-            <div className="pt-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--ink-muted)] space-y-1">
+            <div className="pt-3 border-t border-[var(--border-subtle)] text-2xs text-[var(--ink-muted)] space-y-1">
               <div>{MOD}S save · / blocks · [[ link page</div>
             </div>
           </aside>

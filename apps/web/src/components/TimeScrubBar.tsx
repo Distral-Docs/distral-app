@@ -25,12 +25,12 @@ export function MiniTransitTrack({
 
   return (
     <div
-      className="inline-flex items-center gap-2 text-[12px] text-[var(--ink-muted)]"
+      className="inline-flex items-center gap-2 text-xs text-[var(--ink-muted)]"
       role="group"
       aria-label={`Page history: ${chronological.length} ${chronological.length === 1 ? 'version' : 'versions'}`}
     >
       {chronological.length > 6 && (
-        <span className="text-[11px] font-mono text-[var(--ink-faint)]" aria-hidden="true">
+        <span className="text-2xs font-mono text-[var(--ink-faint)]" aria-hidden="true">
           …
         </span>
       )}
@@ -49,14 +49,14 @@ export function MiniTransitTrack({
               <button
                 type="button"
                 onClick={() => onSelectPass(rev.commitSha)}
-                title={`Version ${passNumber} · ${actor}: ${rev.subject}`}
-                aria-label={`Show version ${passNumber}, by ${actor}`}
+                title={`${isHead ? 'Current version' : `Version ${passNumber}`} · ${actor}: ${rev.subject}`}
+                aria-label={`Show ${isHead ? 'the current version' : `version ${passNumber}`}, by ${actor}`}
                 className="min-w-6 min-h-6 inline-flex items-center justify-center rounded-full hover:scale-125 transition-transform cursor-pointer"
               >
                 <span
                   className={`block w-2 h-2 rounded-full transition-colors ${
                     isHead
-                      ? 'bg-[var(--signal-red)] ring-2 ring-[var(--signal-red-soft)]'
+                      ? 'bg-[var(--ink-secondary)] ring-2 ring-[var(--bg-active)]'
                       : 'border-[1.5px] border-[var(--ink-muted)] bg-[var(--bg-canvas)] hover:border-[var(--ink-primary)]'
                   }`}
                 />
@@ -69,7 +69,7 @@ export function MiniTransitTrack({
       <button
         type="button"
         onClick={onToggleHistory}
-        className="tabular font-medium text-[12px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer transition-colors"
+        className="tabular font-medium text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer transition-colors"
       >
         {chronological.length} {chronological.length === 1 ? 'version' : 'versions'}
       </button>
@@ -137,7 +137,7 @@ export function TimeScrubBar({
   return (
     <section
       aria-label="Page history"
-      className="mt-5 p-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] space-y-3"
+      className="mt-5 p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] space-y-3"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-medium text-[var(--ink-secondary)]">
@@ -149,7 +149,7 @@ export function TimeScrubBar({
         <button
           type="button"
           onClick={onClose}
-          className="text-xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)] inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-[var(--bg-hover)] cursor-pointer"
+          className="text-xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)] inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm hover:bg-[var(--bg-hover)] cursor-pointer"
         >
           <X className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Hide history</span>
@@ -187,7 +187,7 @@ export function TimeScrubBar({
                     isOpen
                       ? 'bg-[var(--accent)] border-[var(--accent)]'
                       : isHead
-                        ? 'bg-[var(--signal-red)] border-[var(--signal-red)]'
+                        ? 'bg-[var(--ink-secondary)] border-[var(--ink-secondary)]'
                         : 'bg-[var(--bg-canvas)] border-[var(--ink-muted)] group-hover:border-[var(--ink-primary)]'
                   }`}
                 />
@@ -214,7 +214,7 @@ export function TimeScrubBar({
         <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
           <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
             <div className="font-medium text-[var(--ink-primary)]">{selected.subject}</div>
-            <div className="font-mono text-[11px] text-[var(--ink-muted)] tabular">
+            <div className="font-mono text-2xs text-[var(--ink-muted)] tabular">
               {selected.commitSha.slice(0, 7)} · {new Date(selected.committedAt).toLocaleString()}
             </div>
           </div>

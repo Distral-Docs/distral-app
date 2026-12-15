@@ -316,12 +316,12 @@ export function GraphView({
   if (loadError) {
     return (
       <div className="max-w-[740px] mx-auto px-6 sm:px-10 pt-16 text-center space-y-3" role="alert">
-        <p className="text-[15px] font-medium text-[var(--ink-primary)]">The graph didn’t load.</p>
-        <p className="text-[13px] text-[var(--ink-muted)]">{loadError}</p>
+        <p className="text-base font-medium text-[var(--ink-primary)]">The graph didn’t load.</p>
+        <p className="text-sm text-[var(--ink-muted)]">{loadError}</p>
         <button
           type="button"
           onClick={() => void load()}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[7px] text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
         >
           <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
           Try again
@@ -332,7 +332,7 @@ export function GraphView({
 
   if (!data || !model || !facets) {
     return (
-      <div className="px-6 pt-16 text-center text-[13px] text-[var(--ink-muted)]" aria-busy="true">
+      <div className="px-6 pt-16 text-center text-sm text-[var(--ink-muted)]" aria-busy="true">
         Loading the knowledge graph…
       </div>
     );
@@ -357,7 +357,7 @@ export function GraphView({
   const inverseName = (rel?: string) => (rel ? ontology?.relations[rel]?.inverse : undefined);
 
   const chip = (active: boolean) =>
-    `inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11.5px] border transition cursor-pointer ${
+    `inline-flex items-center gap-1.5 px-2 py-1 rounded-sm text-2xs border transition cursor-pointer ${
       active
         ? 'border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--ink-primary)]'
         : 'border-transparent bg-transparent text-[var(--ink-muted)] line-through decoration-[var(--ink-faint)]'
@@ -366,37 +366,37 @@ export function GraphView({
   const detailsPanel = selectedNode && selectedLinks && (
     <aside
       aria-label="Selected page"
-      className="lg:w-[300px] shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3 self-start"
+      className="lg:w-[300px] shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3 self-start"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p aria-live="polite" className="text-[14px] font-semibold text-[var(--ink-primary)] break-words">
+          <p aria-live="polite" className="text-base font-semibold text-[var(--ink-primary)] break-words">
             {selectedNode.title}
           </p>
-          <p className="text-[11px] font-mono text-[var(--ink-muted)] break-all">{selectedNode.path}</p>
+          <p className="text-2xs font-mono text-[var(--ink-muted)] break-all">{selectedNode.path}</p>
         </div>
         <button
           type="button"
           onClick={() => select(null)}
           aria-label="Close page details"
-          className="p-1 rounded text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          className="p-1 rounded-sm text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] cursor-pointer"
         >
           <X className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
-      <div className="flex flex-wrap gap-1.5 text-[11px]">
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">
+      <div className="flex flex-wrap gap-1.5 text-2xs">
+        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">
           <span className="w-2 h-2 rounded-full" style={{ background: typeColor(selectedNode.page_type) }} aria-hidden="true" />
           {selectedNode.page_type}
         </span>
-        <span className="px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">{selectedNode.status}</span>
-        <span className="px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">{selectedNode.workspace}</span>
+        <span className="px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">{selectedNode.status}</span>
+        <span className="px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">{selectedNode.workspace}</span>
       </div>
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
           onClick={() => onOpenPage(selectedNode.path)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[7px] text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
         >
           <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
           Open page
@@ -405,7 +405,7 @@ export function GraphView({
           type="button"
           onClick={() => setFocusDepth(focusDepth > 0 ? 0 : 1)}
           aria-pressed={focusDepth > 0}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[7px] text-xs font-medium border border-[var(--border-default)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium border border-[var(--border-default)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
         >
           <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
           {focusDepth > 0 ? 'Show whole graph' : 'Show nearby only'}
@@ -416,11 +416,11 @@ export function GraphView({
         { title: 'Links to this page', list: selectedLinks.incoming, other: (e: GraphEdge) => e.source, outgoing: false },
       ].map((group) => (
         <div key={group.title}>
-          <h3 className="text-[11.5px] font-semibold uppercase tracking-wide text-[var(--ink-muted)] mb-1">
+          <h3 className="text-2xs font-semibold uppercase tracking-wide text-[var(--ink-muted)] mb-1">
             {group.title} ({group.list.length})
           </h3>
           {group.list.length === 0 ? (
-            <p className="text-[12px] text-[var(--ink-muted)]">None shown.</p>
+            <p className="text-xs text-[var(--ink-muted)]">None shown.</p>
           ) : (
             <ul className="space-y-0.5">
               {group.list.map((e, i) => {
@@ -437,10 +437,10 @@ export function GraphView({
                     <button
                       type="button"
                       onClick={() => select(group.other(e))}
-                      className="w-full text-left flex items-center gap-1.5 px-1.5 py-1 rounded-md hover:bg-[var(--bg-hover)] cursor-pointer"
+                      className="w-full text-left flex items-center gap-1.5 px-1.5 py-1 rounded-sm hover:bg-[var(--bg-hover)] cursor-pointer"
                     >
                       <span
-                        className={`shrink-0 text-[10.5px] px-1.5 py-0.5 rounded ${
+                        className={`shrink-0 text-2xs px-1.5 py-0.5 rounded-sm ${
                           e.kind === 'relation'
                             ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                             : 'bg-[var(--bg-subtle)] text-[var(--ink-muted)]'
@@ -449,7 +449,7 @@ export function GraphView({
                         {label}
                       </span>
                       <ArrowRight className="w-3 h-3 shrink-0 text-[var(--ink-faint)]" aria-hidden="true" />
-                      <span className="min-w-0 truncate text-[12.5px] text-[var(--ink-primary)]">
+                      <span className="min-w-0 truncate text-xs text-[var(--ink-primary)]">
                         {other?.title ?? group.other(e)}
                       </span>
                     </button>
@@ -467,11 +467,11 @@ export function GraphView({
     <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 id="graph-heading" tabIndex={-1} className="flex items-center gap-2 text-[22px] font-semibold tracking-[-0.02em] text-[var(--ink-primary)] focus:outline-none">
+          <h1 id="graph-heading" tabIndex={-1} className="flex items-center gap-2 text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)] focus:outline-none">
             <Network className="w-5 h-5 text-[var(--accent)]" aria-hidden="true" />
             Knowledge graph
           </h1>
-          <p className="text-[12.5px] text-[var(--ink-muted)]">
+          <p className="text-xs text-[var(--ink-muted)]">
             {data.nodes.length} pages · {data.edges.length} links, {typedCount} typed · {orphanCount} unlinked
             {data.unresolved.length > 0 && (
               <>
@@ -489,7 +489,7 @@ export function GraphView({
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-card)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
             <Search className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
             <span className="sr-only">Find a page in the graph</span>
             <input
@@ -503,17 +503,17 @@ export function GraphView({
                 }
               }}
               placeholder="Find a page"
-              className="bg-transparent text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none w-36 sm:w-48"
+              className="bg-transparent text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none w-36 sm:w-48"
             />
           </label>
-          <div role="group" aria-label="Graph layout" className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
+          <div role="group" aria-label="Graph layout" className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
             {(['graph', 'list'] as const).map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => setMode(m)}
                 aria-pressed={mode === m}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-sm cursor-pointer ${
                   mode === m ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]' : 'text-[var(--ink-secondary)]'
                 }`}
               >
@@ -526,7 +526,7 @@ export function GraphView({
       </div>
 
       {showUnresolved && (
-        <div className="rounded-xl border border-[var(--status-amber-border)] bg-[var(--status-amber-bg)] p-3 text-[12px] text-[var(--ink-secondary)]">
+        <div className="rounded-lg border border-[var(--status-amber-border)] bg-[var(--status-amber-bg)] p-3 text-xs text-[var(--ink-secondary)]">
           <p className="font-medium text-[var(--ink-primary)] mb-1">Links that point at pages that don’t exist</p>
           <ul className="space-y-0.5 max-h-40 overflow-auto app-scroll">
             {data.unresolved.map((u, i) => (
@@ -544,7 +544,7 @@ export function GraphView({
       {/* Filters */}
       <div className="space-y-2">
         <div role="group" aria-label="Page types" className="flex flex-wrap items-center gap-1">
-          <span className="text-[11.5px] font-medium text-[var(--ink-muted)] mr-1">Types</span>
+          <span className="text-2xs font-medium text-[var(--ink-muted)] mr-1">Types</span>
           {facets.types.map(({ type, count }) => {
             const on = !filters.hiddenTypes.has(type);
             return (
@@ -557,7 +557,7 @@ export function GraphView({
         </div>
         {facets.edgeKeys.length > 0 && (
           <div role="group" aria-label="Link kinds" className="flex flex-wrap items-center gap-1">
-            <span className="text-[11.5px] font-medium text-[var(--ink-muted)] mr-1">Links</span>
+            <span className="text-2xs font-medium text-[var(--ink-muted)] mr-1">Links</span>
             {facets.edgeKeys.map(({ key, count }) => {
               const on = !filters.hiddenEdges.has(key);
               return (
@@ -579,14 +579,14 @@ export function GraphView({
             })}
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-3 text-[12px] text-[var(--ink-secondary)]">
+        <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--ink-secondary)]">
           {facets.workspaces.length > 1 && (
             <label className="inline-flex items-center gap-1.5">
               Workspace
               <select
                 value={filters.workspace ?? ''}
                 onChange={(e) => setFilters((f) => ({ ...f, workspace: e.target.value || null }))}
-                className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 py-0.5 cursor-pointer"
+                className="rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 py-0.5 cursor-pointer"
               >
                 <option value="">All</option>
                 {facets.workspaces.map((w) => (
@@ -612,7 +612,7 @@ export function GraphView({
               <select
                 value={focusDepth}
                 onChange={(e) => setFocusDepth(Number(e.target.value))}
-                className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 py-0.5 cursor-pointer"
+                className="rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 py-0.5 cursor-pointer"
               >
                 <option value={0}>Whole graph</option>
                 <option value={1}>1 link away</option>
@@ -625,17 +625,17 @@ export function GraphView({
       </div>
 
       {model.nodes.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[var(--border-default)] p-10 text-center text-[13px] text-[var(--ink-muted)]">
+        <div className="rounded-lg border border-dashed border-[var(--border-default)] p-10 text-center text-sm text-[var(--ink-muted)]">
           {data.nodes.length === 0
             ? 'No pages yet. Pages and their links show up here as the wiki grows.'
             : 'The filters hide every page. Turn a type or link kind back on to see pages.'}
         </div>
       ) : mode === 'list' ? (
         <div className="flex flex-col lg:flex-row gap-4">
-          <div className="flex-1 min-w-0 overflow-x-auto rounded-xl border border-[var(--border-subtle)]">
-            <table className="w-full text-[12.5px]">
+          <div className="flex-1 min-w-0 overflow-x-auto rounded-lg border border-[var(--border-subtle)]">
+            <table className="w-full text-xs">
               <caption className="sr-only">Pages and their links, filtered as above</caption>
-              <thead className="bg-[var(--bg-subtle)] text-left text-[11.5px] text-[var(--ink-muted)]">
+              <thead className="bg-[var(--bg-subtle)] text-left text-2xs text-[var(--ink-muted)]">
                 <tr>
                   <th scope="col" className="px-3 py-2 font-medium">Page</th>
                   <th scope="col" className="px-3 py-2 font-medium">Type</th>
@@ -693,7 +693,7 @@ export function GraphView({
             aria-roledescription="knowledge graph"
             aria-label={`Knowledge graph with ${model.nodes.length} pages and ${model.edges.length} links. Arrow keys move between pages, Enter opens the selected page, plus and minus zoom, 0 fits the graph. The list view shows the same links as a table.`}
             onKeyDown={onCanvasKeyDown}
-            className="relative flex-1 min-w-0 h-[62vh] min-h-[380px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] overflow-hidden focus-visible:outline-2 focus-visible:outline-[var(--accent)] touch-none select-none"
+            className="relative flex-1 min-w-0 h-[62vh] min-h-[380px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] overflow-hidden focus-visible:outline-2 focus-visible:outline-[var(--accent)] touch-none select-none"
           >
             <svg
               width={size.width}
@@ -821,14 +821,14 @@ export function GraphView({
                   onClick={run}
                   aria-label={label}
                   title={label}
-                  className="p-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] shadow-[var(--shadow-xs)] cursor-pointer"
+                  className="p-1.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] shadow-[var(--shadow-xs)] cursor-pointer"
                 >
                   <Icon className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               ))}
             </div>
             {!selected && (
-              <p className="absolute left-3 bottom-2 text-[11px] text-[var(--ink-muted)] pointer-events-none">
+              <p className="absolute left-3 bottom-2 text-2xs text-[var(--ink-muted)] pointer-events-none">
                 Click a page to see its links · double-click to open · drag to move
               </p>
             )}
