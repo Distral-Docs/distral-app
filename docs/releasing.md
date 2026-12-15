@@ -47,6 +47,14 @@ Self-hosters who want predictable upgrades should pin `:X.Y` (patches only) or `
 
 To re-run a promotion by hand (for example after a registry outage), run the **Release** workflow from the Actions tab with the tag.
 
+## Supply chain
+
+- **Pinned actions.** Every GitHub Action is pinned to a full commit SHA (the tag is in a comment). Renovate updates the pins weekly. Tags can be moved by an attacker; commits can't (see the March 2026 Trivy tag compromise, CVE-2026-33634).
+- **Checks on every PR:** unit and integration tests, Playwright end-to-end tests against the built container, a Trivy scan of the image (fails on fixable high and critical findings; accepted exceptions go in `.trivyignore` with a reason), and CodeQL (also weekly on `main`).
+- **Every image on `main`** carries an SBOM and SLSA provenance (`mode=max`) as BuildKit attestations.
+- **Every release** is signed with cosign (keyless, GitHub OIDC). The SBOM and provenance are also attached to the GitHub Release. See [SECURITY.md](../SECURITY.md#verifying-releases) to verify.
+- **Dependencies:** Renovate opens grouped PRs on Monday mornings (UTC) and security fixes at any time. The runtime image drops npm and takes Debian security updates at build time.
+
 ## Cadence
 
 Community releases ship **monthly**, in the first week of the month: merge the open release PR if it has user-facing changes. Security fixes ship as patch releases as soon as they are ready, without waiting for the monthly release.
@@ -55,4 +63,7 @@ Community releases ship **monthly**, in the first week of the month: merge the o
 
 - **Settings → Actions → General → Workflow permissions:** allow GitHub Actions to create and approve pull requests (release-please opens the release PR).
 - **Optional:** add a `RELEASE_PLEASE_TOKEN` secret (a fine-grained token with contents and pull-request write access, or a GitHub App token). PRs opened with the default `GITHUB_TOKEN` do not start CI, so without it the release PR's checks have to be started by hand (close and reopen it, or push to it).
+- **Renovate:** install the [Renovate GitHub App](https://github.com/apps/renovate) on the repository; it reads `renovate.json`.
+- **Private vulnerability reporting:** Settings → Code security → enable "Private vulnerability reporting", so the link in `SECURITY.md` works.
+- **Code scanning:** CodeQL results show under Security → Code scanning once the workflow has run on `main`.
 - **Squash merging** keeps one conventional commit per PR. Merge commits also work, as long as the commits inside the PR follow the format.
