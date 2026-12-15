@@ -1,0 +1,58 @@
+FROM node:24-slim AS builder
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY packages/shared/package.json packages/shared/package.json
+COPY packages/core/package.json packages/core/package.json
+COPY apps/web/package.json apps/web/package.json
+COPY apps/server/package.json apps/server/package.json
+
+RUN npm ci
+
+COPY packages/ packages/
+COPY apps/ apps/
+
+RUN npm run build
+
+FROM node:24-slim AS runtime
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl \
+  && rm -rf /var/lib/apt/lists/*
+
+COPY package.json package-lock.json ./
+COPY packages/shared/package.json packages/shared/package.json
+COPY packages/core/package.json packages/core/package.json
+COPY apps/server/package.json apps/server/package.json
+
+RUN npm ci --omit=dev --workspace=@distral/shared --workspace=@distral/core --workspace=@distral/server --include-workspace-root \
+  && npm cache clean --force
+
+COPY --from=builder /app/packages/shared/dist packages/shared/dist
+COPY --from=builder /app/packages/core/dist packages/core/dist
+COPY --from=builder /app/apps/server/dist apps/server/dist
+COPY --from=builder /app/apps/web/dist apps/web/dist
+
+RUN mkdir -p /data && chown -R node:node /data /app
+
+USER node
+
+ENV NODE_ENV=production
+ENV HOST=0.0.0.0
+ENV PORT=3333
+ENV DATA_DIR=/data
+ENV WEB_DIST_DIR=/app/apps/web/dist
+
+EXPOSE 3333
+
+VOLUME ["/data"]
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD curl -sf http://127.0.0.1:3333/health || exit 1
+
+CMD ["node", "apps/server/dist/index.js"]

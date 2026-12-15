@@ -3,3 +3,7 @@ export * from './search-index.js';
 export * from './audit-store.js';
 export * from './policy.js';
 export * from './knowledge-service.js';
+export * from './router.js';
+export * from './reconciler.js';
+export * from './assist-provider.js';
+export * from './proposal-store.js';

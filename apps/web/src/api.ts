@@ -1,0 +1,306 @@
+export interface AuthMeResponse {
+  authenticated: boolean;
+  auth_mode: 'local' | 'oidc';
+  principal?: {
+    subject: string;
+    clientId: string;
+    scopes: string[];
+    workspaces: string[];
+    actorType?: 'agent' | 'human';
+  };
+  llm_assist: {
+    enabled: boolean;
+    provider: string;
+    model: string | null;
+    data_flow_disclosure: string;
+  };
+}
+
+export interface PageTreeNode {
+  name: string;
+  path: string;
+  type: 'dir' | 'file';
+  page_id?: string;
+  title?: string;
+  workspace?: string;
+  page_type?: string;
+  status?: string;
+  updated_at?: string;
+  revision?: string;
+  children?: PageTreeNode[];
+}
+
+export interface SourceRef {
+  type: 'linear_issue' | 'pr' | 'url' | 'raw_capture' | 'commit' | 'other';
+  ref: string;
+  title?: string;
+  url?: string;
+}
+
+export interface SupersededDecision {
+  date: string;
+  replaced: string;
+  with: string;
+  rationale?: string;
+  source?: string;
+}
+
+export interface PageFrontmatter {
+  id: string;
+  title: string;
+  workspace: string;
+  page_type: string;
+  status: string;
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+  sources: SourceRef[];
+  related: string[];
+  supersedes: string[];
+  superseded_by: string | null;
+  superseded_decisions: SupersededDecision[];
+  last_modified_by?: {
+    actor: string;
+    client: string;
+    task_ref?: string;
+  };
+}
+
+export interface LinkRecord {
+  source_path: string;
+  target_path: string;
+  link_type: string;
+}
+
+export interface RevisionSummary {
+  commitSha: string;
+  authorName: string;
+  authorEmail: string;
+  committedAt: string;
+  subject: string;
+  trailers: Record<string, string[]>;
+  changedFiles: string[];
+}
+
+export interface RevisionDetail extends RevisionSummary {
+  body: string;
+  diff: string;
+}
+
+export interface PageReadResponse {
+  page_path: string;
+  page_id: string;
+  frontmatter: PageFrontmatter;
+  content_markdown: string;
+  revision: string;
+  content_hash: string;
+  backlinks: LinkRecord[];
+  outgoing_links: LinkRecord[];
+  recent_revisions?: RevisionSummary[];
+}
+
+export interface SearchHit {
+  page_path: string;
+  page_id: string;
+  title: string;
+  workspace: string;
+  page_type: string;
+  status: string;
+  heading_path: string;
+  snippet: string;
+  score: number;
+  updated_at: string;
+  revision: string;
+  is_raw: boolean;
+}
+
+export interface AuditRecord {
+  id: string;
+  timestamp: string;
+  actor: string;
+  client: string;
+  subject: string;
+  operation: string;
+  workspace: string;
+  pageIds: string[];
+  pagePaths: string[];
+  sources: SourceRef[];
+  commitSha?: string;
+  outcome: 'committed' | 'rejected' | 'conflict';
+  errorCode?: string;
+  summary: string;
+}
+
+export interface ConflictHunk {
+  section_heading: string;
+  reason: 'overlapping_section_edit' | 'human_lock_violation';
+  base_content: string;
+  current_content: string;
+  incoming_content: string;
+}
+
+export interface ChangeProposal {
+  id: string;
+  status: 'pending_review' | 'approved' | 'rejected';
+  operation: 'create' | 'update' | 'link' | 'supersede';
+  workspace: string;
+  target_path: string;
+  base_revision: string | null;
+  base_content_hash: string | null;
+  proposed_title: string;
+  proposed_markdown: string;
+  unified_diff: string;
+  conflicts: ConflictHunk[];
+  derived_mermaid_diagram: string | null;
+  provider_metadata: {
+    mode: 'deterministic' | 'llm_assisted';
+    provider?: string;
+    model?: string;
+    data_flow_disclosure: string;
+  };
+  created_at: string;
+  created_by: string;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  resolution_note: string | null;
+  committed_revision: string | null;
+}
+
+export interface PatMetadata {
+  id: string;
+  label: string;
+  subject: string;
+  client_id: string;
+  scopes: string[];
+  workspaces: string[];
+  task_policy_id: string | null;
+  actor_type: 'agent' | 'human';
+  created_at: string;
+  expires_at: number | null;
+  revoked_at: number | null;
+}
+
+export class ApiError extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly details?: Record<string, unknown>;
+
+  constructor(status: number, payload: { code?: string; message?: string; details?: Record<string, unknown> }) {
+    super(payload.message || `Request failed (${status})`);
+    this.code = payload.code || 'API_ERROR';
+    this.status = status;
+    this.details = payload.details;
+  }
+}
+
+async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    credentials: 'include',
+    ...init,
+    headers: {
+      ...(init?.body ? { 'content-type': 'application/json' } : {}),
+      ...init?.headers,
+    },
+  });
+  const text = await res.text();
+  const json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  if (!res.ok) {
+    throw new ApiError(res.status, {
+      code: typeof json.code === 'string' ? json.code : undefined,
+      message: typeof json.message === 'string' ? json.message : undefined,
+      details:
+        typeof json.details === 'object' && json.details
+          ? (json.details as Record<string, unknown>)
+          : undefined,
+    });
+  }
+  return json as T;
+}
+
+export const api = {
+  me: () => apiFetch<AuthMeResponse>('/api/auth/me'),
+  login: (body: { username?: string; password?: string; pat?: string }) =>
+    apiFetch<{ authenticated: boolean }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  logout: () => apiFetch<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+  tree: (workspace?: string) =>
+    apiFetch<{ root_path: string; pages: PageTreeNode[]; total_pages: number }>(
+      workspace ? `/api/tree?workspace=${encodeURIComponent(workspace)}` : '/api/tree',
+    ),
+  search: (q: string, opts?: { workspace?: string; include_raw?: boolean }) => {
+    const params = new URLSearchParams({ q });
+    if (opts?.workspace) params.set('workspace', opts.workspace);
+    if (opts?.include_raw) params.set('include_raw', 'true');
+    return apiFetch<{ hits: SearchHit[]; total: number }>(`/api/search?${params.toString()}`);
+  },
+  readPage: (pagePath: string) =>
+    apiFetch<PageReadResponse>(`/api/page?path=${encodeURIComponent(pagePath)}`),
+  createPage: (body: {
+    page_path: string;
+    title: string;
+    workspace?: string;
+    page_type?: string;
+    status?: string;
+    tags?: string[];
+    content_markdown: string;
+    change_summary?: string;
+  }) =>
+    apiFetch<{ page_id: string; page_path: string; revision: string }>('/api/page', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updatePage: (body: {
+    page_path: string;
+    expected_revision: string;
+    title?: string;
+    page_type?: string;
+    status?: string;
+    tags?: string[];
+    content_markdown: string;
+    change_summary?: string;
+  }) =>
+    apiFetch<{ page_id: string; page_path: string; revision: string }>('/api/page', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  getRevision: (sha: string) =>
+    apiFetch<{ mode: 'detail'; revision: RevisionDetail; audit_records: AuditRecord[] }>(
+      `/api/revisions/${encodeURIComponent(sha)}`,
+    ),
+  activity: (limit = 40) =>
+    apiFetch<{ entries: AuditRecord[] }>(`/api/activity?limit=${limit}`),
+  proposals: (status?: string) =>
+    apiFetch<{ proposals: ChangeProposal[] }>(
+      status ? `/api/proposals?status=${encodeURIComponent(status)}` : '/api/proposals',
+    ),
+  resolveProposal: (
+    id: string,
+    body: { action: 'approve' | 'reject'; resolution_note?: string; override_markdown?: string },
+  ) =>
+    apiFetch<ChangeProposal>(`/api/proposals/${encodeURIComponent(id)}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  listTokens: () => apiFetch<{ tokens: PatMetadata[] }>('/api/admin/tokens'),
+  createToken: (body: {
+    label: string;
+    subject?: string;
+    scopes: string[];
+    workspaces: string[];
+    task_policy_id?: string;
+  }) =>
+    apiFetch<{ id: string; token: string; prefix: string }>('/api/admin/tokens', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  revokeToken: (id: string) =>
+    apiFetch<{ revoked: boolean }>(`/api/admin/tokens/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  rebuildIndex: () =>
+    apiFetch<{ indexedPages: number; indexedRaw: number }>('/api/admin/rebuild-index', {
+      method: 'POST',
+    }),
+};

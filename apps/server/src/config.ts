@@ -2,7 +2,12 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { ScopeSchema, type Scope } from '@distral/shared';
+import {
+  LlmAssistProviderNameSchema,
+  ScopeSchema,
+  type LlmAssistProviderName,
+  type Scope,
+} from '@distral/shared';
 
 const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(0).max(65535).default(3333),
@@ -20,6 +25,13 @@ const EnvSchema = z.object({
   DISTRAL_BOOTSTRAP_PAT: z.string().min(16).optional(),
   GIT_REMOTE_URL: z.string().min(1).optional(),
   GIT_REMOTE_BRANCH: z.string().min(1).default('main'),
+  LLM_ASSIST_ENABLED: z.enum(['true', 'false']).default('false'),
+  LLM_ASSIST_PROVIDER: LlmAssistProviderNameSchema.default('none'),
+  LLM_ASSIST_MODEL: z.string().optional(),
+  LLM_ASSIST_BASE_URL: z.string().url().optional(),
+  LLM_ASSIST_API_KEY: z.string().optional(),
+  LLM_ASSIST_MAX_INPUT_CHARS: z.coerce.number().int().min(2000).max(200000).default(24000),
+  WEB_DIST_DIR: z.string().optional(),
 });
 
 export interface ServerConfig {
@@ -45,6 +57,15 @@ export interface ServerConfig {
   gitRemoteUrl?: string;
   gitRemoteBranch: string;
   defaultOidcScopes: Scope[];
+  llmAssist: {
+    enabled: boolean;
+    provider: LlmAssistProviderName;
+    model?: string;
+    baseUrl?: string;
+    apiKey?: string;
+    maxInputChars: number;
+  };
+  webDistDir?: string;
 }
 
 function loadOrCreateSecret(filePath: string, bytes = 32): { value: string; generated: boolean } {
@@ -58,7 +79,11 @@ function loadOrCreateSecret(filePath: string, bytes = 32): { value: string; gene
 }
 
 export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
-  const parsed = EnvSchema.parse(env);
+  const cleanEnv: Record<string, string | undefined> = {};
+  for (const [k, v] of Object.entries(env)) {
+    cleanEnv[k] = v === '' ? undefined : v;
+  }
+  const parsed = EnvSchema.parse(cleanEnv);
   const dataDir = path.resolve(parsed.DATA_DIR);
   fs.mkdirSync(dataDir, { recursive: true });
 
@@ -105,5 +130,14 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     gitRemoteUrl: parsed.GIT_REMOTE_URL,
     gitRemoteBranch: parsed.GIT_REMOTE_BRANCH,
     defaultOidcScopes: [ScopeSchema.enum['knowledge:read'], ScopeSchema.enum['knowledge:write']],
+    llmAssist: {
+      enabled: parsed.LLM_ASSIST_ENABLED === 'true',
+      provider: parsed.LLM_ASSIST_PROVIDER,
+      model: parsed.LLM_ASSIST_MODEL,
+      baseUrl: parsed.LLM_ASSIST_BASE_URL,
+      apiKey: parsed.LLM_ASSIST_API_KEY,
+      maxInputChars: parsed.LLM_ASSIST_MAX_INPUT_CHARS,
+    },
+    webDistDir: parsed.WEB_DIST_DIR ? path.resolve(parsed.WEB_DIST_DIR) : undefined,
   };
 }

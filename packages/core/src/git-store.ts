@@ -307,6 +307,22 @@ export class GitKnowledgeStore {
     return this.getHeadSha();
   }
 
+  async readFileAtRevision(commitSha: string, relPath: string): Promise<string> {
+    if (!/^[a-f0-9]{7,40}$/i.test(commitSha)) {
+      throw new ValidationError(`Invalid commit SHA "${commitSha}"`);
+    }
+    const cleanRel = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    this.resolveSafePath(cleanRel);
+    try {
+      return await this.git.show([`${commitSha}:${cleanRel}`]);
+    } catch {
+      throw new NotFoundError(`File "${cleanRel}" not found at revision ${commitSha}`, {
+        commit_sha: commitSha,
+        path: cleanRel,
+      });
+    }
+  }
+
   async readPageFile(pagePath: string): Promise<StoredPage> {
     const normalized = normalizeWikiPath(pagePath);
     const absPath = this.resolveSafePath(normalized);

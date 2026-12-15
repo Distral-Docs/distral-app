@@ -6,11 +6,12 @@ import {
   DistralError,
   PageStatusSchema,
   PageTypeSchema,
+  ProposalStatusSchema,
   SourceRefSchema,
   SupersededDecisionSchema,
   type AuthPrincipal,
 } from '@distral/shared';
-import type { KnowledgeService } from '@distral/core';
+import type { KnowledgeService, ProposalService } from '@distral/core';
 
 const SERVER_INSTRUCTIONS = [
   'Distral Docs is the persistent, model-agnostic canonical knowledge base.',
@@ -69,9 +70,10 @@ async function runTool(fn: () => Promise<unknown>): Promise<CallToolResult> {
 
 export function createDistralMcpServer(deps: {
   knowledge: KnowledgeService;
+  proposals: ProposalService;
   principal: AuthPrincipal;
 }): McpServer {
-  const { knowledge, principal } = deps;
+  const { knowledge, proposals, principal } = deps;
 
   const server = new McpServer(
     {
@@ -290,6 +292,122 @@ export function createDistralMcpServer(deps: {
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     async (args) => runTool(() => knowledge.captureRawSource(principal, args)),
+  );
+
+  // 9. suggest_route (Phase 2 deterministic routing)
+  server.registerTool(
+    'suggest_route',
+    {
+      title: 'Suggest Topic / Page Route',
+      description:
+        'Deterministic, zero-LLM topic/page routing suggestion when the assistant has not chosen a target page.',
+      inputSchema: {
+        topic: z.string().min(1).describe('Short topic or title for the knowledge update'),
+        summary: z.string().optional().describe('Optional summary keywords to improve ranking'),
+        tags: z.array(z.string().min(1)).optional(),
+        workspace: z.string().min(1).optional(),
+        limit: z.number().int().min(1).max(10).optional(),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async (args) => runTool(() => proposals.suggestRoute(principal, args)),
+  );
+
+  // 10. reconcile_conflict (Phase 2 3-way merge & optional LLM assist)
+  server.registerTool(
+    'reconcile_conflict',
+    {
+      title: 'Reconcile Overlapping Changes',
+      description:
+        'Perform 3-way Markdown reconciliation between base_revision, current HEAD, and incoming_markdown without modifying Git.',
+      inputSchema: {
+        page_path: z.string().min(1),
+        base_revision: z.string().min(7).describe('Base commit SHA originally read by the client'),
+        incoming_markdown: z.string().min(1),
+        use_llm_assist: z
+          .boolean()
+          .optional()
+          .describe('Optional opt-in server LLM reconciliation if enabled on server (default false)'),
+        include_mermaid_suggestion: z.boolean().optional(),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async (args) => runTool(() => proposals.reconcileConflict(principal, args)),
+  );
+
+  // 11. propose_change (Phase 2 reviewable proposal — never commits silently)
+  server.registerTool(
+    'propose_change',
+    {
+      title: 'Propose Change for Review',
+      description:
+        'Generate a reviewable change proposal (diff, optional routing/conflict hunks, optional Mermaid diagram) without modifying Git until explicitly approved.',
+      inputSchema: {
+        operation: z.enum(['create', 'update', 'link', 'supersede']),
+        page_path: z.string().min(1).optional(),
+        topic_hint: z.string().min(1).optional(),
+        title: z.string().min(1).max(200).optional(),
+        workspace: z.string().min(1).optional(),
+        page_type: PageTypeSchema.optional(),
+        tags: z.array(z.string().min(1)).optional(),
+        content_markdown: z.string().min(1).optional(),
+        expected_revision: z.string().min(7).optional(),
+        expected_content_hash: z.string().min(16).optional(),
+        action: z.enum(['link', 'unlink']).optional(),
+        source_path: z.string().min(1).optional(),
+        target_path: z.string().min(1).optional(),
+        target_expected_revision: z.string().min(7).optional(),
+        decision_summary: z.string().optional(),
+        rationale: z.string().optional(),
+        sources: z.array(SourceRefSchema).optional(),
+        related: z.array(z.string().min(1)).optional(),
+        superseded_decisions: z.array(SupersededDecisionSchema).optional(),
+        actor: z.string().min(1),
+        client: z.string().min(1),
+        authorization_basis: AuthorizationBasisSchema,
+        change_summary: z.string().optional(),
+        use_llm_assist: z.boolean().optional(),
+        include_mermaid_suggestion: z.boolean().optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    async (args) => runTool(() => proposals.proposeChange(principal, args)),
+  );
+
+  // 12. list_proposals
+  server.registerTool(
+    'list_proposals',
+    {
+      title: 'List Change Proposals',
+      description: 'List pending or resolved change proposals in authorized workspaces.',
+      inputSchema: {
+        status: ProposalStatusSchema.optional(),
+        workspace: z.string().optional(),
+        limit: z.number().int().min(1).max(100).optional(),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async (args) => runTool(async () => ({ proposals: proposals.listProposals(principal, args) })),
+  );
+
+  // 13. resolve_proposal
+  server.registerTool(
+    'resolve_proposal',
+    {
+      title: 'Approve or Reject Change Proposal',
+      description:
+        'Approve (atomically committing via KnowledgeService with optimistic concurrency) or reject a pending change proposal.',
+      inputSchema: {
+        proposal_id: z.string().min(1),
+        action: z.enum(['approve', 'reject']),
+        resolution_note: z.string().optional(),
+        override_markdown: z.string().optional(),
+        actor: z.string().min(1),
+        client: z.string().min(1),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    async (args) => runTool(() => proposals.resolveProposal(principal, args)),
   );
 
   // Prompt for coding-agent Linear-to-Distral handoff

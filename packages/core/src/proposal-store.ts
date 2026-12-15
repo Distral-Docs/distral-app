@@ -1,0 +1,678 @@
+import { randomUUID } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import {
+  ChangeOperationSchema,
+  ConflictError,
+  NotFoundError,
+  PolicyError,
+  ValidationError,
+  inferWorkspaceFromPath,
+  normalizeWikiPath,
+  parseCanonicalMarkdown,
+  type AuthPrincipal,
+  type AuthorizationBasis,
+  type ChangeOperation,
+  type ChangeProposal,
+  type ConflictHunk,
+  type PageType,
+  type ProposalStatus,
+  type ProviderMetadata,
+  type ReconciliationResult,
+  type RoutingSuggestion,
+} from '@distral/shared';
+import type { LlmAssistProvider } from './assist-provider.js';
+import type { KnowledgeService } from './knowledge-service.js';
+import { computeUnifiedDiff, reconcileMarkdownThreeWay } from './reconciler.js';
+import { TopicRouter, type RouteSuggestInput } from './router.js';
+
+export interface ReconcileConflictInput {
+  page_path: string;
+  base_revision: string;
+  incoming_markdown: string;
+  use_llm_assist?: boolean;
+  include_mermaid_suggestion?: boolean;
+}
+
+export interface ProposeChangeInput {
+  operation: 'create' | 'update' | 'link' | 'supersede';
+  page_path?: string;
+  topic_hint?: string;
+  title?: string;
+  workspace?: string;
+  page_type?: PageType;
+  tags?: string[];
+  content_markdown?: string;
+  expected_revision?: string;
+  expected_content_hash?: string;
+  action?: 'link' | 'unlink';
+  source_path?: string;
+  target_path?: string;
+  target_expected_revision?: string;
+  decision_summary?: string;
+  rationale?: string;
+  sources?: Array<{
+    type: 'linear_issue' | 'pr' | 'url' | 'raw_capture' | 'commit' | 'other';
+    ref: string;
+    title?: string;
+    url?: string;
+  }>;
+  related?: string[];
+  superseded_decisions?: Array<{
+    date: string;
+    replaced: string;
+    with: string;
+    rationale?: string;
+    source?: string;
+  }>;
+  actor: string;
+  client: string;
+  authorization_basis: AuthorizationBasis;
+  change_summary?: string;
+  use_llm_assist?: boolean;
+  include_mermaid_suggestion?: boolean;
+}
+
+export interface ResolveProposalInput {
+  proposal_id: string;
+  action: 'approve' | 'reject';
+  resolution_note?: string;
+  override_markdown?: string;
+  actor: string;
+  client: string;
+}
+
+export class ProposalService {
+  private readonly db: DatabaseSync;
+  private readonly knowledge: KnowledgeService;
+  private readonly router: TopicRouter;
+  private readonly assist?: LlmAssistProvider;
+
+  constructor(deps: {
+    db: DatabaseSync;
+    knowledge: KnowledgeService;
+    assist?: LlmAssistProvider;
+  }) {
+    this.db = deps.db;
+    this.knowledge = deps.knowledge;
+    this.assist = deps.assist;
+    this.router = new TopicRouter({
+      store: deps.knowledge.store,
+      index: deps.knowledge.index,
+      policy: deps.knowledge.policy,
+    });
+  }
+
+  init(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS proposals (
+        id TEXT PRIMARY KEY,
+        workspace TEXT NOT NULL,
+        operation TEXT NOT NULL,
+        target_path TEXT NOT NULL,
+        status TEXT NOT NULL,
+        base_revision TEXT,
+        base_content_hash TEXT,
+        proposal_json TEXT NOT NULL,
+        unified_diff TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        created_by TEXT NOT NULL,
+        resolved_at TEXT,
+        resolved_by TEXT,
+        resolution_note TEXT,
+        committed_revision TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_proposals_status ON proposals(status, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_proposals_workspace ON proposals(workspace, created_at DESC);
+    `);
+  }
+
+  async suggestRoute(principal: AuthPrincipal, input: RouteSuggestInput): Promise<RoutingSuggestion> {
+    return this.router.suggest(principal, input);
+  }
+
+  async reconcileConflict(
+    principal: AuthPrincipal,
+    input: ReconcileConflictInput,
+  ): Promise<ReconciliationResult> {
+    this.knowledge.policy.assertScope(principal, 'knowledge:read');
+    const normalizedPath = normalizeWikiPath(input.page_path);
+    const current = await this.knowledge.store.readPageFile(normalizedPath);
+    const ws =
+      current.frontmatter.workspace || inferWorkspaceFromPath(normalizedPath, 'default');
+    this.knowledge.policy.assertWorkspaceAccess(principal, ws);
+
+    const baseRaw = await this.knowledge.store.readFileAtRevision(
+      input.base_revision,
+      normalizedPath,
+    );
+    const baseParsed = parseCanonicalMarkdown(baseRaw);
+
+    const wsPolicy = await this.knowledge.policy.loadWorkspacePolicy();
+    const deterministic = reconcileMarkdownThreeWay({
+      baseBody: baseParsed.body,
+      currentBody: current.body,
+      incomingBody: input.incoming_markdown,
+      filePath: normalizedPath,
+      baseRevision: input.base_revision,
+      currentRevision: current.revision,
+      enforceHumanLocks: wsPolicy.enforce_human_locks,
+    });
+
+    if (input.use_llm_assist) {
+      if (!this.assist || !this.assist.isEnabled()) {
+        throw new PolicyError(
+          'POLICY_VIOLATION',
+          'Server-side LLM assistance is not enabled on this deployment.',
+        );
+      }
+      const assisted = await this.assist.suggestReconciliation({
+        pagePath: normalizedPath,
+        baseMarkdown: baseParsed.body,
+        currentMarkdown: current.body,
+        incomingMarkdown: input.incoming_markdown,
+        includeMermaidSuggestion: input.include_mermaid_suggestion,
+      });
+      const assistedDiff = computeUnifiedDiff(
+        current.body,
+        assisted.proposed_markdown,
+        normalizedPath,
+      );
+      return {
+        status: deterministic.conflicts.length > 0 ? 'conflicts_detected' : 'clean_merge',
+        base_revision: input.base_revision,
+        current_revision: current.revision,
+        proposed_markdown: assisted.proposed_markdown,
+        unified_diff: assistedDiff,
+        conflicts: deterministic.conflicts,
+        ...(assisted.derived_mermaid_diagram
+          ? { derived_mermaid_diagram: assisted.derived_mermaid_diagram }
+          : {}),
+        provider_metadata: assisted.provider_metadata,
+      };
+    }
+
+    return deterministic;
+  }
+
+  async proposeChange(
+    principal: AuthPrincipal,
+    input: ProposeChangeInput,
+  ): Promise<ChangeProposal> {
+    this.knowledge.policy.assertScope(principal, 'knowledge:write');
+    const wsPolicy = await this.knowledge.policy.loadWorkspacePolicy();
+
+    let routingSuggestion: RoutingSuggestion | null = null;
+    let operation = input.operation;
+    let targetPath = input.page_path;
+
+    // Optional topic/page suggestion when assistant omits target_path
+    if ((operation === 'create' || operation === 'update') && !targetPath) {
+      const topic = input.topic_hint || input.title;
+      if (!topic) {
+        throw new ValidationError('Either page_path or topic_hint/title is required');
+      }
+      routingSuggestion = await this.router.suggest(principal, {
+        topic,
+        summary: input.content_markdown?.slice(0, 500),
+        tags: input.tags,
+        workspace: input.workspace,
+      });
+      if (
+        routingSuggestion.recommended_action === 'update_existing' &&
+        routingSuggestion.candidates[0]
+      ) {
+        operation = 'update';
+        targetPath = routingSuggestion.candidates[0].page_path;
+      } else {
+        operation = 'create';
+        targetPath = routingSuggestion.suggested_new_path;
+      }
+    }
+
+    if (operation === 'link' || operation === 'supersede') {
+      if (!input.source_path || !input.target_path) {
+        throw new ValidationError(`${operation} proposal requires source_path and target_path`);
+      }
+      const sourceNorm = normalizeWikiPath(input.source_path);
+      const targetNorm = normalizeWikiPath(input.target_path);
+      const sourcePage = await this.knowledge.store.readPageFile(sourceNorm);
+      const targetPage = await this.knowledge.store.readPageFile(targetNorm);
+      const ws =
+        sourcePage.frontmatter.workspace ||
+        inferWorkspaceFromPath(sourceNorm, wsPolicy.default_workspace);
+      this.knowledge.policy.assertWorkspaceAccess(principal, ws);
+      this.knowledge.policy.assertMutationAuthorization(
+        principal,
+        wsPolicy,
+        operation,
+        ws,
+        input.authorization_basis,
+      );
+
+      const expectedRev = input.expected_revision ?? sourcePage.revision;
+      const targetRev = input.target_expected_revision ?? targetPage.revision;
+
+      const payload: ChangeOperation =
+        operation === 'link'
+          ? ChangeOperationSchema.parse({
+              operation: 'link',
+              action: input.action ?? 'link',
+              source_path: sourceNorm,
+              target_path: targetNorm,
+              expected_revision: expectedRev,
+              sources: input.sources ?? [],
+              actor: input.actor,
+              client: input.client,
+              authorization_basis: input.authorization_basis,
+            })
+          : ChangeOperationSchema.parse({
+              operation: 'supersede',
+              source_path: sourceNorm,
+              target_path: targetNorm,
+              expected_revision: expectedRev,
+              target_expected_revision: targetRev,
+              decision_summary: input.decision_summary,
+              rationale: input.rationale,
+              sources: input.sources ?? [],
+              actor: input.actor,
+              client: input.client,
+              authorization_basis: input.authorization_basis,
+            });
+
+      const summaryMd =
+        operation === 'supersede'
+          ? `Propose superseding \`${targetNorm}\` with \`${sourceNorm}\`.\n\n- Decision: ${input.decision_summary ?? 'Supersede target page'}\n`
+          : `Propose ${input.action ?? 'link'} between \`${sourceNorm}\` and \`${targetNorm}\`.\n`;
+
+      const proposal: ChangeProposal = {
+        id: `prop_${randomUUID()}`,
+        status: 'pending_review',
+        operation,
+        workspace: ws,
+        target_path: sourceNorm,
+        base_revision: expectedRev,
+        base_content_hash: sourcePage.contentHash,
+        proposed_title: `${operation}: ${sourceNorm} -> ${targetNorm}`,
+        proposed_markdown: summaryMd,
+        unified_diff: computeUnifiedDiff('', summaryMd, sourceNorm),
+        conflicts: [],
+        derived_mermaid_diagram: null,
+        routing_suggestion: routingSuggestion,
+        provider_metadata: {
+          mode: 'deterministic',
+          provider: 'none',
+          data_flow_disclosure: 'local:deterministic_no_llm',
+        },
+        payload,
+        created_at: new Date().toISOString(),
+        created_by: input.actor,
+        resolved_at: null,
+        resolved_by: null,
+        resolution_note: null,
+        committed_revision: null,
+      };
+      this.saveProposal(proposal);
+      return proposal;
+    }
+
+    // create or update
+    const normalizedPath = normalizeWikiPath(targetPath!);
+    const incomingMarkdown = input.content_markdown;
+    if (!incomingMarkdown) {
+      throw new ValidationError('content_markdown is required for create/update proposals');
+    }
+
+    const exists = await this.knowledge.store.pageExists(normalizedPath);
+    if (operation === 'create' && exists) {
+      // Automatically switch to update proposal when routed to existing page, otherwise surface conflict
+      if (!routingSuggestion) {
+        const cur = await this.knowledge.store.readPageFile(normalizedPath);
+        throw new ConflictError(
+          `Page "${normalizedPath}" already exists; propose an update instead.`,
+          {
+            page_path: cur.pagePath,
+            page_id: cur.frontmatter.id,
+            current_revision: cur.revision,
+            current_content_hash: cur.contentHash,
+            current_updated_at: cur.frontmatter.updated_at,
+            current_last_modified_by: cur.frontmatter.last_modified_by,
+          },
+        );
+      }
+      operation = 'update';
+    }
+
+    let workspace =
+      input.workspace || inferWorkspaceFromPath(normalizedPath, wsPolicy.default_workspace);
+    let baseRevision: string | null = null;
+    let baseHash: string | null = null;
+    let proposedMarkdown = incomingMarkdown;
+    let unifiedDiff = '';
+    let conflicts: ConflictHunk[] = [];
+    let derivedMermaid: string | null = null;
+    let providerMeta: ProviderMetadata = {
+      mode: 'deterministic',
+      provider: 'none',
+      data_flow_disclosure: 'local:deterministic_no_llm',
+    };
+    let proposedTitle = input.title || normalizedPath;
+
+    if (operation === 'create') {
+      this.knowledge.policy.assertWorkspaceAccess(principal, workspace);
+      this.knowledge.policy.assertMutationAuthorization(
+        principal,
+        wsPolicy,
+        'create',
+        workspace,
+        input.authorization_basis,
+      );
+      unifiedDiff = computeUnifiedDiff('', proposedMarkdown, normalizedPath);
+    } else {
+      const current = await this.knowledge.store.readPageFile(normalizedPath);
+      workspace =
+        current.frontmatter.workspace ||
+        inferWorkspaceFromPath(normalizedPath, wsPolicy.default_workspace);
+      this.knowledge.policy.assertWorkspaceAccess(principal, workspace);
+      this.knowledge.policy.assertMutationAuthorization(
+        principal,
+        wsPolicy,
+        'update',
+        workspace,
+        input.authorization_basis,
+      );
+
+      proposedTitle = input.title ?? current.frontmatter.title;
+      baseRevision = input.expected_revision ?? current.revision;
+      baseHash = input.expected_content_hash ?? current.contentHash;
+
+      if (baseRevision !== current.revision) {
+        const reconciled = await this.reconcileConflict(principal, {
+          page_path: normalizedPath,
+          base_revision: baseRevision,
+          incoming_markdown: incomingMarkdown,
+          use_llm_assist: input.use_llm_assist,
+          include_mermaid_suggestion: input.include_mermaid_suggestion,
+        });
+        proposedMarkdown = reconciled.proposed_markdown;
+        unifiedDiff = reconciled.unified_diff;
+        conflicts = reconciled.conflicts;
+        derivedMermaid = reconciled.derived_mermaid_diagram ?? null;
+        providerMeta = reconciled.provider_metadata;
+        baseRevision = current.revision;
+        baseHash = current.contentHash;
+      } else {
+        if (input.use_llm_assist) {
+          if (!this.assist || !this.assist.isEnabled()) {
+            throw new PolicyError(
+              'POLICY_VIOLATION',
+              'Server-side LLM assistance is not enabled on this deployment.',
+            );
+          }
+          const assisted = await this.assist.suggestReconciliation({
+            pagePath: normalizedPath,
+            currentMarkdown: current.body,
+            incomingMarkdown,
+            includeMermaidSuggestion: input.include_mermaid_suggestion,
+          });
+          proposedMarkdown = assisted.proposed_markdown;
+          derivedMermaid = assisted.derived_mermaid_diagram ?? null;
+          providerMeta = assisted.provider_metadata;
+        }
+        unifiedDiff = computeUnifiedDiff(current.body, proposedMarkdown, normalizedPath);
+      }
+    }
+
+    const payload: ChangeOperation =
+      operation === 'create'
+        ? ChangeOperationSchema.parse({
+            operation: 'create',
+            page_path: normalizedPath,
+            title: proposedTitle,
+            workspace,
+            page_type: input.page_type ?? 'note',
+            tags: input.tags ?? [],
+            content_markdown: proposedMarkdown,
+            sources: input.sources ?? [],
+            related: input.related ?? [],
+            actor: input.actor,
+            client: input.client,
+            authorization_basis: input.authorization_basis,
+            change_summary: input.change_summary,
+          })
+        : ChangeOperationSchema.parse({
+            operation: 'update',
+            page_path: normalizedPath,
+            expected_revision: baseRevision ?? undefined,
+            expected_content_hash: baseHash ?? undefined,
+            title: input.title,
+            page_type: input.page_type,
+            tags: input.tags,
+            content_markdown: proposedMarkdown,
+            sources: input.sources ?? [],
+            related: input.related,
+            superseded_decisions: input.superseded_decisions ?? [],
+            actor: input.actor,
+            client: input.client,
+            authorization_basis: input.authorization_basis,
+            change_summary: input.change_summary,
+          });
+
+    const proposal: ChangeProposal = {
+      id: `prop_${randomUUID()}`,
+      status: 'pending_review',
+      operation,
+      workspace,
+      target_path: normalizedPath,
+      base_revision: baseRevision,
+      base_content_hash: baseHash,
+      proposed_title: proposedTitle,
+      proposed_markdown: proposedMarkdown,
+      unified_diff: unifiedDiff,
+      conflicts,
+      derived_mermaid_diagram: derivedMermaid,
+      routing_suggestion: routingSuggestion,
+      provider_metadata: providerMeta,
+      payload,
+      created_at: new Date().toISOString(),
+      created_by: input.actor,
+      resolved_at: null,
+      resolved_by: null,
+      resolution_note: null,
+      committed_revision: null,
+    };
+
+    this.saveProposal(proposal);
+    return proposal;
+  }
+
+  listProposals(
+    principal: AuthPrincipal,
+    filters?: { status?: ProposalStatus; workspace?: string; limit?: number },
+  ): ChangeProposal[] {
+    this.knowledge.policy.assertScope(principal, 'knowledge:read');
+    if (filters?.workspace) {
+      this.knowledge.policy.assertWorkspaceAccess(principal, filters.workspace);
+    }
+
+    const limit = Math.min(Math.max(filters?.limit ?? 30, 1), 100);
+    const clauses: string[] = [];
+    const params: Array<string | number> = [];
+
+    if (filters?.status) {
+      clauses.push('status = ?');
+      params.push(filters.status);
+    }
+    if (filters?.workspace) {
+      clauses.push('workspace = ?');
+      params.push(filters.workspace);
+    }
+    if (!principal.workspaces.includes('*')) {
+      if (principal.workspaces.length === 0) return [];
+      clauses.push(`workspace IN (${principal.workspaces.map(() => '?').join(',')})`);
+      params.push(...principal.workspaces);
+    }
+
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const rows = this.db
+      .prepare(`SELECT proposal_json FROM proposals ${where} ORDER BY created_at DESC LIMIT ?`)
+      .all(...params, limit) as Array<{ proposal_json: string }>;
+
+    return rows.map((r) => JSON.parse(r.proposal_json) as ChangeProposal);
+  }
+
+  getProposal(principal: AuthPrincipal, proposalId: string): ChangeProposal {
+    this.knowledge.policy.assertScope(principal, 'knowledge:read');
+    const row = this.db
+      .prepare('SELECT proposal_json FROM proposals WHERE id = ?')
+      .get(proposalId) as { proposal_json: string } | undefined;
+    if (!row) {
+      throw new NotFoundError(`Proposal not found: ${proposalId}`, { proposal_id: proposalId });
+    }
+    const proposal = JSON.parse(row.proposal_json) as ChangeProposal;
+    this.knowledge.policy.assertWorkspaceAccess(principal, proposal.workspace);
+    return proposal;
+  }
+
+  async resolveProposal(
+    principal: AuthPrincipal,
+    input: ResolveProposalInput,
+  ): Promise<ChangeProposal> {
+    this.knowledge.policy.assertScope(principal, 'knowledge:write');
+    const proposal = this.getProposal(principal, input.proposal_id);
+    if (proposal.status !== 'pending_review') {
+      throw new ValidationError(
+        `Proposal "${proposal.id}" is already ${proposal.status} and cannot be resolved again.`,
+      );
+    }
+
+    const resolvedAt = new Date().toISOString();
+    if (input.action === 'reject') {
+      const updated: ChangeProposal = {
+        ...proposal,
+        status: 'rejected',
+        resolved_at: resolvedAt,
+        resolved_by: input.actor,
+        resolution_note: input.resolution_note ?? 'Rejected during review',
+      };
+      this.updateProposalRow(updated);
+      this.knowledge.audit.record({
+        actor: input.actor,
+        client: input.client,
+        subject: principal.subject,
+        operation: `proposal_reject:${proposal.operation}`,
+        workspace: proposal.workspace,
+        pageIds: [],
+        pagePaths: [proposal.target_path],
+        sources: [],
+        outcome: 'rejected',
+        summary: `Rejected proposal ${proposal.id}: ${updated.resolution_note}`,
+      });
+      return updated;
+    }
+
+    // Approve & commit atomically through KnowledgeService (preserving all safety checks)
+    let committedRevision: string;
+    const payload = proposal.payload;
+    if (payload.operation === 'create') {
+      const res = await this.knowledge.createPage(principal, {
+        ...payload,
+        content_markdown: input.override_markdown ?? payload.content_markdown,
+        actor: input.actor,
+        client: input.client,
+      });
+      committedRevision = res.revision;
+    } else if (payload.operation === 'update') {
+      const res = await this.knowledge.updatePage(principal, {
+        ...payload,
+        content_markdown: input.override_markdown ?? payload.content_markdown,
+        actor: input.actor,
+        client: input.client,
+      });
+      committedRevision = res.revision;
+    } else if (payload.operation === 'link') {
+      const res = await this.knowledge.linkPages(principal, {
+        action: payload.action,
+        source_path: payload.source_path,
+        target_path: payload.target_path,
+        expected_revision: payload.expected_revision,
+        expected_content_hash: payload.expected_content_hash,
+        sources: payload.sources,
+        actor: input.actor,
+        client: input.client,
+        authorization_basis: payload.authorization_basis,
+      });
+      committedRevision = res.revision;
+    } else {
+      const res = await this.knowledge.linkPages(principal, {
+        action: 'supersede',
+        source_path: payload.source_path,
+        target_path: payload.target_path,
+        expected_revision: payload.expected_revision,
+        expected_content_hash: payload.expected_content_hash,
+        target_expected_revision: payload.target_expected_revision,
+        target_expected_content_hash: payload.target_expected_content_hash,
+        decision_summary: payload.decision_summary,
+        rationale: payload.rationale,
+        sources: payload.sources,
+        actor: input.actor,
+        client: input.client,
+        authorization_basis: payload.authorization_basis,
+      });
+      committedRevision = res.revision;
+    }
+
+    const updated: ChangeProposal = {
+      ...proposal,
+      status: 'approved',
+      proposed_markdown: input.override_markdown ?? proposal.proposed_markdown,
+      resolved_at: resolvedAt,
+      resolved_by: input.actor,
+      resolution_note: input.resolution_note ?? 'Approved and committed',
+      committed_revision: committedRevision,
+    };
+    this.updateProposalRow(updated);
+    return updated;
+  }
+
+  private saveProposal(proposal: ChangeProposal): void {
+    this.db
+      .prepare(
+        `INSERT INTO proposals (id, workspace, operation, target_path, status, base_revision, base_content_hash, proposal_json, unified_diff, created_at, created_by, resolved_at, resolved_by, resolution_note, committed_revision)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        proposal.id,
+        proposal.workspace,
+        proposal.operation,
+        proposal.target_path,
+        proposal.status,
+        proposal.base_revision,
+        proposal.base_content_hash,
+        JSON.stringify(proposal),
+        proposal.unified_diff,
+        proposal.created_at,
+        proposal.created_by,
+        proposal.resolved_at,
+        proposal.resolved_by,
+        proposal.resolution_note,
+        proposal.committed_revision,
+      );
+  }
+
+  private updateProposalRow(proposal: ChangeProposal): void {
+    this.db
+      .prepare(
+        `UPDATE proposals SET status = ?, proposal_json = ?, resolved_at = ?, resolved_by = ?, resolution_note = ?, committed_revision = ? WHERE id = ?`,
+      )
+      .run(
+        proposal.status,
+        JSON.stringify(proposal),
+        proposal.resolved_at,
+        proposal.resolved_by,
+        proposal.resolution_note,
+        proposal.committed_revision,
+        proposal.id,
+      );
+  }
+}

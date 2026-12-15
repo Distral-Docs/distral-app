@@ -1,6 +1,15 @@
+import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Hono } from 'hono';
-import { AuditStore, GitKnowledgeStore, KnowledgeService, SqliteSearchIndex } from '@distral/core';
+import {
+  AuditStore,
+  GitKnowledgeStore,
+  KnowledgeService,
+  LlmAssistProvider,
+  ProposalService,
+  SqliteSearchIndex,
+} from '@distral/core';
 import type { ServerConfig } from './config.js';
 import { AuthStore } from './auth/store.js';
 import { OidcBridge } from './auth/oidc.js';
@@ -8,14 +17,48 @@ import { createOAuthRoutes } from './auth/routes.js';
 import { createBearerAuthMiddleware } from './auth/middleware.js';
 import { createPat } from './auth/tokens.js';
 import { createMcpHandler } from './mcp/handler.js';
+import { createWebApiRoutes } from './web/api-routes.js';
 
 export interface DistralAppInstance {
   app: Hono;
   config: ServerConfig;
   knowledge: KnowledgeService;
+  proposals: ProposalService;
+  assist: LlmAssistProvider;
   authStore: AuthStore;
   searchIndex: SqliteSearchIndex;
   close(): void;
+}
+
+const MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+  '.woff2': 'font/woff2',
+};
+
+function resolveWebDistDir(configured?: string): string | null {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    configured,
+    path.resolve(__dirname, '../../web/dist'),
+    path.resolve(__dirname, '../../../apps/web/dist'),
+    path.resolve(process.cwd(), 'apps/web/dist'),
+  ].filter((c): c is string => Boolean(c));
+
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, 'index.html'))) {
+      return dir;
+    }
+  }
+  return null;
 }
 
 export async function createDistralApp(config: ServerConfig): Promise<DistralAppInstance> {
@@ -28,6 +71,14 @@ export async function createDistralApp(config: ServerConfig): Promise<DistralApp
     audit: auditStore,
   });
   await knowledge.init();
+
+  const assist = new LlmAssistProvider(config.llmAssist);
+  const proposals = new ProposalService({
+    db: searchIndex.db,
+    knowledge,
+    assist,
+  });
+  proposals.init();
 
   const authStore = new AuthStore(config.authDbPath);
   authStore.init();
@@ -62,6 +113,7 @@ export async function createDistralApp(config: ServerConfig): Promise<DistralApp
       version: '0.1.0',
       auth_mode: config.authMode,
       mcp_endpoint: `${config.baseUrl}/mcp`,
+      llm_assist_enabled: assist.isEnabled(),
       data_dir: path.basename(config.dataDir),
     }),
   );
@@ -71,12 +123,66 @@ export async function createDistralApp(config: ServerConfig): Promise<DistralApp
   const bearerAuth = createBearerAuthMiddleware({ config, store: authStore });
   app.use('/mcp', bearerAuth);
   app.use('/mcp/*', bearerAuth);
-  app.route('/mcp', createMcpHandler(knowledge));
+  app.route('/mcp', createMcpHandler({ knowledge, proposals }));
+
+  app.route('/api', createWebApiRoutes({ config, authStore, knowledge, proposals, assist }));
+
+  // Static Web/PWA reader assets (when apps/web is built)
+  const webDistDir = resolveWebDistDir(config.webDistDir);
+  if (webDistDir) {
+    app.get('*', (c) => {
+      const reqPath = c.req.path;
+      if (
+        reqPath.startsWith('/api/') ||
+        reqPath === '/api' ||
+        reqPath.startsWith('/mcp') ||
+        reqPath.startsWith('/oauth/') ||
+        reqPath.startsWith('/.well-known/')
+      ) {
+        return c.notFound();
+      }
+
+      const rel = reqPath === '/' ? 'index.html' : reqPath.replace(/^\/+/, '');
+      const candidate = path.resolve(webDistDir, rel);
+      const isInside = candidate === webDistDir || candidate.startsWith(`${webDistDir}${path.sep}`);
+
+      if (isInside && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        const ext = path.extname(candidate).toLowerCase();
+        const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
+        const data = fs.readFileSync(candidate);
+        return new Response(data, {
+          status: 200,
+          headers: {
+            'content-type': contentType,
+            ...(rel.startsWith('assets/')
+              ? { 'cache-control': 'public, max-age=31536000, immutable' }
+              : { 'cache-control': 'no-cache' }),
+          },
+        });
+      }
+
+      // SPA fallback to index.html for client-side navigation routes
+      if (!path.extname(rel)) {
+        const indexHtml = fs.readFileSync(path.join(webDistDir, 'index.html'));
+        return new Response(indexHtml, {
+          status: 200,
+          headers: {
+            'content-type': 'text/html; charset=utf-8',
+            'cache-control': 'no-cache',
+          },
+        });
+      }
+
+      return c.notFound();
+    });
+  }
 
   return {
     app,
     config,
     knowledge,
+    proposals,
+    assist,
     authStore,
     searchIndex,
     close() {

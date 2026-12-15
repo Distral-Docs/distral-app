@@ -386,6 +386,38 @@ export class AuthStore {
     };
   }
 
+  listPats(): Array<Omit<PatRecord, 'token_hash'>> {
+    const rows = this.db
+      .prepare(
+        'SELECT id, label, subject, client_id, scopes_json, workspaces_json, task_policy_id, actor_type, created_at, expires_at, revoked_at FROM personal_access_tokens ORDER BY created_at DESC',
+      )
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((row) => ({
+      id: String(row.id),
+      label: String(row.label),
+      subject: String(row.subject),
+      client_id: String(row.client_id),
+      scopes: JSON.parse(String(row.scopes_json)) as Scope[],
+      workspaces: JSON.parse(String(row.workspaces_json)) as string[],
+      task_policy_id: row.task_policy_id ? String(row.task_policy_id) : null,
+      actor_type: row.actor_type === 'human' ? 'human' : 'agent',
+      created_at: String(row.created_at),
+      expires_at:
+        row.expires_at !== null && row.expires_at !== undefined ? Number(row.expires_at) : null,
+      revoked_at:
+        row.revoked_at !== null && row.revoked_at !== undefined ? Number(row.revoked_at) : null,
+    }));
+  }
+
+  revokePat(id: string): boolean {
+    const res = this.db
+      .prepare(
+        'UPDATE personal_access_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?',
+      )
+      .run(Date.now(), id);
+    return Number(res.changes) > 0;
+  }
+
   close(): void {
     this.db.close();
   }

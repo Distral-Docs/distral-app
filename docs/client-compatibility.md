@@ -6,10 +6,11 @@ Distral Docs exposes a standard Streamable HTTP MCP endpoint at `/mcp` paired wi
 
 | Client | Transport / Auth Path | Current Status | Notes |
 | --- | --- | --- | --- |
-| `@modelcontextprotocol/sdk` Streamable HTTP Client | Streamable HTTP (`/mcp`) + OAuth 2.1 PKCE + DCR / PAT | **Verified (Automated E2E)** | Tested in `apps/server/test/oauth-and-mcp.test.ts` against a live HTTP server. |
-| Coding Agents (Claude Code / Antigravity / Cursor / CLI) | Streamable HTTP (`/mcp`) + Scoped PAT (`dst_pat_...`) or OAuth 2.1 DCR | **Pending Live Smoke Test** | Ready for local or tunneled HTTPS connection; configure `Authorization: Bearer dst_pat_...` or OAuth discovery. |
-| Claude Desktop / Web | Remote HTTPS MCP (`/mcp`) + OAuth 2.1 DCR + PKCE (`S256`) | **Pending Live Smoke Test** | Requires public HTTPS origin (`BASE_URL`) without reverse-proxy interstitials on `/.well-known/*`, `/oauth/*`, and `/mcp`. |
-| Claude iOS / Mobile | Remote HTTPS MCP (`/mcp`) + OAuth 2.1 DCR + PKCE (`S256`) | **Not Yet Validated** | Requires live verification over HTTPS tunnel with upstream OIDC or local auth. |
+| `@modelcontextprotocol/sdk` Streamable HTTP Client | Streamable HTTP (`/mcp`) + OAuth 2.1 PKCE + DCR / PAT | **Verified (Automated E2E + Live Docker)** | Verified in `apps/server/test/oauth-and-mcp.test.ts`, `web-api-and-phase2-mcp.test.ts`, and live against the `Atreides` Docker Compose stack (`http://10.0.0.188:3333/mcp`) across all 13 tools. |
+| Modern Swiss Wiki Web / PWA Reader | Same-origin `/api/*` (HttpOnly cookie) + `manifest.webmanifest` + Service Worker | **Verified (Live Browser QA)** | Verified live in Chromium against `Atreides` (`http://10.0.0.188:3333`): login, Mermaid rendering, GFM tables, `human:lock` framing, Time-Scrub diffs, and Proposal Review approval. |
+| Coding Agents (Claude Code / Antigravity / Cursor / CLI) | Streamable HTTP (`/mcp`) + Scoped PAT (`dst_pat_...`) or OAuth 2.1 DCR | **Ready (HTTP + PAT Verified)** | Configure `Authorization: Bearer dst_pat_...` minted via `npm run pat:create` or the Web UI **MCP Tokens & Setup** dialog. |
+| Claude Desktop / Web | Remote HTTPS MCP (`/mcp`) + OAuth 2.1 DCR + PKCE (`S256`) | **Pending Public HTTPS Tunnel Test** | Requires public HTTPS origin (`BASE_URL`) without reverse-proxy interstitials on `/.well-known/*`, `/oauth/*`, and `/mcp`. |
+| Claude iOS / Mobile | Remote HTTPS MCP (`/mcp`) + OAuth 2.1 DCR + PKCE (`S256`) | **Not Yet Validated** | Requires live verification over public HTTPS tunnel with upstream OIDC or local auth. |
 | Gemini Custom Apps / ChatGPT Connectors | Remote HTTPS MCP (`/mcp`) + OAuth 2.1 DCR + PKCE (`S256`) | **Not Yet Validated** | Vendor connector OAuth / CIMD quirks must be tested live per client before claiming support. |
 
 ## Client Configuration Examples
@@ -21,7 +22,7 @@ Distral Docs exposes a standard Streamable HTTP MCP endpoint at `/mcp` paired wi
   "mcpServers": {
     "distral": {
       "type": "http",
-      "url": "http://127.0.0.1:3333/mcp",
+      "url": "http://10.0.0.188:3333/mcp",
       "headers": {
         "Authorization": "Bearer dst_pat_REPLACE_WITH_TOKEN"
       }
