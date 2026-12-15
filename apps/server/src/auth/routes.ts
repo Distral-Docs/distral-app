@@ -1,0 +1,668 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { ScopeSchema, type Scope } from '@distral/shared';
+import type { ServerConfig } from '../config.js';
+import type { OidcBridge } from './oidc.js';
+import type { AuthStore } from './store.js';
+import {
+  ACCESS_TOKEN_TTL_SECONDS,
+  AUTH_CODE_TTL_MS,
+  REFRESH_TOKEN_TTL_MS,
+  hashToken,
+  mintAccessToken,
+  safeEqualStrings,
+  verifyPkceS256,
+} from './tokens.js';
+
+const DcrRequestSchema = z.object({
+  client_name: z.string().min(1).max(120).default('MCP Client'),
+  redirect_uris: z.array(z.string().min(1)).min(1).max(20),
+  grant_types: z.array(z.string()).default(['authorization_code', 'refresh_token']),
+  response_types: z.array(z.string()).optional(),
+  token_endpoint_auth_method: z
+    .enum(['none', 'client_secret_post', 'client_secret_basic'])
+    .default('none'),
+});
+
+function isAllowedRedirectUri(uri: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(uri);
+  } catch {
+    return false;
+  }
+  if (parsed.hash) return false;
+  if (parsed.protocol === 'https:') return true;
+  if (
+    parsed.protocol === 'http:' &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]')
+  ) {
+    return true;
+  }
+  // Allow native app custom URI schemes (e.g., claude://, cursor://), disallow unsafe ones
+  if (
+    parsed.protocol !== 'http:' &&
+    parsed.protocol !== 'javascript:' &&
+    parsed.protocol !== 'data:' &&
+    parsed.protocol !== 'vbscript:'
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function parseRequestedScopes(rawScope: string | undefined, defaults: Scope[]): Scope[] {
+  if (!rawScope || !rawScope.trim()) {
+    return defaults;
+  }
+  const tokens = rawScope.trim().split(/\s+/);
+  const scopes: Scope[] = [];
+  for (const tok of tokens) {
+    const parsed = ScopeSchema.safeParse(tok);
+    if (!parsed.success) {
+      throw new Error(`Unsupported scope: ${tok}`);
+    }
+    if (!scopes.includes(parsed.data)) {
+      scopes.push(parsed.data);
+    }
+  }
+  return scopes;
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderLocalAuthorizePage(params: {
+  clientName: string;
+  clientId: string;
+  redirectUri: string;
+  state: string;
+  codeChallenge: string;
+  codeChallengeMethod: string;
+  scopes: Scope[];
+  resource: string;
+  errorMessage?: string;
+}): string {
+  const scopeList = params.scopes
+    .map((s) => `<li><code>${escapeHtml(s)}</code></li>`)
+    .join('');
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Authorize ${escapeHtml(params.clientName)} — Distral Docs</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f6f6f4; color: #161615; margin: 0; padding: 32px 16px; }
+    .card { max-width: 440px; margin: 0 auto; background: #fff; border: 1px solid #deded9; border-radius: 10px; padding: 24px; }
+    h1 { font-size: 18px; margin: 0 0 8px; }
+    p { font-size: 14px; color: #4a4a47; line-height: 1.5; }
+    ul { font-size: 13px; padding-left: 20px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-top: 14px; }
+    input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: 8px 10px; margin-top: 6px; border: 1px solid #cfcfc9; border-radius: 6px; font-size: 14px; }
+    button { width: 100%; margin-top: 18px; padding: 10px; background: #161615; color: #fff; border: 0; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .err { background: #fde8e8; color: #9b1c1c; padding: 8px 10px; border-radius: 6px; font-size: 13px; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Authorize ${escapeHtml(params.clientName)}</h1>
+    <p>Grant access to Distral Docs MCP (<code>${escapeHtml(params.resource)}</code>) with scopes:</p>
+    <ul>${scopeList}</ul>
+    ${params.errorMessage ? `<div class="err">${escapeHtml(params.errorMessage)}</div>` : ''}
+    <form method="POST" action="/oauth/authorize">
+      <input type="hidden" name="client_id" value="${escapeHtml(params.clientId)}" />
+      <input type="hidden" name="redirect_uri" value="${escapeHtml(params.redirectUri)}" />
+      <input type="hidden" name="state" value="${escapeHtml(params.state)}" />
+      <input type="hidden" name="code_challenge" value="${escapeHtml(params.codeChallenge)}" />
+      <input type="hidden" name="code_challenge_method" value="${escapeHtml(params.codeChallengeMethod)}" />
+      <input type="hidden" name="scope" value="${escapeHtml(params.scopes.join(' '))}" />
+      <input type="hidden" name="resource" value="${escapeHtml(params.resource)}" />
+      <label>Username <input type="text" name="username" required autocomplete="username" /></label>
+      <label>Password <input type="password" name="password" required autocomplete="current-password" /></label>
+      <button type="submit">Approve &amp; Continue</button>
+    </form>
+  </div>
+</body>
+</html>`;
+}
+
+export function createOAuthRoutes(deps: {
+  config: ServerConfig;
+  store: AuthStore;
+  oidcBridge?: OidcBridge;
+}): Hono {
+  const { config, store, oidcBridge } = deps;
+  const app = new Hono();
+  const mcpResourceUrl = `${config.baseUrl}/mcp`;
+
+  // RFC 9728 Protected Resource Metadata
+  const protectedResourceDoc = () => ({
+    resource: mcpResourceUrl,
+    authorization_servers: [config.baseUrl],
+    scopes_supported: ['knowledge:read', 'knowledge:write', 'raw:write'],
+    bearer_methods_supported: ['header'],
+  });
+  app.get('/.well-known/oauth-protected-resource', (c) => c.json(protectedResourceDoc()));
+  app.get('/.well-known/oauth-protected-resource/mcp', (c) => c.json(protectedResourceDoc()));
+
+  // RFC 8414 Authorization Server Metadata
+  app.get('/.well-known/oauth-authorization-server', (c) =>
+    c.json({
+      issuer: config.baseUrl,
+      authorization_endpoint: `${config.baseUrl}/oauth/authorize`,
+      token_endpoint: `${config.baseUrl}/oauth/token`,
+      registration_endpoint: `${config.baseUrl}/oauth/register`,
+      revocation_endpoint: `${config.baseUrl}/oauth/revoke`,
+      response_types_supported: ['code'],
+      grant_types_supported: ['authorization_code', 'refresh_token'],
+      code_challenge_methods_supported: ['S256'],
+      token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic'],
+      scopes_supported: ['knowledge:read', 'knowledge:write', 'raw:write'],
+      client_id_metadata_document_supported: false,
+    }),
+  );
+
+  // RFC 7591 Dynamic Client Registration
+  app.post('/oauth/register', async (c) => {
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json({ error: 'invalid_client_metadata', error_description: 'Invalid JSON body' }, 400);
+    }
+
+    const parsed = DcrRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: 'invalid_client_metadata',
+          error_description: 'Invalid registration payload',
+          issues: parsed.error.issues,
+        },
+        400,
+      );
+    }
+
+    for (const uri of parsed.data.redirect_uris) {
+      if (!isAllowedRedirectUri(uri)) {
+        return c.json(
+          {
+            error: 'invalid_redirect_uri',
+            error_description: `Disallowed redirect_uri: ${uri}`,
+          },
+          400,
+        );
+      }
+    }
+
+    const clientId = `dst_cli_${randomUUID().replace(/-/g, '')}`;
+    const isConfidential = parsed.data.token_endpoint_auth_method !== 'none';
+    const clientSecret = isConfidential ? randomBytes(24).toString('hex') : undefined;
+    const createdAt = new Date().toISOString();
+
+    store.saveClient({
+      client_id: clientId,
+      client_secret_hash: clientSecret ? hashToken(clientSecret) : null,
+      client_name: parsed.data.client_name,
+      redirect_uris: parsed.data.redirect_uris,
+      grant_types: parsed.data.grant_types,
+      token_endpoint_auth_method: parsed.data.token_endpoint_auth_method,
+      created_at: createdAt,
+    });
+
+    return c.json(
+      {
+        client_id: clientId,
+        ...(clientSecret ? { client_secret: clientSecret, client_secret_expires_at: 0 } : {}),
+        client_id_issued_at: Math.floor(Date.now() / 1000),
+        client_name: parsed.data.client_name,
+        redirect_uris: parsed.data.redirect_uris,
+        grant_types: parsed.data.grant_types,
+        response_types: ['code'],
+        token_endpoint_auth_method: parsed.data.token_endpoint_auth_method,
+      },
+      201,
+    );
+  });
+
+  const validateAuthorizeParams = (input: Record<string, string | undefined>) => {
+    const clientId = input.client_id;
+    const redirectUri = input.redirect_uri;
+    const responseType = input.response_type ?? 'code';
+    const codeChallenge = input.code_challenge;
+    const codeChallengeMethod = input.code_challenge_method;
+    const state = input.state ?? '';
+    const resource = (input.resource ?? mcpResourceUrl).replace(/\/+$/, '');
+
+    if (!clientId || !redirectUri) {
+      return { ok: false as const, error: 'invalid_request', desc: 'client_id and redirect_uri are required' };
+    }
+    const client = store.getClient(clientId);
+    if (!client) {
+      return { ok: false as const, error: 'invalid_client', desc: 'Unknown client_id' };
+    }
+    if (!client.redirect_uris.includes(redirectUri)) {
+      return { ok: false as const, error: 'invalid_request', desc: 'redirect_uri mismatch' };
+    }
+    if (responseType !== 'code') {
+      return { ok: false as const, error: 'unsupported_response_type', desc: 'Only response_type=code is supported' };
+    }
+    if (!codeChallenge || codeChallengeMethod !== 'S256') {
+      return {
+        ok: false as const,
+        error: 'invalid_request',
+        desc: 'PKCE with code_challenge and code_challenge_method=S256 is required (OAuth 2.1)',
+      };
+    }
+    if (resource !== mcpResourceUrl) {
+      return {
+        ok: false as const,
+        error: 'invalid_target',
+        desc: `Resource must match ${mcpResourceUrl}`,
+      };
+    }
+
+    let scopes: Scope[];
+    try {
+      scopes = parseRequestedScopes(input.scope, config.defaultOidcScopes);
+    } catch (err) {
+      return {
+        ok: false as const,
+        error: 'invalid_scope',
+        desc: err instanceof Error ? err.message : 'Invalid scope',
+      };
+    }
+
+    return {
+      ok: true as const,
+      client,
+      redirectUri,
+      state,
+      codeChallenge,
+      scopes,
+      resource,
+    };
+  };
+
+  const issueCodeRedirect = (params: {
+    clientId: string;
+    redirectUri: string;
+    subject: string;
+    scopes: Scope[];
+    codeChallenge: string;
+    resource: string;
+    state: string | null;
+  }) => {
+    const code = randomBytes(24).toString('base64url');
+    store.saveAuthCode({
+      code_hash: hashToken(code),
+      client_id: params.clientId,
+      redirect_uri: params.redirectUri,
+      subject: params.subject,
+      scopes: params.scopes,
+      workspaces: ['*'],
+      code_challenge: params.codeChallenge,
+      code_challenge_method: 'S256',
+      resource: params.resource,
+      expires_at: Date.now() + AUTH_CODE_TTL_MS,
+    });
+
+    const redirect = new URL(params.redirectUri);
+    redirect.searchParams.set('code', code);
+    if (params.state) {
+      redirect.searchParams.set('state', params.state);
+    }
+    return redirect.toString();
+  };
+
+  // GET /oauth/authorize
+  app.get('/oauth/authorize', async (c) => {
+    const query = c.req.query();
+    const validated = validateAuthorizeParams(query);
+    if (!validated.ok) {
+      return c.json({ error: validated.error, error_description: validated.desc }, 400);
+    }
+
+    if (config.authMode === 'oidc') {
+      if (!oidcBridge) {
+        return c.json({ error: 'server_error', error_description: 'OIDC bridge not configured' }, 500);
+      }
+      const upstreamState = randomBytes(24).toString('base64url');
+      const nonce = randomBytes(24).toString('base64url');
+      const oidcVerifier = randomBytes(32).toString('base64url');
+
+      store.savePendingOidc({
+        state: upstreamState,
+        nonce,
+        oidc_code_verifier: oidcVerifier,
+        client_id: validated.client.client_id,
+        redirect_uri: validated.redirectUri,
+        client_state: validated.state || null,
+        client_code_challenge: validated.codeChallenge,
+        scopes: validated.scopes,
+        resource: validated.resource,
+        expires_at: Date.now() + AUTH_CODE_TTL_MS,
+      });
+
+      const upstreamUrl = await oidcBridge.buildAuthorizationUrl({
+        state: upstreamState,
+        nonce,
+        codeVerifier: oidcVerifier,
+      });
+      return c.redirect(upstreamUrl, 302);
+    }
+
+    return c.html(
+      renderLocalAuthorizePage({
+        clientName: validated.client.client_name,
+        clientId: validated.client.client_id,
+        redirectUri: validated.redirectUri,
+        state: validated.state,
+        codeChallenge: validated.codeChallenge,
+        codeChallengeMethod: 'S256',
+        scopes: validated.scopes,
+        resource: validated.resource,
+      }),
+    );
+  });
+
+  // POST /oauth/authorize (local credentials approval)
+  app.post('/oauth/authorize', async (c) => {
+    if (config.authMode !== 'local') {
+      return c.json({ error: 'invalid_request', error_description: 'Local authorize disabled in OIDC mode' }, 400);
+    }
+
+    const form = await c.req.parseBody();
+    const asStrings: Record<string, string | undefined> = {};
+    for (const [k, v] of Object.entries(form)) {
+      if (typeof v === 'string') asStrings[k] = v;
+    }
+
+    const validated = validateAuthorizeParams({
+      ...asStrings,
+      response_type: 'code',
+    });
+    if (!validated.ok) {
+      return c.json({ error: validated.error, error_description: validated.desc }, 400);
+    }
+
+    const username = asStrings.username ?? '';
+    const password = asStrings.password ?? '';
+    const validUser =
+      safeEqualStrings(username, config.localAdminUsername) &&
+      safeEqualStrings(password, config.localAdminPassword);
+
+    if (!validUser) {
+      return c.html(
+        renderLocalAuthorizePage({
+          clientName: validated.client.client_name,
+          clientId: validated.client.client_id,
+          redirectUri: validated.redirectUri,
+          state: validated.state,
+          codeChallenge: validated.codeChallenge,
+          codeChallengeMethod: 'S256',
+          scopes: validated.scopes,
+          resource: validated.resource,
+          errorMessage: 'Invalid username or password',
+        }),
+        401,
+      );
+    }
+
+    const redirectUrl = issueCodeRedirect({
+      clientId: validated.client.client_id,
+      redirectUri: validated.redirectUri,
+      subject: username,
+      scopes: validated.scopes,
+      codeChallenge: validated.codeChallenge,
+      resource: validated.resource,
+      state: validated.state || null,
+    });
+    return c.redirect(redirectUrl, 302);
+  });
+
+  // GET /oauth/callback (upstream OIDC callback)
+  app.get('/oauth/callback', async (c) => {
+    if (!oidcBridge) {
+      return c.json({ error: 'invalid_request', error_description: 'OIDC not enabled' }, 400);
+    }
+    const errParam = c.req.query('error');
+    if (errParam) {
+      return c.json(
+        { error: errParam, error_description: c.req.query('error_description') ?? 'Upstream OIDC error' },
+        400,
+      );
+    }
+
+    const state = c.req.query('state');
+    const code = c.req.query('code');
+    if (!state || !code) {
+      return c.json({ error: 'invalid_request', error_description: 'Missing state or code' }, 400);
+    }
+
+    const pending = store.consumePendingOidc(state);
+    if (!pending || pending.expires_at < Date.now()) {
+      return c.json({ error: 'invalid_grant', error_description: 'Expired or unknown OAuth state' }, 400);
+    }
+
+    try {
+      const identity = await oidcBridge.exchangeCode({
+        code,
+        codeVerifier: pending.oidc_code_verifier,
+        expectedNonce: pending.nonce,
+      });
+
+      const redirectUrl = issueCodeRedirect({
+        clientId: pending.client_id,
+        redirectUri: pending.redirect_uri,
+        subject: identity.subject,
+        scopes: pending.scopes,
+        codeChallenge: pending.client_code_challenge,
+        resource: pending.resource,
+        state: pending.client_state,
+      });
+      return c.redirect(redirectUrl, 302);
+    } catch (err) {
+      return c.json(
+        {
+          error: 'server_error',
+          error_description: err instanceof Error ? err.message : 'OIDC callback failed',
+        },
+        502,
+      );
+    }
+  });
+
+  // POST /oauth/token
+  app.post('/oauth/token', async (c) => {
+    const contentType = c.req.header('content-type') ?? '';
+    let params: Record<string, string | undefined> = {};
+    if (contentType.includes('application/json')) {
+      const json = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+      for (const [k, v] of Object.entries(json)) {
+        if (typeof v === 'string') params[k] = v;
+      }
+    } else {
+      const body = await c.req.parseBody();
+      for (const [k, v] of Object.entries(body)) {
+        if (typeof v === 'string') params[k] = v;
+      }
+    }
+
+    // Extract client_id / client_secret from Basic auth if present
+    let clientId = params.client_id;
+    let clientSecret = params.client_secret;
+    const authHeader = c.req.header('authorization');
+    if (authHeader?.startsWith('Basic ')) {
+      const decoded = Buffer.from(authHeader.slice(6), 'base64').toString('utf8');
+      const sep = decoded.indexOf(':');
+      if (sep !== -1) {
+        clientId = decodeURIComponent(decoded.slice(0, sep));
+        clientSecret = decodeURIComponent(decoded.slice(sep + 1));
+      }
+    }
+
+    const grantType = params.grant_type;
+    if (!clientId) {
+      return c.json({ error: 'invalid_client', error_description: 'client_id is required' }, 401);
+    }
+    const client = store.getClient(clientId);
+    if (!client) {
+      return c.json({ error: 'invalid_client', error_description: 'Unknown client_id' }, 401);
+    }
+    if (client.client_secret_hash) {
+      if (!clientSecret || !safeEqualStrings(hashToken(clientSecret), client.client_secret_hash)) {
+        return c.json({ error: 'invalid_client', error_description: 'Invalid client_secret' }, 401);
+      }
+    }
+
+    if (grantType === 'authorization_code') {
+      const code = params.code;
+      const redirectUri = params.redirect_uri;
+      const codeVerifier = params.code_verifier;
+      if (!code || !redirectUri || !codeVerifier) {
+        return c.json(
+          { error: 'invalid_request', error_description: 'code, redirect_uri, and code_verifier are required' },
+          400,
+        );
+      }
+
+      const codeRec = store.consumeAuthCode(hashToken(code));
+      if (
+        !codeRec ||
+        codeRec.used_at !== null ||
+        codeRec.expires_at < Date.now() ||
+        codeRec.client_id !== client.client_id ||
+        codeRec.redirect_uri !== redirectUri
+      ) {
+        return c.json({ error: 'invalid_grant', error_description: 'Invalid or expired authorization code' }, 400);
+      }
+
+      if (params.resource && params.resource.replace(/\/+$/, '') !== codeRec.resource) {
+        return c.json({ error: 'invalid_target', error_description: 'Resource mismatch' }, 400);
+      }
+
+      if (!verifyPkceS256(codeVerifier, codeRec.code_challenge)) {
+        return c.json({ error: 'invalid_grant', error_description: 'PKCE verification failed' }, 400);
+      }
+
+      const accessToken = await mintAccessToken(
+        config,
+        {
+          subject: codeRec.subject,
+          clientId: client.client_id,
+          scopes: codeRec.scopes,
+          workspaces: codeRec.workspaces,
+          authType: 'oauth',
+          actorType: 'agent',
+        },
+        codeRec.resource,
+      );
+
+      const refreshPlain = randomBytes(32).toString('base64url');
+      const familyId = randomUUID();
+      store.saveRefreshToken({
+        token_hash: hashToken(refreshPlain),
+        family_id: familyId,
+        client_id: client.client_id,
+        subject: codeRec.subject,
+        scopes: codeRec.scopes,
+        workspaces: codeRec.workspaces,
+        resource: codeRec.resource,
+        expires_at: Date.now() + REFRESH_TOKEN_TTL_MS,
+      });
+
+      return c.json({
+        access_token: accessToken,
+        token_type: 'Bearer',
+        expires_in: ACCESS_TOKEN_TTL_SECONDS,
+        refresh_token: refreshPlain,
+        scope: codeRec.scopes.join(' '),
+      });
+    }
+
+    if (grantType === 'refresh_token') {
+      const refreshPlain = params.refresh_token;
+      if (!refreshPlain) {
+        return c.json({ error: 'invalid_request', error_description: 'refresh_token is required' }, 400);
+      }
+
+      const oldHash = hashToken(refreshPlain);
+      const existing = store.getRefreshToken(oldHash);
+      if (!existing || existing.client_id !== client.client_id) {
+        return c.json({ error: 'invalid_grant', error_description: 'Invalid refresh_token' }, 400);
+      }
+
+      // Refresh token reuse detection (OAuth 2.1): revoke entire family
+      if (existing.revoked_at !== null) {
+        store.revokeRefreshTokenFamily(existing.family_id);
+        return c.json(
+          { error: 'invalid_grant', error_description: 'Refresh token reuse detected; family revoked' },
+          400,
+        );
+      }
+
+      if (existing.expires_at < Date.now()) {
+        return c.json({ error: 'invalid_grant', error_description: 'Refresh token expired' }, 400);
+      }
+
+      const newRefreshPlain = randomBytes(32).toString('base64url');
+      const newHash = hashToken(newRefreshPlain);
+      store.rotateRefreshToken(oldHash, newHash);
+      store.saveRefreshToken({
+        token_hash: newHash,
+        family_id: existing.family_id,
+        client_id: existing.client_id,
+        subject: existing.subject,
+        scopes: existing.scopes,
+        workspaces: existing.workspaces,
+        resource: existing.resource,
+        expires_at: Date.now() + REFRESH_TOKEN_TTL_MS,
+      });
+
+      const accessToken = await mintAccessToken(
+        config,
+        {
+          subject: existing.subject,
+          clientId: existing.client_id,
+          scopes: existing.scopes,
+          workspaces: existing.workspaces,
+          authType: 'oauth',
+          actorType: 'agent',
+        },
+        existing.resource,
+      );
+
+      return c.json({
+        access_token: accessToken,
+        token_type: 'Bearer',
+        expires_in: ACCESS_TOKEN_TTL_SECONDS,
+        refresh_token: newRefreshPlain,
+        scope: existing.scopes.join(' '),
+      });
+    }
+
+    return c.json({ error: 'unsupported_grant_type', error_description: `Unsupported grant_type: ${grantType}` }, 400);
+  });
+
+  // POST /oauth/revoke
+  app.post('/oauth/revoke', async (c) => {
+    const body = (await c.req.parseBody().catch(() => ({}))) as Record<string, unknown>;
+    const token = typeof body.token === 'string' ? body.token : undefined;
+    if (token) {
+      store.revokeRefreshToken(hashToken(token));
+    }
+    return c.body(null, 200);
+  });
+
+  return app;
+}

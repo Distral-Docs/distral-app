@@ -1,0 +1,157 @@
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { SignJWT, jwtVerify } from 'jose';
+import { ScopeSchema, type AuthPrincipal, type Scope } from '@distral/shared';
+import type { ServerConfig } from '../config.js';
+import type { AuthStore } from './store.js';
+
+export const ACCESS_TOKEN_TTL_SECONDS = 6 * 60 * 60; // 6 hours
+export const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+export const AUTH_CODE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+export function hashToken(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+export function safeEqualStrings(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+export function computePkceS256(verifier: string): string {
+  return createHash('sha256').update(verifier, 'ascii').digest('base64url');
+}
+
+export function verifyPkceS256(codeVerifier: string, expectedChallenge: string): boolean {
+  if (!/^[A-Za-z0-9\-._~]{43,128}$/.test(codeVerifier)) {
+    return false;
+  }
+  const actual = computePkceS256(codeVerifier);
+  return safeEqualStrings(actual, expectedChallenge);
+}
+
+export async function mintAccessToken(
+  config: ServerConfig,
+  principal: AuthPrincipal,
+  resource: string,
+  ttlSeconds = ACCESS_TOKEN_TTL_SECONDS,
+): Promise<string> {
+  const key = new TextEncoder().encode(config.jwtSecret);
+  return new SignJWT({
+    scope: principal.scopes.join(' '),
+    scopes: principal.scopes,
+    workspaces: principal.workspaces,
+    client_id: principal.clientId,
+    actor_type: principal.actorType ?? 'agent',
+    ...(principal.taskPolicyId ? { task_policy_id: principal.taskPolicyId } : {}),
+  })
+    .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+    .setIssuer(config.baseUrl)
+    .setSubject(principal.subject)
+    .setAudience(resource)
+    .setJti(randomUUID())
+    .setIssuedAt()
+    .setExpirationTime(`${ttlSeconds}s`)
+    .sign(key);
+}
+
+export async function verifyAccessToken(
+  config: ServerConfig,
+  token: string,
+  expectedResource: string,
+): Promise<AuthPrincipal | null> {
+  try {
+    const key = new TextEncoder().encode(config.jwtSecret);
+    const { payload } = await jwtVerify(token, key, {
+      issuer: config.baseUrl,
+      audience: expectedResource,
+      algorithms: ['HS256'],
+    });
+
+    const rawScopes = Array.isArray(payload.scopes)
+      ? payload.scopes
+      : typeof payload.scope === 'string'
+        ? payload.scope.split(/\s+/).filter(Boolean)
+        : [];
+    const scopes = rawScopes
+      .map((s) => ScopeSchema.safeParse(s))
+      .filter((r): r is { success: true; data: Scope } => r.success)
+      .map((r) => r.data);
+
+    const workspaces = Array.isArray(payload.workspaces)
+      ? payload.workspaces.map((w) => String(w))
+      : ['*'];
+
+    return {
+      subject: String(payload.sub ?? 'unknown'),
+      clientId: String(payload.client_id ?? 'oauth-client'),
+      scopes,
+      workspaces,
+      authType: 'oauth',
+      taskPolicyId: typeof payload.task_policy_id === 'string' ? payload.task_policy_id : undefined,
+      actorType: payload.actor_type === 'human' ? 'human' : 'agent',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface CreatePatInput {
+  label: string;
+  subject: string;
+  clientId?: string;
+  scopes: Scope[];
+  workspaces?: string[];
+  taskPolicyId?: string;
+  actorType?: 'agent' | 'human';
+  expiresInDays?: number;
+  rawTokenOverride?: string;
+}
+
+export function createPat(
+  store: AuthStore,
+  input: CreatePatInput,
+): { id: string; token: string; prefix: string } {
+  const token = input.rawTokenOverride ?? `dst_pat_${randomBytes(24).toString('hex')}`;
+  const id = `pat_${randomUUID()}`;
+  const expiresAt = input.expiresInDays
+    ? Date.now() + input.expiresInDays * 24 * 60 * 60 * 1000
+    : null;
+
+  store.savePat({
+    id,
+    token_hash: hashToken(token),
+    label: input.label,
+    subject: input.subject,
+    client_id: input.clientId ?? `pat:${input.label}`,
+    scopes: input.scopes,
+    workspaces: input.workspaces && input.workspaces.length > 0 ? input.workspaces : ['*'],
+    task_policy_id: input.taskPolicyId ?? null,
+    actor_type: input.actorType ?? 'agent',
+    created_at: new Date().toISOString(),
+    expires_at: expiresAt,
+  });
+
+  return { id, token, prefix: token.slice(0, 14) };
+}
+
+export function verifyPat(store: AuthStore, rawToken: string): AuthPrincipal | null {
+  if (!rawToken.startsWith('dst_pat_')) {
+    return null;
+  }
+  const rec = store.findPatByHash(hashToken(rawToken));
+  if (!rec) return null;
+  if (rec.revoked_at !== null) return null;
+  if (rec.expires_at !== null && rec.expires_at < Date.now()) return null;
+
+  return {
+    subject: rec.subject,
+    clientId: rec.client_id,
+    scopes: rec.scopes,
+    workspaces: rec.workspaces,
+    authType: 'pat',
+    taskPolicyId: rec.task_policy_id ?? undefined,
+    actorType: rec.actor_type,
+  };
+}

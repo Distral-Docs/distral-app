@@ -1,0 +1,719 @@
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  chunkMarkdownByHeadings,
+  extractWikilinks,
+  inferWorkspaceFromPath,
+  normalizeWikiPath,
+  type PageFrontmatter,
+  type PageType,
+} from '@distral/shared';
+import type { GitKnowledgeStore } from './git-store.js';
+
+export interface EmbeddingProvider {
+  readonly modelName: string;
+  embed(texts: string[]): Promise<number[][]>;
+}
+
+export interface SearchQuery {
+  query: string;
+  limit?: number;
+  allowedWorkspaces: string[];
+  workspace?: string;
+  tags?: string[];
+  pageType?: PageType;
+  includeRaw?: boolean;
+}
+
+export interface SearchHit {
+  page_path: string;
+  page_id: string;
+  title: string;
+  workspace: string;
+  page_type: string;
+  status: string;
+  heading_path: string;
+  snippet: string;
+  score: number;
+  updated_at: string;
+  revision: string;
+  is_raw: boolean;
+}
+
+export interface LinkRecord {
+  source_path: string;
+  target_path: string;
+  link_type: string;
+}
+
+export interface SearchIndex {
+  init(): void;
+  indexWikiPage(params: {
+    pagePath: string;
+    frontmatter: PageFrontmatter;
+    body: string;
+    contentHash: string;
+    revision: string;
+  }): Promise<void>;
+  indexRawCapture(params: {
+    rawPath: string;
+    title: string;
+    workspace: string;
+    body: string;
+    contentHash: string;
+    revision: string;
+    updatedAt: string;
+  }): Promise<void>;
+  removePage(pagePath: string): void;
+  rebuildFromStore(store: GitKnowledgeStore): Promise<{ indexedPages: number; indexedRaw: number }>;
+  search(query: SearchQuery): Promise<SearchHit[]>;
+  getBacklinks(pagePath: string, pageId?: string): LinkRecord[];
+  getOutgoingLinks(pagePath: string): LinkRecord[];
+  findPageById(pageId: string): { path: string; workspace: string } | null;
+  listIndexedPages(allowedWorkspaces: string[]): Array<{
+    path: string;
+    page_id: string;
+    title: string;
+    workspace: string;
+    page_type: string;
+    status: string;
+    updated_at: string;
+    revision: string;
+  }>;
+  close(): void;
+}
+
+function buildFtsMatchQuery(rawQuery: string): string | null {
+  const tokens = rawQuery
+    .toLowerCase()
+    .split(/[^a-z0-9_]+/i)
+    .map((t) => t.trim())
+    .filter((t) => t.length > 0);
+  if (tokens.length === 0) {
+    return null;
+  }
+  const unique = [...new Set(tokens)].slice(0, 12);
+  return unique.map((tok) => `"${tok}"*`).join(' OR ');
+}
+
+function encodeFloat32Vector(vec: number[]): Uint8Array {
+  const f32 = Float32Array.from(vec);
+  return new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength);
+}
+
+function decodeFloat32Vector(buf: Uint8Array): Float32Array {
+  const copy = new Uint8Array(buf.byteLength);
+  copy.set(buf);
+  return new Float32Array(copy.buffer);
+}
+
+function cosineSimilarity(a: number[], b: Float32Array): number {
+  if (a.length !== b.length || a.length === 0) return 0;
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (let i = 0; i < a.length; i++) {
+    const va = a[i]!;
+    const vb = b[i]!;
+    dot += va * vb;
+    normA += va * va;
+    normB += vb * vb;
+  }
+  const denom = Math.sqrt(normA) * Math.sqrt(normB);
+  return denom === 0 ? 0 : dot / denom;
+}
+
+function makeSnippet(text: string, query: string): string {
+  const collapsed = text.replace(/\s+/g, ' ').trim();
+  if (collapsed.length <= 240) return collapsed;
+  const terms = query
+    .toLowerCase()
+    .split(/[^a-z0-9_]+/i)
+    .filter((t) => t.length >= 2);
+  const lower = collapsed.toLowerCase();
+  let matchIdx = -1;
+  for (const term of terms) {
+    const idx = lower.indexOf(term);
+    if (idx !== -1) {
+      matchIdx = idx;
+      break;
+    }
+  }
+  if (matchIdx === -1) {
+    return `${collapsed.slice(0, 237)}...`;
+  }
+  const start = Math.max(0, matchIdx - 80);
+  const end = Math.min(collapsed.length, start + 240);
+  const prefix = start > 0 ? '...' : '';
+  const suffix = end < collapsed.length ? '...' : '';
+  return `${prefix}${collapsed.slice(start, end)}${suffix}`;
+}
+
+export class SqliteSearchIndex implements SearchIndex {
+  readonly db: DatabaseSync;
+  private readonly embedder?: EmbeddingProvider;
+
+  constructor(dbPath: string, embedder?: EmbeddingProvider) {
+    if (dbPath !== ':memory:') {
+      fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
+    }
+    this.db = new DatabaseSync(dbPath);
+    this.embedder = embedder;
+  }
+
+  init(): void {
+    this.db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA foreign_keys = ON;
+
+      CREATE TABLE IF NOT EXISTS pages (
+        path TEXT PRIMARY KEY,
+        page_id TEXT NOT NULL,
+        workspace TEXT NOT NULL,
+        title TEXT NOT NULL,
+        page_type TEXT NOT NULL,
+        status TEXT NOT NULL,
+        tags_json TEXT NOT NULL,
+        frontmatter_json TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        revision TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        is_raw INTEGER NOT NULL DEFAULT 0
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_pages_id ON pages(page_id);
+      CREATE INDEX IF NOT EXISTS idx_pages_workspace ON pages(workspace);
+
+      CREATE TABLE IF NOT EXISTS chunks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        page_path TEXT NOT NULL REFERENCES pages(path) ON DELETE CASCADE,
+        heading_path TEXT NOT NULL,
+        content TEXT NOT NULL,
+        token_count INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_chunks_page ON chunks(page_path);
+
+      CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+        heading_path,
+        content,
+        content='chunks',
+        content_rowid='id',
+        tokenize='porter unicode61'
+      );
+
+      CREATE TRIGGER IF NOT EXISTS chunks_ai AFTER INSERT ON chunks BEGIN
+        INSERT INTO chunks_fts(rowid, heading_path, content)
+        VALUES (new.id, new.heading_path, new.content);
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN
+        INSERT INTO chunks_fts(chunks_fts, rowid, heading_path, content)
+        VALUES ('delete', old.id, old.heading_path, old.content);
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS chunks_au AFTER UPDATE ON chunks BEGIN
+        INSERT INTO chunks_fts(chunks_fts, rowid, heading_path, content)
+        VALUES ('delete', old.id, old.heading_path, old.content);
+        INSERT INTO chunks_fts(rowid, heading_path, content)
+        VALUES (new.id, new.heading_path, new.content);
+      END;
+
+      CREATE TABLE IF NOT EXISTS chunk_embeddings (
+        chunk_id INTEGER PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE,
+        dims INTEGER NOT NULL,
+        vector_blob BLOB NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS links (
+        source_path TEXT NOT NULL REFERENCES pages(path) ON DELETE CASCADE,
+        target_path TEXT NOT NULL,
+        link_type TEXT NOT NULL,
+        PRIMARY KEY (source_path, target_path, link_type)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_links_target ON links(target_path);
+    `);
+  }
+
+  async indexWikiPage(params: {
+    pagePath: string;
+    frontmatter: PageFrontmatter;
+    body: string;
+    contentHash: string;
+    revision: string;
+  }): Promise<void> {
+    const normalizedPath = normalizeWikiPath(params.pagePath);
+    const workspace =
+      params.frontmatter.workspace || inferWorkspaceFromPath(normalizedPath, 'default');
+    const chunks = chunkMarkdownByHeadings(
+      `${params.frontmatter.title}\n\n${params.body}`,
+      params.frontmatter.title,
+    );
+
+    const embeddings = this.embedder
+      ? await this.embedder.embed(chunks.map((c) => `${c.headingPath}\n${c.content}`))
+      : null;
+
+    const links = new Set<string>();
+    const linkRows: Array<{ target: string; type: string }> = [];
+
+    for (const rel of params.frontmatter.related) {
+      const key = `related:${rel}`;
+      if (!links.has(key)) {
+        links.add(key);
+        linkRows.push({ target: rel, type: 'related' });
+      }
+    }
+    for (const sup of params.frontmatter.supersedes) {
+      const key = `supersedes:${sup}`;
+      if (!links.has(key)) {
+        links.add(key);
+        linkRows.push({ target: sup, type: 'supersedes' });
+      }
+    }
+    if (params.frontmatter.superseded_by) {
+      linkRows.push({ target: params.frontmatter.superseded_by, type: 'superseded_by' });
+    }
+    for (const wl of extractWikilinks(params.body)) {
+      const key = `wikilink:${wl}`;
+      if (!links.has(key)) {
+        links.add(key);
+        linkRows.push({ target: wl, type: 'wikilink' });
+      }
+    }
+    for (const src of params.frontmatter.sources) {
+      const key = `source:${src.type}:${src.ref}`;
+      if (!links.has(key)) {
+        links.add(key);
+        linkRows.push({ target: `${src.type}:${src.ref}`, type: 'source' });
+      }
+    }
+
+    this.runInTransaction(() => {
+      this.db.prepare('DELETE FROM chunks WHERE page_path = ?').run(normalizedPath);
+      this.db.prepare('DELETE FROM links WHERE source_path = ?').run(normalizedPath);
+
+      this.db
+        .prepare(
+          `INSERT INTO pages (path, page_id, workspace, title, page_type, status, tags_json, frontmatter_json, content_hash, revision, updated_at, is_raw)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+           ON CONFLICT(path) DO UPDATE SET
+             page_id = excluded.page_id,
+             workspace = excluded.workspace,
+             title = excluded.title,
+             page_type = excluded.page_type,
+             status = excluded.status,
+             tags_json = excluded.tags_json,
+             frontmatter_json = excluded.frontmatter_json,
+             content_hash = excluded.content_hash,
+             revision = excluded.revision,
+             updated_at = excluded.updated_at,
+             is_raw = 0`,
+        )
+        .run(
+          normalizedPath,
+          params.frontmatter.id,
+          workspace,
+          params.frontmatter.title,
+          params.frontmatter.page_type,
+          params.frontmatter.status,
+          JSON.stringify(params.frontmatter.tags),
+          JSON.stringify(params.frontmatter),
+          params.contentHash,
+          params.revision,
+          params.frontmatter.updated_at,
+        );
+
+      const insertChunk = this.db.prepare(
+        'INSERT INTO chunks (page_path, heading_path, content, token_count) VALUES (?, ?, ?, ?)',
+      );
+      const insertVec = this.db.prepare(
+        'INSERT INTO chunk_embeddings (chunk_id, dims, vector_blob) VALUES (?, ?, ?)',
+      );
+
+      for (let i = 0; i < chunks.length; i++) {
+        const c = chunks[i]!;
+        const res = insertChunk.run(normalizedPath, c.headingPath, c.content, c.tokenCount);
+        const chunkId = Number(res.lastInsertRowid);
+        const vec = embeddings?.[i];
+        if (vec && vec.length > 0) {
+          insertVec.run(chunkId, vec.length, encodeFloat32Vector(vec));
+        }
+      }
+
+      const insertLink = this.db.prepare(
+        'INSERT OR IGNORE INTO links (source_path, target_path, link_type) VALUES (?, ?, ?)',
+      );
+      for (const row of linkRows) {
+        insertLink.run(normalizedPath, row.target, row.type);
+      }
+    });
+  }
+
+  async indexRawCapture(params: {
+    rawPath: string;
+    title: string;
+    workspace: string;
+    body: string;
+    contentHash: string;
+    revision: string;
+    updatedAt: string;
+  }): Promise<void> {
+    const chunks = chunkMarkdownByHeadings(params.body, params.title);
+    const embeddings = this.embedder
+      ? await this.embedder.embed(chunks.map((c) => `${c.headingPath}\n${c.content}`))
+      : null;
+
+    this.runInTransaction(() => {
+      this.db.prepare('DELETE FROM chunks WHERE page_path = ?').run(params.rawPath);
+      this.db.prepare('DELETE FROM links WHERE source_path = ?').run(params.rawPath);
+
+      this.db
+        .prepare(
+          `INSERT INTO pages (path, page_id, workspace, title, page_type, status, tags_json, frontmatter_json, content_hash, revision, updated_at, is_raw)
+           VALUES (?, ?, ?, ?, 'note', 'active', '["raw"]', '{}', ?, ?, ?, 1)
+           ON CONFLICT(path) DO UPDATE SET
+             workspace = excluded.workspace,
+             title = excluded.title,
+             content_hash = excluded.content_hash,
+             revision = excluded.revision,
+             updated_at = excluded.updated_at,
+             is_raw = 1`,
+        )
+        .run(
+          params.rawPath,
+          `raw:${params.rawPath}`,
+          params.workspace,
+          params.title,
+          params.contentHash,
+          params.revision,
+          params.updatedAt,
+        );
+
+      const insertChunk = this.db.prepare(
+        'INSERT INTO chunks (page_path, heading_path, content, token_count) VALUES (?, ?, ?, ?)',
+      );
+      const insertVec = this.db.prepare(
+        'INSERT INTO chunk_embeddings (chunk_id, dims, vector_blob) VALUES (?, ?, ?)',
+      );
+      for (let i = 0; i < chunks.length; i++) {
+        const c = chunks[i]!;
+        const res = insertChunk.run(params.rawPath, c.headingPath, c.content, c.tokenCount);
+        const chunkId = Number(res.lastInsertRowid);
+        const vec = embeddings?.[i];
+        if (vec && vec.length > 0) {
+          insertVec.run(chunkId, vec.length, encodeFloat32Vector(vec));
+        }
+      }
+    });
+  }
+
+  removePage(pagePath: string): void {
+    this.db.prepare('DELETE FROM pages WHERE path = ?').run(pagePath);
+  }
+
+  async rebuildFromStore(store: GitKnowledgeStore): Promise<{ indexedPages: number; indexedRaw: number }> {
+    this.runInTransaction(() => {
+      this.db.exec('DELETE FROM links; DELETE FROM chunks; DELETE FROM pages;');
+    });
+
+    const wikiFiles = await store.listWikiFiles('wiki');
+    let indexedPages = 0;
+    for (const wikiFile of wikiFiles) {
+      const page = await store.readPageFile(wikiFile);
+      await this.indexWikiPage({
+        pagePath: page.pagePath,
+        frontmatter: page.frontmatter,
+        body: page.body,
+        contentHash: page.contentHash,
+        revision: page.revision,
+      });
+      indexedPages++;
+    }
+
+    const rawFiles = await store.listRawFiles();
+    let indexedRaw = 0;
+    for (const rawFile of rawFiles) {
+      const raw = await store.readRawCaptureFile(rawFile);
+      const wsMatch = raw.raw.match(/^Workspace:\s*(.+)$/m);
+      await this.indexRawCapture({
+        rawPath: raw.rawPath,
+        title: raw.title,
+        workspace: wsMatch?.[1]?.trim() || 'default',
+        body: raw.raw,
+        contentHash: raw.contentHash,
+        revision: raw.revision,
+        updatedAt: raw.updatedAt,
+      });
+      indexedRaw++;
+    }
+
+    return { indexedPages, indexedRaw };
+  }
+
+  async search(query: SearchQuery): Promise<SearchHit[]> {
+    const limit = Math.min(Math.max(query.limit ?? 8, 1), 25);
+    const includeRaw = query.includeRaw === true ? 1 : 0;
+
+    const whereClauses: string[] = [];
+    const filterParams: Array<string | number> = [];
+
+    if (!includeRaw) {
+      whereClauses.push('p.is_raw = 0');
+    }
+    if (!query.allowedWorkspaces.includes('*')) {
+      if (query.allowedWorkspaces.length === 0) {
+        return [];
+      }
+      const placeholders = query.allowedWorkspaces.map(() => '?').join(',');
+      whereClauses.push(`p.workspace IN (${placeholders})`);
+      filterParams.push(...query.allowedWorkspaces);
+    }
+    if (query.workspace) {
+      whereClauses.push('p.workspace = ?');
+      filterParams.push(query.workspace);
+    }
+    if (query.pageType) {
+      whereClauses.push('p.page_type = ?');
+      filterParams.push(query.pageType);
+    }
+
+    const filterSql = whereClauses.length > 0 ? whereClauses.join(' AND ') : '1=1';
+
+    const ftsMatch = buildFtsMatchQuery(query.query);
+    type CandidateRow = {
+      chunk_id: number;
+      page_path: string;
+      page_id: string;
+      title: string;
+      workspace: string;
+      page_type: string;
+      status: string;
+      tags_json: string;
+      heading_path: string;
+      content: string;
+      updated_at: string;
+      revision: string;
+      is_raw: number;
+    };
+
+    const bm25Ranks = new Map<string, { rank: number; row: CandidateRow }>();
+    if (ftsMatch) {
+      const sql = `
+        SELECT
+          c.id AS chunk_id,
+          p.path AS page_path,
+          p.page_id AS page_id,
+          p.title AS title,
+          p.workspace AS workspace,
+          p.page_type AS page_type,
+          p.status AS status,
+          p.tags_json AS tags_json,
+          c.heading_path AS heading_path,
+          c.content AS content,
+          p.updated_at AS updated_at,
+          p.revision AS revision,
+          p.is_raw AS is_raw,
+          bm25(chunks_fts) AS bm25_score
+        FROM chunks_fts
+        JOIN chunks c ON c.id = chunks_fts.rowid
+        JOIN pages p ON p.path = c.page_path
+        WHERE chunks_fts MATCH ? AND ${filterSql}
+        ORDER BY bm25_score ASC
+        LIMIT 60
+      `;
+      const rows = this.db.prepare(sql).all(ftsMatch, ...filterParams) as unknown as CandidateRow[];
+      let rank = 1;
+      for (const row of rows) {
+        if (query.tags && query.tags.length > 0) {
+          const pageTags = JSON.parse(row.tags_json) as string[];
+          if (!query.tags.every((t) => pageTags.includes(t))) {
+            continue;
+          }
+        }
+        if (!bm25Ranks.has(row.page_path)) {
+          bm25Ranks.set(row.page_path, { rank: rank++, row });
+        }
+      }
+    }
+
+    const vecRanks = new Map<string, { rank: number; row: CandidateRow }>();
+    if (this.embedder && query.query.trim()) {
+      const [queryVec] = await this.embedder.embed([query.query]);
+      if (queryVec && queryVec.length > 0) {
+        const sql = `
+          SELECT
+            c.id AS chunk_id,
+            p.path AS page_path,
+            p.page_id AS page_id,
+            p.title AS title,
+            p.workspace AS workspace,
+            p.page_type AS page_type,
+            p.status AS status,
+            p.tags_json AS tags_json,
+            c.heading_path AS heading_path,
+            c.content AS content,
+            p.updated_at AS updated_at,
+            p.revision AS revision,
+            p.is_raw AS is_raw,
+            ce.vector_blob AS vector_blob
+          FROM chunk_embeddings ce
+          JOIN chunks c ON c.id = ce.chunk_id
+          JOIN pages p ON p.path = c.page_path
+          WHERE ${filterSql}
+        `;
+        const rows = this.db.prepare(sql).all(...filterParams) as unknown as Array<
+          CandidateRow & { vector_blob: Uint8Array }
+        >;
+        const scored: Array<{ sim: number; row: CandidateRow }> = [];
+        for (const row of rows) {
+          if (query.tags && query.tags.length > 0) {
+            const pageTags = JSON.parse(row.tags_json) as string[];
+            if (!query.tags.every((t) => pageTags.includes(t))) {
+              continue;
+            }
+          }
+          const sim = cosineSimilarity(queryVec, decodeFloat32Vector(row.vector_blob));
+          if (sim > 0) {
+            scored.push({ sim, row });
+          }
+        }
+        scored.sort((a, b) => b.sim - a.sim);
+        let rank = 1;
+        for (const item of scored) {
+          if (!vecRanks.has(item.row.page_path)) {
+            vecRanks.set(item.row.page_path, { rank: rank++, row: item.row });
+          }
+        }
+      }
+    }
+
+    const combined = new Map<string, { score: number; row: CandidateRow }>();
+    const RRF_K = 60;
+    for (const [pagePath, entry] of bm25Ranks.entries()) {
+      combined.set(pagePath, {
+        score: 1 / (RRF_K + entry.rank),
+        row: entry.row,
+      });
+    }
+    for (const [pagePath, entry] of vecRanks.entries()) {
+      const prev = combined.get(pagePath);
+      const vecScore = 1 / (RRF_K + entry.rank);
+      if (prev) {
+        prev.score += vecScore;
+      } else {
+        combined.set(pagePath, {
+          score: vecScore,
+          row: entry.row,
+        });
+      }
+    }
+
+    const ranked = [...combined.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+    return ranked.map(({ score, row }) => ({
+      page_path: row.page_path,
+      page_id: row.page_id,
+      title: row.title,
+      workspace: row.workspace,
+      page_type: row.page_type,
+      status: row.status,
+      heading_path: row.heading_path,
+      snippet: makeSnippet(row.content, query.query),
+      score: Number(score.toFixed(6)),
+      updated_at: row.updated_at,
+      revision: row.revision,
+      is_raw: row.is_raw === 1,
+    }));
+  }
+
+  getBacklinks(pagePath: string, pageId?: string): LinkRecord[] {
+    const normalized = normalizeWikiPath(pagePath);
+    const stem = normalized.replace(/^wiki\//, '').replace(/\.md$/, '');
+    const candidates = [normalized, `wiki/${stem}`, stem];
+    if (pageId) candidates.push(pageId);
+    const placeholders = candidates.map(() => '?').join(',');
+    const rows = this.db
+      .prepare(
+        `SELECT source_path, target_path, link_type FROM links WHERE target_path IN (${placeholders}) ORDER BY source_path ASC`,
+      )
+      .all(...candidates) as unknown as LinkRecord[];
+    return rows;
+  }
+
+  getOutgoingLinks(pagePath: string): LinkRecord[] {
+    const normalized = normalizeWikiPath(pagePath);
+    return this.db
+      .prepare(
+        'SELECT source_path, target_path, link_type FROM links WHERE source_path = ? ORDER BY link_type, target_path',
+      )
+      .all(normalized) as unknown as LinkRecord[];
+  }
+
+  findPageById(pageId: string): { path: string; workspace: string } | null {
+    const row = this.db
+      .prepare('SELECT path, workspace FROM pages WHERE page_id = ? AND is_raw = 0 LIMIT 1')
+      .get(pageId) as { path: string; workspace: string } | undefined;
+    return row ?? null;
+  }
+
+  listIndexedPages(allowedWorkspaces: string[]): Array<{
+    path: string;
+    page_id: string;
+    title: string;
+    workspace: string;
+    page_type: string;
+    status: string;
+    updated_at: string;
+    revision: string;
+  }> {
+    if (allowedWorkspaces.includes('*')) {
+      return this.db
+        .prepare(
+          'SELECT path, page_id, title, workspace, page_type, status, updated_at, revision FROM pages WHERE is_raw = 0 ORDER BY path ASC',
+        )
+        .all() as unknown as Array<{
+        path: string;
+        page_id: string;
+        title: string;
+        workspace: string;
+        page_type: string;
+        status: string;
+        updated_at: string;
+        revision: string;
+      }>;
+    }
+    if (allowedWorkspaces.length === 0) return [];
+    const placeholders = allowedWorkspaces.map(() => '?').join(',');
+    return this.db
+      .prepare(
+        `SELECT path, page_id, title, workspace, page_type, status, updated_at, revision FROM pages WHERE is_raw = 0 AND workspace IN (${placeholders}) ORDER BY path ASC`,
+      )
+      .all(...allowedWorkspaces) as unknown as Array<{
+      path: string;
+      page_id: string;
+      title: string;
+      workspace: string;
+      page_type: string;
+      status: string;
+      updated_at: string;
+      revision: string;
+    }>;
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  private runInTransaction(fn: () => void): void {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      fn();
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+}

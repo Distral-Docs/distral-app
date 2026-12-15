@@ -1,0 +1,688 @@
+import fsSync from 'node:fs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { simpleGit, type SimpleGit } from 'simple-git';
+import YAML from 'yaml';
+import {
+  NotFoundError,
+  RemoteSyncConflictError,
+  ValidationError,
+  normalizeWikiPath,
+  parseCanonicalMarkdown,
+  serializeCanonicalMarkdown,
+  sha256,
+  type PageFrontmatter,
+  type SourceRef,
+} from '@distral/shared';
+
+export interface StoredPage {
+  pagePath: string;
+  raw: string;
+  frontmatter: PageFrontmatter;
+  body: string;
+  contentHash: string;
+  revision: string;
+}
+
+export interface StoredRawFile {
+  rawPath: string;
+  raw: string;
+  contentHash: string;
+  revision: string;
+  title: string;
+  updatedAt: string;
+}
+
+export interface CommitMetadata {
+  operation: 'init' | 'create' | 'update' | 'link' | 'supersede' | 'raw_capture';
+  summary: string;
+  actor: string;
+  client: string;
+  pageIds: string[];
+  intent?: string;
+  sources?: SourceRef[];
+}
+
+export interface RevisionSummary {
+  commitSha: string;
+  authorName: string;
+  authorEmail: string;
+  committedAt: string;
+  subject: string;
+  trailers: Record<string, string[]>;
+  changedFiles: string[];
+}
+
+export interface RevisionDetail extends RevisionSummary {
+  body: string;
+  diff: string;
+}
+
+export interface RemoteSyncResult {
+  status: 'up_to_date' | 'pushed' | 'pulled';
+  remote: string;
+  branch: string;
+  headSha: string;
+  pulledCommits: number;
+  pushedCommits: number;
+}
+
+const DEFAULT_WORKSPACE_POLICY_YAML = YAML.stringify({
+  version: 1,
+  default_workspace: 'default',
+  allow_raw_capture: false,
+  require_mutation_intent: true,
+  enforce_human_locks: true,
+  scoped_task_policies: [
+    {
+      id: 'coding-agent-docs',
+      description:
+        'Allows coding agents working on an authorized issue/PR to create, update, and link documentation pages with explicit source references.',
+      enabled: true,
+      allowed_workspaces: ['*'],
+      allowed_operations: ['create', 'update', 'link', 'supersede'],
+    },
+  ],
+  allowed_page_types: [
+    'architecture',
+    'decision',
+    'spec',
+    'guide',
+    'runbook',
+    'note',
+    'reference',
+    'index',
+  ],
+});
+
+const DEFAULT_TAXONOMY_YAML = YAML.stringify({
+  version: 1,
+  workspaces: [
+    {
+      slug: 'default',
+      name: 'Default Workspace',
+      description: 'General canonical knowledge pages',
+    },
+  ],
+  naming_conventions: {
+    path_pattern: 'wiki/<workspace>/<kebab-case-topic>.md',
+    id_pattern: 'dst_<workspace>_<slug>',
+  },
+  tags: ['architecture', 'decision', 'spec', 'runbook'],
+});
+
+const DEFAULT_PAGE_SCHEMA_JSON = JSON.stringify(
+  {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    title: 'Distral Canonical Page Frontmatter',
+    type: 'object',
+    required: ['id', 'title', 'workspace', 'page_type', 'status', 'created_at', 'updated_at'],
+    properties: {
+      id: { type: 'string', pattern: '^dst_[a-z0-9][a-z0-9_-]{2,80}$' },
+      title: { type: 'string', minLength: 1, maxLength: 200 },
+      workspace: { type: 'string', minLength: 1, maxLength: 64 },
+      page_type: {
+        type: 'string',
+        enum: ['architecture', 'decision', 'spec', 'guide', 'runbook', 'note', 'reference', 'index'],
+      },
+      status: { type: 'string', enum: ['draft', 'active', 'superseded', 'archived'] },
+      tags: { type: 'array', items: { type: 'string' } },
+      created_at: { type: 'string', format: 'date-time' },
+      updated_at: { type: 'string', format: 'date-time' },
+      sources: { type: 'array' },
+      related: { type: 'array', items: { type: 'string' } },
+      supersedes: { type: 'array', items: { type: 'string' } },
+      superseded_by: { type: ['string', 'null'] },
+      superseded_decisions: { type: 'array' },
+      last_modified_by: { type: 'object' },
+    },
+  },
+  null,
+  2,
+);
+
+function parseTrailers(rawBody: string): { body: string; trailers: Record<string, string[]> } {
+  const trailers: Record<string, string[]> = {};
+  const lines = rawBody.split(/\r?\n/);
+  const bodyLines: string[] = [];
+
+  for (const line of lines) {
+    const match = line.match(/^(Distral-[A-Za-z-]+):\s*(.+)$/);
+    if (match) {
+      const key = match[1]!;
+      const value = match[2]!.trim();
+      trailers[key] = trailers[key] ?? [];
+      trailers[key]!.push(value);
+    } else {
+      bodyLines.push(line);
+    }
+  }
+
+  return {
+    body: bodyLines.join('\n').trim(),
+    trailers,
+  };
+}
+
+export class GitKnowledgeStore {
+  readonly repoDir: string;
+  private readonly git: SimpleGit;
+  private writeQueue: Promise<void> = Promise.resolve();
+
+  constructor(repoDir: string) {
+    this.repoDir = path.resolve(repoDir);
+    fsSync.mkdirSync(this.repoDir, { recursive: true });
+    this.git = simpleGit(this.repoDir);
+  }
+
+  /**
+   * Serializes mutating Git operations in-process to prevent index.lock races.
+   */
+  async withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
+    let release!: () => void;
+    const prev = this.writeQueue;
+    this.writeQueue = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  }
+
+  async init(): Promise<{ headSha: string }> {
+    return this.withWriteLock(async () => {
+      await fs.mkdir(this.repoDir, { recursive: true });
+      const gitDirExists = await this.pathExists(path.join(this.repoDir, '.git'));
+      if (!gitDirExists) {
+        await this.git.init(['--initial-branch=main']);
+      }
+
+      await this.git.addConfig('user.name', 'Distral Docs');
+      await this.git.addConfig('user.email', 'distral@local');
+
+      const now = new Date().toISOString();
+      const bootstrapFiles: Array<{ relPath: string; content: string }> = [];
+
+      const policyPath = '_schema/workspace-policy.yaml';
+      if (!(await this.pathExists(this.resolveSafePath(policyPath)))) {
+        bootstrapFiles.push({ relPath: policyPath, content: DEFAULT_WORKSPACE_POLICY_YAML });
+      }
+
+      const taxonomyPath = '_schema/taxonomy.yaml';
+      if (!(await this.pathExists(this.resolveSafePath(taxonomyPath)))) {
+        bootstrapFiles.push({ relPath: taxonomyPath, content: DEFAULT_TAXONOMY_YAML });
+      }
+
+      const pageSchemaPath = '_schema/page-schema.json';
+      if (!(await this.pathExists(this.resolveSafePath(pageSchemaPath)))) {
+        bootstrapFiles.push({ relPath: pageSchemaPath, content: `${DEFAULT_PAGE_SCHEMA_JSON}\n` });
+      }
+
+      const indexPath = 'wiki/index.md';
+      if (!(await this.pathExists(this.resolveSafePath(indexPath)))) {
+        const indexMarkdown = serializeCanonicalMarkdown(
+          {
+            id: 'dst_wiki_index',
+            title: 'Distral Knowledge Base',
+            workspace: 'default',
+            page_type: 'index',
+            status: 'active',
+            tags: ['index'],
+            created_at: now,
+            updated_at: now,
+            sources: [],
+            related: [],
+            supersedes: [],
+            superseded_by: null,
+            superseded_decisions: [],
+            last_modified_by: {
+              actor: 'system',
+              client: 'distral-bootstrap',
+            },
+          },
+          '# Distral Knowledge Base\n\nCanonical project knowledge pages live under `wiki/<workspace>/`.\n',
+        );
+        bootstrapFiles.push({ relPath: indexPath, content: indexMarkdown });
+      }
+
+      if (bootstrapFiles.length > 0) {
+        const result = await this.commitFilesInternal(bootstrapFiles, {
+          operation: 'init',
+          summary: 'Initialize canonical Distral repository schema and wiki index',
+          actor: 'system',
+          client: 'distral-bootstrap',
+          pageIds: ['dst_wiki_index'],
+        });
+        return { headSha: result.commitSha };
+      }
+
+      const headSha = await this.getHeadSha();
+      return { headSha };
+    });
+  }
+
+  resolveSafePath(relPath: string): string {
+    const clean = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!clean || clean.includes('\0')) {
+      throw new ValidationError(`Invalid repository path "${relPath}"`);
+    }
+    const resolved = path.resolve(this.repoDir, clean);
+    if (resolved !== this.repoDir && !resolved.startsWith(`${this.repoDir}${path.sep}`)) {
+      throw new ValidationError(`Path "${relPath}" escapes repository root`);
+    }
+    return resolved;
+  }
+
+  async readRawRepoFile(relPath: string): Promise<string> {
+    const absPath = this.resolveSafePath(relPath);
+    try {
+      return await fs.readFile(absPath, 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new NotFoundError(`File not found: ${relPath}`, { path: relPath });
+      }
+      throw err;
+    }
+  }
+
+  async pageExists(pagePath: string): Promise<boolean> {
+    const normalized = normalizeWikiPath(pagePath);
+    return this.pathExists(this.resolveSafePath(normalized));
+  }
+
+  async getHeadSha(): Promise<string> {
+    const sha = (await this.git.revparse(['HEAD'])).trim();
+    return sha;
+  }
+
+  async getFileRevision(relPath: string): Promise<string> {
+    const logOut = await this.git.raw(['log', '-n', '1', '--format=%H', '--', relPath]);
+    const sha = logOut.trim();
+    if (sha) {
+      return sha;
+    }
+    return this.getHeadSha();
+  }
+
+  async readPageFile(pagePath: string): Promise<StoredPage> {
+    const normalized = normalizeWikiPath(pagePath);
+    const absPath = this.resolveSafePath(normalized);
+    let raw: string;
+    try {
+      raw = await fs.readFile(absPath, 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new NotFoundError(`Page not found: ${normalized}`, { page_path: normalized });
+      }
+      throw err;
+    }
+
+    const parsed = parseCanonicalMarkdown(raw);
+    const revision = await this.getFileRevision(normalized);
+    return {
+      pagePath: normalized,
+      raw,
+      frontmatter: parsed.frontmatter,
+      body: parsed.body,
+      contentHash: sha256(raw),
+      revision,
+    };
+  }
+
+  async listWikiFiles(rootPath = 'wiki'): Promise<string[]> {
+    const normalizedRoot = rootPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '') || 'wiki';
+    if (normalizedRoot !== 'wiki' && !normalizedRoot.startsWith('wiki/')) {
+      throw new ValidationError(`Root path "${rootPath}" must be inside wiki/`);
+    }
+    const absRoot = this.resolveSafePath(normalizedRoot);
+    if (!(await this.pathExists(absRoot))) {
+      return [];
+    }
+    const files: string[] = [];
+    await this.walkMarkdownFiles(absRoot, normalizedRoot, files);
+    return files.sort();
+  }
+
+  async listRawFiles(): Promise<string[]> {
+    const absRaw = path.join(this.repoDir, 'raw');
+    if (!(await this.pathExists(absRaw))) {
+      return [];
+    }
+    const files: string[] = [];
+    await this.walkMarkdownFiles(absRaw, 'raw', files);
+    return files.sort();
+  }
+
+  async readRawCaptureFile(rawPath: string): Promise<StoredRawFile> {
+    const clean = rawPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!clean.startsWith('raw/') || !clean.endsWith('.md')) {
+      throw new ValidationError(`Invalid raw capture path "${rawPath}"`);
+    }
+    const raw = await this.readRawRepoFile(clean);
+    const revision = await this.getFileRevision(clean);
+    const headingMatch = raw.match(/^#\s+(.+)$/m);
+    const stat = await fs.stat(this.resolveSafePath(clean));
+    return {
+      rawPath: clean,
+      raw,
+      contentHash: sha256(raw),
+      revision,
+      title: headingMatch?.[1]?.trim() || path.basename(clean, '.md'),
+      updatedAt: stat.mtime.toISOString(),
+    };
+  }
+
+  /**
+   * Executes an atomic multi-file Git commit. Rolls back uncommitted changes on failure.
+   */
+  async commitFilesAtomic(
+    writes: Array<{ relPath: string; content: string }>,
+    meta: CommitMetadata,
+  ): Promise<{ commitSha: string; changedFiles: string[] }> {
+    return this.commitFilesInternal(writes, meta);
+  }
+
+  private async commitFilesInternal(
+    writes: Array<{ relPath: string; content: string }>,
+    meta: CommitMetadata,
+  ): Promise<{ commitSha: string; changedFiles: string[] }> {
+    if (writes.length === 0) {
+      throw new ValidationError('commitFilesAtomic requires at least one file');
+    }
+
+    const touchedPaths: string[] = [];
+    try {
+      for (const write of writes) {
+        const cleanRel = write.relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+        const absPath = this.resolveSafePath(cleanRel);
+        await fs.mkdir(path.dirname(absPath), { recursive: true });
+        await fs.writeFile(absPath, write.content, 'utf8');
+        touchedPaths.push(cleanRel);
+      }
+
+      await this.git.add(touchedPaths);
+
+      const status = await this.git.status();
+      if (status.staged.length === 0 && status.created.length === 0 && status.modified.length === 0) {
+        const headSha = await this.getHeadSha();
+        return { commitSha: headSha, changedFiles: touchedPaths };
+      }
+
+      const trailerLines = [
+        `Distral-Operation: ${meta.operation}`,
+        `Distral-Actor: ${meta.actor}`,
+        `Distral-Client: ${meta.client}`,
+      ];
+      for (const pageId of meta.pageIds) {
+        trailerLines.push(`Distral-Page-Id: ${pageId}`);
+      }
+      if (meta.intent) {
+        trailerLines.push(`Distral-Intent: ${meta.intent.replace(/\r?\n/g, ' ').slice(0, 240)}`);
+      }
+      for (const src of meta.sources ?? []) {
+        trailerLines.push(`Distral-Source: ${src.type}:${src.ref}`);
+      }
+
+      const commitMessage = `${meta.operation}: ${meta.summary}\n\n${trailerLines.join('\n')}`;
+      await this.git.commit(commitMessage, touchedPaths);
+      const commitSha = await this.getHeadSha();
+
+      return {
+        commitSha,
+        changedFiles: touchedPaths,
+      };
+    } catch (err) {
+      await this.rollbackWorkingTree();
+      throw err;
+    }
+  }
+
+  private async rollbackWorkingTree(): Promise<void> {
+    try {
+      const hasHead = await this.git
+        .revparse(['--verify', 'HEAD'])
+        .then(() => true)
+        .catch(() => false);
+      if (hasHead) {
+        await this.git.reset(['--hard', 'HEAD']);
+      }
+      await this.git.clean('f', ['-d']);
+    } catch {
+      // Best-effort rollback
+    }
+  }
+
+  async getRevision(commitSha: string): Promise<RevisionDetail> {
+    if (!/^[a-f0-9]{7,40}$/i.test(commitSha)) {
+      throw new ValidationError(`Invalid commit SHA "${commitSha}"`);
+    }
+    let headerRaw: string;
+    try {
+      headerRaw = await this.git.raw([
+        'show',
+        '--no-patch',
+        '--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%b',
+        commitSha,
+      ]);
+    } catch {
+      throw new NotFoundError(`Revision not found: ${commitSha}`, { commit_sha: commitSha });
+    }
+
+    const [fullSha = commitSha, authorName = '', authorEmail = '', committedAt = '', subject = '', bodyRaw = ''] =
+      headerRaw.split('\x1f');
+
+    const filesRaw = await this.git.raw([
+      'diff-tree',
+      '--no-commit-id',
+      '--name-only',
+      '-r',
+      '--root',
+      fullSha.trim(),
+    ]);
+    const changedFiles = filesRaw
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const diff = await this.git.raw(['show', '--format=', fullSha.trim()]);
+    const parsedBody = parseTrailers(bodyRaw);
+
+    return {
+      commitSha: fullSha.trim(),
+      authorName: authorName.trim(),
+      authorEmail: authorEmail.trim(),
+      committedAt: committedAt.trim(),
+      subject: subject.trim(),
+      body: parsedBody.body,
+      trailers: parsedBody.trailers,
+      changedFiles,
+      diff: diff.trim(),
+    };
+  }
+
+  async listRevisions(options?: { pagePath?: string; limit?: number }): Promise<RevisionSummary[]> {
+    const limit = Math.min(Math.max(options?.limit ?? 10, 1), 50);
+    const args = [
+      'log',
+      `-n`,
+      `${limit}`,
+      '--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%b%x1e',
+    ];
+    if (options?.pagePath) {
+      const normalized = normalizeWikiPath(options.pagePath);
+      args.push('--', normalized);
+    }
+
+    const logRaw = await this.git.raw(args).catch(() => '');
+    if (!logRaw.trim()) {
+      return [];
+    }
+
+    const entries = logRaw
+      .split('\x1e')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const summaries: RevisionSummary[] = [];
+    for (const entry of entries) {
+      const [commitSha = '', authorName = '', authorEmail = '', committedAt = '', subject = '', bodyRaw = ''] =
+        entry.split('\x1f');
+      if (!commitSha) continue;
+      const filesRaw = await this.git
+        .raw(['diff-tree', '--no-commit-id', '--name-only', '-r', '--root', commitSha.trim()])
+        .catch(() => '');
+      const changedFiles = filesRaw
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const parsedBody = parseTrailers(bodyRaw);
+      summaries.push({
+        commitSha: commitSha.trim(),
+        authorName: authorName.trim(),
+        authorEmail: authorEmail.trim(),
+        committedAt: committedAt.trim(),
+        subject: subject.trim(),
+        trailers: parsedBody.trailers,
+        changedFiles,
+      });
+    }
+    return summaries;
+  }
+
+  /**
+   * Optional two-way Git remote sync. Never force-pushes or auto-merges divergent histories;
+   * surfaces REMOTE_DIVERGED with ahead/behind counts instead.
+   */
+  async syncRemote(options?: {
+    remoteName?: string;
+    remoteUrl?: string;
+    branch?: string;
+  }): Promise<RemoteSyncResult> {
+    return this.withWriteLock(async () => {
+      const remoteName = options?.remoteName ?? 'origin';
+      const branch = options?.branch ?? 'main';
+
+      if (options?.remoteUrl) {
+        const remotes = await this.git.getRemotes();
+        if (remotes.some((r) => r.name === remoteName)) {
+          await this.git.remote(['set-url', remoteName, options.remoteUrl]);
+        } else {
+          await this.git.addRemote(remoteName, options.remoteUrl);
+        }
+      }
+
+      const remotes = await this.git.getRemotes();
+      if (!remotes.some((r) => r.name === remoteName)) {
+        throw new ValidationError(`Git remote "${remoteName}" is not configured`);
+      }
+
+      await this.git.fetch(remoteName, branch).catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.includes("couldn't find remote ref")) {
+          throw err;
+        }
+      });
+
+      const remoteRef = `refs/remotes/${remoteName}/${branch}`;
+      const remoteExists = await this.git
+        .revparse(['--verify', remoteRef])
+        .then(() => true)
+        .catch(() => false);
+
+      if (!remoteExists) {
+        await this.git.push(remoteName, branch, ['--set-upstream']);
+        const headSha = await this.getHeadSha();
+        return {
+          status: 'pushed',
+          remote: remoteName,
+          branch,
+          headSha,
+          pulledCommits: 0,
+          pushedCommits: 1,
+        };
+      }
+
+      const countsRaw = (
+        await this.git.raw(['rev-list', '--left-right', '--count', `HEAD...${remoteRef}`])
+      ).trim();
+      const [aheadStr = '0', behindStr = '0'] = countsRaw.split(/\s+/);
+      const ahead = Number.parseInt(aheadStr, 10) || 0;
+      const behind = Number.parseInt(behindStr, 10) || 0;
+
+      if (ahead > 0 && behind > 0) {
+        throw new RemoteSyncConflictError(
+          `Local repository and ${remoteName}/${branch} have diverged (${ahead} ahead, ${behind} behind). Resolve manually via git rebase or merge without losing canonical history.`,
+          {
+            remote: remoteName,
+            branch,
+            ahead,
+            behind,
+            head_sha: await this.getHeadSha(),
+            remote_sha: (await this.git.revparse([remoteRef])).trim(),
+          },
+        );
+      }
+
+      if (behind > 0 && ahead === 0) {
+        await this.git.merge([remoteRef, '--ff-only']);
+        const headSha = await this.getHeadSha();
+        return {
+          status: 'pulled',
+          remote: remoteName,
+          branch,
+          headSha,
+          pulledCommits: behind,
+          pushedCommits: 0,
+        };
+      }
+
+      if (ahead > 0 && behind === 0) {
+        await this.git.push(remoteName, branch);
+        const headSha = await this.getHeadSha();
+        return {
+          status: 'pushed',
+          remote: remoteName,
+          branch,
+          headSha,
+          pulledCommits: 0,
+          pushedCommits: ahead,
+        };
+      }
+
+      return {
+        status: 'up_to_date',
+        remote: remoteName,
+        branch,
+        headSha: await this.getHeadSha(),
+        pulledCommits: 0,
+        pushedCommits: 0,
+      };
+    });
+  }
+
+  private async walkMarkdownFiles(absDir: string, relPrefix: string, out: string[]): Promise<void> {
+    const entries = await fs.readdir(absDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue;
+      const entryAbs = path.join(absDir, entry.name);
+      const entryRel = `${relPrefix}/${entry.name}`;
+      if (entry.isDirectory()) {
+        await this.walkMarkdownFiles(entryAbs, entryRel, out);
+      } else if (entry.isFile() && entry.name.endsWith('.md')) {
+        out.push(entryRel);
+      }
+    }
+  }
+
+  private async pathExists(targetPath: string): Promise<boolean> {
+    try {
+      await fs.access(targetPath);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}

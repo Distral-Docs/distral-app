@@ -1,0 +1,50 @@
+import type { MiddlewareHandler } from 'hono';
+import type { AuthPrincipal } from '@distral/shared';
+import type { ServerConfig } from '../config.js';
+import type { AuthStore } from './store.js';
+import { verifyAccessToken, verifyPat } from './tokens.js';
+
+export type AuthVariables = {
+  principal: AuthPrincipal;
+};
+
+export function createBearerAuthMiddleware(deps: {
+  config: ServerConfig;
+  store: AuthStore;
+}): MiddlewareHandler<{ Variables: AuthVariables }> {
+  const { config, store } = deps;
+  const resourceMetadataUrl = `${config.baseUrl}/.well-known/oauth-protected-resource`;
+  const expectedResource = `${config.baseUrl}/mcp`;
+
+  return async (c, next) => {
+    const authHeader = c.req.header('authorization');
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      c.header('WWW-Authenticate', `Bearer resource_metadata="${resourceMetadataUrl}"`);
+      return c.json({ error: 'unauthorized', error_description: 'Missing Bearer token' }, 401);
+    }
+
+    const token = authHeader.slice('Bearer '.length).trim();
+    if (!token) {
+      c.header('WWW-Authenticate', `Bearer resource_metadata="${resourceMetadataUrl}"`);
+      return c.json({ error: 'unauthorized', error_description: 'Empty Bearer token' }, 401);
+    }
+
+    let principal: AuthPrincipal | null = null;
+    if (token.startsWith('dst_pat_')) {
+      principal = verifyPat(store, token);
+    } else {
+      principal = await verifyAccessToken(config, token, expectedResource);
+    }
+
+    if (!principal) {
+      c.header(
+        'WWW-Authenticate',
+        `Bearer resource_metadata="${resourceMetadataUrl}", error="invalid_token"`,
+      );
+      return c.json({ error: 'invalid_token', error_description: 'Token is invalid or expired' }, 401);
+    }
+
+    c.set('principal', principal);
+    await next();
+  };
+}

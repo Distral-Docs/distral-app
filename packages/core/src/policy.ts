@@ -1,0 +1,147 @@
+import YAML from 'yaml';
+import {
+  AuthorizationError,
+  PolicyError,
+  TaxonomySchema,
+  ValidationError,
+  WorkspacePolicySchema,
+  type AuthPrincipal,
+  type AuthorizationBasis,
+  type Scope,
+  type Taxonomy,
+  type WorkspacePolicy,
+} from '@distral/shared';
+import type { GitKnowledgeStore } from './git-store.js';
+
+export type MutationOperation = 'create' | 'update' | 'link' | 'supersede';
+
+export class PolicyEngine {
+  private readonly store: GitKnowledgeStore;
+
+  constructor(store: GitKnowledgeStore) {
+    this.store = store;
+  }
+
+  async loadWorkspacePolicy(): Promise<WorkspacePolicy> {
+    const raw = await this.store.readRawRepoFile('_schema/workspace-policy.yaml');
+    const parsed = YAML.parse(raw);
+    const res = WorkspacePolicySchema.safeParse(parsed);
+    if (!res.success) {
+      throw new ValidationError('Invalid _schema/workspace-policy.yaml', {
+        issues: res.error.issues,
+      });
+    }
+    return res.data;
+  }
+
+  async loadTaxonomy(): Promise<Taxonomy> {
+    const raw = await this.store.readRawRepoFile('_schema/taxonomy.yaml');
+    const parsed = YAML.parse(raw);
+    const res = TaxonomySchema.safeParse(parsed);
+    if (!res.success) {
+      throw new ValidationError('Invalid _schema/taxonomy.yaml', {
+        issues: res.error.issues,
+      });
+    }
+    return res.data;
+  }
+
+  assertScope(principal: AuthPrincipal, required: Scope): void {
+    if (!principal.scopes.includes(required)) {
+      throw new AuthorizationError(
+        'INSUFFICIENT_SCOPE',
+        `Missing required scope "${required}"`,
+        {
+          required_scope: required,
+          granted_scopes: principal.scopes,
+        },
+      );
+    }
+  }
+
+  assertWorkspaceAccess(principal: AuthPrincipal, workspace: string): void {
+    if (principal.workspaces.includes('*')) {
+      return;
+    }
+    if (!principal.workspaces.includes(workspace)) {
+      throw new AuthorizationError(
+        'WORKSPACE_FORBIDDEN',
+        `Principal does not have access to workspace "${workspace}"`,
+        {
+          requested_workspace: workspace,
+          allowed_workspaces: principal.workspaces,
+        },
+      );
+    }
+  }
+
+  assertMutationAuthorization(
+    principal: AuthPrincipal,
+    policy: WorkspacePolicy,
+    operation: MutationOperation,
+    workspace: string,
+    basis?: AuthorizationBasis,
+  ): void {
+    if (!policy.require_mutation_intent) {
+      return;
+    }
+
+    if (!basis) {
+      throw new PolicyError(
+        'AUTHORIZATION_POLICY_REQUIRED',
+        'Mutations require explicit user_directed intent or an authorized scoped_task_policy.',
+        { operation, workspace },
+      );
+    }
+
+    if (basis.mode === 'user_directed') {
+      if (basis.user_intent_summary.trim().length < 3) {
+        throw new PolicyError(
+          'AUTHORIZATION_POLICY_REQUIRED',
+          'user_intent_summary must explain the user instruction authorizing this write.',
+        );
+      }
+      return;
+    }
+
+    // scoped_task_policy
+    if (principal.taskPolicyId && principal.taskPolicyId !== basis.policy_id) {
+      throw new PolicyError(
+        'POLICY_VIOLATION',
+        `Credential is bound to task policy "${principal.taskPolicyId}", not "${basis.policy_id}".`,
+        {
+          bound_policy_id: principal.taskPolicyId,
+          requested_policy_id: basis.policy_id,
+        },
+      );
+    }
+
+    const matched = policy.scoped_task_policies.find((p) => p.id === basis.policy_id);
+    if (!matched || !matched.enabled) {
+      throw new PolicyError(
+        'AUTHORIZATION_POLICY_REQUIRED',
+        `Scoped task policy "${basis.policy_id}" is not defined or disabled in _schema/workspace-policy.yaml.`,
+        { policy_id: basis.policy_id },
+      );
+    }
+
+    if (
+      !matched.allowed_workspaces.includes('*') &&
+      !matched.allowed_workspaces.includes(workspace)
+    ) {
+      throw new PolicyError(
+        'POLICY_VIOLATION',
+        `Scoped task policy "${basis.policy_id}" does not permit writes to workspace "${workspace}".`,
+        { policy_id: basis.policy_id, workspace },
+      );
+    }
+
+    if (!matched.allowed_operations.includes(operation)) {
+      throw new PolicyError(
+        'POLICY_VIOLATION',
+        `Scoped task policy "${basis.policy_id}" does not permit operation "${operation}".`,
+        { policy_id: basis.policy_id, operation },
+      );
+    }
+  }
+}

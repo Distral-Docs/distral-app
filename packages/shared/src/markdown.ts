@@ -1,0 +1,258 @@
+import { createHash } from 'node:crypto';
+import YAML from 'yaml';
+import { PageFrontmatterSchema, type PageFrontmatter } from './schemas.js';
+import { ValidationError } from './errors.js';
+
+export interface ParsedMarkdown {
+  frontmatter: PageFrontmatter;
+  body: string;
+}
+
+export interface MarkdownChunk {
+  headingPath: string;
+  content: string;
+  tokenCount: number;
+}
+
+const FRONTMATTER_REGEX = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
+const WIKILINK_REGEX = /\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g;
+const HUMAN_LOCK_REGEX = /<!--\s*human:lock\s*-->([\s\S]*?)<!--\s*\/human:lock\s*-->/g;
+
+export function sha256(content: string): string {
+  return createHash('sha256').update(content, 'utf8').digest('hex');
+}
+
+/**
+ * Normalizes and validates a wiki page path so writes remain strictly confined to `wiki/`.
+ */
+export function normalizeWikiPath(input: string): string {
+  if (!input || input.includes('\0')) {
+    throw new ValidationError('Invalid wiki path: path must be non-empty without null bytes');
+  }
+
+  let normalized = input.replace(/\\/g, '/').trim();
+  if (normalized.startsWith('/')) {
+    normalized = normalized.slice(1);
+  }
+  if (!normalized.startsWith('wiki/')) {
+    normalized = `wiki/${normalized}`;
+  }
+  if (!normalized.endsWith('.md')) {
+    normalized = `${normalized}.md`;
+  }
+
+  const segments = normalized.split('/');
+  if (
+    segments.some(
+      (seg) => seg === '' || seg === '.' || seg === '..' || seg === '.git' || seg === '_schema',
+    )
+  ) {
+    throw new ValidationError(`Invalid wiki path "${input}": unsafe path segment`);
+  }
+  if (segments.length < 2 || segments[0] !== 'wiki') {
+    throw new ValidationError(`Invalid wiki path "${input}": must reside under wiki/`);
+  }
+
+  return segments.join('/');
+}
+
+/**
+ * Infers workspace slug from `wiki/<workspace>/...`, falling back to the given default.
+ */
+export function inferWorkspaceFromPath(wikiPath: string, defaultWorkspace = 'default'): string {
+  const normalized = normalizeWikiPath(wikiPath);
+  const parts = normalized.split('/');
+  // wiki/<workspace>/<file>.md has >= 3 segments; wiki/index.md has 2 segments
+  if (parts.length >= 3 && parts[1]) {
+    return parts[1];
+  }
+  return defaultWorkspace;
+}
+
+/**
+ * Generates a valid deterministic page ID from a wiki path when omitted on create.
+ */
+export function derivePageIdFromPath(wikiPath: string): string {
+  const normalized = normalizeWikiPath(wikiPath);
+  const stem = normalized
+    .replace(/^wiki\//, '')
+    .replace(/\.md$/, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  const id = `dst_${stem || 'page'}`;
+  return id.slice(0, 84);
+}
+
+export function parseCanonicalMarkdown(raw: string): ParsedMarkdown {
+  const match = raw.match(FRONTMATTER_REGEX);
+  if (!match) {
+    throw new ValidationError('Canonical Markdown page must start with YAML frontmatter (---)');
+  }
+
+  const yamlSource = match[1] ?? '';
+  const body = (match[2] ?? '').replace(/^\r?\n/, '');
+
+  let parsedYaml: unknown;
+  try {
+    parsedYaml = YAML.parse(yamlSource);
+  } catch (err) {
+    throw new ValidationError(
+      `Invalid YAML frontmatter: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+
+  const validated = PageFrontmatterSchema.safeParse(parsedYaml);
+  if (!validated.success) {
+    throw new ValidationError('Invalid page frontmatter schema', {
+      issues: validated.error.issues,
+    });
+  }
+
+  return {
+    frontmatter: validated.data,
+    body,
+  };
+}
+
+export function serializeCanonicalMarkdown(frontmatter: PageFrontmatter, body: string): string {
+  const validated = PageFrontmatterSchema.parse(frontmatter);
+  const ordered: Record<string, unknown> = {
+    id: validated.id,
+    title: validated.title,
+    workspace: validated.workspace,
+    page_type: validated.page_type,
+    status: validated.status,
+    tags: validated.tags,
+    created_at: validated.created_at,
+    updated_at: validated.updated_at,
+    sources: validated.sources,
+    related: validated.related,
+    supersedes: validated.supersedes,
+    superseded_by: validated.superseded_by,
+    superseded_decisions: validated.superseded_decisions,
+  };
+  if (validated.last_modified_by) {
+    ordered.last_modified_by = validated.last_modified_by;
+  }
+
+  const yamlText = YAML.stringify(ordered, { lineWidth: 0 }).trimEnd();
+  const cleanBody = body.replace(/^\r?\n+/, '').trimEnd();
+  return cleanBody ? `---\n${yamlText}\n---\n\n${cleanBody}\n` : `---\n${yamlText}\n---\n`;
+}
+
+export function extractWikilinks(markdown: string): string[] {
+  const links = new Set<string>();
+  for (const match of markdown.matchAll(WIKILINK_REGEX)) {
+    const target = match[1]?.trim();
+    if (target) {
+      links.add(target);
+    }
+  }
+  return [...links];
+}
+
+export function extractHumanLocks(markdown: string): string[] {
+  const blocks: string[] = [];
+  for (const match of markdown.matchAll(HUMAN_LOCK_REGEX)) {
+    blocks.push(match[0]);
+  }
+  return blocks;
+}
+
+export function validateHumanLocksPreserved(
+  oldBody: string,
+  newBody: string,
+): { valid: boolean; violatedBlocks: number[] } {
+  const oldLocks = extractHumanLocks(oldBody);
+  if (oldLocks.length === 0) {
+    return { valid: true, violatedBlocks: [] };
+  }
+
+  const violatedBlocks: number[] = [];
+  let searchFrom = 0;
+  for (let i = 0; i < oldLocks.length; i++) {
+    const block = oldLocks[i]!;
+    const idx = newBody.indexOf(block, searchFrom);
+    if (idx === -1) {
+      violatedBlocks.push(i);
+    } else {
+      searchFrom = idx + block.length;
+    }
+  }
+
+  return {
+    valid: violatedBlocks.length === 0,
+    violatedBlocks,
+  };
+}
+
+/**
+ * Splits Markdown into heading-aware chunks, ignoring headings inside fenced code blocks.
+ */
+export function chunkMarkdownByHeadings(
+  markdown: string,
+  fallbackHeading = 'Overview',
+): MarkdownChunk[] {
+  const lines = markdown.split(/\r?\n/);
+  const headingStack: Array<{ level: number; text: string }> = [];
+  const chunks: MarkdownChunk[] = [];
+
+  let currentHeadingPath = fallbackHeading;
+  let buffer: string[] = [];
+  let inFence = false;
+
+  const flush = () => {
+    const content = buffer.join('\n').trim();
+    if (content) {
+      const tokenCount = content.split(/\s+/).filter(Boolean).length;
+      chunks.push({
+        headingPath: currentHeadingPath,
+        content,
+        tokenCount,
+      });
+    }
+    buffer = [];
+  };
+
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      buffer.push(line);
+      continue;
+    }
+
+    if (!inFence) {
+      const headingMatch = line.match(/^(#{1,6})\s+(.+?)\s*$/);
+      if (headingMatch) {
+        flush();
+        const level = headingMatch[1]!.length;
+        const text = headingMatch[2]!.trim();
+        while (headingStack.length > 0 && headingStack[headingStack.length - 1]!.level >= level) {
+          headingStack.pop();
+        }
+        headingStack.push({ level, text });
+        currentHeadingPath = headingStack.map((h) => h.text).join(' > ');
+        buffer.push(line);
+        continue;
+      }
+    }
+
+    buffer.push(line);
+  }
+
+  flush();
+
+  if (chunks.length === 0) {
+    const trimmed = markdown.trim();
+    if (trimmed) {
+      chunks.push({
+        headingPath: fallbackHeading,
+        content: trimmed,
+        tokenCount: trimmed.split(/\s+/).filter(Boolean).length,
+      });
+    }
+  }
+
+  return chunks;
+}

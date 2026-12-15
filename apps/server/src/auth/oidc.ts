@@ -1,0 +1,132 @@
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { computePkceS256 } from './tokens.js';
+
+export interface OidcDiscoveryDoc {
+  issuer: string;
+  authorization_endpoint: string;
+  token_endpoint: string;
+  jwks_uri: string;
+  userinfo_endpoint?: string;
+}
+
+export interface OidcBridgeConfig {
+  issuerUrl: string;
+  clientId: string;
+  clientSecret?: string;
+  scopes: string;
+  callbackUrl: string;
+}
+
+export class OidcBridge {
+  private readonly cfg: OidcBridgeConfig;
+  private discoveryCache: OidcDiscoveryDoc | null = null;
+  private jwksCache: ReturnType<typeof createRemoteJWKSet> | null = null;
+
+  constructor(cfg: OidcBridgeConfig) {
+    this.cfg = cfg;
+  }
+
+  async getDiscovery(): Promise<OidcDiscoveryDoc> {
+    if (this.discoveryCache) {
+      return this.discoveryCache;
+    }
+    const url = `${this.cfg.issuerUrl.replace(/\/+$/, '')}/.well-known/openid-configuration`;
+    const res = await fetch(url);
+    if (!res.ok) {
+      throw new Error(`OIDC discovery failed (${res.status}) at ${url}`);
+    }
+    const doc = (await res.json()) as OidcDiscoveryDoc;
+    if (!doc.authorization_endpoint || !doc.token_endpoint || !doc.jwks_uri) {
+      throw new Error('OIDC discovery response is missing required endpoints');
+    }
+    this.discoveryCache = doc;
+    this.jwksCache = createRemoteJWKSet(new URL(doc.jwks_uri));
+    return doc;
+  }
+
+  async buildAuthorizationUrl(params: {
+    state: string;
+    nonce: string;
+    codeVerifier: string;
+  }): Promise<string> {
+    const doc = await this.getDiscovery();
+    const url = new URL(doc.authorization_endpoint);
+    url.searchParams.set('response_type', 'code');
+    url.searchParams.set('client_id', this.cfg.clientId);
+    url.searchParams.set('redirect_uri', this.cfg.callbackUrl);
+    url.searchParams.set('scope', this.cfg.scopes);
+    url.searchParams.set('state', params.state);
+    url.searchParams.set('nonce', params.nonce);
+    url.searchParams.set('code_challenge', computePkceS256(params.codeVerifier));
+    url.searchParams.set('code_challenge_method', 'S256');
+    return url.toString();
+  }
+
+  async exchangeCode(params: {
+    code: string;
+    codeVerifier: string;
+    expectedNonce: string;
+  }): Promise<{ subject: string; email?: string }> {
+    const doc = await this.getDiscovery();
+    const body = new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: params.code,
+      redirect_uri: this.cfg.callbackUrl,
+      client_id: this.cfg.clientId,
+      code_verifier: params.codeVerifier,
+    });
+    if (this.cfg.clientSecret) {
+      body.set('client_secret', this.cfg.clientSecret);
+    }
+
+    const tokenRes = await fetch(doc.token_endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    });
+    if (!tokenRes.ok) {
+      const errText = await tokenRes.text();
+      throw new Error(`Upstream OIDC token exchange failed (${tokenRes.status}): ${errText}`);
+    }
+
+    const tokenJson = (await tokenRes.json()) as {
+      id_token?: string;
+      access_token?: string;
+    };
+
+    if (tokenJson.id_token && this.jwksCache) {
+      const { payload } = await jwtVerify(tokenJson.id_token, this.jwksCache, {
+        issuer: doc.issuer,
+        audience: this.cfg.clientId,
+      });
+      if (payload.nonce !== params.expectedNonce) {
+        throw new Error('Upstream OIDC ID token nonce mismatch');
+      }
+      const subject = String(payload.email ?? payload.sub ?? '');
+      if (!subject) {
+        throw new Error('Upstream OIDC ID token missing sub/email');
+      }
+      return {
+        subject,
+        email: typeof payload.email === 'string' ? payload.email : undefined,
+      };
+    }
+
+    if (tokenJson.access_token && doc.userinfo_endpoint) {
+      const uiRes = await fetch(doc.userinfo_endpoint, {
+        headers: { authorization: `Bearer ${tokenJson.access_token}` },
+      });
+      if (!uiRes.ok) {
+        throw new Error(`Upstream OIDC userinfo failed (${uiRes.status})`);
+      }
+      const ui = (await uiRes.json()) as { sub?: string; email?: string };
+      const subject = String(ui.email ?? ui.sub ?? '');
+      if (!subject) {
+        throw new Error('Upstream OIDC userinfo missing sub/email');
+      }
+      return { subject, email: ui.email };
+    }
+
+    throw new Error('Upstream OIDC response contained neither verifiable id_token nor userinfo');
+  }
+}
