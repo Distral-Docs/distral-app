@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+/** Files bigger than this are not precached at install. */
+export const PRECACHE_MAX_BYTES = 1024 * 1024;
+
 export default defineConfig({
   plugins: [
     react(),
@@ -30,15 +33,45 @@ export default defineConfig({
         skipWaiting: true,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
-        globPatterns: ['**/*.{js,css,svg,png,woff2,webmanifest}'],
-        // Network-first for HTML navigations so deploys take effect immediately, while fonts remain CacheFirst.
+        // index.html is precached so the installed app opens offline, on any page.
+        globPatterns: ['**/*.{html,js,css,svg,png,woff2,webmanifest}'],
+        // Large chunks that only some diagrams load (e.g. the 1.5 MB ELK layout engine) are not
+        // downloaded at install; they are cached the first time a page needs them (see below).
+        // Filtered here rather than with maximumFileSizeToCacheInBytes, which fails CI builds
+        // with a warning for every file it skips.
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+        manifestTransforms: [
+          (entries) => ({
+            manifest: entries.filter((entry) => entry.size <= PRECACHE_MAX_BYTES),
+            warnings: [],
+          }),
+        ],
         runtimeCaching: [
           {
-            urlPattern: ({ request }) => request.mode === 'navigate',
+            // Network-first for app navigations so deploys take effect immediately. Offline, any
+            // page falls back to the precached app shell. Server pages (sign-in, OAuth consent,
+            // API) are never handled or cached by the service worker. This function is copied into
+            // sw.js as text, so the list has to stay inline.
+            urlPattern: ({ request, url }) =>
+              request.mode === 'navigate' &&
+              !['/api/', '/mcp', '/oauth/', '/.well-known/', '/health'].some((p) =>
+                url.pathname.startsWith(p),
+              ),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'distral-html',
               networkTimeoutSeconds: 4,
+              precacheFallback: { fallbackURL: 'index.html' },
+            },
+          },
+          {
+            // Hashed build chunks left out of the precache: cache on first use.
+            urlPattern: ({ request, url }) =>
+              request.destination === 'script' && url.pathname.startsWith('/assets/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'distral-lazy-chunks',
+              expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 30 },
             },
           },
           {
