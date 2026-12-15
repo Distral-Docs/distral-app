@@ -15,7 +15,7 @@ Distral Docs is a persistent, model-agnostic MCP knowledge layer and Modern Swis
   - Atomic Git commits with structured `Distral-*` trailers and optimistic concurrency (`expected_revision` / `expected_content_hash`).
 - **Typed Ontology (`_schema/ontology.yaml`):**
   - Typed page properties and named relations (`depends_on`, `implements`, `decided_in`, `part_of`, ...) shared by people, chatbots and coding agents, checked on every write. Bad writes fail with `ONTOLOGY_VIOLATION` and the allowed values, so agents fix and retry on their own. See [docs/ontology.md](docs/ontology.md).
-- **Freshness:** a person can mark a page as verified; the mark lasts for the page's review interval (workspace default 60 days) and is cleared when the page's text or title changes. See [docs/freshness.md](docs/freshness.md).
+- **Freshness:** a person (never an agent) can mark a page as verified; the mark lasts for the page's review interval (workspace default 60 days) and is cleared when the page's text or title changes. See [docs/freshness.md](docs/freshness.md).
 - **Derived Search Index (`node:sqlite` WAL + FTS5 + optional vectors):**
   - Heading-aware Markdown chunking indexed into SQLite `FTS5` (`porter unicode61`), optional `EmbeddingProvider` cosine RRF fusion (`k = 60`), backlinks graph, and full rebuild from Git.
 - **Optional Routing & Reconciliation (`@distral/core` Phase 2):**

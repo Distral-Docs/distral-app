@@ -1446,6 +1446,15 @@ export class KnowledgeService {
     freshness: FreshnessEvaluation;
   }> {
     this.policy.assertScope(principal, 'knowledge:write');
+    // A verified mark says a person checked the page. An agent marking its own work would
+    // make the mark meaningless, so tokens issued to agents (PATs, MCP OAuth) are refused.
+    if (principal.actorType !== 'human') {
+      throw new PolicyError(
+        'POLICY_VIOLATION',
+        'Only a person can mark a page as verified. Agents can read freshness with list_freshness or read_page.',
+        { actor_type: principal.actorType ?? 'agent' },
+      );
+    }
     const normalizedPath = normalizeWikiPath(input.page_path);
     const policy = await this.policy.loadWorkspacePolicy();
 
