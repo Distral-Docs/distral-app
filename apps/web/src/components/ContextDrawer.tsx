@@ -1,4 +1,12 @@
-import { ArrowLeft, ArrowRight, ChevronRight, ExternalLink, ShieldAlert } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronRight,
+  ExternalLink,
+  ListTree,
+  ShieldAlert,
+} from 'lucide-react';
 import type { PageReadResponse } from '../api';
 import { formatPageSlug, formatSpaceName } from '../ui/platform';
 import type { TocHeading } from './MarkdownRenderer';
@@ -14,49 +22,97 @@ export function ContextDrawer({
 }) {
   const { frontmatter, backlinks, outgoing_links } = page;
   const nonSourceLinks = outgoing_links.filter((l) => l.link_type !== 'source');
+  const [activeId, setActiveId] = useState<string | null>(headings[0]?.id ?? null);
+
+  useEffect(() => {
+    setActiveId(headings[0]?.id ?? null);
+    if (headings.length === 0) return;
+
+    const scrollRoot = document.getElementById('reader-scroll-container');
+    const elements = headings
+      .map((h) => document.getElementById(h.id))
+      .filter((el): el is HTMLElement => Boolean(el));
+
+    if (elements.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible[0]?.target.id) {
+          setActiveId(visible[0].target.id);
+        }
+      },
+      {
+        root: scrollRoot && getComputedStyle(scrollRoot).overflowY !== 'visible' ? scrollRoot : null,
+        rootMargin: '-64px 0px -68% 0px',
+        threshold: [0, 1],
+      },
+    );
+
+    for (const el of elements) {
+      observer.observe(el);
+    }
+
+    return () => observer.disconnect();
+  }, [headings, page.page_path]);
 
   return (
     <aside
-      aria-label="Document margin & provenance"
-      className="w-full xl:w-72 shrink-0 border-t xl:border-t-0 xl:border-l border-[var(--rule-hairline)] bg-[var(--surface-margin)] p-6 space-y-7 text-xs xl:overflow-y-auto swiss-scroll"
+      aria-label="Document outline & metadata"
+      className="w-full xl:w-[248px] shrink-0 border-t xl:border-t-0 border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-6 xl:pl-2 xl:pr-6 py-8 xl:py-10 space-y-7 text-[12.5px] xl:overflow-y-auto app-scroll"
     >
-      {/* On This Page */}
+      {/* Live ScrollSpy On This Page */}
       {headings.length > 0 && (
         <section>
-          <h3 className="text-[10px] font-mono uppercase tracking-[0.1em] text-[var(--ink-muted)] mb-2.5">
-            On This Page
+          <h3 className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--ink-primary)] mb-3">
+            <ListTree className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+            <span>On this page</span>
           </h3>
-          <ul className="space-y-1">
-            {headings.map((h) => (
-              <li key={h.id} style={{ paddingInlineStart: h.level === 3 ? '0.75rem' : '0' }}>
-                <a
-                  href={`#${h.id}`}
-                  className="block py-0.5 text-[12.5px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition truncate"
-                >
-                  {h.text}
-                </a>
-              </li>
-            ))}
+          <ul className="border-l border-[var(--border-subtle)] space-y-0.5">
+            {headings.map((h) => {
+              const isActive = activeId === h.id;
+              return (
+                <li key={h.id}>
+                  <a
+                    href={`#${h.id}`}
+                    onClick={() => setActiveId(h.id)}
+                    style={{ paddingInlineStart: h.level === 3 ? '1.35rem' : '0.85rem' }}
+                    className={`block py-1 -ml-px border-l-2 transition-colors truncate ${
+                      isActive
+                        ? 'border-[var(--accent)] text-[var(--ink-primary)] font-medium'
+                        : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {h.text}
+                  </a>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
 
-      {/* Provenance & Sources */}
-      <section>
-        <h3 className="text-[10px] font-mono uppercase tracking-[0.1em] text-[var(--ink-muted)] mb-2.5">
-          Sources &amp; Citations ({frontmatter.sources.length})
-        </h3>
-        {frontmatter.sources.length === 0 ? (
-          <p className="text-[var(--ink-muted)]">No external citations linked.</p>
-        ) : (
+      {/* Provenance & Citations */}
+      {frontmatter.sources.length > 0 && (
+        <section>
+          <h3 className="text-[12px] font-semibold text-[var(--ink-primary)] mb-2.5">
+            Citations ({frontmatter.sources.length})
+          </h3>
           <ul className="space-y-1.5">
             {frontmatter.sources.map((src, i) => (
-              <li key={i} className="flex items-center justify-between gap-2 py-1 border-b border-[var(--rule-hairline)] last:border-b-0">
-                <div className="min-w-0">
-                  <span className="text-[10px] font-mono uppercase text-[var(--ink-muted)] mr-1.5">
+              <li
+                key={i}
+                className="group flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--bg-subtle)]/70 border border-[var(--border-subtle)]"
+              >
+                <div className="min-w-0 flex items-center gap-1.5">
+                  <span className="text-[10.5px] font-medium text-[var(--ink-muted)] shrink-0">
                     {src.type === 'linear_issue' ? 'Linear' : src.type}
                   </span>
-                  <span className="font-mono font-medium text-[var(--ink-primary)]">{src.ref}</span>
+                  <span className="font-mono text-[11.5px] font-medium text-[var(--ink-primary)] truncate">
+                    {src.ref}
+                  </span>
                 </div>
                 {src.url && (
                   <a
@@ -64,7 +120,7 @@ export function ContextDrawer({
                     target="_blank"
                     rel="noreferrer"
                     aria-label={`Open ${src.ref}`}
-                    className="text-[var(--signal-cobalt)] hover:underline shrink-0"
+                    className="text-[var(--ink-faint)] group-hover:text-[var(--accent)] shrink-0 transition-colors"
                   >
                     <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                   </a>
@@ -72,26 +128,24 @@ export function ContextDrawer({
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
 
       {/* Relationships & Backlinks */}
-      <section>
-        <h3 className="text-[10px] font-mono uppercase tracking-[0.1em] text-[var(--ink-muted)] mb-2.5">
-          Relationships
-        </h3>
-        {backlinks.length === 0 && nonSourceLinks.length === 0 ? (
-          <p className="text-[var(--ink-muted)]">No linked pages yet.</p>
-        ) : (
-          <ul className="space-y-1.5">
+      {(backlinks.length > 0 || nonSourceLinks.length > 0) && (
+        <section>
+          <h3 className="text-[12px] font-semibold text-[var(--ink-primary)] mb-2.5">
+            Related pages
+          </h3>
+          <ul className="space-y-1">
             {backlinks.map((bl, i) => (
               <li key={`in-${i}`}>
                 <button
                   type="button"
                   onClick={() => onSelectPage(bl.source_path)}
-                  className="w-full text-left flex items-center gap-1.5 py-0.5 text-[12.5px] text-[var(--signal-cobalt)] hover:underline cursor-pointer"
+                  className="w-full text-left flex items-center gap-1.5 py-1 text-[var(--ink-secondary)] hover:text-[var(--accent)] cursor-pointer transition-colors"
                 >
-                  <ArrowLeft className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <ArrowLeft className="w-3 h-3 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
                   <span className="truncate">{formatSpaceName(formatPageSlug(bl.source_path))}</span>
                 </button>
               </li>
@@ -108,14 +162,17 @@ export function ContextDrawer({
                     <button
                       type="button"
                       onClick={() => onSelectPage(targetWiki)}
-                      className="w-full text-left flex items-center gap-1.5 py-0.5 text-[12.5px] text-[var(--ink-secondary)] hover:text-[var(--signal-cobalt)] cursor-pointer"
+                      className="w-full text-left flex items-center gap-1.5 py-1 text-[var(--ink-secondary)] hover:text-[var(--accent)] cursor-pointer transition-colors"
                     >
-                      <ArrowRight className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <ArrowRight
+                        className="w-3 h-3 text-[var(--ink-faint)] shrink-0"
+                        aria-hidden="true"
+                      />
                       <span className="truncate">{formatSpaceName(formatPageSlug(targetWiki))}</span>
                     </button>
                   ) : (
-                    <span className="flex items-center gap-1.5 py-0.5 text-[12px] text-[var(--ink-muted)] truncate">
-                      <ArrowRight className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span className="flex items-center gap-1.5 py-1 text-[var(--ink-muted)] truncate">
+                      <ArrowRight className="w-3 h-3 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
                       <span className="truncate">{l.target_path}</span>
                     </span>
                   )}
@@ -123,21 +180,21 @@ export function ContextDrawer({
               );
             })}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
 
       {/* Superseded Decisions Ledger */}
       {(frontmatter.superseded_by || frontmatter.superseded_decisions.length > 0) && (
         <section>
-          <h3 className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.1em] text-[var(--signal-amber)] mb-2.5">
+          <h3 className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--status-amber)] mb-2.5">
             <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Decision Ledger</span>
+            <span>Decision ledger</span>
           </h3>
           {frontmatter.superseded_by && (
             <button
               type="button"
               onClick={() => onSelectPage(frontmatter.superseded_by!)}
-              className="w-full text-left mb-2.5 p-2.5 bg-[var(--signal-amber-soft)] border-l-2 border-[var(--signal-amber)] text-[var(--signal-amber)] hover:underline cursor-pointer"
+              className="w-full text-left mb-2.5 p-2.5 rounded-lg bg-[var(--status-amber-bg)] border border-[var(--status-amber-border)] text-[var(--status-amber)] hover:underline cursor-pointer"
             >
               Superseded by{' '}
               <span className="font-medium">
@@ -147,10 +204,10 @@ export function ContextDrawer({
           )}
           <ul className="space-y-3">
             {frontmatter.superseded_decisions.map((sd, i) => (
-              <li key={i} className="pl-2.5 border-l border-[var(--rule-medium)] space-y-1">
-                <div className="text-[10px] font-mono text-[var(--ink-muted)] tabular">{sd.date}</div>
-                <div className="line-through text-[#991B1B]">{sd.replaced}</div>
-                <div className="text-[var(--signal-forest)] font-medium">→ {sd.with}</div>
+              <li key={i} className="pl-2.5 border-l border-[var(--border-default)] space-y-1">
+                <div className="text-[11px] font-mono text-[var(--ink-muted)] tabular">{sd.date}</div>
+                <div className="line-through text-[var(--status-red)]">{sd.replaced}</div>
+                <div className="text-[var(--status-green)] font-medium">→ {sd.with}</div>
                 {sd.rationale && <div className="text-[var(--ink-secondary)]">{sd.rationale}</div>}
               </li>
             ))}
@@ -159,26 +216,29 @@ export function ContextDrawer({
       )}
 
       {/* Progressive Disclosure: Technical Metadata */}
-      <details className="pt-4 border-t border-[var(--rule-hairline)] group">
-        <summary className="list-none flex items-center justify-between cursor-pointer text-[10px] font-mono uppercase tracking-[0.1em] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]">
-          <span>Technical Details</span>
-          <ChevronRight className="w-3.5 h-3.5 transition-transform group-open:rotate-90" aria-hidden="true" />
+      <details className="pt-4 border-t border-[var(--border-subtle)] group">
+        <summary className="list-none flex items-center justify-between cursor-pointer text-[12px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)]">
+          <span>Document details</span>
+          <ChevronRight
+            className="w-3.5 h-3.5 transition-transform group-open:rotate-90"
+            aria-hidden="true"
+          />
         </summary>
-        <dl className="mt-3 space-y-1.5 text-[11px] font-mono text-[var(--ink-secondary)] tabular">
+        <dl className="mt-3 space-y-2 text-[11.5px] font-mono text-[var(--ink-secondary)] tabular">
           <div>
-            <dt className="text-[10px] text-[var(--ink-muted)]">Canonical Path</dt>
+            <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Canonical Path</dt>
             <dd className="break-all">{page.page_path}</dd>
           </div>
           <div>
-            <dt className="text-[10px] text-[var(--ink-muted)]">Page ID</dt>
+            <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Page ID</dt>
             <dd className="break-all">{frontmatter.id}</dd>
           </div>
           <div>
-            <dt className="text-[10px] text-[var(--ink-muted)]">Head Commit</dt>
-            <dd className="break-all">{page.revision}</dd>
+            <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Head Commit</dt>
+            <dd className="break-all">{page.revision.slice(0, 12)}</dd>
           </div>
           <div>
-            <dt className="text-[10px] text-[var(--ink-muted)]">Content SHA-256</dt>
+            <dt className="font-sans text-[11px] text-[var(--ink-muted)]">Content SHA-256</dt>
             <dd className="break-all">{page.content_hash.slice(0, 16)}…</dd>
           </div>
         </dl>

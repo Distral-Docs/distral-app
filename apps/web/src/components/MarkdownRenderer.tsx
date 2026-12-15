@@ -1,31 +1,49 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
-import { Lock } from 'lucide-react';
+import { Check, Copy, Lock, Maximize2, X } from 'lucide-react';
 import { marked } from 'marked';
+import { useNativeDialog, type ThemeMode } from '../ui/platform';
 
-let mermaidInitialized = false;
+let lastMermaidTheme: ThemeMode | null = null;
+let renderSequence = 0;
 
-async function ensureMermaid() {
+async function ensureMermaid(theme: ThemeMode) {
   const mod = await import('mermaid');
   const mermaid = mod.default;
-  if (!mermaidInitialized) {
+  if (lastMermaidTheme !== theme) {
     mermaid.initialize({
       startOnLoad: false,
       theme: 'base',
       securityLevel: 'strict',
-      fontFamily: '"IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif',
-      themeVariables: {
-        background: '#FFFFFF',
-        primaryColor: '#F3F4F6',
-        primaryTextColor: '#121316',
-        primaryBorderColor: '#434854',
-        lineColor: '#434854',
-        secondaryColor: '#EEF3FF',
-        tertiaryColor: '#FCFBF9',
-        fontSize: '13px',
-      },
+      fontFamily: '"Inter", -apple-system, BlinkMacSystemFont, sans-serif',
+      themeVariables:
+        theme === 'dark'
+          ? {
+              background: '#14161B',
+              primaryColor: '#1E222B',
+              primaryTextColor: '#F3F4F6',
+              primaryBorderColor: '#4B5563',
+              lineColor: '#9CA3AF',
+              secondaryColor: '#1E293B',
+              secondaryTextColor: '#E5E7EB',
+              tertiaryColor: '#16181D',
+              edgeLabelBackground: '#14161B',
+              fontSize: '13px',
+            }
+          : {
+              background: '#FFFFFF',
+              primaryColor: '#F8FAFC',
+              primaryTextColor: '#111318',
+              primaryBorderColor: '#CBD5E1',
+              lineColor: '#475569',
+              secondaryColor: '#EFF6FF',
+              secondaryTextColor: '#1E293B',
+              tertiaryColor: '#F9FAFB',
+              edgeLabelBackground: '#FFFFFF',
+              fontSize: '13px',
+            },
     });
-    mermaidInitialized = true;
+    lastMermaidTheme = theme;
   }
   return mermaid;
 }
@@ -83,23 +101,84 @@ export function extractHeadings(markdown: string, pageTitle?: string): TocHeadin
   return headings;
 }
 
-function MermaidBlock({ chart }: { chart: string }) {
-  const id = useId().replace(/:/g, '_');
+function CodeBlock({
+  language,
+  code,
+  onCopied,
+}: {
+  language: string;
+  code: string;
+  onCopied?: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  async function copyCode() {
+    await navigator.clipboard?.writeText(code);
+    setCopied(true);
+    onCopied?.();
+    setTimeout(() => setCopied(false), 1600);
+  }
+
+  return (
+    <div className="my-5 rounded-xl border border-[var(--code-border)] bg-[var(--code-bg)] overflow-hidden shadow-[var(--shadow-xs)]">
+      <div className="flex items-center justify-between px-3.5 py-2 bg-[var(--code-header-bg)] border-b border-white/8 text-[11.5px]">
+        <span className="font-mono text-[#9CA3AF]">{language || 'text'}</span>
+        <button
+          type="button"
+          onClick={copyCode}
+          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[#D1D5DB] hover:text-white hover:bg-white/10 transition cursor-pointer"
+        >
+          {copied ? (
+            <>
+              <Check className="w-3 h-3 text-[#34D399]" aria-hidden="true" />
+              <span>Copied</span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-3 h-3" aria-hidden="true" />
+              <span>Copy</span>
+            </>
+          )}
+        </button>
+      </div>
+      <pre className="!my-0 !border-0 !rounded-none !bg-transparent px-4 py-3.5 overflow-x-auto text-[13px] font-mono text-[var(--code-ink)] leading-relaxed app-scroll">
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+function MermaidBlock({
+  chart,
+  theme,
+  onNotify,
+}: {
+  chart: string;
+  theme: ThemeMode;
+  onNotify?: (msg: string) => void;
+}) {
+  const idBase = useId().replace(/:/g, '_');
   const containerRef = useRef<HTMLDivElement>(null);
+  const lightboxRef = useRef<HTMLDialogElement>(null);
+  const [svgMarkup, setSvgMarkup] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
+
+  useNativeDialog(lightboxRef, expanded, () => setExpanded(false));
 
   useEffect(() => {
     let cancelled = false;
-    const renderId = `mmd_${id}`;
+    renderSequence += 1;
+    const renderId = `mmd_${idBase}_${renderSequence}`;
     (async () => {
       try {
-        const mermaid = await ensureMermaid();
+        const mermaid = await ensureMermaid(theme);
         await mermaid.parse(chart);
         const target = containerRef.current;
         if (!target || cancelled) return;
         const { svg } = await mermaid.render(renderId, chart, target);
-        if (!cancelled && containerRef.current) {
-          containerRef.current.innerHTML = svg;
+        if (!cancelled) {
+          setSvgMarkup(svg);
           setError(null);
         }
       } catch (err) {
@@ -113,14 +192,15 @@ function MermaidBlock({ chart }: { chart: string }) {
     return () => {
       cancelled = true;
       document.getElementById(`d${renderId}`)?.remove();
+      document.getElementById(renderId)?.remove();
     };
-  }, [chart, id]);
+  }, [chart, idBase, theme]);
 
   if (error) {
     return (
-      <div className="my-5 p-3.5 border-l-2 border-[var(--signal-red)] bg-[#FEF2F2] text-xs text-[#991B1B]">
-        <div className="font-semibold mb-1.5">Diagram syntax could not be rendered</div>
-        <pre className="text-[11px] bg-white text-[var(--ink-primary)] p-2.5 border border-[var(--rule-hairline)] overflow-x-auto">
+      <div className="my-5 p-4 rounded-xl border border-[var(--status-red-border)] bg-[var(--status-red-bg)] text-xs text-[var(--status-red)]">
+        <div className="font-semibold mb-2">Diagram syntax could not be rendered</div>
+        <pre className="!my-0 text-[11px] bg-[var(--bg-card)] text-[var(--ink-primary)] p-3 rounded-lg border border-[var(--border-subtle)] overflow-x-auto">
           {chart}
         </pre>
       </div>
@@ -128,24 +208,76 @@ function MermaidBlock({ chart }: { chart: string }) {
   }
 
   return (
-    <figure className="my-6 p-4 sm:p-5 bg-[var(--surface-sheet)] border border-[var(--rule-hairline)] rounded-sm overflow-x-auto">
-      <div
-        ref={containerRef}
-        className="w-full flex justify-center [&>svg]:w-full [&>svg]:h-auto [&>svg]:max-w-[660px]"
-      />
-    </figure>
+    <>
+      <figure className="group relative my-6 p-4 sm:p-6 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-xl shadow-[var(--shadow-xs)] overflow-x-auto">
+        <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+          <button
+            type="button"
+            onClick={async () => {
+              await navigator.clipboard?.writeText(chart);
+              onNotify?.('Mermaid source copied');
+            }}
+            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] cursor-pointer"
+          >
+            <Copy className="w-3 h-3" aria-hidden="true" />
+            <span>Copy</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            aria-label="Expand diagram"
+            title="Expand diagram"
+            className="p-1.5 rounded-md bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] cursor-pointer"
+          >
+            <Maximize2 className="w-3 h-3" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div
+          ref={containerRef}
+          className="w-full flex justify-center [&>svg]:w-full [&>svg]:h-auto [&>svg]:max-w-[660px]"
+          dangerouslySetInnerHTML={svgMarkup ? { __html: svgMarkup } : undefined}
+        />
+      </figure>
+
+      <dialog
+        ref={lightboxRef}
+        {...({ closedby: 'any' } as Record<string, string>)}
+        aria-label="Expanded diagram view"
+        className="app-dialog w-[min(64rem,calc(100vw-2rem))] overflow-hidden"
+      >
+        <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--bg-sidebar)]">
+          <span className="text-xs font-medium text-[var(--ink-secondary)]">Diagram Preview</span>
+          <button
+            type="button"
+            onClick={() => setExpanded(false)}
+            aria-label="Close diagram preview"
+            className="p-1 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="p-6 sm:p-8 max-h-[80dvh] overflow-auto app-scroll bg-[var(--bg-card)] flex justify-center">
+          <div
+            className="w-full flex justify-center [&>svg]:w-full [&>svg]:h-auto [&>svg]:max-w-[960px]"
+            dangerouslySetInnerHTML={{ __html: svgMarkup }}
+          />
+        </div>
+      </dialog>
+    </>
   );
 }
 
 type Segment =
   | { kind: 'markdown'; text: string }
+  | { kind: 'code'; language: string; code: string }
   | { kind: 'mermaid'; chart: string }
   | { kind: 'human_lock'; text: string };
 
 function splitSegments(markdown: string): Segment[] {
   const segments: Segment[] = [];
   const tokenRegex =
-    /(<!--\s*human:lock\s*-->[\s\S]*?<!--\s*\/human:lock\s*-->|```mermaid\r?\n[\s\S]*?\r?\n```)/g;
+    /(<!--\s*human:lock\s*-->[\s\S]*?<!--\s*\/human:lock\s*-->|```([^\r\n`]*)\r?\n([\s\S]*?)\r?\n```)/g;
 
   let lastIndex = 0;
   for (const match of markdown.matchAll(tokenRegex)) {
@@ -154,9 +286,14 @@ function splitSegments(markdown: string): Segment[] {
       segments.push({ kind: 'markdown', text: markdown.slice(lastIndex, idx) });
     }
     const raw = match[0];
-    if (raw.startsWith('```mermaid')) {
-      const chart = raw.replace(/^```mermaid\r?\n/, '').replace(/\r?\n```$/, '');
-      segments.push({ kind: 'mermaid', chart });
+    if (raw.startsWith('```')) {
+      const lang = (match[2] ?? '').trim();
+      const body = match[3] ?? '';
+      if (lang.toLowerCase() === 'mermaid') {
+        segments.push({ kind: 'mermaid', chart: body });
+      } else {
+        segments.push({ kind: 'code', language: lang, code: body });
+      }
     } else {
       const inner = raw
         .replace(/^<!--\s*human:lock\s*-->\r?\n?/, '')
@@ -172,28 +309,41 @@ function splitSegments(markdown: string): Segment[] {
   return segments;
 }
 
+function escapeAttr(val: string): string {
+  return val.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
+
 function renderHtmlWithHeadingIds(md: string, headingCounts: Map<string, number>): string {
   const rendered = marked.parse(md, { gfm: true, breaks: false, async: false }) as string;
   const clean = DOMPurify.sanitize(rendered);
 
-  return clean.replace(/<(h[23])>([\s\S]*?)<\/\1>/gi, (_full, tag: string, innerHtml: string) => {
-    const plain = innerHtml.replace(/<[^>]+>/g, '').trim();
-    const base = slugifyHeading(plain);
-    const n = (headingCounts.get(base) ?? 0) + 1;
-    headingCounts.set(base, n);
-    const id = n === 1 ? base : `${base}-${n}`;
-    return `<${tag} id="${id}">${innerHtml}</${tag}>`;
-  });
+  const withHeadings = clean.replace(
+    /<(h[23])>([\s\S]*?)<\/\1>/gi,
+    (_full, tag: string, innerHtml: string) => {
+      const plain = innerHtml.replace(/<[^>]+>/g, '').trim();
+      const base = slugifyHeading(plain);
+      const n = (headingCounts.get(base) ?? 0) + 1;
+      headingCounts.set(base, n);
+      const id = n === 1 ? base : `${base}-${n}`;
+      return `<${tag} id="${id}">${innerHtml}<button type="button" class="doc-heading-anchor" data-copy-anchor="${escapeAttr(id)}" aria-label="Copy link to ${escapeAttr(plain)}" title="Copy link to section">#</button></${tag}>`;
+    },
+  );
+
+  return withHeadings.replace(/<table>([\s\S]*?)<\/table>/gi, '<div class="doc-table-wrap"><table>$1</table></div>');
 }
 
 export function MarkdownRenderer({
   markdown,
   pageTitle,
+  theme = 'light',
   onWikilinkClick,
+  onNotify,
 }: {
   markdown: string;
   pageTitle?: string;
+  theme?: ThemeMode;
   onWikilinkClick?: (target: string) => void;
+  onNotify?: (message: string) => void;
 }) {
   const segments = useMemo(() => {
     const body = stripLeadingMatchingH1(markdown, pageTitle);
@@ -217,9 +367,23 @@ export function MarkdownRenderer({
 
   return (
     <div
-      className="swiss-prose"
-      onClick={(e) => {
-        const anchor = (e.target as HTMLElement).closest('a');
+      className="doc-prose"
+      onClick={async (e) => {
+        const target = e.target as HTMLElement;
+        const copyBtn = target.closest<HTMLElement>('[data-copy-anchor]');
+        if (copyBtn) {
+          e.preventDefault();
+          const anchorId = copyBtn.getAttribute('data-copy-anchor');
+          if (anchorId) {
+            const url = `${window.location.origin}${window.location.pathname}#${anchorId}`;
+            window.history.replaceState(null, '', `#${anchorId}`);
+            await navigator.clipboard?.writeText(url);
+            onNotify?.('Section link copied');
+          }
+          return;
+        }
+
+        const anchor = target.closest('a');
         if (!anchor) return;
         const href = anchor.getAttribute('href') || '';
         if (href.startsWith('distral://')) {
@@ -230,15 +394,25 @@ export function MarkdownRenderer({
     >
       {segments.map((seg, i) => {
         if (seg.kind === 'mermaid') {
-          return <MermaidBlock key={i} chart={seg.chart} />;
+          return <MermaidBlock key={i} chart={seg.chart} theme={theme} onNotify={onNotify} />;
+        }
+        if (seg.kind === 'code') {
+          return (
+            <CodeBlock
+              key={i}
+              language={seg.language}
+              code={seg.code}
+              onCopied={() => onNotify?.('Code copied')}
+            />
+          );
         }
         if (seg.kind === 'human_lock') {
           const html = renderHtmlWithHeadingIds(seg.text, headingCounts);
           return (
             <div key={i} className="human-lock-block">
               <div className="human-lock-pill">
-                <Lock className="w-3 h-3" aria-hidden="true" />
-                <span>Human Lock · Protected</span>
+                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Protected section · Human-locked</span>
               </div>
               <div dangerouslySetInnerHTML={{ __html: html }} />
             </div>

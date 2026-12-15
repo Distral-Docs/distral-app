@@ -1,4 +1,49 @@
-import { useEffect, type RefObject } from 'react';
+import { useCallback, useEffect, useState, type RefObject } from 'react';
+import type { PageTreeNode } from '../api';
+
+export type ThemeMode = 'light' | 'dark';
+
+function readInitialTheme(): ThemeMode {
+  if (typeof document !== 'undefined') {
+    const attr = document.documentElement.dataset.theme;
+    if (attr === 'dark' || attr === 'light') return attr;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = localStorage.getItem('distral-theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+      return 'dark';
+    }
+  }
+  return 'light';
+}
+
+export function useTheme() {
+  const [theme, setTheme] = useState<ThemeMode>(readInitialTheme);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#0D0E11' : '#FFFFFF');
+    }
+    try {
+      localStorage.setItem('distral-theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
+
+  return { theme, setTheme, toggleTheme };
+}
 
 let supportsDisplayTransitionCache: boolean | undefined;
 
@@ -147,4 +192,48 @@ export function formatSpaceName(slug: string): string {
 export function formatPageSlug(pagePath: string): string {
   const file = pagePath.split('/').pop() ?? pagePath;
   return file.replace(/\.md$/i, '');
+}
+
+export interface FlatPageItem {
+  path: string;
+  title: string;
+  workspace: string;
+  status?: string;
+}
+
+export function flattenTreeFiles(nodes: PageTreeNode[]): FlatPageItem[] {
+  const out: FlatPageItem[] = [];
+  const walk = (list: PageTreeNode[], currentWorkspace: string) => {
+    for (const node of list) {
+      if (node.type === 'dir') {
+        if (node.children) {
+          walk(node.children, node.workspace || node.name);
+        }
+      } else {
+        out.push({
+          path: node.path,
+          title: node.title || formatSpaceName(formatPageSlug(node.path)),
+          workspace: node.workspace || currentWorkspace,
+          status: node.status,
+        });
+      }
+    }
+  };
+  walk(nodes, 'default');
+  return out;
+}
+
+export function estimateReadingMinutes(markdown: string): number {
+  const words = markdown.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.round(words / 210));
+}
+
+export function formatShortDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
 }

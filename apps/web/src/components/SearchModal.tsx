@@ -1,7 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CornerDownLeft, FileText, Search, X } from 'lucide-react';
+import {
+  CornerDownLeft,
+  FileText,
+  Inbox,
+  KeyRound,
+  Moon,
+  Plus,
+  Search,
+  Sun,
+  X,
+} from 'lucide-react';
 import { api, type SearchHit } from '../api';
-import { formatSpaceName, useNativeDialog } from '../ui/platform';
+import {
+  formatSpaceName,
+  useNativeDialog,
+  type FlatPageItem,
+  type ThemeMode,
+} from '../ui/platform';
 
 function highlightSnippet(text: string, query: string): Array<{ text: string; match: boolean }> {
   const terms = query
@@ -21,14 +36,39 @@ function highlightSnippet(text: string, query: string): Array<{ text: string; ma
     }));
 }
 
+type EmptyCommandEntry =
+  | { kind: 'page'; item: FlatPageItem }
+  | {
+      kind: 'action';
+      id: string;
+      label: string;
+      hint: string;
+      icon: 'new' | 'activity' | 'tokens' | 'theme';
+      run: () => void;
+    };
+
+type CommandEntry = EmptyCommandEntry | { kind: 'hit'; hit: SearchHit };
+
 export function SearchModal({
   open,
+  pages,
+  theme,
   onClose,
   onSelectPage,
+  onOpenNewPage,
+  onOpenActivity,
+  onOpenTokens,
+  onToggleTheme,
 }: {
   open: boolean;
+  pages: FlatPageItem[];
+  theme: ThemeMode;
   onClose: () => void;
   onSelectPage: (path: string) => void;
+  onOpenNewPage: () => void;
+  onOpenActivity: () => void;
+  onOpenTokens: () => void;
+  onToggleTheme: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -44,6 +84,7 @@ export function SearchModal({
 
   useEffect(() => {
     if (open) {
+      setActiveIndex(0);
       requestAnimationFrame(() => inputRef.current?.focus());
     }
   }, [open]);
@@ -52,6 +93,7 @@ export function SearchModal({
     if (!open) return;
     if (!query.trim()) {
       setRawHits([]);
+      setActiveIndex(0);
       return;
     }
     const timer = setTimeout(async () => {
@@ -65,7 +107,7 @@ export function SearchModal({
       } finally {
         setLoading(false);
       }
-    }, 130);
+    }, 120);
     return () => clearTimeout(timer);
   }, [query, includeRaw, open]);
 
@@ -77,10 +119,76 @@ export function SearchModal({
     );
   }, [rawHits, caseSensitive, query]);
 
-  const selectHit = (hit: SearchHit) => {
-    if (hit.is_raw) return;
-    onSelectPage(hit.page_path);
-    onClose();
+  const emptyEntries = useMemo<EmptyCommandEntry[]>(() => {
+    const pageEntries: EmptyCommandEntry[] = pages.slice(0, 6).map((item) => ({
+      kind: 'page',
+      item,
+    }));
+    const actions: EmptyCommandEntry[] = [
+      {
+        kind: 'action',
+        id: 'new-doc',
+        label: 'Create new document',
+        hint: 'Editor',
+        icon: 'new',
+        run: () => {
+          onClose();
+          onOpenNewPage();
+        },
+      },
+      {
+        kind: 'action',
+        id: 'activity',
+        label: 'Open Review & Activity',
+        hint: 'Proposals & log',
+        icon: 'activity',
+        run: () => {
+          onClose();
+          onOpenActivity();
+        },
+      },
+      {
+        kind: 'action',
+        id: 'tokens',
+        label: 'Manage MCP & API Keys',
+        hint: 'Access control',
+        icon: 'tokens',
+        run: () => {
+          onClose();
+          onOpenTokens();
+        },
+      },
+      {
+        kind: 'action',
+        id: 'theme',
+        label: theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+        hint: 'Appearance',
+        icon: 'theme',
+        run: () => {
+          onToggleTheme();
+          onClose();
+        },
+      },
+    ];
+    return [...pageEntries, ...actions];
+  }, [pages, theme, onClose, onOpenNewPage, onOpenActivity, onOpenTokens, onToggleTheme]);
+
+  const entries: CommandEntry[] = useMemo(() => {
+    if (!query.trim()) return emptyEntries;
+    return hits.map((hit) => ({ kind: 'hit', hit }));
+  }, [query, emptyEntries, hits]);
+
+  const runEntry = (entry: CommandEntry) => {
+    if (entry.kind === 'page') {
+      onSelectPage(entry.item.path);
+      onClose();
+    } else if (entry.kind === 'action') {
+      entry.run();
+    } else {
+      if (entry.hit.is_raw) return;
+      onSelectPage(entry.hit.page_path);
+      onClose();
+    }
   };
 
   return (
@@ -88,14 +196,14 @@ export function SearchModal({
       ref={dialogRef}
       {...({ closedby: 'any' } as Record<string, string>)}
       aria-labelledby="search-dialog-title"
-      className="swiss-dialog w-[min(42rem,calc(100vw-2rem))] overflow-hidden"
+      className="app-dialog app-dialog-top w-[min(42rem,calc(100vw-2rem))] overflow-hidden"
     >
       <h2 id="search-dialog-title" className="sr-only">
-        Search canonical knowledge
+        Command palette and search
       </h2>
 
-      {/* Grep-style Search Bar */}
-      <div className="flex items-center gap-2.5 px-4 py-3 border-b border-[var(--rule-hairline)] bg-[var(--surface-sheet)]">
+      {/* Input Row */}
+      <div className="flex items-center gap-2.5 px-4 py-3.5 border-b border-[var(--border-subtle)] bg-[var(--bg-card)]">
         <Search className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
         <input
           ref={inputRef}
@@ -103,19 +211,19 @@ export function SearchModal({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'ArrowDown' && hits.length > 0) {
+            if (e.key === 'ArrowDown' && entries.length > 0) {
               e.preventDefault();
-              setActiveIndex((i) => (i + 1) % hits.length);
-            } else if (e.key === 'ArrowUp' && hits.length > 0) {
+              setActiveIndex((i) => (i + 1) % entries.length);
+            } else if (e.key === 'ArrowUp' && entries.length > 0) {
               e.preventDefault();
-              setActiveIndex((i) => (i - 1 + hits.length) % hits.length);
-            } else if (e.key === 'Enter' && hits[activeIndex]) {
+              setActiveIndex((i) => (i - 1 + entries.length) % entries.length);
+            } else if (e.key === 'Enter' && entries[activeIndex]) {
               e.preventDefault();
-              selectHit(hits[activeIndex]!);
+              runEntry(entries[activeIndex]!);
             }
           }}
-          placeholder="Search canonical pages, headings, decisions…"
-          className="flex-1 text-sm bg-transparent focus:outline-none text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]"
+          placeholder="Search docs, headings, or run an action…"
+          className="flex-1 text-[14px] bg-transparent focus:outline-none text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)]"
         />
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -123,62 +231,119 @@ export function SearchModal({
             type="button"
             aria-pressed={caseSensitive}
             onClick={() => setCaseSensitive((c) => !c)}
-            title="Case-sensitive match"
-            className={`px-1.5 py-0.5 text-[11px] font-mono rounded-sm border transition cursor-pointer ${
+            title="Match case"
+            className={`px-2 py-1 text-[11px] font-mono rounded-md border transition cursor-pointer ${
               caseSensitive
-                ? 'bg-[var(--ink-primary)] text-white border-[var(--ink-primary)]'
-                : 'bg-[var(--surface-mist)] text-[var(--ink-secondary)] border-[var(--rule-hairline)]'
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
+                : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-default)]'
             }`}
           >
             Aa
           </button>
 
-          <label className="flex items-center gap-1.5 text-[11px] text-[var(--ink-secondary)] px-1.5 py-0.5 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={includeRaw}
-              onChange={(e) => setIncludeRaw(e.target.checked)}
-              className="accent-[var(--signal-cobalt)]"
-            />
-            <span>/raw/</span>
-          </label>
+          <button
+            type="button"
+            aria-pressed={includeRaw}
+            onClick={() => setIncludeRaw((r) => !r)}
+            title="Include raw captures"
+            className={`px-2 py-1 text-[11px] font-mono rounded-md border transition cursor-pointer ${
+              includeRaw
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
+                : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-default)]'
+            }`}
+          >
+            /raw/
+          </button>
 
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close search"
-            className="p-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+            aria-label="Close command palette"
+            className="p-1 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Results */}
-      <div className="max-h-[58dvh] swiss-scroll scroll-shadow divide-y divide-[var(--rule-hairline)] bg-[var(--surface-paper)]">
+      {/* Results & Quick Actions */}
+      <div className="max-h-[56dvh] overflow-y-auto app-scroll p-2 space-y-1 bg-[var(--bg-card)]">
         {loading && (
-          <div className="px-4 py-8 text-xs text-[var(--ink-muted)] text-center font-mono">
-            Searching index…
-          </div>
-        )}
-
-        {!loading && !query.trim() && (
-          <div className="px-4 py-8 text-xs text-[var(--ink-muted)] text-center">
-            Type keywords, decision topics, or headings. Press{' '}
-            <kbd className="px-1 py-0.5 bg-[var(--surface-mist)] border border-[var(--rule-hairline)] font-mono">
-              Esc
-            </kbd>{' '}
-            to dismiss.
+          <div className="px-3 py-8 text-xs text-[var(--ink-muted)] text-center">
+            Searching documentation…
           </div>
         )}
 
         {!loading && query.trim() && hits.length === 0 && (
-          <div className="px-4 py-8 text-xs text-[var(--ink-muted)] text-center">
-            No matching pages found for “{query}”.
+          <div className="px-3 py-8 text-xs text-[var(--ink-muted)] text-center">
+            No matching documents found for “{query}”.
           </div>
         )}
 
+        {!loading && !query.trim() && (
+          <>
+            {pages.length > 0 && (
+              <div className="px-2.5 pt-1 pb-1 text-[11px] font-medium text-[var(--ink-faint)]">
+                Pages
+              </div>
+            )}
+            {emptyEntries.map((entry, idx) => {
+              const isSelected = idx === activeIndex;
+              const isFirstAction =
+                entry.kind === 'action' && (idx === 0 || emptyEntries[idx - 1]?.kind !== 'action');
+
+              return (
+                <div key={entry.kind === 'page' ? entry.item.path : entry.id}>
+                  {isFirstAction && (
+                    <div className="px-2.5 pt-2.5 pb-1 text-[11px] font-medium text-[var(--ink-faint)]">
+                      Quick actions
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onMouseEnter={() => setActiveIndex(idx)}
+                    onClick={() => runEntry(entry)}
+                    className={`w-full text-left px-3 py-2 rounded-lg flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                      isSelected ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {entry.kind === 'page' ? (
+                        <FileText
+                          className={`w-4 h-4 shrink-0 ${
+                            isSelected ? 'text-[var(--accent)]' : 'text-[var(--ink-faint)]'
+                          }`}
+                          aria-hidden="true"
+                        />
+                      ) : entry.icon === 'new' ? (
+                        <Plus className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
+                      ) : entry.icon === 'activity' ? (
+                        <Inbox className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
+                      ) : entry.icon === 'tokens' ? (
+                        <KeyRound className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
+                      ) : theme === 'dark' ? (
+                        <Sun className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Moon className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
+                      )}
+
+                      <span className="text-[13.5px] font-medium text-[var(--ink-primary)] truncate">
+                        {entry.kind === 'page' ? entry.item.title : entry.label}
+                      </span>
+                    </div>
+
+                    <span className="text-[11px] text-[var(--ink-muted)] px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] shrink-0">
+                      {entry.kind === 'page' ? formatSpaceName(entry.item.workspace) : entry.hint}
+                    </span>
+                  </button>
+                </div>
+              );
+            })}
+          </>
+        )}
+
         {!loading &&
+          query.trim() &&
           hits.map((hit, idx) => {
             const isSelected = idx === activeIndex;
             const snippetParts = highlightSnippet(hit.snippet, query);
@@ -187,36 +352,36 @@ export function SearchModal({
                 key={`${hit.page_path}:${hit.heading_path}`}
                 type="button"
                 onMouseEnter={() => setActiveIndex(idx)}
-                onClick={() => selectHit(hit)}
-                className={`w-full text-left px-4 py-3 transition cursor-pointer ${
-                  isSelected ? 'bg-[var(--surface-mist)]' : 'hover:bg-[var(--surface-hover)]'
+                onClick={() => selectHitIfValid(hit)}
+                className={`w-full text-left px-3 py-2.5 rounded-lg transition-colors cursor-pointer ${
+                  isSelected ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-3 mb-1">
                   <div className="flex items-center gap-2 min-w-0">
                     <FileText
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        isSelected ? 'text-[var(--signal-red)]' : 'text-[var(--ink-muted)]'
+                      className={`w-4 h-4 shrink-0 ${
+                        isSelected ? 'text-[var(--accent)]' : 'text-[var(--ink-faint)]'
                       }`}
                       aria-hidden="true"
                     />
-                    <span className="text-sm font-semibold text-[var(--ink-primary)] truncate">
+                    <span className="text-[13.5px] font-semibold text-[var(--ink-primary)] truncate">
                       {hit.title}
                     </span>
-                    <span className="text-[11px] font-mono text-[var(--ink-muted)] truncate">
+                    <span className="text-[11.5px] text-[var(--ink-muted)] truncate">
                       {hit.heading_path}
                     </span>
                   </div>
-                  <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 bg-[var(--surface-sheet)] border border-[var(--rule-hairline)] text-[var(--ink-secondary)] shrink-0">
+                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] shrink-0">
                     {formatSpaceName(hit.workspace)}
                   </span>
                 </div>
-                <p className="text-xs text-[var(--ink-secondary)] line-clamp-2 pl-5">
+                <p className="text-xs text-[var(--ink-secondary)] line-clamp-2 pl-6">
                   {snippetParts.map((part, pIdx) =>
                     part.match ? (
                       <mark
                         key={pIdx}
-                        className="bg-[var(--signal-cobalt-soft)] text-[var(--signal-cobalt)] font-medium px-0.5 rounded-xs"
+                        className="bg-[var(--accent-soft)] text-[var(--accent)] font-medium px-0.5 rounded"
                       >
                         {part.text}
                       </mark>
@@ -227,18 +392,29 @@ export function SearchModal({
                 </p>
               </button>
             );
+
+            function selectHitIfValid(item: SearchHit) {
+              if (item.is_raw) return;
+              onSelectPage(item.page_path);
+              onClose();
+            }
           })}
       </div>
 
-      {/* Footer Key Hints */}
-      <div className="px-4 py-2 border-t border-[var(--rule-hairline)] bg-[var(--surface-mist)] flex items-center justify-between text-[11px] text-[var(--ink-muted)] font-mono">
+      {/* Footer Hints */}
+      <div className="px-4 py-2.5 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between text-[11.5px] text-[var(--ink-muted)]">
         <div className="flex items-center gap-3">
-          <span>↑↓ navigate</span>
+          <span>↑↓ Navigate</span>
           <span className="inline-flex items-center gap-1">
-            <CornerDownLeft className="w-3 h-3" aria-hidden="true" /> open
+            <CornerDownLeft className="w-3 h-3" aria-hidden="true" /> Open
           </span>
+          <span>Esc Close</span>
         </div>
-        <span>{hits.length} result{hits.length === 1 ? '' : 's'}</span>
+        <span className="tabular">
+          {query.trim()
+            ? `${hits.length} result${hits.length === 1 ? '' : 's'}`
+            : `${entries.length} commands`}
+        </span>
       </div>
     </dialog>
   );
