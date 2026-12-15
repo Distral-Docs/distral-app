@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
+  Download,
   FileText,
   Folder,
   Inbox,
@@ -24,12 +25,14 @@ function SpaceBranch({
   activePath,
   onSelect,
   onNewPageInSpace,
+  onExportSpace,
   depth = 0,
 }: {
   nodes: PageTreeNode[];
   activePath: string | null;
   onSelect: (path: string) => void;
   onNewPageInSpace: (dirPath: string) => void;
+  onExportSpace?: (workspace: string) => void;
   depth?: number;
 }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -58,6 +61,17 @@ function SpaceBranch({
                   <Folder className="w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
                   <span className="truncate">{formatSpaceName(node.name)}</span>
                 </button>
+                {depth === 0 && onExportSpace && (
+                  <button
+                    type="button"
+                    onClick={() => onExportSpace(node.name)}
+                    title={`Export ${formatSpaceName(node.name)} as ZIP`}
+                    aria-label={`Export ${formatSpaceName(node.name)} as ZIP`}
+                    className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] transition cursor-pointer shrink-0"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => onNewPageInSpace(node.path)}
@@ -75,6 +89,7 @@ function SpaceBranch({
                     activePath={activePath}
                     onSelect={onSelect}
                     onNewPageInSpace={onNewPageInSpace}
+                    onExportSpace={onExportSpace}
                     depth={depth + 1}
                   />
                 </div>
@@ -134,6 +149,7 @@ export function Sidebar({
   tree,
   activePath,
   pendingCount,
+  staleCount = 0,
   view,
   theme,
   openMobile,
@@ -145,6 +161,7 @@ export function Sidebar({
   onOpenGraph,
   onOpenNewPage,
   onOpenNewPageInSpace,
+  onExportSpace,
   onOpenTokens,
   onToggleTheme,
   onLogout,
@@ -153,6 +170,7 @@ export function Sidebar({
   tree: PageTreeNode[];
   activePath: string | null;
   pendingCount: number;
+  staleCount?: number;
   view: 'reader' | 'editor' | 'activity' | 'import' | 'graph';
   theme: ThemeMode;
   openMobile: boolean;
@@ -164,6 +182,7 @@ export function Sidebar({
   onOpenGraph: () => void;
   onOpenNewPage: () => void;
   onOpenNewPageInSpace: (dirPath: string) => void;
+  onExportSpace?: (workspace: string) => void;
   onOpenTokens: () => void;
   onToggleTheme: () => void;
   onLogout: () => void;
@@ -240,6 +259,14 @@ export function Sidebar({
               {pendingCount > 0 && (
                 <span className="tabular px-1.5 py-0.5 text-[11px] font-semibold bg-[var(--accent)] text-white rounded-full leading-none">
                   {pendingCount}
+                </span>
+              )}
+              {staleCount > 0 && (
+                <span
+                  title={`${staleCount} page${staleCount === 1 ? '' : 's'} need freshness review`}
+                  className="tabular px-1.5 py-0.5 text-[11px] font-semibold bg-[var(--status-amber-bg)] text-[var(--status-amber)] border border-[var(--status-amber-border)] rounded-full leading-none"
+                >
+                  {staleCount}
                 </span>
               )}
               {view === 'activity' && (
@@ -328,6 +355,7 @@ export function Sidebar({
             activePath={activePath}
             onSelect={onSelectPage}
             onNewPageInSpace={onOpenNewPageInSpace}
+            onExportSpace={onExportSpace}
           />
         )}
       </div>

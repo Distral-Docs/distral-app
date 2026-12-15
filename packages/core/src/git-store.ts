@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -7,6 +8,7 @@ import {
   NotFoundError,
   RemoteSyncConflictError,
   ValidationError,
+  normalizeAssetPath,
   normalizeWikiPath,
   parseCanonicalMarkdown,
   serializeCanonicalMarkdown,
@@ -34,7 +36,7 @@ export interface StoredRawFile {
 }
 
 export interface CommitMetadata {
-  operation: 'init' | 'create' | 'update' | 'link' | 'supersede' | 'raw_capture';
+  operation: 'init' | 'create' | 'update' | 'link' | 'supersede' | 'raw_capture' | 'verify' | 'asset_upload';
   summary: string;
   actor: string;
   client: string;
@@ -73,6 +75,7 @@ const DEFAULT_WORKSPACE_POLICY_YAML = YAML.stringify({
   allow_raw_capture: false,
   require_mutation_intent: true,
   enforce_human_locks: true,
+  default_review_interval_days: 60,
   scoped_task_policies: [
     {
       id: 'coding-agent-docs',
@@ -198,6 +201,9 @@ const DEFAULT_PAGE_SCHEMA_JSON = JSON.stringify(
           properties: { rel: { type: 'string', pattern: '^[a-z][a-z0-9_]{0,40}$' }, to: { type: 'string' } },
         },
       },
+      verified_at: { type: 'string', format: 'date-time' },
+      verified_by: { type: 'string' },
+      review_interval_days: { type: 'integer', minimum: 1, maximum: 3650 },
       last_modified_by: { type: 'object' },
     },
   },
@@ -443,6 +449,59 @@ export class GitKnowledgeStore {
     return files.sort();
   }
 
+  async readAssetFile(assetPath: string): Promise<{
+    assetPath: string;
+    buffer: Buffer;
+    size: number;
+    contentHash: string;
+  }> {
+    const normalized = normalizeAssetPath(assetPath);
+    const absPath = this.resolveSafePath(normalized);
+    let buffer: Buffer;
+    try {
+      buffer = await fs.readFile(absPath);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new NotFoundError(`Asset not found: ${normalized}`, { asset_path: normalized });
+      }
+      throw err;
+    }
+    return {
+      assetPath: normalized,
+      buffer,
+      size: buffer.length,
+      contentHash: createHash('sha256').update(buffer).digest('hex'),
+    };
+  }
+
+  async listAssetFiles(workspace?: string): Promise<string[]> {
+    const rootRel = workspace ? `assets/${workspace}` : 'assets';
+    const absRoot = this.resolveSafePath(rootRel);
+    if (!(await this.pathExists(absRoot))) {
+      return [];
+    }
+    const files: string[] = [];
+    const walk = async (dirAbs: string, relPrefix: string): Promise<void> => {
+      const entries = await fs.readdir(dirAbs, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.name.startsWith('.')) continue;
+        const entryAbs = path.join(dirAbs, entry.name);
+        const entryRel = `${relPrefix}/${entry.name}`;
+        if (entry.isDirectory()) {
+          await walk(entryAbs, entryRel);
+        } else if (entry.isFile()) {
+          try {
+            files.push(normalizeAssetPath(entryRel));
+          } catch {
+            // Skip files outside valid asset extensions
+          }
+        }
+      }
+    };
+    await walk(absRoot, rootRel);
+    return files.sort();
+  }
+
   async readRawCaptureFile(rawPath: string): Promise<StoredRawFile> {
     const clean = rawPath.replace(/\\/g, '/').replace(/^\/+/, '');
     if (!clean.startsWith('raw/') || !clean.endsWith('.md')) {
@@ -466,14 +525,14 @@ export class GitKnowledgeStore {
    * Executes an atomic multi-file Git commit. Rolls back uncommitted changes on failure.
    */
   async commitFilesAtomic(
-    writes: Array<{ relPath: string; content: string }>,
+    writes: Array<{ relPath: string; content: string | Buffer }>,
     meta: CommitMetadata,
   ): Promise<{ commitSha: string; changedFiles: string[] }> {
     return this.commitFilesInternal(writes, meta);
   }
 
   private async commitFilesInternal(
-    writes: Array<{ relPath: string; content: string }>,
+    writes: Array<{ relPath: string; content: string | Buffer }>,
     meta: CommitMetadata,
   ): Promise<{ commitSha: string; changedFiles: string[] }> {
     if (writes.length === 0) {
@@ -486,7 +545,11 @@ export class GitKnowledgeStore {
         const cleanRel = write.relPath.replace(/\\/g, '/').replace(/^\/+/, '');
         const absPath = this.resolveSafePath(cleanRel);
         await fs.mkdir(path.dirname(absPath), { recursive: true });
-        await fs.writeFile(absPath, write.content, 'utf8');
+        if (Buffer.isBuffer(write.content)) {
+          await fs.writeFile(absPath, write.content);
+        } else {
+          await fs.writeFile(absPath, write.content, 'utf8');
+        }
         touchedPaths.push(cleanRel);
       }
 

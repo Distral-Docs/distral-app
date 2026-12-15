@@ -74,6 +74,9 @@ export const PageFrontmatterSchema = z.object({
   superseded_decisions: z.array(SupersededDecisionSchema).default([]),
   properties: z.record(z.string(), PropertyValueSchema).default({}),
   relations: z.array(TypedRelationSchema).default([]),
+  verified_at: z.string().datetime().optional(),
+  verified_by: z.string().min(1).max(120).optional(),
+  review_interval_days: z.number().int().min(1).max(3650).optional(),
   last_modified_by: ActorAttributionSchema.optional(),
 });
 export type PageFrontmatter = z.infer<typeof PageFrontmatterSchema>;
@@ -109,6 +112,7 @@ export const WorkspacePolicySchema = z.object({
   allow_raw_capture: z.boolean().default(false),
   require_mutation_intent: z.boolean().default(true),
   enforce_human_locks: z.boolean().default(true),
+  default_review_interval_days: z.number().int().min(1).max(3650).default(60),
   scoped_task_policies: z.array(ScopedTaskPolicySchema).default([]),
   allowed_page_types: z.array(PageTypeSchema).default([
     'architecture',

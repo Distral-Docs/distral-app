@@ -63,6 +63,9 @@ export interface PageFrontmatter {
   properties?: Record<string, PropertyValue>;
   /** Typed relations to other pages. */
   relations?: Array<{ rel: string; to: string }>;
+  verified_at?: string;
+  verified_by?: string;
+  review_interval_days?: number;
   last_modified_by?: {
     actor: string;
     client: string;
@@ -321,6 +324,50 @@ export interface GraphResponse {
   unresolved: Array<{ source: string; target: string; kind: string }>;
 }
 
+export interface FreshnessEvaluation {
+  state: 'verified' | 'due_soon' | 'stale' | 'active' | 'inactive';
+  verified: boolean;
+  verified_at: string | null;
+  verified_by: string | null;
+  review_interval_days: number;
+  expires_at: string | null;
+  days_remaining: number | null;
+  days_since_update: number | null;
+}
+
+export interface FreshnessPageEntry {
+  page_path: string;
+  page_id: string;
+  title: string;
+  workspace: string;
+  page_type: string;
+  status: string;
+  updated_at: string;
+  freshness: FreshnessEvaluation;
+}
+
+export interface FreshnessReportResponse {
+  default_review_interval_days: number;
+  summary: {
+    total: number;
+    verified: number;
+    active: number;
+    due_soon: number;
+    stale: number;
+    inactive: number;
+  };
+  pages: FreshnessPageEntry[];
+}
+
+export interface UploadedAssetResponse {
+  asset_path: string;
+  url: string;
+  mime_type: string;
+  size_bytes: number;
+  content_hash: string;
+  revision: string;
+}
+
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
@@ -389,6 +436,7 @@ export const api = {
     change_summary?: string;
     properties?: Record<string, PropertyValue>;
     relations?: Array<{ rel: string; to: string }>;
+    review_interval_days?: number;
   }) =>
     apiFetch<{ page_id: string; page_path: string; revision: string }>('/api/page', {
       method: 'POST',
@@ -405,11 +453,65 @@ export const api = {
     change_summary?: string;
     properties?: Record<string, PropertyValue>;
     relations?: Array<{ rel: string; to: string }>;
+    review_interval_days?: number | null;
   }) =>
     apiFetch<{ page_id: string; page_path: string; revision: string }>('/api/page', {
       method: 'PUT',
       body: JSON.stringify(body),
     }),
+  verifyPage: (body: {
+    page_path: string;
+    review_interval_days?: number;
+    expected_revision?: string;
+    note?: string;
+  }) =>
+    apiFetch<{
+      page_id: string;
+      page_path: string;
+      revision: string;
+      verified_at: string;
+      verified_by: string;
+      review_interval_days: number;
+      freshness: FreshnessEvaluation;
+    }>('/api/page/verify', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  freshness: (workspace?: string) =>
+    apiFetch<FreshnessReportResponse>(
+      workspace ? `/api/freshness?workspace=${encodeURIComponent(workspace)}` : '/api/freshness',
+    ),
+  uploadAsset: async (file: File, workspace: string): Promise<UploadedAssetResponse> => {
+    const formData = new FormData();
+    formData.append('workspace', workspace || 'default');
+    formData.append('file', file);
+    const res = await fetch('/api/assets', {
+      method: 'POST',
+      credentials: 'include',
+      body: formData,
+    });
+    const text = await res.text();
+    const json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+    if (!res.ok) {
+      throw new ApiError(res.status, {
+        code: typeof json.code === 'string' ? json.code : undefined,
+        message: typeof json.message === 'string' ? json.message : 'Image upload failed',
+        details:
+          typeof json.details === 'object' && json.details
+            ? (json.details as Record<string, unknown>)
+            : undefined,
+      });
+    }
+    return json as unknown as UploadedAssetResponse;
+  },
+  exportPageUrl: (pagePath: string) => `/api/export/page?path=${encodeURIComponent(pagePath)}`,
+  exportBundleUrl: (opts?: { workspace?: string; format?: 'zip' | 'markdown' }) => {
+    const params = new URLSearchParams();
+    if (opts?.workspace) params.set('workspace', opts.workspace);
+    if (opts?.format) params.set('format', opts.format);
+    const qs = params.toString();
+    return qs ? `/api/export/bundle?${qs}` : '/api/export/bundle';
+  },
   schema: () => apiFetch<SchemaResponse>('/api/schema'),
   graph: () => apiFetch<GraphResponse>('/api/graph'),
   validatePage: (body: {

@@ -146,6 +146,8 @@ export interface DraftFields {
   properties: Record<string, string | number | boolean | string[]>;
   /** Typed relations, including rows still being filled in. */
   relations: Array<{ rel: string; to: string }>;
+  /** Custom freshness review interval in days (empty string = workspace default). */
+  reviewIntervalDays?: string;
 }
 
 export interface StoredDraft {
@@ -215,6 +217,9 @@ export function loadDraft(
             .filter((r): r is { rel: string; to: string } => !!r && typeof r === 'object')
             .map((r) => ({ rel: String(r.rel ?? ''), to: String(r.to ?? '') }))
         : [],
+      ...(typeof f.reviewIntervalDays === 'string' && f.reviewIntervalDays
+        ? { reviewIntervalDays: f.reviewIntervalDays }
+        : {}),
     };
     return {
       version: 1,
@@ -245,7 +250,8 @@ export function sameFields(a: DraftFields, b: DraftFields): boolean {
     a.content === b.content &&
     a.changeSummary === b.changeSummary &&
     JSON.stringify(a.properties) === JSON.stringify(b.properties) &&
-    JSON.stringify(a.relations) === JSON.stringify(b.relations)
+    JSON.stringify(a.relations) === JSON.stringify(b.relations) &&
+    (a.reviewIntervalDays ?? '') === (b.reviewIntervalDays ?? '')
   );
 }
 

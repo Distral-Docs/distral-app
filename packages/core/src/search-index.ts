@@ -90,6 +90,17 @@ export interface SearchIndex {
     updated_at: string;
     revision: string;
   }>;
+  listIndexedPagesWithFrontmatter(allowedWorkspaces: string[]): Array<{
+    path: string;
+    page_id: string;
+    title: string;
+    workspace: string;
+    page_type: string;
+    status: string;
+    frontmatter_json: string;
+    updated_at: string;
+    revision: string;
+  }>;
   close(): void;
 }
 
@@ -771,6 +782,44 @@ export class SqliteSearchIndex implements SearchIndex {
       updated_at: string;
       revision: string;
     }>;
+  }
+
+  listIndexedPagesWithFrontmatter(allowedWorkspaces: string[]): Array<{
+    path: string;
+    page_id: string;
+    title: string;
+    workspace: string;
+    page_type: string;
+    status: string;
+    frontmatter_json: string;
+    updated_at: string;
+    revision: string;
+  }> {
+    type Row = {
+      path: string;
+      page_id: string;
+      title: string;
+      workspace: string;
+      page_type: string;
+      status: string;
+      frontmatter_json: string;
+      updated_at: string;
+      revision: string;
+    };
+    if (allowedWorkspaces.includes('*')) {
+      return this.db
+        .prepare(
+          'SELECT path, page_id, title, workspace, page_type, status, frontmatter_json, updated_at, revision FROM pages WHERE is_raw = 0 ORDER BY path ASC',
+        )
+        .all() as unknown as Row[];
+    }
+    if (allowedWorkspaces.length === 0) return [];
+    const placeholders = allowedWorkspaces.map(() => '?').join(',');
+    return this.db
+      .prepare(
+        `SELECT path, page_id, title, workspace, page_type, status, frontmatter_json, updated_at, revision FROM pages WHERE is_raw = 0 AND workspace IN (${placeholders}) ORDER BY path ASC`,
+      )
+      .all(...allowedWorkspaces) as unknown as Row[];
   }
 
   close(): void {

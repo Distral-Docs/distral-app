@@ -3,38 +3,57 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  Clock,
   GitPullRequestDraft,
   RefreshCw,
+  ShieldCheck,
   X,
   XCircle,
 } from 'lucide-react';
-import { api, ApiError, type AuditRecord, type ChangeProposal } from '../api';
+import {
+  api,
+  ApiError,
+  type AuditRecord,
+  type ChangeProposal,
+  type FreshnessReportResponse,
+} from '../api';
 import { formatSpaceName, type ThemeMode } from '../ui/platform';
 import { DiffViewer } from './DiffViewer';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
-type ActivityFilter = 'all' | 'pending' | 'resolved' | 'audit';
+type ActivityFilter = 'all' | 'freshness' | 'pending' | 'resolved' | 'audit';
 
 export function ActivityInbox({
   proposals,
   activity,
+  freshness,
   theme = 'light',
   onOpenPage,
+  onVerifyPage,
   onRefresh,
 }: {
   proposals: ChangeProposal[];
   activity: AuditRecord[];
+  freshness?: FreshnessReportResponse | null;
   theme?: ThemeMode;
   onOpenPage: (path: string) => void;
+  onVerifyPage?: (pagePath: string) => Promise<void>;
   onRefresh: () => void;
 }) {
   const [filter, setFilter] = useState<ActivityFilter>('all');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [verifyingPath, setVerifyingPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [flashId, setFlashId] = useState<string | null>(null);
 
   const pending = proposals.filter((p) => p.status === 'pending_review');
   const resolved = proposals.filter((p) => p.status !== 'pending_review');
+  const attentionPages = (freshness?.pages ?? []).filter(
+    (p) => p.freshness.state === 'stale' || p.freshness.state === 'due_soon',
+  );
+  const unverifiedActive = (freshness?.pages ?? []).filter(
+    (p) => p.freshness.state === 'active',
+  );
 
   async function resolve(id: string, action: 'approve' | 'reject') {
     setError(null);
@@ -53,9 +72,23 @@ export function ActivityInbox({
     }
   }
 
+  const showFreshness = filter === 'all' || filter === 'freshness';
   const showPending = filter === 'all' || filter === 'pending';
   const showResolved = filter === 'all' || filter === 'resolved';
   const showAudit = filter === 'all' || filter === 'audit';
+
+  async function verifyNow(pagePath: string) {
+    if (!onVerifyPage) return;
+    setError(null);
+    setVerifyingPath(pagePath);
+    try {
+      await onVerifyPage(pagePath);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to verify page');
+    } finally {
+      setVerifyingPath(null);
+    }
+  }
 
   return (
     <div className="max-w-4xl mx-auto px-6 sm:px-10 py-9 space-y-8">
@@ -85,6 +118,7 @@ export function ActivityInbox({
             {(
               [
                 ['all', 'All'],
+                ['freshness', `Freshness (${attentionPages.length})`],
                 ['pending', `Pending (${pending.length})`],
                 ['resolved', `Resolved (${resolved.length})`],
                 ['audit', `Timetable (${activity.length})`],
@@ -125,6 +159,144 @@ export function ActivityInbox({
           <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>{error}</span>
         </div>
+      )}
+
+      {/* Freshness SLAs */}
+      {showFreshness && freshness && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-secondary)]">
+              <ShieldCheck className="w-4 h-4 text-[var(--status-green)]" aria-hidden="true" />
+              <span>Freshness SLAs · {freshness.default_review_interval_days}d default cycle</span>
+            </h2>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular">
+              <span className="px-2 py-0.5 rounded-full bg-[var(--status-green-bg)] text-[var(--status-green)] border border-[var(--status-green-border)]">
+                {freshness.summary.verified} verified
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border border-[var(--border-subtle)]">
+                {freshness.summary.active} unverified active
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-[var(--status-amber-bg)] text-[var(--status-amber)] border border-[var(--status-amber-border)]">
+                {freshness.summary.due_soon} due soon · {freshness.summary.stale} stale
+              </span>
+            </div>
+          </div>
+
+          {attentionPages.length === 0 ? (
+            <div className="p-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-[13px] flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="font-medium text-[var(--ink-primary)]">
+                  No stale or expiring verifications.
+                </div>
+                <div className="text-xs text-[var(--ink-muted)] mt-0.5">
+                  {unverifiedActive.length > 0
+                    ? `${unverifiedActive.length} active page${unverifiedActive.length === 1 ? '' : 's'} have no initial verification stamp yet.`
+                    : 'Every active page is within its Freshness SLA.'}
+                </div>
+              </div>
+              {filter === 'freshness' && unverifiedActive.length > 0 && (
+                <span className="text-xs text-[var(--ink-muted)] font-mono">
+                  See unverified pages below
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-xl bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden">
+              {attentionPages.map((item) => {
+                const isStale = item.freshness.state === 'stale';
+                const rem = item.freshness.days_remaining;
+                const badgeText = isStale
+                  ? rem !== null && rem < 0
+                    ? `Stale · ${Math.abs(rem)}d overdue`
+                    : 'Stale'
+                  : rem === 0
+                    ? 'Due today'
+                    : `Due in ${rem}d`;
+                return (
+                  <div
+                    key={item.page_path}
+                    className="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-[10px] font-semibold uppercase">
+                          {item.workspace}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onOpenPage(item.page_path)}
+                          className="font-medium text-[13.5px] text-[var(--ink-primary)] hover:text-[var(--accent)] truncate cursor-pointer"
+                        >
+                          {item.title}
+                        </button>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--status-amber-bg)] text-[var(--status-amber)] border border-[var(--status-amber-border)]">
+                          <Clock className="w-3 h-3" aria-hidden="true" />
+                          <span>{badgeText}</span>
+                        </span>
+                      </div>
+                      <div className="text-[11.5px] text-[var(--ink-muted)] font-mono">
+                        {item.page_path}
+                        {item.freshness.verified_by
+                          ? ` · last verified by ${item.freshness.verified_by}`
+                          : ` · updated ${item.updated_at.slice(0, 10)}`}
+                      </div>
+                    </div>
+
+                    {onVerifyPage && (
+                      <button
+                        type="button"
+                        disabled={verifyingPath === item.page_path}
+                        onClick={() => void verifyNow(item.page_path)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-[7px] shadow-[var(--shadow-xs)] cursor-pointer shrink-0"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{verifyingPath === item.page_path ? 'Verifying…' : 'Verify now'}</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {filter === 'freshness' && unverifiedActive.length > 0 && (
+            <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-xl bg-[var(--bg-card)] overflow-hidden">
+              <div className="px-4 py-2.5 bg-[var(--bg-subtle)] text-[11.5px] font-medium text-[var(--ink-secondary)]">
+                Unverified active pages ({unverifiedActive.length})
+              </div>
+              {unverifiedActive.map((item) => (
+                <div
+                  key={item.page_path}
+                  className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+                >
+                  <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => onOpenPage(item.page_path)}
+                      className="font-medium text-[var(--ink-primary)] hover:text-[var(--accent)] cursor-pointer"
+                    >
+                      {item.title}
+                    </button>
+                    <div className="text-[11px] font-mono text-[var(--ink-muted)]">
+                      {item.page_path} · SLA {item.freshness.review_interval_days}d
+                    </div>
+                  </div>
+                  {onVerifyPage && (
+                    <button
+                      type="button"
+                      disabled={verifyingPath === item.page_path}
+                      onClick={() => void verifyNow(item.page_path)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[var(--ink-primary)] disabled:opacity-50 cursor-pointer"
+                    >
+                      <ShieldCheck className="w-3 h-3 text-[var(--status-green)]" aria-hidden="true" />
+                      <span>{verifyingPath === item.page_path ? 'Verifying…' : 'Verify'}</span>
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       {/* Pending Proposals Queue */}

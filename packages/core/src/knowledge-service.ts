@@ -1,17 +1,24 @@
+import { randomBytes } from 'node:crypto';
 import {
   ConflictError,
   DistralError,
   HumanLockViolationError,
+  NotFoundError,
   OntologyViolationError,
+  PageFrontmatterSchema,
   PolicyError,
   ValidationError,
   derivePageIdFromPath,
+  evaluatePageFreshness,
+  inferWorkspaceFromAssetPath,
   inferWorkspaceFromPath,
+  normalizeAssetPath,
   normalizeWikiPath,
   serializeCanonicalMarkdown,
   validateHumanLocksPreserved,
   type AuthPrincipal,
   type AuthorizationBasis,
+  type FreshnessEvaluation,
   type PageFrontmatter,
   type PageStatus,
   type PageType,
@@ -21,6 +28,13 @@ import {
   type SupersededDecision,
 } from '@distral/shared';
 import type { AuditRecord, AuditStore } from './audit-store.js';
+import {
+  buildMarkdownBundle,
+  buildZipArchive,
+  extractReferencedAssetPaths,
+  rewriteAssetUrlsForExport,
+  type ExportablePageRecord,
+} from './exporter.js';
 import type { GitKnowledgeStore, RemoteSyncResult, RevisionDetail, RevisionSummary } from './git-store.js';
 import { describeOntology, validateAgainstOntology, type OntologyIssue } from './ontology.js';
 import { PolicyEngine } from './policy.js';
@@ -77,6 +91,7 @@ export interface CreatePageInput {
   properties?: Record<string, PropertyValue>;
   /** Typed relations to other pages, checked against _schema/ontology.yaml. */
   relations?: TypedRelation[];
+  review_interval_days?: number;
   actor: string;
   client: string;
   authorization_basis: AuthorizationBasis;
@@ -99,11 +114,59 @@ export interface UpdatePageInput {
   properties?: Record<string, PropertyValue>;
   /** Replaces the page's typed relations when given. */
   relations?: TypedRelation[];
+  review_interval_days?: number | null;
   superseded_decisions?: SupersededDecision[];
   actor: string;
   client: string;
   authorization_basis: AuthorizationBasis;
   change_summary?: string;
+}
+
+export interface VerifyPageInput {
+  page_path: string;
+  review_interval_days?: number;
+  expected_revision?: string;
+  expected_content_hash?: string;
+  actor: string;
+  client: string;
+  authorization_basis: AuthorizationBasis;
+  note?: string;
+}
+
+export const MAX_ASSET_BYTES = 3 * 1024 * 1024;
+
+export function detectImageFormat(buffer: Buffer): { mime: string; ext: string } | null {
+  if (buffer.length < 12) return null;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
+  ) {
+    return { mime: 'image/png', ext: 'png' };
+  }
+  // JPEG: FF D8 FF
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return { mime: 'image/jpeg', ext: 'jpg' };
+  }
+  // GIF: GIF87a / GIF89a
+  const header6 = buffer.subarray(0, 6).toString('ascii');
+  if (header6 === 'GIF87a' || header6 === 'GIF89a') {
+    return { mime: 'image/gif', ext: 'gif' };
+  }
+  // WebP: RIFF....WEBP
+  if (
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return { mime: 'image/webp', ext: 'webp' };
+  }
+  return null;
 }
 
 export interface LinkPagesInput {
@@ -633,6 +696,9 @@ export class KnowledgeService {
         superseded_decisions: [],
         properties: input.properties ?? {},
         relations: this.normalizeRelations(input.relations ?? []),
+        ...(input.review_interval_days !== undefined
+          ? { review_interval_days: input.review_interval_days }
+          : {}),
         last_modified_by: {
           actor: input.actor,
           client: input.client,
@@ -827,6 +893,10 @@ export class KnowledgeService {
         superseded_decisions: mergedSupersededDecisions,
         properties: input.properties ?? current.frontmatter.properties,
         relations: input.relations ? this.normalizeRelations(input.relations) : current.frontmatter.relations,
+        review_interval_days:
+          input.review_interval_days === null
+            ? undefined
+            : (input.review_interval_days ?? current.frontmatter.review_interval_days),
         last_modified_by: {
           actor: input.actor,
           client: input.client,
@@ -1264,5 +1334,513 @@ export class KnowledgeService {
         summary: `Captured explicit raw source to ${rawPath}`,
       };
     });
+  }
+
+  /**
+   * Stamps explicit human verification onto a canonical page and commits to Git.
+   */
+  async verifyPage(
+    principal: AuthPrincipal,
+    input: VerifyPageInput,
+  ): Promise<{
+    page_id: string;
+    page_path: string;
+    revision: string;
+    content_hash: string;
+    verified_at: string;
+    verified_by: string;
+    review_interval_days: number;
+    freshness: FreshnessEvaluation;
+  }> {
+    this.policy.assertScope(principal, 'knowledge:write');
+    const normalizedPath = normalizeWikiPath(input.page_path);
+    const policy = await this.policy.loadWorkspacePolicy();
+
+    return this.store.withWriteLock(async () => {
+      const current = await this.store.readPageFile(normalizedPath);
+      const workspace =
+        current.frontmatter.workspace ||
+        inferWorkspaceFromPath(normalizedPath, policy.default_workspace);
+
+      this.policy.assertWorkspaceAccess(principal, workspace);
+      this.policy.assertMutationAuthorization(
+        principal,
+        policy,
+        'update',
+        workspace,
+        input.authorization_basis,
+      );
+
+      if (
+        (input.expected_revision && input.expected_revision !== current.revision) ||
+        (input.expected_content_hash && input.expected_content_hash !== current.contentHash)
+      ) {
+        throw new ConflictError(
+          `Revision conflict on "${normalizedPath}": re-read the page and verify against revision ${current.revision}.`,
+          {
+            page_path: normalizedPath,
+            page_id: current.frontmatter.id,
+            expected_revision: input.expected_revision,
+            current_revision: current.revision,
+            current_content_hash: current.contentHash,
+            current_updated_at: current.frontmatter.updated_at,
+          },
+        );
+      }
+
+      const now = new Date().toISOString();
+      const reviewInterval =
+        input.review_interval_days ??
+        current.frontmatter.review_interval_days ??
+        policy.default_review_interval_days;
+
+      const nextFrontmatter: PageFrontmatter = {
+        ...current.frontmatter,
+        updated_at: current.frontmatter.updated_at,
+        verified_at: now,
+        verified_by: input.actor,
+        review_interval_days:
+          input.review_interval_days ?? current.frontmatter.review_interval_days,
+        last_modified_by: {
+          actor: input.actor,
+          client: input.client,
+        },
+      };
+
+      const raw = serializeCanonicalMarkdown(nextFrontmatter, current.body);
+      const summary = input.note?.trim() || `Verify freshness of ${normalizedPath} (SLA ${reviewInterval}d)`;
+      const intentSummary =
+        input.authorization_basis.mode === 'user_directed'
+          ? input.authorization_basis.user_intent_summary
+          : `policy:${input.authorization_basis.policy_id} task:${input.authorization_basis.task_ref}`;
+
+      const committed = await this.store.commitFilesAtomic(
+        [{ relPath: normalizedPath, content: raw }],
+        {
+          operation: 'verify',
+          summary,
+          actor: input.actor,
+          client: input.client,
+          pageIds: [current.frontmatter.id],
+          intent: intentSummary,
+          sources: current.frontmatter.sources,
+        },
+      );
+
+      const saved = await this.store.readPageFile(normalizedPath);
+      await this.index.indexWikiPage({
+        pagePath: saved.pagePath,
+        frontmatter: saved.frontmatter,
+        body: saved.body,
+        contentHash: saved.contentHash,
+        revision: committed.commitSha,
+      });
+
+      this.audit.record({
+        actor: input.actor,
+        client: input.client,
+        subject: principal.subject,
+        operation: 'verify',
+        workspace,
+        pageIds: [saved.frontmatter.id],
+        pagePaths: [normalizedPath],
+        sources: [],
+        commitSha: committed.commitSha,
+        outcome: 'committed',
+        summary,
+      });
+
+      const freshness = evaluatePageFreshness(
+        saved.frontmatter,
+        policy.default_review_interval_days,
+      );
+
+      return {
+        page_id: saved.frontmatter.id,
+        page_path: normalizedPath,
+        revision: committed.commitSha,
+        content_hash: saved.contentHash,
+        verified_at: now,
+        verified_by: input.actor,
+        review_interval_days: reviewInterval,
+        freshness,
+      };
+    });
+  }
+
+  /**
+   * Computes Freshness SLA status across accessible canonical pages.
+   */
+  async listFreshness(
+    principal: AuthPrincipal,
+    options?: { workspace?: string; now?: Date },
+  ): Promise<{
+    default_review_interval_days: number;
+    summary: {
+      total: number;
+      verified: number;
+      active: number;
+      due_soon: number;
+      stale: number;
+      inactive: number;
+    };
+    pages: Array<{
+      page_path: string;
+      page_id: string;
+      title: string;
+      workspace: string;
+      page_type: string;
+      status: string;
+      updated_at: string;
+      freshness: FreshnessEvaluation;
+    }>;
+  }> {
+    this.policy.assertScope(principal, 'knowledge:read');
+    if (options?.workspace) {
+      this.policy.assertWorkspaceAccess(principal, options.workspace);
+    }
+
+    const policy = await this.policy.loadWorkspacePolicy();
+    const rows = this.index.listIndexedPagesWithFrontmatter(principal.workspaces).filter((r) => {
+      if (options?.workspace && r.workspace !== options.workspace) return false;
+      return true;
+    });
+
+    const summary = {
+      total: rows.length,
+      verified: 0,
+      active: 0,
+      due_soon: 0,
+      stale: 0,
+      inactive: 0,
+    };
+
+    const now = options?.now ?? new Date();
+    const pages = rows.map((row) => {
+      let fm: {
+        status: string;
+        updated_at: string;
+        verified_at?: string;
+        verified_by?: string;
+        review_interval_days?: number;
+      } = { status: row.status, updated_at: row.updated_at };
+      try {
+        const parsed = PageFrontmatterSchema.safeParse(JSON.parse(row.frontmatter_json));
+        if (parsed.success) {
+          fm = parsed.data;
+        }
+      } catch {
+        // Fallback to indexed scalar status/updated_at
+      }
+
+      const freshness = evaluatePageFreshness(fm, policy.default_review_interval_days, now);
+      summary[freshness.state] += 1;
+
+      return {
+        page_path: row.path,
+        page_id: row.page_id,
+        title: row.title,
+        workspace: row.workspace,
+        page_type: row.page_type,
+        status: row.status,
+        updated_at: row.updated_at,
+        freshness,
+      };
+    });
+
+    const stateOrder: Record<FreshnessEvaluation['state'], number> = {
+      stale: 0,
+      due_soon: 1,
+      active: 2,
+      verified: 3,
+      inactive: 4,
+    };
+
+    pages.sort((a, b) => {
+      const rankDiff = stateOrder[a.freshness.state] - stateOrder[b.freshness.state];
+      if (rankDiff !== 0) return rankDiff;
+      const aRem = a.freshness.days_remaining ?? 9999;
+      const bRem = b.freshness.days_remaining ?? 9999;
+      if (aRem !== bRem) return aRem - bRem;
+      return a.page_path.localeCompare(b.page_path);
+    });
+
+    return {
+      default_review_interval_days: policy.default_review_interval_days,
+      summary,
+      pages,
+    };
+  }
+
+  /**
+   * Validates magic bytes and stores an uploaded raster image under `assets/<workspace>/` in Git.
+   */
+  async uploadAsset(
+    principal: AuthPrincipal,
+    input: {
+      workspace?: string;
+      filename: string;
+      data: Buffer;
+      actor: string;
+      client: string;
+      authorization_basis: AuthorizationBasis;
+    },
+  ): Promise<{
+    asset_path: string;
+    url: string;
+    mime_type: string;
+    size_bytes: number;
+    content_hash: string;
+    revision: string;
+  }> {
+    this.policy.assertScope(principal, 'knowledge:write');
+    const policy = await this.policy.loadWorkspacePolicy();
+    const workspace = (input.workspace || policy.default_workspace).trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(workspace)) {
+      throw new ValidationError(`Invalid workspace slug "${workspace}"`);
+    }
+
+    this.policy.assertWorkspaceAccess(principal, workspace);
+    this.policy.assertMutationAuthorization(
+      principal,
+      policy,
+      'create',
+      workspace,
+      input.authorization_basis,
+    );
+
+    if (input.data.length === 0) {
+      throw new ValidationError('Uploaded file is empty');
+    }
+    if (input.data.length > MAX_ASSET_BYTES) {
+      throw new ValidationError(
+        `Image exceeds maximum allowed size of ${Math.round(MAX_ASSET_BYTES / (1024 * 1024))} MB`,
+      );
+    }
+
+    const detected = detectImageFormat(input.data);
+    if (!detected) {
+      throw new ValidationError(
+        'Unsupported image format. Upload a valid PNG, JPEG, WebP, or GIF image.',
+      );
+    }
+
+    const rawStem = input.filename.replace(/\.[^.]+$/, '');
+    const stem = slugify(rawStem || 'image').slice(0, 48) || 'image';
+    const suffix = randomBytes(4).toString('hex');
+    const relPath = normalizeAssetPath(`assets/${workspace}/${stem}-${suffix}.${detected.ext}`);
+
+    return this.store.withWriteLock(async () => {
+      const committed = await this.store.commitFilesAtomic(
+        [{ relPath, content: input.data }],
+        {
+          operation: 'asset_upload',
+          summary: `Upload image asset ${relPath}`,
+          actor: input.actor,
+          client: input.client,
+          pageIds: [],
+          intent:
+            input.authorization_basis.mode === 'user_directed'
+              ? input.authorization_basis.user_intent_summary
+              : `${input.authorization_basis.policy_id}:${input.authorization_basis.task_ref}`,
+        },
+      );
+
+      const saved = await this.store.readAssetFile(relPath);
+      this.audit.record({
+        actor: input.actor,
+        client: input.client,
+        subject: principal.subject,
+        operation: 'asset_upload',
+        workspace,
+        pageIds: [],
+        pagePaths: [relPath],
+        sources: [],
+        commitSha: committed.commitSha,
+        outcome: 'committed',
+        summary: `Uploaded image ${relPath} (${saved.size} bytes)`,
+      });
+
+      return {
+        asset_path: relPath,
+        url: `/api/${relPath}`,
+        mime_type: detected.mime,
+        size_bytes: saved.size,
+        content_hash: saved.contentHash,
+        revision: committed.commitSha,
+      };
+    });
+  }
+
+  /**
+   * Reads a binary image asset from Git with workspace ACL checks.
+   */
+  async readAsset(
+    principal: AuthPrincipal,
+    assetPath: string,
+  ): Promise<{
+    asset_path: string;
+    buffer: Buffer;
+    mime_type: string;
+    size_bytes: number;
+    content_hash: string;
+  }> {
+    this.policy.assertScope(principal, 'knowledge:read');
+    const normalized = normalizeAssetPath(assetPath);
+    const workspace = inferWorkspaceFromAssetPath(normalized);
+    this.policy.assertWorkspaceAccess(principal, workspace);
+
+    const file = await this.store.readAssetFile(normalized);
+    const detected = detectImageFormat(file.buffer);
+    return {
+      asset_path: file.assetPath,
+      buffer: file.buffer,
+      mime_type: detected?.mime ?? 'application/octet-stream',
+      size_bytes: file.size,
+      content_hash: file.contentHash,
+    };
+  }
+
+  /**
+   * Exports a single canonical Markdown file for download.
+   */
+  async exportPage(
+    principal: AuthPrincipal,
+    pagePath: string,
+  ): Promise<{ filename: string; page_path: string; raw_markdown: string; title: string }> {
+    this.policy.assertScope(principal, 'knowledge:read');
+    const normalized = normalizeWikiPath(pagePath);
+    const stored = await this.store.readPageFile(normalized);
+    const workspace = stored.frontmatter.workspace || inferWorkspaceFromPath(normalized, 'default');
+    this.policy.assertWorkspaceAccess(principal, workspace);
+
+    const baseName = `${slugify(stored.frontmatter.title) || 'page'}.md`;
+    return {
+      filename: baseName,
+      page_path: stored.pagePath,
+      raw_markdown: stored.raw,
+      title: stored.frontmatter.title,
+    };
+  }
+
+  /**
+   * Exports all accessible pages (or one workspace) as a portable ZIP (with referenced assets)
+   * or a single compiled Markdown document.
+   */
+  async exportBundle(
+    principal: AuthPrincipal,
+    options?: { workspace?: string; format?: 'zip' | 'markdown' },
+  ): Promise<{
+    filename: string;
+    content_type: string;
+    data: Buffer;
+    page_count: number;
+    asset_count: number;
+  }> {
+    this.policy.assertScope(principal, 'knowledge:read');
+    if (options?.workspace) {
+      this.policy.assertWorkspaceAccess(principal, options.workspace);
+    }
+
+    const indexed = this.index.listIndexedPages(principal.workspaces).filter((p) => {
+      if (options?.workspace && p.workspace !== options.workspace) return false;
+      return true;
+    });
+
+    const pages: ExportablePageRecord[] = [];
+    for (const row of indexed) {
+      try {
+        const stored = await this.store.readPageFile(row.path);
+        pages.push({
+          pagePath: stored.pagePath,
+          raw: stored.raw,
+          frontmatter: stored.frontmatter,
+          body: stored.body,
+        });
+      } catch (err) {
+        if (err instanceof NotFoundError) continue;
+        throw err;
+      }
+    }
+
+    const scopeLabel = options?.workspace ? slugify(options.workspace) : 'all-spaces';
+    const format = options?.format ?? 'zip';
+
+    if (format === 'markdown') {
+      const title = options?.workspace
+        ? `Distral Knowledge Base — ${options.workspace}`
+        : 'Distral Knowledge Base — Complete Export';
+      const compiled = buildMarkdownBundle(pages, title);
+      return {
+        filename: `distral-${scopeLabel}-export.md`,
+        content_type: 'text/markdown; charset=utf-8',
+        data: Buffer.from(compiled, 'utf8'),
+        page_count: pages.length,
+        asset_count: 0,
+      };
+    }
+
+    const entries: Array<{ name: string; data: Buffer; mtime?: Date }> = [];
+    const referencedAssets = new Set<string>();
+
+    const indexLines = [
+      `# Distral Export (${options?.workspace ?? 'All Spaces'})`,
+      '',
+      `Exported: ${new Date().toISOString()}  `,
+      `Pages: ${pages.length}`,
+      '',
+      '| Title | Workspace | Type | Status | Path |',
+      '| --- | --- | --- | --- | --- |',
+    ];
+
+    for (const p of pages) {
+      indexLines.push(
+        `| [${p.frontmatter.title}](${p.pagePath}) | ${p.frontmatter.workspace} | ${p.frontmatter.page_type} | ${p.frontmatter.status} | \`${p.pagePath}\` |`,
+      );
+      for (const assetPath of extractReferencedAssetPaths(p.body)) {
+        referencedAssets.add(assetPath);
+      }
+      const portableMd = rewriteAssetUrlsForExport(p.raw, p.pagePath);
+      const mtime = Number.isNaN(Date.parse(p.frontmatter.updated_at))
+        ? undefined
+        : new Date(p.frontmatter.updated_at);
+      entries.push({
+        name: p.pagePath,
+        data: Buffer.from(portableMd, 'utf8'),
+        mtime,
+      });
+    }
+
+    entries.unshift({
+      name: 'INDEX.md',
+      data: Buffer.from(`${indexLines.join('\n')}\n`, 'utf8'),
+    });
+
+    let assetCount = 0;
+    for (const assetPath of [...referencedAssets].sort()) {
+      const ws = inferWorkspaceFromAssetPath(assetPath);
+      if (!principal.workspaces.includes('*') && !principal.workspaces.includes(ws)) {
+        continue;
+      }
+      try {
+        const asset = await this.store.readAssetFile(assetPath);
+        entries.push({
+          name: asset.assetPath,
+          data: asset.buffer,
+        });
+        assetCount += 1;
+      } catch (err) {
+        if (!(err instanceof NotFoundError)) throw err;
+      }
+    }
+
+    const zipBuf = buildZipArchive(entries);
+    return {
+      filename: `distral-${scopeLabel}-export.zip`,
+      content_type: 'application/zip',
+      data: zipBuf,
+      page_count: pages.length,
+      asset_count: assetCount,
+    };
   }
 }

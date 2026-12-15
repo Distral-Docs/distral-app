@@ -539,6 +539,19 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   margin-block: 2rem;
 }
 
+.doc-prose img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  max-height: 540px;
+  object-fit: contain;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-xs);
+  margin-block: 1.35rem;
+}
+
 /* Whisper-Until-Hovered Protected Human Lock Callout */
 .human-lock-block {
   position: relative;
@@ -600,5 +613,73 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   }
   dialog.app-dialog {
     border: 2px solid CanvasText;
+  }
+}
+
+/* Swiss Editorial Print / PDF Output */
+@media print {
+  :root,
+  html[data-theme='dark'] {
+    color-scheme: light !important;
+    --bg-canvas: #ffffff !important;
+    --bg-sidebar: #ffffff !important;
+    --bg-card: #ffffff !important;
+    --bg-subtle: #f4f5f7 !important;
+    --bg-hover: #f4f5f7 !important;
+    --bg-active: #eef0f3 !important;
+    --ink-primary: #111216 !important;
+    --ink-body: #1f2329 !important;
+    --ink-secondary: #434956 !important;
+    --ink-muted: #5f6675 !important;
+    --ink-faint: #848b99 !important;
+    --border-subtle: #d8dce3 !important;
+    --border-default: #b8bfcb !important;
+    --shadow-xs: none !important;
+    --shadow-dialog: none !important;
+  }
+
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #111216 !important;
+  }
+
+  nav[aria-label='Workspace navigation'],
+  aside[aria-label='Document outline, provenance & comments'],
+  header.sticky,
+  dialog,
+  footer button,
+  .no-print {
+    display: none !important;
+  }
+
+  #reader-scroll-container {
+    overflow: visible !important;
+    height: auto !important;
+  }
+
+  .doc-prose {
+    max-width: none !important;
+    font-size: 10.5pt;
+    line-height: 1.62;
+  }
+
+  .doc-prose h1,
+  .doc-prose h2,
+  .doc-prose h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .doc-prose pre,
+  .doc-prose blockquote,
+  .doc-prose figure,
+  .doc-prose img,
+  .doc-table-wrap,
+  .human-lock-block {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

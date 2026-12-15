@@ -8,6 +8,7 @@ export type DocBlockKind =
   | 'code'
   | 'mermaid'
   | 'human_lock'
+  | 'image'
   | 'divider';
 
 export interface ChecklistItem {
@@ -85,6 +86,14 @@ export type DocBlock =
     }
   | {
       id: string;
+      kind: 'image';
+      alt: string;
+      src: string;
+      rawSource?: string;
+      dirty?: boolean;
+    }
+  | {
+      id: string;
       kind: 'divider';
       rawSource?: string;
       dirty?: boolean;
@@ -138,6 +147,8 @@ export function createDefaultBlock(kind: DocBlockKind): DocBlock {
         text: 'Protected canonical invariant — assistant proposals cannot overwrite this section.',
         dirty: true,
       };
+    case 'image':
+      return { id, kind: 'image', alt: '', src: '', dirty: true };
     case 'divider':
       return { id, kind: 'divider', dirty: true };
   }
@@ -155,11 +166,14 @@ function isTableSeparator(line: string): boolean {
   return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
 }
 
+const IMAGE_LINE_REGEX = /^\s*!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)\s*$/;
+
 function startsStructuralBlock(lines: string[], idx: number): boolean {
   const line = lines[idx] ?? '';
   if (!line.trim()) return true;
   if (/^\s*<!--\s*human:lock\s*-->/.test(line)) return true;
   if (/^\s*```/.test(line)) return true;
+  if (IMAGE_LINE_REGEX.test(line)) return true;
   if (/^\s*(---+|\*\*\*+)\s*$/.test(line)) return true;
   if (/^\s*(#{1,3})\s+/.test(line)) return true;
   if (/^\s*[-*]\s+\[([ xX])\]\s*/.test(line)) return true;
@@ -244,6 +258,20 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
       blocks.push({
         id: genBlockId(),
         kind: 'divider',
+        rawSource: line,
+      });
+      i += 1;
+      continue;
+    }
+
+    // 3.5 Standalone Image
+    const imageMatch = line.match(IMAGE_LINE_REGEX);
+    if (imageMatch) {
+      blocks.push({
+        id: genBlockId(),
+        kind: 'image',
+        alt: imageMatch[1] ?? '',
+        src: imageMatch[2] ?? '',
         rawSource: line,
       });
       i += 1;
@@ -425,6 +453,11 @@ export function serializeMarkdownBlocks(blocks: DocBlock[]): string {
         break;
       case 'human_lock':
         chunks.push(`<!-- human:lock -->\n${block.text}\n<!-- /human:lock -->`);
+        break;
+      case 'image':
+        if (block.src.trim()) {
+          chunks.push(`![${block.alt.replace(/\]/g, '')}](${block.src.trim()})`);
+        }
         break;
       case 'divider':
         chunks.push('---');

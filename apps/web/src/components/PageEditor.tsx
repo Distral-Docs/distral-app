@@ -8,6 +8,7 @@ import {
   Columns2,
   GitBranch,
   Heading2,
+  ImagePlus,
   Italic,
   LayoutList,
   Link2,
@@ -100,6 +101,10 @@ export function PageEditor({
     changeSummary: '',
     properties: { ...(initialPage?.frontmatter.properties ?? {}) },
     relations: (initialPage?.frontmatter.relations ?? []).map((r) => ({ rel: r.rel, to: r.to })),
+    reviewIntervalDays:
+      initialPage?.frontmatter.review_interval_days !== undefined
+        ? String(initialPage.frontmatter.review_interval_days)
+        : '',
   }).current;
   const [pagePath, setPagePath] = useState(initialFields.pagePath);
   const [pathTouched, setPathTouched] = useState(mode === 'edit');
@@ -111,6 +116,9 @@ export function PageEditor({
   const [changeSummary, setChangeSummary] = useState(initialFields.changeSummary);
   const [properties, setProperties] = useState(initialFields.properties);
   const [relations, setRelations] = useState(initialFields.relations);
+  const [reviewIntervalDays, setReviewIntervalDays] = useState(initialFields.reviewIntervalDays ?? '');
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const markdownFileInputRef = useRef<HTMLInputElement>(null);
   const [schema, setSchema] = useState<SchemaResponse | null>(null);
   const [issues, setIssues] = useState<OntologyIssue[]>([]);
   const [checking, setChecking] = useState(false);
@@ -132,6 +140,7 @@ export function PageEditor({
     changeSummary,
     properties,
     relations,
+    reviewIntervalDays,
   };
   const ontology = schema?.ontology ?? null;
 
@@ -214,7 +223,7 @@ export function PageEditor({
     }, 600);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, dirty, pendingDraft, baseRevision, pagePath, title, pageType, status, tagsText, content, changeSummary, propertiesJson, relationsJson]);
+  }, [key, dirty, pendingDraft, baseRevision, pagePath, title, pageType, status, tagsText, content, changeSummary, propertiesJson, relationsJson, reviewIntervalDays]);
 
   // Leaving inside the app means they chose to discard (the app asks first); closing the tab keeps it.
   useEffect(
@@ -234,6 +243,7 @@ export function PageEditor({
     setChangeSummary(f.changeSummary);
     setProperties(f.properties);
     setRelations(f.relations);
+    setReviewIntervalDays(f.reviewIntervalDays ?? '');
   }
 
   function restoreDraft() {
@@ -263,6 +273,7 @@ export function PageEditor({
       setError(null);
       setSaving(true);
       const tags = parseTags(tagsText);
+      const parsedInterval = reviewIntervalDays ? Number.parseInt(reviewIntervalDays, 10) : undefined;
       try {
         if (mode === 'create') {
           const res = await api.createPage({
@@ -275,6 +286,7 @@ export function PageEditor({
             change_summary: changeSummary.trim() || undefined,
             properties,
             relations: cleanRelations(relations),
+            ...(parsedInterval ? { review_interval_days: parsedInterval } : {}),
           });
           clearDraft(key);
           onSaved(res.page_path);
@@ -290,6 +302,7 @@ export function PageEditor({
             change_summary: changeSummary.trim() || undefined,
             properties,
             relations: cleanRelations(relations),
+            review_interval_days: parsedInterval ?? null,
           });
           clearDraft(key);
           setConflict(null);
@@ -322,7 +335,7 @@ export function PageEditor({
         setSaving(false);
       }
     },
-    [baseRevision, changeSummary, content, initialPage, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, properties, relations, status, tagsText, title, titleMissing],
+    [baseRevision, changeSummary, content, initialPage, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, properties, relations, reviewIntervalDays, status, tagsText, title, titleMissing],
   );
 
   function submit(e: FormEvent) {
@@ -350,6 +363,10 @@ export function PageEditor({
       changeSummary: '',
       properties: { ...(conflict.frontmatter.properties ?? {}) },
       relations: (conflict.frontmatter.relations ?? []).map((r) => ({ rel: r.rel, to: r.to })),
+      reviewIntervalDays:
+        conflict.frontmatter.review_interval_days !== undefined
+          ? String(conflict.frontmatter.review_interval_days)
+          : '',
     });
     setBaseRevision(conflict.revision);
     setConflict(null);
@@ -436,6 +453,54 @@ export function PageEditor({
       wrap('`', 'code');
     }
   }
+
+  const currentWorkspace = (() => {
+    if (initialPage?.frontmatter.workspace) return initialPage.frontmatter.workspace;
+    const raw = (pathCheck.ok ? pathCheck.path : pagePath).replace(/^\/+/, '');
+    const parts = raw.split('/');
+    if (parts[0] === 'wiki' && parts.length >= 3 && parts[1]) return parts[1];
+    return 'default';
+  })();
+
+  const handleUploadImage = useCallback(
+    async (file: File): Promise<{ url: string; alt: string } | null> => {
+      setError(null);
+      setUploadingImage(true);
+      try {
+        const uploaded = await api.uploadAsset(file, currentWorkspace);
+        const cleanAlt =
+          file.name
+            .replace(/\.[^.]+$/, '')
+            .replace(/[-_]+/g, ' ')
+            .trim() || 'image';
+        return { url: uploaded.url, alt: cleanAlt };
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : 'Image upload failed');
+        return null;
+      } finally {
+        setUploadingImage(false);
+      }
+    },
+    [currentWorkspace],
+  );
+
+  const insertUploadedImageIntoMarkdown = useCallback(
+    async (file: File) => {
+      const res = await handleUploadImage(file);
+      if (!res) return;
+      const snippet = `\n![${res.alt}](${res.url})\n`;
+      const el = textareaRef.current;
+      if (!el) {
+        setContent((prev) => `${prev.trimEnd()}\n${snippet}`);
+        return;
+      }
+      const start = el.selectionStart ?? content.length;
+      const end = el.selectionEnd ?? content.length;
+      const next = content.slice(0, start) + snippet + content.slice(end);
+      setSelection(next, start + snippet.length, start + snippet.length);
+    },
+    [handleUploadImage, content],
+  );
 
   const pageTypes = schema?.allowed_page_types?.length ? schema.allowed_page_types : PAGE_TYPES;
 
@@ -726,6 +791,23 @@ export function PageEditor({
           </label>
 
           <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-muted)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
+            <span className="font-medium">SLA</span>
+            <select
+              aria-label="Freshness review interval"
+              value={reviewIntervalDays}
+              onChange={(e) => setReviewIntervalDays(e.target.value)}
+              className="bg-transparent font-medium text-[var(--ink-primary)] focus:outline-none cursor-pointer"
+            >
+              <option value="">Default (60d)</option>
+              <option value="30">30 days</option>
+              <option value="60">60 days</option>
+              <option value="90">90 days</option>
+              <option value="180">180 days</option>
+              <option value="365">365 days</option>
+            </select>
+          </label>
+
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-muted)] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
             <span className="font-medium">Tags</span>
             <input
               type="text"
@@ -775,7 +857,13 @@ export function PageEditor({
           {/* Click-to-Edit Living Canvas vs Markdown / Split */}
           {editorView === 'canvas' ? (
             <div className="pt-2">
-              <LivingCanvas markdown={content} theme={theme} onChange={setContent} pages={pages} />
+              <LivingCanvas
+                markdown={content}
+                theme={theme}
+                onChange={setContent}
+                pages={pages}
+                onUploadImage={handleUploadImage}
+              />
             </div>
           ) : (
             <div
@@ -809,6 +897,28 @@ export function PageEditor({
                     () => insertSnippet('\n```mermaid\nflowchart LR\n  A[Client] --> B[Service]\n```\n'),
                     GitBranch,
                   )}
+                  <input
+                    ref={markdownFileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    className="sr-only"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void insertUploadedImageIntoMarkdown(f);
+                      e.target.value = '';
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingImage}
+                    onClick={() => markdownFileInputRef.current?.click()}
+                    aria-label="Upload image (PNG, JPEG, WebP, GIF)"
+                    title="Upload image"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 cursor-pointer"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{uploadingImage ? 'Uploading…' : 'Image'}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() =>
@@ -847,6 +957,25 @@ export function PageEditor({
                     }}
                     onClick={() => wikilinks.refresh()}
                     onBlur={() => window.setTimeout(() => wikilinks.refresh(), 0)}
+                    onPaste={(e) => {
+                      const item = Array.from(e.clipboardData?.items ?? []).find((it) =>
+                        it.type.startsWith('image/'),
+                      );
+                      const file = item?.getAsFile();
+                      if (file) {
+                        e.preventDefault();
+                        void insertUploadedImageIntoMarkdown(file);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      const file = Array.from(e.dataTransfer.files).find((f) =>
+                        f.type.startsWith('image/'),
+                      );
+                      if (file) {
+                        e.preventDefault();
+                        void insertUploadedImageIntoMarkdown(file);
+                      }
+                    }}
                     {...wikilinks.comboboxProps}
                     placeholder="Write canonical Markdown… Type [[ to link a page."
                     className="field-grow app-scroll p-4 text-[13.5px] font-mono bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none leading-relaxed resize-none w-full"

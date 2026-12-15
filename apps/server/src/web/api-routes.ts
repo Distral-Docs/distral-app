@@ -314,6 +314,7 @@ export function createWebApiRoutes(deps: {
           related: z.array(z.string().min(1)).optional(),
           properties: z.record(z.string(), PropertyValueSchema).optional(),
           relations: z.array(TypedRelationSchema).max(200).optional(),
+          review_interval_days: z.number().int().min(1).max(3650).optional(),
           change_summary: z.string().optional(),
         })
         .parse(await c.req.json());
@@ -350,6 +351,7 @@ export function createWebApiRoutes(deps: {
           related: z.array(z.string().min(1)).optional(),
           properties: z.record(z.string(), PropertyValueSchema).optional(),
           relations: z.array(TypedRelationSchema).max(200).optional(),
+          review_interval_days: z.number().int().min(1).max(3650).nullable().optional(),
           change_summary: z.string().optional(),
         })
         .parse(await c.req.json());
@@ -364,6 +366,137 @@ export function createWebApiRoutes(deps: {
         },
       });
       return c.json(res);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/page/verify', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      const body = z
+        .object({
+          page_path: z.string().min(1),
+          review_interval_days: z.number().int().min(1).max(3650).optional(),
+          expected_revision: z.string().min(7).optional(),
+          note: z.string().max(400).optional(),
+        })
+        .parse(await c.req.json());
+
+      const res = await knowledge.verifyPage(principal, {
+        ...body,
+        actor: principal.subject,
+        client: 'distral-web-ui',
+        authorization_basis: {
+          mode: 'user_directed',
+          user_intent_summary: body.note || `Verified freshness of ${body.page_path} via Web UI`,
+        },
+      });
+      return c.json(res);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/freshness', async (c) => {
+    try {
+      const workspace = c.req.query('workspace') || undefined;
+      return c.json(await knowledge.listFreshness(getPrincipal(c), { workspace }));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/assets', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      const formData = await c.req.formData();
+      const fileEntry = formData.get('file');
+      const workspaceEntry = formData.get('workspace');
+
+      if (!(fileEntry instanceof File)) {
+        return c.json(
+          { code: 'VALIDATION_ERROR', message: 'Multipart field "file" (image) is required' },
+          400,
+        );
+      }
+
+      const workspace =
+        typeof workspaceEntry === 'string' && workspaceEntry.trim()
+          ? workspaceEntry.trim()
+          : undefined;
+      const buffer = Buffer.from(await fileEntry.arrayBuffer());
+
+      const res = await knowledge.uploadAsset(principal, {
+        workspace,
+        filename: fileEntry.name || 'image',
+        data: buffer,
+        actor: principal.subject,
+        client: 'distral-web-ui',
+        authorization_basis: {
+          mode: 'user_directed',
+          user_intent_summary: `Uploaded image asset ${fileEntry.name || 'image'} via Web UI`,
+        },
+      });
+      return c.json(res, 201);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/assets/*', async (c) => {
+    try {
+      const rawRel = decodeURIComponent(c.req.path.replace(/^\/api\//, ''));
+      const res = await knowledge.readAsset(getPrincipal(c), rawRel);
+      return new Response(new Uint8Array(res.buffer), {
+        status: 200,
+        headers: {
+          'content-type': res.mime_type,
+          'content-length': String(res.size_bytes),
+          'x-content-type-options': 'nosniff',
+          'content-security-policy': "default-src 'none'; sandbox",
+          'cache-control': 'private, max-age=86400',
+          etag: `"${res.content_hash}"`,
+        },
+      });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/export/page', async (c) => {
+    try {
+      const pagePath = c.req.query('path') || '';
+      const res = await knowledge.exportPage(getPrincipal(c), pagePath);
+      return new Response(res.raw_markdown, {
+        status: 200,
+        headers: {
+          'content-type': 'text/markdown; charset=utf-8',
+          'content-disposition': `attachment; filename="${res.filename}"`,
+          'cache-control': 'no-store',
+        },
+      });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/export/bundle', async (c) => {
+    try {
+      const workspace = c.req.query('workspace') || undefined;
+      const formatParam = c.req.query('format');
+      const format = formatParam === 'markdown' ? 'markdown' : 'zip';
+      const res = await knowledge.exportBundle(getPrincipal(c), { workspace, format });
+      return new Response(new Uint8Array(res.data), {
+        status: 200,
+        headers: {
+          'content-type': res.content_type,
+          'content-disposition': `attachment; filename="${res.filename}"`,
+          'x-distral-page-count': String(res.page_count),
+          'x-distral-asset-count': String(res.asset_count),
+          'cache-control': 'no-store',
+        },
+      });
     } catch (err) {
       return handleApiError(c, err);
     }

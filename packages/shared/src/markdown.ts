@@ -57,6 +57,55 @@ export function normalizeWikiPath(input: string): string {
 }
 
 /**
+ * Normalizes and validates an asset path so binary assets remain strictly confined to `assets/`.
+ */
+const ALLOWED_ASSET_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
+
+export function normalizeAssetPath(input: string): string {
+  if (!input || input.includes('\0')) {
+    throw new ValidationError('Invalid asset path: path must be non-empty without null bytes');
+  }
+
+  let normalized = input.replace(/\\/g, '/').trim();
+  if (normalized.startsWith('/')) {
+    normalized = normalized.slice(1);
+  }
+  if (!normalized.startsWith('assets/')) {
+    throw new ValidationError(`Invalid asset path "${input}": must reside under assets/`);
+  }
+
+  const segments = normalized.split('/');
+  if (
+    segments.length < 3 ||
+    segments.some(
+      (seg) => seg === '' || seg === '.' || seg === '..' || seg === '.git' || seg === '_schema',
+    )
+  ) {
+    throw new ValidationError(`Invalid asset path "${input}": unsafe path segment`);
+  }
+
+  const filename = segments[segments.length - 1]!.toLowerCase();
+  const dotIdx = filename.lastIndexOf('.');
+  const ext = dotIdx === -1 ? '' : filename.slice(dotIdx);
+  if (!ALLOWED_ASSET_EXTENSIONS.has(ext)) {
+    throw new ValidationError(
+      `Invalid asset extension "${ext || 'none'}": allowed types are PNG, JPEG, WebP, and GIF`,
+    );
+  }
+
+  return segments.join('/');
+}
+
+/**
+ * Infers workspace slug from `assets/<workspace>/<file>`.
+ */
+export function inferWorkspaceFromAssetPath(assetPath: string): string {
+  const normalized = normalizeAssetPath(assetPath);
+  const parts = normalized.split('/');
+  return parts[1] || 'default';
+}
+
+/**
  * Infers workspace slug from `wiki/<workspace>/...`, falling back to the given default.
  */
 export function inferWorkspaceFromPath(wikiPath: string, defaultWorkspace = 'default'): string {
@@ -138,6 +187,15 @@ export function serializeCanonicalMarkdown(frontmatter: PageFrontmatter, body: s
   }
   if (validated.relations.length > 0) {
     ordered.relations = validated.relations;
+  }
+  if (validated.verified_at) {
+    ordered.verified_at = validated.verified_at;
+  }
+  if (validated.verified_by) {
+    ordered.verified_by = validated.verified_by;
+  }
+  if (validated.review_interval_days !== undefined) {
+    ordered.review_interval_days = validated.review_interval_days;
   }
   if (validated.last_modified_by) {
     ordered.last_modified_by = validated.last_modified_by;

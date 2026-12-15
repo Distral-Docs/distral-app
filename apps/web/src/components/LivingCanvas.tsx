@@ -6,6 +6,7 @@ import {
   Code2,
   GitBranch,
   Heading2,
+  ImagePlus,
   List,
   Lock,
   Minus,
@@ -14,6 +15,7 @@ import {
   Quote,
   Table2,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import type { ThemeMode } from '../ui/platform';
 import {
@@ -43,6 +45,7 @@ const SLASH_OPTIONS: SlashOption[] = [
   { kind: 'blockquote', label: 'Callout Quote', description: 'Highlighted key note', keywords: 'quote callout note' },
   { kind: 'code', label: 'Code Block', description: 'Syntax container with language', keywords: 'code snippet pre fence' },
   { kind: 'mermaid', label: 'Mermaid Diagram', description: 'Live architecture flowchart', keywords: 'mermaid diagram chart flow' },
+  { kind: 'image', label: 'Image Upload', description: 'PNG, JPEG, WebP or GIF committed to Git', keywords: 'image img photo screenshot diagram upload' },
   { kind: 'human_lock', label: 'Human Lock Block', description: 'Protected from AI overwrites', keywords: 'lock protected human' },
   { kind: 'divider', label: 'Divider', description: 'Subtle horizontal section rule', keywords: 'hr rule divider separator' },
 ];
@@ -63,6 +66,8 @@ function SlashIcon({ kind }: { kind: DocBlockKind }) {
       return <Code2 className="w-4 h-4" aria-hidden="true" />;
     case 'mermaid':
       return <GitBranch className="w-4 h-4" aria-hidden="true" />;
+    case 'image':
+      return <ImagePlus className="w-4 h-4" aria-hidden="true" />;
     case 'human_lock':
       return <Lock className="w-4 h-4 text-[var(--status-amber)]" aria-hidden="true" />;
     case 'divider':
@@ -77,12 +82,14 @@ export function LivingCanvas({
   theme,
   onChange,
   pages = [],
+  onUploadImage,
 }: {
   markdown: string;
   theme: ThemeMode;
   onChange: (nextMarkdown: string) => void;
   /** Pages offered when typing `[[` in prose blocks. */
   pages?: LinkablePage[];
+  onUploadImage?: (file: File) => Promise<{ url: string; alt: string } | null>;
 }) {
   const [blocks, setBlocks] = useState<DocBlock[]>(() => parseMarkdownBlocks(markdown));
   const lastEmittedRef = useRef<string>(markdown);
@@ -95,6 +102,32 @@ export function LivingCanvas({
   } | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
   const [editingMermaidId, setEditingMermaidId] = useState<string | null>(null);
+  const [uploadingBlockId, setUploadingBlockId] = useState<string | null>(null);
+
+  const handleImageFileForBlock = async (blockId: string | null, file: File) => {
+    if (!onUploadImage) return;
+    setUploadingBlockId(blockId ?? 'canvas');
+    try {
+      const uploaded = await onUploadImage(file);
+      if (!uploaded) return;
+      if (blockId) {
+        updateBlock(blockId, (b) =>
+          b.kind === 'image'
+            ? { ...b, src: uploaded.url, alt: b.alt || uploaded.alt }
+            : b,
+        );
+      } else {
+        const created = createDefaultBlock('image');
+        if (created.kind === 'image') {
+          created.src = uploaded.url;
+          created.alt = uploaded.alt;
+        }
+        commitBlocks([...blocks, created]);
+      }
+    } finally {
+      setUploadingBlockId(null);
+    }
+  };
 
   useEffect(() => {
     if (markdown !== lastEmittedRef.current) {
@@ -208,7 +241,33 @@ export function LivingCanvas({
   };
 
   return (
-    <div className="space-y-3">
+    <div
+      className="space-y-3"
+      onDragOver={(e) => {
+        if (onUploadImage && e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+        }
+      }}
+      onDrop={(e) => {
+        if (!onUploadImage) return;
+        const file = Array.from(e.dataTransfer.files).find((f) => f.type.startsWith('image/'));
+        if (file) {
+          e.preventDefault();
+          void handleImageFileForBlock(null, file);
+        }
+      }}
+      onPaste={(e) => {
+        if (!onUploadImage) return;
+        const imageItem = Array.from(e.clipboardData?.items ?? []).find((it) =>
+          it.type.startsWith('image/'),
+        );
+        const file = imageItem?.getAsFile();
+        if (file) {
+          e.preventDefault();
+          void handleImageFileForBlock(null, file);
+        }
+      }}
+    >
       {blocks.map((block, idx) => (
         <div
           key={block.id}
@@ -678,6 +737,81 @@ export function LivingCanvas({
             </div>
           )}
 
+          {block.kind === 'image' && (
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+              {block.src ? (
+                <div className="space-y-2.5">
+                  <img
+                    src={block.src}
+                    alt={block.alt || 'Document image'}
+                    className="max-h-[380px] max-w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] object-contain"
+                  />
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <input
+                      type="text"
+                      value={block.alt}
+                      placeholder="Image alt text / caption…"
+                      aria-label="Image caption"
+                      onChange={(e) =>
+                        updateBlock(block.id, (b) =>
+                          b.kind === 'image' ? { ...b, alt: e.target.value } : b,
+                        )
+                      }
+                      className="flex-1 min-w-[180px] px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+                    />
+                    {onUploadImage && (
+                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer">
+                        <Upload className="w-3 h-3" aria-hidden="true" />
+                        <span>{uploadingBlockId === block.id ? 'Uploading…' : 'Replace'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          className="sr-only"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleImageFileForBlock(block.id, f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-lg border border-dashed border-[var(--border-default)] bg-[var(--bg-subtle)]/60">
+                  <div className="text-xs space-y-0.5">
+                    <div className="font-medium text-[var(--ink-primary)]">
+                      {uploadingBlockId === block.id
+                        ? 'Uploading image to Git assets…'
+                        : 'Attach image (PNG, JPEG, WebP, GIF · max 3 MB)'}
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-muted)]">
+                      Pick a file, drag &amp; drop, or paste an image anywhere on the canvas.
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {onUploadImage && (
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer shadow-[var(--shadow-xs)]">
+                        <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{uploadingBlockId === block.id ? 'Uploading…' : 'Upload image'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          className="sr-only"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleImageFileForBlock(block.id, f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {block.kind === 'divider' && <hr className="my-3 border-t border-[var(--border-subtle)]" />}
 
           {renderSlashMenu(block.id)}
@@ -710,6 +844,22 @@ export function LivingCanvas({
           <CheckSquare className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Checklist</span>
         </button>
+        {onUploadImage && (
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] transition cursor-pointer">
+            <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{uploadingBlockId ? 'Uploading…' : 'Image'}</span>
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleImageFileForBlock(null, f);
+                e.target.value = '';
+              }}
+            />
+          </label>
+        )}
       </div>
     </div>
   );

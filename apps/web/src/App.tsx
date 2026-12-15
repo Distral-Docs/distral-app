@@ -3,11 +3,15 @@ import {
   ArrowLeft,
   ArrowRight,
   ChevronRight,
+  Download,
+  FileDown,
   History,
   Menu,
   Network,
   PanelRight,
   Pencil,
+  Printer,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   api,
@@ -15,6 +19,7 @@ import {
   type AuditRecord,
   type AuthMeResponse,
   type ChangeProposal,
+  type FreshnessReportResponse,
   type PageReadResponse,
   type PageTreeNode,
   type SourceRef,
@@ -106,6 +111,10 @@ export function App() {
   const [page, setPage] = useState<PageReadResponse | null>(null);
   const [proposals, setProposals] = useState<ChangeProposal[]>([]);
   const [activity, setActivity] = useState<AuditRecord[]>([]);
+  const [freshnessReport, setFreshnessReport] = useState<FreshnessReportResponse | null>(null);
+  const [verifyingPage, setVerifyingPage] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<'reader' | 'editor' | 'activity' | 'import' | 'graph'>('reader');
   const [graphFocus, setGraphFocus] = useState<string | undefined>(undefined);
   const [editorMode, setEditorMode] = useState<'create' | 'edit'>('edit');
@@ -166,15 +175,17 @@ export function App() {
   /** Reloads the page tree, proposals and activity log. Returns the tree, or null on failure. */
   const refreshLists = useCallback(async (): Promise<PageTreeNode[] | null> => {
     try {
-      const [treeRes, propRes, actRes] = await Promise.all([
+      const [treeRes, propRes, actRes, freshRes] = await Promise.all([
         api.tree(),
         api.proposals(),
         api.activity(40),
+        api.freshness().catch(() => null),
       ]);
       treeRef.current = treeRes.pages;
       setTree(treeRes.pages);
       setProposals(propRes.proposals);
       setActivity(actRes.entries);
+      setFreshnessReport(freshRes);
       setListsError(null);
       setListsLoaded(true);
       return treeRes.pages;
@@ -434,6 +445,55 @@ export function App() {
     setListsLoaded(false);
   }
 
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExportMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [exportMenuOpen]);
+
+  const triggerDownload = useCallback((url: string) => {
+    const a = document.createElement('a');
+    a.href = url;
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }, []);
+
+  const handleVerifyPage = useCallback(
+    async (pagePath: string, expectedRevision?: string) => {
+      setVerifyingPage(true);
+      try {
+        const res = await api.verifyPage({
+          page_path: pagePath,
+          expected_revision: expectedRevision,
+        });
+        await refreshLists();
+        if (page?.page_path === pagePath) {
+          await openPage(pagePath, { keepScroll: true });
+        }
+        notify(`Verified · valid for ${res.review_interval_days}d`);
+      } catch (err) {
+        notify(err instanceof ApiError ? err.message : 'Failed to verify page');
+      } finally {
+        setVerifyingPage(false);
+      }
+    },
+    [notify, openPage, page?.page_path, refreshLists],
+  );
+
   const handleCopyMarkdown = useCallback(async () => {
     if (!page) return;
     await navigator.clipboard?.writeText(page.content_markdown);
@@ -483,6 +543,8 @@ export function App() {
   }
 
   const pendingCount = proposals.filter((p) => p.status === 'pending_review').length;
+  const staleCount =
+    (freshnessReport?.summary.stale ?? 0) + (freshnessReport?.summary.due_soon ?? 0);
   const revisionCount = page?.recent_revisions?.length ?? 0;
   const authorActor = page?.frontmatter.last_modified_by?.actor ?? 'system';
   const authorInitial = authorActor.charAt(0).toUpperCase();
@@ -494,6 +556,7 @@ export function App() {
         tree={tree}
         activePath={view === 'reader' || (view === 'editor' && editorMode === 'edit') ? activePath : null}
         pendingCount={pendingCount}
+        staleCount={staleCount}
         view={view}
         theme={theme}
         openMobile={mobileNavOpen}
@@ -510,6 +573,10 @@ export function App() {
         onOpenNewPageInSpace={(dirPath) => {
           const cleanDir = dirPath.endsWith('/') ? dirPath : `${dirPath}/`;
           navigate({ kind: 'new', prefix: cleanDir });
+        }}
+        onExportSpace={(workspace) => {
+          triggerDownload(api.exportBundleUrl({ workspace, format: 'zip' }));
+          notify(`Exporting ${formatSpaceName(workspace)} (.zip)`);
         }}
         onOpenTokens={() => {
           setMobileNavOpen(false);
@@ -626,6 +693,113 @@ export function App() {
                 <span>Edit</span>
               </button>
 
+              <div ref={exportMenuRef} className="relative">
+                <button
+                  type="button"
+                  aria-expanded={exportMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setExportMenuOpen((prev) => !prev)}
+                  title="Export Markdown, ZIP bundle, or Swiss PDF"
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[12.5px] font-medium rounded-[7px] transition cursor-pointer ${
+                    exportMenuOpen
+                      ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Export</span>
+                </button>
+
+                {exportMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Export options"
+                    className="absolute right-0 mt-1.5 w-60 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] p-1.5 z-30 text-xs"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        triggerDownload(api.exportPageUrl(page.page_path));
+                        notify('Downloading Markdown');
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      <FileDown className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+                      <span>Download page (.md)</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        window.setTimeout(() => window.print(), 60);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+                      <span>Print / Save Swiss PDF</span>
+                    </button>
+
+                    <div className="my-1 border-t border-[var(--border-subtle)]" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        triggerDownload(
+                          api.exportBundleUrl({
+                            workspace: page.frontmatter.workspace,
+                            format: 'zip',
+                          }),
+                        );
+                        notify(`Exporting ${formatSpaceName(page.frontmatter.workspace)} (.zip)`);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+                      <span>Export {formatSpaceName(page.frontmatter.workspace)} (.zip)</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        triggerDownload(
+                          api.exportBundleUrl({
+                            workspace: page.frontmatter.workspace,
+                            format: 'markdown',
+                          }),
+                        );
+                        notify(`Exporting ${formatSpaceName(page.frontmatter.workspace)} bundle (.md)`);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      <FileDown className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+                      <span>Compiled space (.md bundle)</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        triggerDownload(api.exportBundleUrl({ format: 'zip' }));
+                        notify('Exporting complete wiki (.zip)');
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
+                      <span>Export entire wiki (.zip)</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
               <button
                 type="button"
                 onClick={() => navigate({ kind: 'graph', focus: page.page_path })}
@@ -675,8 +849,10 @@ export function App() {
               <ActivityInbox
                 proposals={proposals}
                 activity={activity}
+                freshness={freshnessReport}
                 theme={theme}
                 onOpenPage={selectPage}
+                onVerifyPage={(pagePath) => handleVerifyPage(pagePath)}
                 onRefresh={() => refreshLists()}
               />
             )}
@@ -814,6 +990,25 @@ export function App() {
                               <span>{freshness.label}</span>
                               <span className="sr-only">. {freshness.detail}</span>
                             </span>
+                          )}
+
+                          {page.frontmatter.status === 'active' && (
+                            <button
+                              type="button"
+                              disabled={verifyingPage}
+                              onClick={() => void handleVerifyPage(page.page_path, page.revision)}
+                              title="Stamp human verification for the Freshness SLA"
+                              className="no-print inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:bg-[var(--bg-hover)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-50 transition cursor-pointer"
+                            >
+                              <ShieldCheck className="w-3 h-3 text-[var(--status-green)]" aria-hidden="true" />
+                              <span>
+                                {verifyingPage
+                                  ? 'Verifying…'
+                                  : page.frontmatter.verified_at
+                                    ? 'Re-verify'
+                                    : 'Verify'}
+                              </span>
+                            </button>
                           )}
 
                           {page.frontmatter.last_modified_by && (
@@ -1016,6 +1211,12 @@ export function App() {
         onOpenTokens={() => setTokensOpen(true)}
         onToggleTheme={toggleTheme}
         onCopyMarkdown={view === 'reader' && page ? handleCopyMarkdown : undefined}
+        onPrintPage={view === 'reader' && page ? () => window.setTimeout(() => window.print(), 60) : undefined}
+        onExportBundle={() => {
+          const ws = page?.frontmatter.workspace;
+          triggerDownload(api.exportBundleUrl(ws ? { workspace: ws, format: 'zip' } : { format: 'zip' }));
+          notify(ws ? `Exporting ${formatSpaceName(ws)} (.zip)` : 'Exporting wiki (.zip)');
+        }}
       />
       <SourceDrawer
         source={activeSource?.source ?? null}

@@ -1,11 +1,13 @@
 /**
- * The status stamp in a page header.
+ * Freshness SLA evaluation and status stamp formatting for page headers.
  *
- * Distral does not record human verification yet, so the stamp never says
- * "Verified". It reports what the page's own frontmatter shows: its status,
- * and for active pages how long since anyone changed it.
+ * When a page has an explicit `verified_at` timestamp, freshness is measured
+ * against its `review_interval_days` (default 60d). Pages without human
+ * verification fall back to age since last update (90d stale threshold).
  */
 
+export const DEFAULT_SLA_DAYS = 60;
+export const DUE_SOON_DAYS = 7;
 export const STALE_AFTER_DAYS = 90;
 
 export type FreshnessTone = 'green' | 'amber' | 'gray';
@@ -36,7 +38,14 @@ export function describeAge(days: number): string {
 }
 
 export function describeFreshness(
-  fm: { status: string; updated_at: string; superseded_by?: string | null },
+  fm: {
+    status: string;
+    updated_at: string;
+    superseded_by?: string | null;
+    verified_at?: string;
+    verified_by?: string;
+    review_interval_days?: number;
+  },
   now: Date = new Date(),
 ): Freshness {
   switch (fm.status) {
@@ -54,11 +63,44 @@ export function describeFreshness(
       return { label: 'Draft', tone: 'gray', detail: 'This page is a draft and not yet part of the canon.' };
   }
 
+  const interval = fm.review_interval_days ?? DEFAULT_SLA_DAYS;
+  if (fm.verified_at) {
+    const verifiedMs = Date.parse(fm.verified_at);
+    if (!Number.isNaN(verifiedMs)) {
+      const expiresMs = verifiedMs + interval * DAY_MS;
+      const remaining = Math.ceil((expiresMs - now.getTime()) / DAY_MS);
+      const verifier = fm.verified_by ? `by ${fm.verified_by}` : 'by reviewer';
+      const verifiedAge = ageInDays(fm.verified_at, now) ?? 0;
+
+      if (remaining < 0) {
+        const overdue = Math.abs(remaining);
+        return {
+          label: `Stale · ${overdue}d overdue`,
+          tone: 'amber',
+          detail: `Verification ${verifier} expired ${overdue} day${overdue === 1 ? '' : 's'} ago (SLA: ${interval}d). Re-verify to confirm accuracy.`,
+        };
+      }
+      if (remaining <= DUE_SOON_DAYS) {
+        return {
+          label: remaining === 0 ? 'Due today' : `Due soon · ${remaining}d`,
+          tone: 'amber',
+          detail: `Verified ${verifier} ${describeAge(verifiedAge)}. Next SLA review due in ${remaining} day${remaining === 1 ? '' : 's'}.`,
+        };
+      }
+      return {
+        label: `Verified · valid ${remaining}d`,
+        tone: 'green',
+        detail: `Verified ${verifier} ${describeAge(verifiedAge)}. Valid for ${remaining} more days (SLA: ${interval}d).`,
+      };
+    }
+  }
+
+  const threshold = fm.review_interval_days ?? STALE_AFTER_DAYS;
   const days = ageInDays(fm.updated_at, now);
   if (days === null) {
     return { label: 'Active', tone: 'green', detail: 'Active page. Its last update time is unknown.' };
   }
-  if (days > STALE_AFTER_DAYS) {
+  if (days > threshold) {
     return {
       label: 'Stale',
       tone: 'amber',

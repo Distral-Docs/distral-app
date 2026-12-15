@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseUrl, routeToUrl, type Route } from '../src/ui/routes';
 import { describeFreshness, STALE_AFTER_DAYS } from '../src/ui/freshness';
+import { parseMarkdownBlocks, serializeMarkdownBlocks } from '../src/ui/markdown-blocks';
 import { buildMatcher, filterHits, highlightParts } from '../src/ui/search-filter';
 
 describe('routes', () => {
@@ -62,6 +63,56 @@ describe('freshness stamp', () => {
     expect(describeFreshness({ status: 'superseded', updated_at: daysAgo(1), superseded_by: 'wiki/a.md' }, now).detail).toContain('wiki/a.md');
     expect(describeFreshness({ status: 'draft', updated_at: daysAgo(1) }, now).label).toBe('Draft');
     expect(describeFreshness({ status: 'archived', updated_at: daysAgo(1) }, now).tone).toBe('gray');
+  });
+
+  it('tracks Freshness SLAs when verified_at is recorded', () => {
+    const valid = describeFreshness(
+      {
+        status: 'active',
+        updated_at: daysAgo(100),
+        verified_at: daysAgo(5),
+        verified_by: 'alice',
+        review_interval_days: 60,
+      },
+      now,
+    );
+    expect(valid.label).toBe('Verified · valid 55d');
+    expect(valid.tone).toBe('green');
+
+    const dueSoon = describeFreshness(
+      {
+        status: 'active',
+        updated_at: daysAgo(100),
+        verified_at: daysAgo(57),
+        review_interval_days: 60,
+      },
+      now,
+    );
+    expect(dueSoon.label).toBe('Due soon · 3d');
+    expect(dueSoon.tone).toBe('amber');
+
+    const expired = describeFreshness(
+      {
+        status: 'active',
+        updated_at: daysAgo(100),
+        verified_at: daysAgo(70),
+        review_interval_days: 60,
+      },
+      now,
+    );
+    expect(expired.label).toBe('Stale · 10d overdue');
+    expect(expired.tone).toBe('amber');
+  });
+});
+
+describe('markdown-blocks image handling', () => {
+  it('parses and serializes standalone image blocks', () => {
+    const md = '## Architecture\n\n![System Diagram](/api/assets/default/diagram-abcd1234.png)\n';
+    const blocks = parseMarkdownBlocks(md);
+    expect(blocks.some((b) => b.kind === 'image' && b.alt === 'System Diagram')).toBe(true);
+    expect(serializeMarkdownBlocks(blocks)).toContain(
+      '![System Diagram](/api/assets/default/diagram-abcd1234.png)',
+    );
   });
 });
 

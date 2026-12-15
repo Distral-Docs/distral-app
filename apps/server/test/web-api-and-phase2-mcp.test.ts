@@ -278,6 +278,84 @@ describe('Phase 2 MCP Tools & Phase 3 Web/PWA REST API (ATR-58 + ATR-59)', () =>
     const rawListRes = await fetch(`${baseUrl}/api/raw/list`, { headers: apiHeaders });
     expect(rawListRes.status).toBe(200);
 
+    // 11.5 Freshness SLAs, Image Asset Upload/Read, and Multi-Page Export
+    const verifyRes = await fetch(`${baseUrl}/api/page/verify`, {
+      method: 'POST',
+      headers: apiHeaders,
+      body: JSON.stringify({
+        page_path: 'wiki/index.md',
+        review_interval_days: 60,
+        note: 'Verified during automated Phase 5 check',
+      }),
+    });
+    expect(verifyRes.status).toBe(200);
+    const verifyJson = (await verifyRes.json()) as {
+      freshness: { state: string; verified: boolean };
+    };
+    expect(verifyJson.freshness.verified).toBe(true);
+    expect(verifyJson.freshness.state).toBe('verified');
+
+    const freshnessRes = await fetch(`${baseUrl}/api/freshness`, { headers: apiHeaders });
+    expect(freshnessRes.status).toBe(200);
+    const freshnessJson = (await freshnessRes.json()) as { summary: { verified: number } };
+    expect(freshnessJson.summary.verified).toBeGreaterThanOrEqual(1);
+
+    const pngBytes = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex',
+    );
+    const fd = new FormData();
+    fd.append('workspace', 'product');
+    fd.append('file', new File([pngBytes], 'diagram.png', { type: 'image/png' }));
+    const uploadRes = await fetch(`${baseUrl}/api/assets`, {
+      method: 'POST',
+      headers: { cookie: cookiePair },
+      body: fd,
+    });
+    expect(uploadRes.status).toBe(201);
+    const uploadJson = (await uploadRes.json()) as { url: string; asset_path: string };
+    expect(uploadJson.url).toMatch(/^\/api\/assets\/product\/diagram-[0-9a-f]{8}\.png$/);
+
+    const badFd = new FormData();
+    badFd.append('workspace', 'product');
+    badFd.append('file', new File([Buffer.from('<svg></svg>')], 'bad.svg', { type: 'image/svg+xml' }));
+    const badUploadRes = await fetch(`${baseUrl}/api/assets`, {
+      method: 'POST',
+      headers: { cookie: cookiePair },
+      body: badFd,
+    });
+    expect(badUploadRes.status).toBe(400);
+
+    const unauthAsset = await fetch(`${baseUrl}${uploadJson.url}`);
+    expect(unauthAsset.status).toBe(401);
+
+    const authAsset = await fetch(`${baseUrl}${uploadJson.url}`, { headers: { cookie: cookiePair } });
+    expect(authAsset.status).toBe(200);
+    expect(authAsset.headers.get('content-type')).toBe('image/png');
+    expect(authAsset.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(Buffer.from(await authAsset.arrayBuffer()).equals(pngBytes)).toBe(true);
+
+    const exportPageRes = await fetch(
+      `${baseUrl}/api/export/page?path=${encodeURIComponent('wiki/index.md')}`,
+      { headers: { cookie: cookiePair } },
+    );
+    expect(exportPageRes.status).toBe(200);
+    expect(exportPageRes.headers.get('content-disposition')).toContain('.md');
+
+    const exportZipRes = await fetch(`${baseUrl}/api/export/bundle?format=zip`, {
+      headers: { cookie: cookiePair },
+    });
+    expect(exportZipRes.status).toBe(200);
+    expect(exportZipRes.headers.get('content-type')).toBe('application/zip');
+    const zipBytes = Buffer.from(await exportZipRes.arrayBuffer());
+    expect(zipBytes.subarray(0, 4).toString('hex')).toBe('504b0304');
+
+    const exportMdRes = await fetch(`${baseUrl}/api/export/bundle?workspace=product&format=markdown`, {
+      headers: { cookie: cookiePair },
+    });
+    expect(exportMdRes.status).toBe(200);
+    expect(await exportMdRes.text()).toContain('# Distral Knowledge Base — product');
+
     // 12. Revoke token blocks further MCP calls
     const revRes = await fetch(`${baseUrl}/api/admin/tokens/${tokData.id}`, {
       method: 'DELETE',

@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy,
   CornerDownLeft,
+  Download,
   FileText,
   Inbox,
   KeyRound,
   Moon,
   Plus,
+  Printer,
   Search,
   Sun,
   Upload,
@@ -28,7 +30,7 @@ type EmptyCommandEntry =
       id: string;
       label: string;
       hint: string;
-      icon: 'new' | 'activity' | 'import' | 'tokens' | 'theme' | 'copy';
+      icon: 'new' | 'activity' | 'import' | 'tokens' | 'theme' | 'copy' | 'export' | 'print';
       run: () => void;
     };
 
@@ -46,6 +48,8 @@ export function SearchModal({
   onOpenTokens,
   onToggleTheme,
   onCopyMarkdown,
+  onPrintPage,
+  onExportBundle,
 }: {
   open: boolean;
   pages: FlatPageItem[];
@@ -58,6 +62,8 @@ export function SearchModal({
   onOpenTokens: () => void;
   onToggleTheme: () => void;
   onCopyMarkdown?: () => void;
+  onPrintPage?: () => void;
+  onExportBundle?: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -145,6 +151,36 @@ export function SearchModal({
             },
           ]
         : []),
+      ...(onPrintPage
+        ? [
+            {
+              kind: 'action' as const,
+              id: 'print-pdf',
+              label: 'Print / Save page as PDF',
+              hint: 'Swiss print',
+              icon: 'print' as const,
+              run: () => {
+                onClose();
+                onPrintPage();
+              },
+            },
+          ]
+        : []),
+      ...(onExportBundle
+        ? [
+            {
+              kind: 'action' as const,
+              id: 'export-zip',
+              label: 'Export knowledge base (.zip)',
+              hint: 'Multi-page export',
+              icon: 'export' as const,
+              run: () => {
+                onExportBundle();
+                onClose();
+              },
+            },
+          ]
+        : []),
       {
         kind: 'action',
         id: 'new-doc',
@@ -202,7 +238,7 @@ export function SearchModal({
       },
     ];
     return [...pageEntries, ...actions];
-  }, [pages, theme, onClose, onOpenNewPage, onOpenActivity, onOpenImport, onOpenTokens, onToggleTheme, onCopyMarkdown]);
+  }, [pages, theme, onClose, onOpenNewPage, onOpenActivity, onOpenImport, onOpenTokens, onToggleTheme, onCopyMarkdown, onPrintPage, onExportBundle]);
 
   const entries: CommandEntry[] = useMemo(() => {
     if (!query.trim()) return emptyEntries;
@@ -433,6 +469,10 @@ export function SearchModal({
                         />
                       ) : entry.icon === 'copy' ? (
                         <Copy className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
+                      ) : entry.icon === 'print' ? (
+                        <Printer className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
+                      ) : entry.icon === 'export' ? (
+                        <Download className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
                       ) : entry.icon === 'new' ? (
                         <Plus className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
                       ) : entry.icon === 'activity' ? (
