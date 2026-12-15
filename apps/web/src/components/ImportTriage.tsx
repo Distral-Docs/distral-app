@@ -167,7 +167,7 @@ export function ImportTriage({
 
   return (
     <div className="max-w-4xl mx-auto px-6 sm:px-10 py-9 space-y-7">
-      {/* SBB Header */}
+      {/* Header */}
       <header className="pb-5 border-b border-[var(--border-subtle)] flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="inline-flex items-center gap-2 mb-1.5">

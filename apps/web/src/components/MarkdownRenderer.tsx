@@ -341,7 +341,7 @@ function renderHtmlWithHeadingIds(md: string, headingCounts: Map<string, number>
 
   return withLazyImages.replace(/\[S(\d{2})\]/g, (_m, digits: string) => {
     const idx = Math.max(0, Number.parseInt(digits, 10) - 1);
-    return `<button type="button" class="sbb-sector-chip" data-source-index="${idx}" title="Inspect citation S${digits}">S${digits}</button>`;
+    return `<button type="button" class="source-chip" data-source-index="${idx}" title="Inspect citation S${digits}">S${digits}</button>`;
   });
 }
 

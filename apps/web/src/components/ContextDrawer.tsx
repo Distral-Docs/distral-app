@@ -175,7 +175,7 @@ export function ContextDrawer({
       aria-label="Document outline, provenance & comments"
       className="w-full xl:w-[276px] shrink-0 border-t xl:border-t-0 xl:border-l border-[var(--border-subtle)] bg-[var(--bg-canvas)] xl:bg-[var(--bg-sidebar)]/45 px-6 xl:px-5 py-7 xl:py-8 space-y-6 text-[12.5px] xl:overflow-y-auto app-scroll"
     >
-      {/* Unified SBB Margin Mode Switcher */}
+      {/* Unified margin mode switcher */}
       <div
         role="tablist"
         aria-label="Margin panel"
@@ -219,7 +219,7 @@ export function ContextDrawer({
 
       {tab === 'outline' ? (
         <div className="space-y-7">
-          {/* Live SBB Red ScrollSpy On This Page */}
+          {/* Live signal-red scrollspy: on this page */}
           {headings.length > 0 && (
             <section>
               <h3 className="text-[12px] font-semibold text-[var(--ink-primary)] mb-3">
@@ -236,7 +236,7 @@ export function ContextDrawer({
                         style={{ paddingInlineStart: h.level === 3 ? '1.35rem' : '0.85rem' }}
                         className={`block py-1 -ml-px border-l-2 transition-colors truncate ${
                           isActive
-                            ? 'border-[var(--sbb-red)] text-[var(--ink-primary)] font-medium'
+                            ? 'border-[var(--signal-red)] text-[var(--ink-primary)] font-medium'
                             : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                         }`}
                       >

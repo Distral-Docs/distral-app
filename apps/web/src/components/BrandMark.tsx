@@ -7,7 +7,7 @@ export function BrandMark({ className = 'w-6 h-6' }: { className?: string }) {
       aria-hidden="true"
       className={className}
     >
-      <rect width="32" height="32" rx="7" fill="var(--sbb-red)" />
+      <rect width="32" height="32" rx="7" fill="var(--signal-red)" />
       {/* Balanced Swiss rail bar */}
       <rect x="6" y="14.6" width="20" height="2.8" rx="0.7" fill="#FFFFFF" />
       {/* Precision D/station-arrow geometry */}

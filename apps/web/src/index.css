@@ -20,9 +20,9 @@
   --border-subtle: #E5E8EF;
   --border-default: #CFD5E1;
 
-  /* SBB CFF FFS Signal Palette */
-  --sbb-red: #EB0000;
-  --sbb-red-soft: rgba(235, 0, 0, 0.08);
+  /* Distral Signal palette: one red, used sparingly for brand and "live" marks */
+  --signal-red: #D6312A;
+  --signal-red-soft: rgba(214, 49, 42, 0.08);
 
   --accent: #1446A0;
   --accent-hover: #0E357D;
@@ -62,7 +62,7 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  /* SBB Night Express */
+  /* Distral Signal, night */
   --bg-canvas: #0E1014;
   --bg-sidebar: #13161C;
   --bg-subtle: #191D25;
@@ -79,8 +79,8 @@
   --border-subtle: rgba(255, 255, 255, 0.08);
   --border-default: rgba(255, 255, 255, 0.14);
 
-  --sbb-red: #FF3B30;
-  --sbb-red-soft: rgba(255, 59, 48, 0.14);
+  --signal-red: #F5544A;
+  --signal-red-soft: rgba(245, 84, 74, 0.14);
 
   --accent: #5B9BFF;
   --accent-hover: #3B82F6;
@@ -187,7 +187,7 @@
   min-block-size: 1.75lh;
 }
 
-.sbb-sector-chip {
+.source-chip {
   display: inline-flex;
   align-items: center;
   padding: 0.05rem 0.38rem;
@@ -204,7 +204,7 @@
   transition: background-color 0.15s ease;
 }
 
-.sbb-sector-chip:hover {
+.source-chip:hover {
   background-color: color-mix(in oklab, var(--accent) 18%, transparent);
 }
 

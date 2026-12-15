@@ -44,7 +44,7 @@ export function LoginScreen({
   return (
     <div className="min-h-screen auth-backdrop flex items-center justify-center p-6">
       <div className="w-full max-w-[400px] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-2xl overflow-hidden shadow-[var(--shadow-dialog)]">
-        <div className="h-[3px] w-full bg-[var(--sbb-red)]" aria-hidden="true" />
+        <div className="h-[3px] w-full bg-[var(--signal-red)]" aria-hidden="true" />
         <div className="p-7 sm:p-8 space-y-6">
         <div className="space-y-3 text-center">
           <div className="flex justify-center">
