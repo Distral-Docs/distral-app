@@ -204,6 +204,13 @@ export function createDistralMcpServer(deps: {
           .array(TypedRelationSchema)
           .optional()
           .describe('Typed relations to other pages, e.g. [{ "rel": "implements", "to": "wiki/default/auth-decision.md" }]'),
+        review_interval_days: z
+          .number()
+          .int()
+          .min(1)
+          .max(3650)
+          .optional()
+          .describe('How many days a verification of this page stays valid (default: workspace policy)'),
         actor: z.string().min(1).describe('Actor identifier (user or agent name)'),
         client: z.string().min(1).describe('Client identifier (e.g. antigravity, claude-code, claude-ios)'),
         authorization_basis: AuthorizationBasisSchema.describe(
@@ -222,7 +229,7 @@ export function createDistralMcpServer(deps: {
     {
       title: 'Update Canonical Page',
       description:
-        'Update an existing canonical Markdown page with optimistic concurrency (expected_revision or expected_content_hash) and atomic Git commit. Returns REVISION_CONFLICT on stale writes.',
+        'Update an existing canonical Markdown page with optimistic concurrency (expected_revision or expected_content_hash) and atomic Git commit. Returns REVISION_CONFLICT on stale writes. Changing the text or title clears any human verification, so the page shows as unverified until someone re-checks it.',
       inputSchema: {
         page_path: z.string().min(1).describe('Canonical page path under wiki/'),
         expected_revision: z.string().min(7).optional().describe('Expected current Git commit SHA'),
@@ -247,6 +254,14 @@ export function createDistralMcpServer(deps: {
           .array(SupersededDecisionSchema)
           .optional()
           .describe('Decisions replaced by this update'),
+        review_interval_days: z
+          .number()
+          .int()
+          .min(1)
+          .max(3650)
+          .nullable()
+          .optional()
+          .describe('Days a verification stays valid; null returns to the workspace default'),
         actor: z.string().min(1),
         client: z.string().min(1),
         authorization_basis: AuthorizationBasisSchema,
@@ -440,6 +455,21 @@ export function createDistralMcpServer(deps: {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async () => runTool(() => knowledge.getSchema(principal)),
+  );
+
+  // 15. list_freshness
+  server.registerTool(
+    'list_freshness',
+    {
+      title: 'List Page Freshness',
+      description:
+        'List how fresh each page is: verified, due for review soon, stale, active (never verified) or inactive, with the review interval and days remaining. Use it to find pages that need an update.',
+      inputSchema: {
+        workspace: z.string().min(1).optional().describe('Only this workspace'),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async (args) => runTool(() => knowledge.listFreshness(principal, { workspace: args.workspace })),
   );
 
   // Prompt for coding-agent Linear-to-Distral handoff

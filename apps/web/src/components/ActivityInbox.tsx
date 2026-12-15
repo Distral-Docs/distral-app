@@ -37,7 +37,7 @@ export function ActivityInbox({
   freshness?: FreshnessReportResponse | null;
   theme?: ThemeMode;
   onOpenPage: (path: string) => void;
-  onVerifyPage?: (pagePath: string) => Promise<void>;
+  onVerifyPage?: (pagePath: string, expectedRevision?: string) => Promise<void>;
   onRefresh: () => void;
 }) {
   const [filter, setFilter] = useState<ActivityFilter>('all');
@@ -77,12 +77,13 @@ export function ActivityInbox({
   const showResolved = filter === 'all' || filter === 'resolved';
   const showAudit = filter === 'all' || filter === 'audit';
 
-  async function verifyNow(pagePath: string) {
+  async function verifyNow(pagePath: string, expectedRevision?: string) {
     if (!onVerifyPage) return;
     setError(null);
     setVerifyingPath(pagePath);
     try {
-      await onVerifyPage(pagePath);
+      // Verify the revision shown in the list, so a newer edit isn't stamped sight-unseen.
+      await onVerifyPage(pagePath, expectedRevision);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to verify page');
     } finally {
@@ -246,7 +247,7 @@ export function ActivityInbox({
                       <button
                         type="button"
                         disabled={verifyingPath === item.page_path}
-                        onClick={() => void verifyNow(item.page_path)}
+                        onClick={() => void verifyNow(item.page_path, item.revision)}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-[7px] shadow-[var(--shadow-xs)] cursor-pointer shrink-0"
                       >
                         <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
@@ -285,7 +286,7 @@ export function ActivityInbox({
                     <button
                       type="button"
                       disabled={verifyingPath === item.page_path}
-                      onClick={() => void verifyNow(item.page_path)}
+                      onClick={() => void verifyNow(item.page_path, item.revision)}
                       className="inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] font-medium rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[var(--ink-primary)] disabled:opacity-50 cursor-pointer"
                     >
                       <ShieldCheck className="w-3 h-3 text-[var(--status-green)]" aria-hidden="true" />

@@ -293,6 +293,8 @@ export class KnowledgeService {
     backlinks: LinkRecord[];
     outgoing_links: LinkRecord[];
     recent_revisions?: RevisionSummary[];
+    /** Freshness computed with the workspace policy's default interval, so every client shows the same stamp. */
+    freshness: FreshnessEvaluation;
   }> {
     this.policy.assertScope(principal, 'knowledge:read');
 
@@ -326,6 +328,8 @@ export class KnowledgeService {
     const recent_revisions = input.include_recent_revisions
       ? await this.store.listRevisions({ pagePath: page.pagePath, limit: 10 })
       : undefined;
+    const policy = await this.policy.loadWorkspacePolicy();
+    const freshness = evaluatePageFreshness(page.frontmatter, policy.default_review_interval_days);
 
     return {
       page_path: page.pagePath,
@@ -337,6 +341,7 @@ export class KnowledgeService {
       backlinks,
       outgoing_links,
       ...(recent_revisions ? { recent_revisions } : {}),
+      freshness,
     };
   }
 
@@ -905,9 +910,17 @@ export class KnowledgeService {
       ];
 
       const now = new Date().toISOString();
+      // A verification vouches for the text a person read. Once the text or title
+      // changes, the stamp no longer applies, so drop it and let the page be re-verified.
+      const nextTitle = input.title ?? current.frontmatter.title;
+      const contentChanged =
+        input.content_markdown.trimEnd() !== current.body.trimEnd() ||
+        nextTitle !== current.frontmatter.title;
+      const { verified_at: _verifiedAt, verified_by: _verifiedBy, ...unverifiedFrontmatter } =
+        current.frontmatter;
       const nextFrontmatter: PageFrontmatter = {
-        ...current.frontmatter,
-        title: input.title ?? current.frontmatter.title,
+        ...(contentChanged ? unverifiedFrontmatter : current.frontmatter),
+        title: nextTitle,
         page_type: nextPageType,
         status: input.status ?? current.frontmatter.status,
         tags: input.tags ?? current.frontmatter.tags,
@@ -1518,6 +1531,7 @@ export class KnowledgeService {
       page_type: string;
       status: string;
       updated_at: string;
+      revision: string;
       freshness: FreshnessEvaluation;
     }>;
   }> {
@@ -1570,6 +1584,7 @@ export class KnowledgeService {
         page_type: row.page_type,
         status: row.status,
         updated_at: row.updated_at,
+        revision: row.revision,
         freshness,
       };
     });

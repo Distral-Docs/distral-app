@@ -548,7 +548,7 @@ export function App() {
   const revisionCount = page?.recent_revisions?.length ?? 0;
   const authorActor = page?.frontmatter.last_modified_by?.actor ?? 'system';
   const authorInitial = authorActor.charAt(0).toUpperCase();
-  const freshness = page ? describeFreshness(page.frontmatter) : null;
+  const freshness = page ? describeFreshness(page.frontmatter, page.freshness) : null;
 
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden flex bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
@@ -866,7 +866,7 @@ export function App() {
                 freshness={freshnessReport}
                 theme={theme}
                 onOpenPage={selectPage}
-                onVerifyPage={(pagePath) => handleVerifyPage(pagePath)}
+                onVerifyPage={(pagePath, revision) => handleVerifyPage(pagePath, revision)}
                 onRefresh={() => refreshLists()}
               />
             )}

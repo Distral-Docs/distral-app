@@ -1,0 +1,158 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { AuthPrincipal } from '@distral/shared';
+import {
+  AuditStore,
+  GitKnowledgeStore,
+  KnowledgeService,
+  SqliteSearchIndex,
+  upgradePageSchemaJson,
+} from '@distral/core';
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  while (cleanups.length > 0) await cleanups.pop()!();
+});
+
+const human: AuthPrincipal = {
+  subject: 'alice@local',
+  clientId: 'distral-web-ui',
+  scopes: ['knowledge:read', 'knowledge:write'],
+  workspaces: ['*'],
+  authType: 'oauth',
+  actorType: 'human',
+};
+
+const basis = { mode: 'user_directed' as const, user_intent_summary: 'test' };
+
+async function setup() {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'distral-verify-'));
+  const repoDir = path.join(dir, 'repo');
+  const store = new GitKnowledgeStore(repoDir);
+  const index = new SqliteSearchIndex(path.join(dir, 'index.db'));
+  const knowledge = new KnowledgeService({ store, index, audit: new AuditStore(index.db) });
+  await knowledge.init();
+  cleanups.push(async () => {
+    index.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const created = await knowledge.createPage(human, {
+    page_path: 'wiki/lantern/runbook.md',
+    title: 'Lantern runbook',
+    content_markdown: '# Lantern runbook\n\nRestart the beacon first.\n',
+    actor: 'alice@local',
+    client: 'test',
+    authorization_basis: basis,
+  });
+  const verified = await knowledge.verifyPage(human, {
+    page_path: 'wiki/lantern/runbook.md',
+    expected_revision: created.revision,
+    actor: 'alice@local',
+    client: 'test',
+    authorization_basis: basis,
+  });
+  return { dir, repoDir, store, index, knowledge, verified };
+}
+
+const update = (knowledge: KnowledgeService, revision: string, changes: { content_markdown: string; title?: string; tags?: string[] }) =>
+  knowledge.updatePage(human, {
+    page_path: 'wiki/lantern/runbook.md',
+    expected_revision: revision,
+    actor: 'bob@local',
+    client: 'test',
+    authorization_basis: basis,
+    ...changes,
+  });
+
+describe('verification and edits', () => {
+  it('clears the verified stamp when the text changes', async () => {
+    const { knowledge, verified } = await setup();
+    await update(knowledge, verified.revision, {
+      content_markdown: '# Lantern runbook\n\nRestart the relay first.\n',
+    });
+    const page = await knowledge.readPage(human, { page_path: 'wiki/lantern/runbook.md' });
+    expect(page.frontmatter.verified_at).toBeUndefined();
+    expect(page.frontmatter.verified_by).toBeUndefined();
+    expect(page.freshness.verified).toBe(false);
+    expect(page.freshness.state).toBe('active');
+  });
+
+  it('clears the stamp when only the title changes', async () => {
+    const { knowledge, verified } = await setup();
+    await update(knowledge, verified.revision, {
+      title: 'Lantern relay runbook',
+      content_markdown: '# Lantern runbook\n\nRestart the beacon first.\n',
+    });
+    const page = await knowledge.readPage(human, { page_path: 'wiki/lantern/runbook.md' });
+    expect(page.frontmatter.verified_at).toBeUndefined();
+  });
+
+  it('keeps the stamp when only tags change', async () => {
+    const { knowledge, verified } = await setup();
+    await update(knowledge, verified.revision, {
+      tags: ['ops'],
+      content_markdown: '# Lantern runbook\n\nRestart the beacon first.\n',
+    });
+    const page = await knowledge.readPage(human, { page_path: 'wiki/lantern/runbook.md' });
+    expect(page.frontmatter.verified_at).toBe(verified.verified_at);
+    expect(page.freshness.state).toBe('verified');
+  });
+
+  it('lists each page with the revision its freshness was computed from', async () => {
+    const { knowledge, verified } = await setup();
+    const report = await knowledge.listFreshness(human);
+    const row = report.pages.find((p) => p.page_path === 'wiki/lantern/runbook.md');
+    expect(row?.revision).toBe(verified.revision);
+  });
+});
+
+describe('read_page freshness', () => {
+  it('uses the workspace policy default interval', async () => {
+    const { knowledge, repoDir, index, store } = await setup();
+    const policyPath = path.join(repoDir, '_schema/workspace-policy.yaml');
+    const policy = await fs.readFile(policyPath, 'utf8');
+    expect(policy).toMatch(/default_review_interval_days:\s*\d+/);
+    await fs.writeFile(policyPath, policy.replace(/default_review_interval_days:\s*\d+/, 'default_review_interval_days: 30'));
+    // A fresh service picks the edited policy up.
+    const fresh = new KnowledgeService({ store, index, audit: new AuditStore(index.db) });
+    const page = await fresh.readPage(human, { page_path: 'wiki/lantern/runbook.md' });
+    expect(page.freshness.review_interval_days).toBe(30);
+    const report = await fresh.listFreshness(human);
+    expect(report.pages.find((p) => p.page_path === 'wiki/lantern/runbook.md')?.freshness.review_interval_days).toBe(30);
+    void knowledge;
+  });
+});
+
+describe('page-schema.json upgrade', () => {
+  const old = JSON.stringify({
+    title: 'Distral Canonical Page Frontmatter',
+    type: 'object',
+    properties: { id: { type: 'string' }, owner_note: { type: 'string', description: 'mine' } },
+  });
+
+  it('adds newer fields and keeps what the owner wrote', () => {
+    const upgraded = JSON.parse(upgradePageSchemaJson(old)!);
+    expect(upgraded.properties.verified_at).toBeDefined();
+    expect(upgraded.properties.review_interval_days).toBeDefined();
+    expect(upgraded.properties.owner_note).toEqual({ type: 'string', description: 'mine' });
+  });
+
+  it('leaves files that are current, foreign or broken alone', () => {
+    const current = upgradePageSchemaJson(old)!;
+    expect(upgradePageSchemaJson(current)).toBeNull();
+    expect(upgradePageSchemaJson(JSON.stringify({ title: 'Something else', properties: {} }))).toBeNull();
+    expect(upgradePageSchemaJson('{not json')).toBeNull();
+  });
+
+  it('upgrades an older wiki on start-up', async () => {
+    const { repoDir, store } = await setup();
+    const schemaPath = path.join(repoDir, '_schema/page-schema.json');
+    await fs.writeFile(schemaPath, `${old}\n`);
+    await store.init();
+    const onDisk = JSON.parse(await fs.readFile(schemaPath, 'utf8'));
+    expect(onDisk.properties.verified_by).toBeDefined();
+    expect(onDisk.properties.owner_note).toBeDefined();
+  });
+});
