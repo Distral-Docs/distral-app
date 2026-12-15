@@ -14,6 +14,7 @@ import {
 import type { ServerConfig } from './config.js';
 import { AuthStore } from './auth/store.js';
 import { OidcBridge } from './auth/oidc.js';
+import { ClientMetadataResolver, type ClientMetadataFetcher } from './auth/client-metadata.js';
 import { createOAuthRoutes } from './auth/routes.js';
 import { createBearerAuthMiddleware } from './auth/middleware.js';
 import { createPat } from './auth/tokens.js';
@@ -63,7 +64,17 @@ function resolveWebDistDir(configured?: string): string | null {
   return null;
 }
 
-export async function createDistralApp(config: ServerConfig): Promise<DistralAppInstance> {
+export interface DistralAppOptions {
+  /** Replaces the HTTPS fetch of client metadata documents (tests). */
+  clientMetadataFetcher?: ClientMetadataFetcher;
+  /** Replaces the upstream OIDC provider (tests). */
+  oidcBridge?: Pick<OidcBridge, 'buildAuthorizationUrl' | 'exchangeCode'>;
+}
+
+export async function createDistralApp(
+  config: ServerConfig,
+  options: DistralAppOptions = {},
+): Promise<DistralAppInstance> {
   const gitStore = new GitKnowledgeStore(config.repoDir);
   const searchIndex = new SqliteSearchIndex(config.indexDbPath);
   const auditStore = new AuditStore(searchIndex.db);
@@ -102,7 +113,7 @@ export async function createDistralApp(config: ServerConfig): Promise<DistralApp
     });
   }
 
-  const oidcBridge = config.oidc
+  const oidcBridge = (options.oidcBridge as OidcBridge | undefined) ?? (config.oidc
     ? new OidcBridge({
         issuerUrl: config.oidc.issuerUrl,
         clientId: config.oidc.clientId,
@@ -110,7 +121,7 @@ export async function createDistralApp(config: ServerConfig): Promise<DistralApp
         scopes: config.oidc.scopes,
         callbackUrl: `${config.baseUrl}/oauth/callback`,
       })
-    : undefined;
+    : undefined);
 
   const app = new Hono();
 
@@ -126,7 +137,15 @@ export async function createDistralApp(config: ServerConfig): Promise<DistralApp
     }),
   );
 
-  app.route('/', createOAuthRoutes({ config, store: authStore, oidcBridge }));
+  app.route(
+    '/',
+    createOAuthRoutes({
+      config,
+      store: authStore,
+      oidcBridge,
+      clientMetadata: new ClientMetadataResolver(options.clientMetadataFetcher),
+    }),
+  );
 
   const bearerAuth = createBearerAuthMiddleware({ config, store: authStore });
   app.use('/mcp', bearerAuth);
