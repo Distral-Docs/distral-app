@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { KeyRound, Lock } from 'lucide-react';
+import { AlertCircle, ArrowRight, KeyRound, Lock } from 'lucide-react';
 import { api, ApiError } from '../api';
 
 export function LoginScreen({
@@ -35,101 +35,162 @@ export function LoginScreen({
   }
 
   return (
-    <div className="min-h-screen bg-[#F4F5F7] flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-[#FCFBF9] border border-[#E2E4E9] rounded-lg shadow-xs p-7">
-        <div className="flex items-center gap-2.5 mb-2">
-          <span className="inline-block w-2.5 h-6 bg-[#E60000] rounded-xs" />
-          <h1 className="text-lg font-semibold tracking-tight text-[#141517]">Distral Docs</h1>
+    <div className="min-h-screen bg-[var(--surface-mist)] flex items-center justify-center p-6">
+      <div className="w-full max-w-3xl bg-[var(--surface-paper)] border border-[var(--rule-hairline)] grid grid-cols-1 md:grid-cols-12 shadow-sm">
+        {/* Swiss Editorial Left Column */}
+        <div className="md:col-span-5 bg-[var(--surface-mist)] p-8 border-b md:border-b-0 md:border-r border-[var(--rule-hairline)] flex flex-col justify-between gap-8">
+          <div>
+            <div className="flex items-center gap-3 mb-6">
+              <span className="inline-block w-1.5 h-6 bg-[var(--signal-red)]" aria-hidden="true" />
+              <span className="text-base font-bold tracking-tight text-[var(--ink-primary)]">
+                Distral
+              </span>
+              <span className="text-[10px] font-mono uppercase tracking-widest text-[var(--ink-muted)] border border-[var(--rule-medium)] px-1.5 py-0.5">
+                Canon
+              </span>
+            </div>
+
+            <h1 className="swiss-headline text-2xl font-semibold tracking-tight text-[var(--ink-primary)] leading-snug">
+              Persistent project memory, built for humans and agents.
+            </h1>
+            <p className="mt-3 text-sm text-[var(--ink-secondary)] leading-relaxed">
+              Canonical Markdown backed by Git, optimistic concurrency, and clear provenance across every assistant you work with.
+            </p>
+          </div>
+
+          <div className="pt-4 border-t border-[var(--rule-hairline)] text-[11px] font-mono text-[var(--ink-muted)] space-y-1">
+            <div>THE ASSISTANT THINKS.</div>
+            <div>THE USER DIRECTS PERSISTENCE.</div>
+            <div className="text-[var(--ink-primary)] font-medium">DISTRAL REMEMBERS.</div>
+          </div>
         </div>
-        <p className="text-sm text-[#4B5563] mb-6">
-          Canonical team knowledge reader &amp; review console.
-        </p>
 
-        {authMode === 'local' && (
-          <div className="grid grid-cols-2 gap-1 bg-[#F4F5F7] p-1 rounded-md mb-5 border border-[#E2E4E9]">
-            <button
-              type="button"
-              onClick={() => setMode('password')}
-              className={`flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium rounded transition ${
-                mode === 'password'
-                  ? 'bg-[#FCFBF9] text-[#141517] shadow-xs'
-                  : 'text-[#6B7280] hover:text-[#141517]'
-              }`}
-            >
-              <Lock className="w-3.5 h-3.5" />
-              Credentials
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('pat')}
-              className={`flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium rounded transition ${
-                mode === 'pat'
-                  ? 'bg-[#FCFBF9] text-[#141517] shadow-xs'
-                  : 'text-[#6B7280] hover:text-[#141517]'
-              }`}
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              Access Token
-            </button>
+        {/* Minimal Sign-In Form Column */}
+        <div className="md:col-span-7 p-8 sm:p-10 flex flex-col justify-center">
+          <div className="mb-6">
+            <div className="text-[11px] font-mono uppercase tracking-widest text-[var(--ink-muted)]">
+              Workspace Access
+            </div>
+            <h2 className="mt-1 text-lg font-semibold text-[var(--ink-primary)]">
+              Sign in to reader
+            </h2>
           </div>
-        )}
 
-        {error && (
-          <div className="mb-4 px-3 py-2 text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={submit} className="space-y-4">
-          {mode === 'password' ? (
-            <>
-              <div>
-                <label className="block text-xs font-medium text-[#374151] mb-1">Username</label>
-                <input
-                  type="text"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  required
-                  autoComplete="username"
-                  className="w-full px-3 py-2 text-sm bg-white border border-[#D1D5DB] rounded focus:outline-none focus:border-[#1D4ED8]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#374151] mb-1">Password</label>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  autoComplete="current-password"
-                  className="w-full px-3 py-2 text-sm bg-white border border-[#D1D5DB] rounded focus:outline-none focus:border-[#1D4ED8]"
-                />
-              </div>
-            </>
-          ) : (
-            <div>
-              <label className="block text-xs font-medium text-[#374151] mb-1">
-                Personal Access Token
-              </label>
-              <input
-                type="password"
-                value={pat}
-                onChange={(e) => setPat(e.target.value)}
-                placeholder="dst_pat_..."
-                required
-                className="w-full px-3 py-2 text-sm font-mono bg-white border border-[#D1D5DB] rounded focus:outline-none focus:border-[#1D4ED8]"
-              />
+          {authMode === 'local' && (
+            <div
+              role="tablist"
+              aria-label="Sign-in method"
+              className="inline-flex border-b border-[var(--rule-hairline)] mb-6 gap-6"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'password'}
+                onClick={() => setMode('password')}
+                className={`flex items-center gap-1.5 pb-2.5 text-xs font-medium border-b-2 -mb-px transition cursor-pointer ${
+                  mode === 'password'
+                    ? 'border-[var(--ink-primary)] text-[var(--ink-primary)]'
+                    : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                Credentials
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'pat'}
+                onClick={() => setMode('pat')}
+                className={`flex items-center gap-1.5 pb-2.5 text-xs font-medium border-b-2 -mb-px transition cursor-pointer ${
+                  mode === 'pat'
+                    ? 'border-[var(--ink-primary)] text-[var(--ink-primary)]'
+                    : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                Access Token
+              </button>
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={busy}
-            className="w-full py-2.5 px-4 text-sm font-medium text-white bg-[#141517] hover:bg-[#272A2E] disabled:opacity-50 rounded transition cursor-pointer"
-          >
-            {busy ? 'Signing in...' : 'Sign in'}
-          </button>
-        </form>
+          {error && (
+            <div
+              role="alert"
+              className="mb-5 flex items-start gap-2 px-3 py-2.5 text-xs text-[#991B1B] bg-[#FEF2F2] border-l-2 border-[var(--signal-red)]"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <form onSubmit={submit} className="space-y-4">
+            {mode === 'password' ? (
+              <>
+                <div>
+                  <label
+                    htmlFor="login-username"
+                    className="block text-xs font-medium text-[var(--ink-secondary)] mb-1.5"
+                  >
+                    Username
+                  </label>
+                  <input
+                    id="login-username"
+                    type="text"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    required
+                    autoComplete="username"
+                    className="w-full px-3 py-2 text-sm bg-white border border-[var(--rule-medium)] rounded-sm focus:border-[var(--signal-cobalt)] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="login-password"
+                    className="block text-xs font-medium text-[var(--ink-secondary)] mb-1.5"
+                  >
+                    Password
+                  </label>
+                  <input
+                    id="login-password"
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    autoComplete="current-password"
+                    className="w-full px-3 py-2 text-sm bg-white border border-[var(--rule-medium)] rounded-sm focus:border-[var(--signal-cobalt)] focus:outline-none"
+                  />
+                </div>
+              </>
+            ) : (
+              <div>
+                <label
+                  htmlFor="login-pat"
+                  className="block text-xs font-medium text-[var(--ink-secondary)] mb-1.5"
+                >
+                  Personal Access Token
+                </label>
+                <input
+                  id="login-pat"
+                  type="password"
+                  value={pat}
+                  onChange={(e) => setPat(e.target.value)}
+                  placeholder="dst_pat_..."
+                  required
+                  className="w-full px-3 py-2 text-sm font-mono bg-white border border-[var(--rule-medium)] rounded-sm focus:border-[var(--signal-cobalt)] focus:outline-none"
+                />
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full mt-2 py-2.5 px-4 text-sm font-medium text-white bg-[var(--ink-primary)] hover:bg-[#262930] disabled:opacity-50 rounded-sm flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <span>{busy ? 'Signing in…' : 'Open Workspace'}</span>
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </form>
+        </div>
       </div>
     </div>
   );

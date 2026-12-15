@@ -1,7 +1,7 @@
 export function DiffViewer({ diff }: { diff: string }) {
   if (!diff.trim()) {
     return (
-      <div className="text-xs text-[#6B7280] italic py-3 px-4 bg-[#F4F5F7] rounded border border-[#E2E4E9]">
+      <div className="text-xs text-[var(--ink-muted)] italic py-3 px-4 bg-[var(--surface-mist)] border border-[var(--rule-hairline)]">
         No textual diff lines in this revision.
       </div>
     );
@@ -9,20 +9,22 @@ export function DiffViewer({ diff }: { diff: string }) {
 
   const lines = diff.split('\n');
   return (
-    <div className="font-mono text-[12px] leading-relaxed border border-[#E2E4E9] rounded-md overflow-x-auto bg-[#FCFBF9]">
+    <div className="font-mono text-[12px] leading-relaxed border border-[var(--rule-hairline)] rounded-sm overflow-x-auto bg-[var(--surface-sheet)] tabular">
       {lines.map((line, idx) => {
-        let cls = 'px-3 py-0.5 whitespace-pre text-[#374151]';
+        let rowCls = 'px-3 py-0.5 whitespace-pre text-[var(--ink-secondary)]';
         if (line.startsWith('+++') || line.startsWith('---')) {
-          cls = 'px-3 py-0.5 whitespace-pre font-semibold bg-[#F4F5F7] text-[#141517]';
+          rowCls =
+            'px-3 py-1 whitespace-pre font-semibold bg-[var(--surface-mist)] text-[var(--ink-primary)] border-b border-[var(--rule-hairline)]';
         } else if (line.startsWith('@@')) {
-          cls = 'px-3 py-0.5 whitespace-pre bg-[#EFF6FF] text-[#1D4ED8] font-medium';
+          rowCls =
+            'px-3 py-0.5 whitespace-pre bg-[var(--signal-cobalt-soft)] text-[var(--signal-cobalt)] font-medium';
         } else if (line.startsWith('+')) {
-          cls = 'px-3 py-0.5 whitespace-pre bg-[#ECFDF5] text-[#065F46]';
+          rowCls = 'px-3 py-0.5 whitespace-pre bg-[var(--signal-forest-soft)] text-[var(--signal-forest)]';
         } else if (line.startsWith('-')) {
-          cls = 'px-3 py-0.5 whitespace-pre bg-[#FEF2F2] text-[#991B1B]';
+          rowCls = 'px-3 py-0.5 whitespace-pre bg-[#FEF2F2] text-[#991B1B]';
         }
         return (
-          <div key={idx} className={cls}>
+          <div key={idx} className={rowCls}>
             {line || ' '}
           </div>
         );

@@ -3,11 +3,13 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
-  Clock,
   GitPullRequestDraft,
+  RefreshCw,
   X,
+  XCircle,
 } from 'lucide-react';
 import { api, ApiError, type AuditRecord, type ChangeProposal } from '../api';
+import { formatSpaceName } from '../ui/platform';
 import { DiffViewer } from './DiffViewer';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
@@ -47,62 +49,71 @@ export function ActivityInbox({
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-6 py-8 space-y-8">
-      <div className="border-b border-[#E2E4E9] pb-4 flex items-center justify-between">
+    <div className="max-w-4xl mx-auto px-6 sm:px-10 py-9 space-y-10">
+      {/* Header */}
+      <header className="border-b-2 border-[var(--rule-strong)] pb-4 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#141517]">
-            Review Queue &amp; Activity Feed
+          <div className="text-[11px] font-mono uppercase tracking-[0.1em] text-[var(--ink-muted)]">
+            Editorial Timetable
+          </div>
+          <h1
+            id="activity-heading"
+            tabIndex={-1}
+            className="swiss-headline mt-1 text-2xl font-bold tracking-tight text-[var(--ink-primary)] focus:outline-none"
+          >
+            Review Inbox &amp; Activity
           </h1>
-          <p className="text-xs text-[#6B7280] mt-1">
-            Inspect proposed agent changes, conflict hunks, derived diagrams, and recent Git commits.
-          </p>
         </div>
         <button
           type="button"
           onClick={onRefresh}
-          className="px-3 py-1.5 text-xs font-medium bg-[#F4F5F7] border border-[#E2E4E9] rounded hover:bg-[#EAECEF] cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--ink-secondary)] bg-[var(--surface-mist)] border border-[var(--rule-hairline)] hover:border-[var(--rule-medium)] rounded-sm transition cursor-pointer"
         >
-          Refresh
+          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Refresh</span>
         </button>
-      </div>
+      </header>
 
       {error && (
-        <div className="p-3 text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
+        <div
+          role="alert"
+          className="p-3.5 text-xs text-[#991B1B] bg-[#FEF2F2] border-l-2 border-[var(--signal-red)] flex items-center gap-2"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>{error}</span>
         </div>
       )}
 
-      {/* Pending Proposals */}
+      {/* Pending Proposals Queue */}
       <section className="space-y-4">
-        <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#6B7280]">
-          <GitPullRequestDraft className="w-4 h-4 text-[#1D4ED8]" />
-          Pending Review Proposals ({pending.length})
+        <h2 className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.1em] text-[var(--ink-muted)]">
+          <GitPullRequestDraft className="w-3.5 h-3.5 text-[var(--signal-cobalt)]" aria-hidden="true" />
+          <span>Pending Proposals ({pending.length})</span>
         </h2>
 
         {pending.length === 0 ? (
-          <div className="p-5 bg-[#F4F5F7] border border-[#E2E4E9] rounded-md text-xs text-[#6B7280]">
-            No pending change proposals waiting for review.
+          <div className="py-5 px-4 border-y border-[var(--rule-hairline)] text-xs text-[var(--ink-muted)]">
+            Queue clear — no pending change proposals awaiting approval.
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-5">
             {pending.map((prop) => (
-              <div
+              <article
                 key={prop.id}
-                className="bg-white border border-[#E2E4E9] rounded-lg p-5 space-y-4 shadow-2xs"
+                className="bg-[var(--surface-sheet)] border border-[var(--rule-hairline)] border-l-[3px] border-l-[var(--signal-cobalt)] p-5 space-y-4"
               >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 text-[10px] font-semibold uppercase rounded bg-[#EFF6FF] text-[#1D4ED8]">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold uppercase tracking-wider bg-[var(--signal-cobalt-soft)] text-[var(--signal-cobalt)]">
                         {prop.operation}
                       </span>
-                      <span className="font-semibold text-sm text-[#141517]">
+                      <h3 className="font-semibold text-sm text-[var(--ink-primary)]">
                         {prop.proposed_title}
-                      </span>
+                      </h3>
                     </div>
-                    <div className="text-xs text-[#6B7280] font-mono mt-1">
-                      {prop.target_path} · by {prop.created_by} ·{' '}
+                    <div className="text-xs font-mono text-[var(--ink-muted)]">
+                      {prop.target_path} · {prop.created_by} ·{' '}
                       {prop.provider_metadata.data_flow_disclosure}
                     </div>
                   </div>
@@ -112,27 +123,28 @@ export function ActivityInbox({
                       type="button"
                       disabled={busyId === prop.id}
                       onClick={() => resolve(prop.id, 'reject')}
-                      className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded hover:bg-[#FEE2E2] disabled:opacity-50 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded-sm hover:bg-[#FEE2E2] disabled:opacity-50 cursor-pointer"
                     >
-                      <X className="w-3.5 h-3.5" /> Reject
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Reject</span>
                     </button>
                     <button
                       type="button"
                       disabled={busyId === prop.id}
                       onClick={() => resolve(prop.id, 'approve')}
-                      className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 rounded cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-[var(--signal-cobalt)] hover:bg-[#1640B0] disabled:opacity-50 rounded-sm cursor-pointer"
                     >
-                      <Check className="w-3.5 h-3.5" />
-                      {busyId === prop.id ? 'Committing...' : 'Approve & Commit'}
+                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{busyId === prop.id ? 'Committing…' : 'Approve & Commit'}</span>
                     </button>
                   </div>
                 </div>
 
                 {prop.conflicts.length > 0 && (
-                  <div className="p-3 bg-[#FFFBEB] border border-[#FDE68A] rounded text-xs text-[#92400E] space-y-1">
+                  <div className="p-3 bg-[var(--signal-amber-soft)] border-l-2 border-[var(--signal-amber)] text-xs text-[var(--signal-amber)] space-y-1">
                     <div className="font-semibold flex items-center gap-1.5">
-                      <AlertTriangle className="w-3.5 h-3.5" />
-                      {prop.conflicts.length} Overlapping Conflict(s) Detected
+                      <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{prop.conflicts.length} Overlapping Conflict(s) Detected</span>
                     </div>
                     {prop.conflicts.map((c, idx) => (
                       <div key={idx} className="font-mono text-[11px]">
@@ -143,8 +155,8 @@ export function ActivityInbox({
                 )}
 
                 {prop.derived_mermaid_diagram && (
-                  <div className="border border-[#E2E4E9] rounded p-3 bg-[#FCFBF9]">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] mb-1">
+                  <div className="border border-[var(--rule-hairline)] p-3 bg-[var(--surface-paper)]">
+                    <div className="text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--ink-muted)] mb-1">
                       Optional Derived Diagram (Reviewable)
                     </div>
                     <MarkdownRenderer
@@ -154,7 +166,7 @@ export function ActivityInbox({
                 )}
 
                 <DiffViewer diff={prop.unified_diff} />
-              </div>
+              </article>
             ))}
           </div>
         )}
@@ -163,39 +175,40 @@ export function ActivityInbox({
       {/* Recently Resolved Proposals */}
       {resolved.length > 0 && (
         <section className="space-y-3">
-          <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#6B7280]">
-            <CheckCircle2 className="w-4 h-4 text-[#059669]" />
+          <h2 className="text-[11px] font-mono uppercase tracking-[0.1em] text-[var(--ink-muted)]">
             Resolved Proposals ({resolved.length})
           </h2>
-          <div className="divide-y divide-[#E2E4E9] border border-[#E2E4E9] rounded-md bg-white">
+          <div className="divide-y divide-[var(--rule-hairline)] border-y border-[var(--rule-hairline)]">
             {resolved.slice(0, 10).map((prop) => (
               <div
                 key={prop.id}
-                className={`px-4 py-3 flex items-center justify-between gap-3 text-xs ${
+                className={`py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
                   flashId === prop.id ? 'tactile-merge-flash' : ''
                 }`}
               >
-                <div className="min-w-0">
-                  <span
-                    className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase mr-2 ${
-                      prop.status === 'approved'
-                        ? 'bg-[#ECFDF5] text-[#065F46]'
-                        : 'bg-[#FEF2F2] text-[#991B1B]'
-                    }`}
-                  >
-                    {prop.status}
-                  </span>
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  {prop.status === 'approved' ? (
+                    <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-[var(--signal-forest)] bg-[var(--signal-forest-soft)] px-1.5 py-0.5 shrink-0">
+                      <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                      Approved
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-[#991B1B] bg-[#FEF2F2] px-1.5 py-0.5 shrink-0">
+                      <XCircle className="w-3 h-3" aria-hidden="true" />
+                      Rejected
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => onOpenPage(prop.target_path)}
-                    className="font-mono text-[#1D4ED8] hover:underline cursor-pointer"
+                    className="font-mono text-[var(--signal-cobalt)] hover:underline break-all text-left cursor-pointer"
                   >
                     {prop.target_path}
                   </button>
-                  <span className="text-[#6B7280] ml-2">{prop.resolution_note}</span>
+                  <span className="text-[var(--ink-muted)]">{prop.resolution_note}</span>
                 </div>
                 {prop.committed_revision && (
-                  <span className="font-mono text-[11px] text-[#6B7280] shrink-0">
+                  <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular shrink-0">
                     {prop.committed_revision.slice(0, 7)}
                   </span>
                 )}
@@ -205,57 +218,85 @@ export function ActivityInbox({
         </section>
       )}
 
-      {/* Audit Activity Feed */}
+      {/* Swiss Departure Board Audit Timetable */}
       <section className="space-y-3">
-        <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#6B7280]">
-          <Clock className="w-4 h-4" />
-          Audit &amp; Mutation Activity ({activity.length})
+        <h2 className="text-[11px] font-mono uppercase tracking-[0.1em] text-[var(--ink-muted)]">
+          Mutation Timetable ({activity.length})
         </h2>
-        <div className="divide-y divide-[#E2E4E9] border border-[#E2E4E9] rounded-md bg-white">
-          {activity.length === 0 ? (
-            <div className="px-4 py-5 text-xs text-[#6B7280]">No recorded mutations yet.</div>
-          ) : (
-            activity.map((entry) => (
-              <div key={entry.id} className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="space-y-0.5 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`px-1.5 py-0.5 text-[10px] font-semibold uppercase rounded ${
-                        entry.outcome === 'committed'
-                          ? 'bg-[#ECFDF5] text-[#065F46]'
-                          : entry.outcome === 'conflict'
-                            ? 'bg-[#FEF3C7] text-[#92400E]'
-                            : 'bg-[#FEF2F2] text-[#991B1B]'
-                      }`}
-                    >
-                      {entry.outcome}
-                    </span>
-                    <span className="font-medium text-[#141517]">{entry.summary}</span>
-                  </div>
-                  <div className="text-[11px] text-[#6B7280]">
-                    {entry.actor} ({entry.client}) · ws:{entry.workspace}
-                    {entry.pagePaths[0] && (
-                      <>
-                        {' · '}
-                        <button
-                          type="button"
-                          onClick={() => onOpenPage(entry.pagePaths[0]!)}
-                          className="font-mono text-[#1D4ED8] hover:underline cursor-pointer"
-                        >
-                          {entry.pagePaths[0]}
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-                <div className="text-[11px] font-mono text-[#6B7280] shrink-0">
-                  {entry.commitSha ? `${entry.commitSha.slice(0, 7)} · ` : ''}
-                  {new Date(entry.timestamp).toLocaleString()}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
+
+        {activity.length === 0 ? (
+          <div className="py-5 text-xs text-[var(--ink-muted)] border-y border-[var(--rule-hairline)]">
+            No recorded mutations yet.
+          </div>
+        ) : (
+          <div className="overflow-x-auto border-t-2 border-[var(--rule-strong)] border-b border-[var(--rule-medium)]">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-[var(--rule-medium)] text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--ink-muted)]">
+                  <th className="py-2.5 pr-3 font-medium">Time</th>
+                  <th className="py-2.5 pr-3 font-medium">Status</th>
+                  <th className="py-2.5 pr-3 font-medium">Summary</th>
+                  <th className="py-2.5 pr-3 font-medium">Actor</th>
+                  <th className="py-2.5 text-right font-medium">Rev</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--rule-hairline)]">
+                {activity.map((entry) => (
+                  <tr key={entry.id} className="hover:bg-[var(--surface-hover)]">
+                    <td className="py-2.5 pr-3 font-mono text-[11px] text-[var(--ink-muted)] tabular whitespace-nowrap">
+                      {new Date(entry.timestamp).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </td>
+                    <td className="py-2.5 pr-3 whitespace-nowrap">
+                      {entry.outcome === 'committed' ? (
+                        <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase text-[var(--signal-forest)]">
+                          <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                          Committed
+                        </span>
+                      ) : entry.outcome === 'conflict' ? (
+                        <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase text-[var(--signal-amber)]">
+                          <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                          Conflict
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase text-[#991B1B]">
+                          <XCircle className="w-3 h-3" aria-hidden="true" />
+                          Rejected
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      <div className="font-medium text-[var(--ink-primary)]">{entry.summary}</div>
+                      <div className="text-[11px] text-[var(--ink-muted)]">
+                        {formatSpaceName(entry.workspace)}
+                        {entry.pagePaths[0] && (
+                          <>
+                            {' · '}
+                            <button
+                              type="button"
+                              onClick={() => onOpenPage(entry.pagePaths[0]!)}
+                              className="font-mono text-[var(--signal-cobalt)] hover:underline cursor-pointer"
+                            >
+                              {entry.pagePaths[0]}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-2.5 pr-3 font-mono text-[11px] text-[var(--ink-secondary)] whitespace-nowrap">
+                      {entry.actor}
+                    </td>
+                    <td className="py-2.5 text-right font-mono text-[11px] text-[var(--ink-muted)] tabular whitespace-nowrap">
+                      {entry.commitSha ? entry.commitSha.slice(0, 7) : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </div>
   );

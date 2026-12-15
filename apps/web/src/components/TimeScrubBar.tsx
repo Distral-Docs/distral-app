@@ -15,7 +15,6 @@ export function TimeScrubBar({
 
   if (revisions.length === 0) return null;
 
-  // Show oldest -> newest left-to-right like a transit line
   const chronological = [...revisions].reverse();
 
   async function inspectRevision(sha: string) {
@@ -33,46 +32,62 @@ export function TimeScrubBar({
   }
 
   return (
-    <div className="mt-6 pt-4 border-t border-[#E2E4E9]">
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-          <GitCommitHorizontal className="w-3.5 h-3.5" />
-          Revision Transit Line ({chronological.length})
+    <section aria-label="Revision transit timeline" className="mt-4 pt-3 border-t border-[var(--rule-hairline)]">
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--ink-muted)]">
+          <GitCommitHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>History · {chronological.length} passes</span>
         </div>
         {selected && (
           <button
             type="button"
             onClick={() => setSelected(null)}
-            className="text-xs text-[#6B7280] hover:text-[#141517] flex items-center gap-1 cursor-pointer"
+            className="text-[11px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] inline-flex items-center gap-1 cursor-pointer"
           >
-            <X className="w-3.5 h-3.5" /> Close diff
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Close diff</span>
           </button>
         )}
       </div>
 
-      <div className="flex items-center gap-2 overflow-x-auto pb-2">
+      {/* SBB Railway Line Track */}
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-y-1.5 sm:overflow-x-auto pb-1.5 swiss-scroll">
         {chronological.map((rev, idx) => {
           const isHead = rev.commitSha === currentRevision;
           const isOpen = selected?.commitSha === rev.commitSha;
           const actor = rev.trailers['Distral-Actor']?.[0] || rev.authorName;
           return (
-            <div key={rev.commitSha} className="flex items-center gap-2 shrink-0">
-              {idx > 0 && <div className="w-5 h-[2px] bg-[#D1D5DB]" />}
+            <div key={rev.commitSha} className="flex items-center shrink-0">
+              {idx > 0 && (
+                <div
+                  className="w-3 sm:w-5 h-[1.5px] bg-[var(--rule-medium)]"
+                  aria-hidden="true"
+                />
+              )}
               <button
                 type="button"
                 onClick={() => inspectRevision(rev.commitSha)}
-                title={`${rev.subject}\n${rev.committedAt}`}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] border transition cursor-pointer ${
+                aria-pressed={isOpen}
+                title={`${rev.subject} (${new Date(rev.committedAt).toLocaleString()})`}
+                className={`group inline-flex items-center gap-1.5 px-2 py-1 text-[11px] rounded-sm transition cursor-pointer ${
                   isOpen
-                    ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
-                    : isHead
-                      ? 'bg-[#141517] text-white border-[#141517]'
-                      : 'bg-[#F4F5F7] text-[#374151] border-[#E2E4E9] hover:border-[#9CA3AF]'
+                    ? 'bg-[var(--signal-cobalt-soft)] text-[var(--signal-cobalt)] font-semibold'
+                    : 'hover:bg-[var(--surface-hover)] text-[var(--ink-secondary)]'
                 }`}
               >
-                <span className="font-mono">{rev.commitSha.slice(0, 7)}</span>
-                <span className="opacity-80">· {actor}</span>
-                {loadingSha === rev.commitSha && <span>...</span>}
+                <span
+                  aria-hidden="true"
+                  className={`w-2.5 h-2.5 rounded-full border-[1.5px] transition ${
+                    isOpen
+                      ? 'bg-[var(--signal-cobalt)] border-[var(--signal-cobalt)]'
+                      : isHead
+                        ? 'bg-[var(--ink-primary)] border-[var(--ink-primary)]'
+                        : 'bg-[var(--surface-paper)] border-[var(--ink-muted)] group-hover:border-[var(--ink-primary)]'
+                  }`}
+                />
+                <span className="font-mono tabular">{rev.commitSha.slice(0, 7)}</span>
+                <span className="text-[var(--ink-muted)] hidden sm:inline">· {actor}</span>
+                {loadingSha === rev.commitSha && <span className="font-mono">…</span>}
               </button>
             </div>
           );
@@ -80,16 +95,16 @@ export function TimeScrubBar({
       </div>
 
       {selected && (
-        <div className="mt-3 p-4 bg-[#F4F5F7] border border-[#E2E4E9] rounded-md space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="font-semibold text-[#141517]">{selected.subject}</div>
-            <div className="font-mono text-[11px] text-[#6B7280]">
-              {selected.commitSha.slice(0, 12)} · {new Date(selected.committedAt).toLocaleString()}
+        <div className="mt-3 p-4 bg-[var(--surface-margin)] border border-[var(--rule-hairline)] rounded-sm space-y-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+            <div className="font-semibold text-[var(--ink-primary)]">{selected.subject}</div>
+            <div className="font-mono text-[11px] text-[var(--ink-muted)] tabular">
+              {selected.commitSha.slice(0, 10)} · {new Date(selected.committedAt).toLocaleString()}
             </div>
           </div>
           <DiffViewer diff={selected.diff} />
         </div>
       )}
-    </div>
+    </section>
   );
 }

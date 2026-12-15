@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
+import { Lock } from 'lucide-react';
 import { marked } from 'marked';
 
 let mermaidInitialized = false;
@@ -10,13 +11,76 @@ async function ensureMermaid() {
   if (!mermaidInitialized) {
     mermaid.initialize({
       startOnLoad: false,
-      theme: 'neutral',
+      theme: 'base',
       securityLevel: 'strict',
-      fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, sans-serif',
+      fontFamily: '"IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif',
+      themeVariables: {
+        background: '#FFFFFF',
+        primaryColor: '#F3F4F6',
+        primaryTextColor: '#121316',
+        primaryBorderColor: '#434854',
+        lineColor: '#434854',
+        secondaryColor: '#EEF3FF',
+        tertiaryColor: '#FCFBF9',
+        fontSize: '13px',
+      },
     });
     mermaidInitialized = true;
   }
   return mermaid;
+}
+
+export interface TocHeading {
+  id: string;
+  level: 2 | 3;
+  text: string;
+}
+
+function slugifyHeading(text: string): string {
+  return (
+    text
+      .toLowerCase()
+      .replace(/[`*_~[\]()]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'section'
+  );
+}
+
+/**
+ * Strips a redundant leading `# H1` when the page already renders its canonical frontmatter title.
+ */
+export function stripLeadingMatchingH1(markdown: string, pageTitle?: string): string {
+  if (!pageTitle) return markdown;
+  const trimmed = markdown.replace(/^\s+/, '');
+  const match = trimmed.match(/^#\s+(.+?)\r?\n([\s\S]*)$/);
+  if (!match) return markdown;
+  return match[2]!.replace(/^\r?\n+/, '');
+}
+
+export function extractHeadings(markdown: string, pageTitle?: string): TocHeading[] {
+  const clean = stripLeadingMatchingH1(markdown, pageTitle);
+  const lines = clean.split(/\r?\n/);
+  const headings: TocHeading[] = [];
+  const counts = new Map<string, number>();
+  let inFence = false;
+
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const m = line.match(/^(#{2,3})\s+(.+?)\s*$/);
+    if (!m) continue;
+    const level = m[1]!.length as 2 | 3;
+    const text = m[2]!.trim();
+    const base = slugifyHeading(text);
+    const n = (counts.get(base) ?? 0) + 1;
+    counts.set(base, n);
+    const id = n === 1 ? base : `${base}-${n}`;
+    headings.push({ id, level, text });
+  }
+  return headings;
 }
 
 function MermaidBlock({ chart }: { chart: string }) {
@@ -54,9 +118,9 @@ function MermaidBlock({ chart }: { chart: string }) {
 
   if (error) {
     return (
-      <div className="my-4 p-3 border border-[#FECACA] bg-[#FEF2F2] rounded text-xs text-[#991B1B]">
-        <div className="font-semibold mb-1">Mermaid diagram could not be rendered</div>
-        <pre className="text-[11px] bg-white/80 text-[#141517] p-2 rounded overflow-x-auto">
+      <div className="my-5 p-3.5 border-l-2 border-[var(--signal-red)] bg-[#FEF2F2] text-xs text-[#991B1B]">
+        <div className="font-semibold mb-1.5">Diagram syntax could not be rendered</div>
+        <pre className="text-[11px] bg-white text-[var(--ink-primary)] p-2.5 border border-[var(--rule-hairline)] overflow-x-auto">
           {chart}
         </pre>
       </div>
@@ -64,10 +128,12 @@ function MermaidBlock({ chart }: { chart: string }) {
   }
 
   return (
-    <div
-      ref={containerRef}
-      className="my-5 p-4 bg-white border border-[#E2E4E9] rounded-md overflow-x-auto flex justify-center"
-    />
+    <figure className="my-6 p-4 sm:p-5 bg-[var(--surface-sheet)] border border-[var(--rule-hairline)] rounded-sm overflow-x-auto">
+      <div
+        ref={containerRef}
+        className="w-full flex justify-center [&>svg]:w-full [&>svg]:h-auto [&>svg]:max-w-[660px]"
+      />
+    </figure>
   );
 }
 
@@ -106,20 +172,32 @@ function splitSegments(markdown: string): Segment[] {
   return segments;
 }
 
-function renderHtml(md: string): string {
+function renderHtmlWithHeadingIds(md: string, headingCounts: Map<string, number>): string {
   const rendered = marked.parse(md, { gfm: true, breaks: false, async: false }) as string;
-  return DOMPurify.sanitize(rendered);
+  const clean = DOMPurify.sanitize(rendered);
+
+  return clean.replace(/<(h[23])>([\s\S]*?)<\/\1>/gi, (_full, tag: string, innerHtml: string) => {
+    const plain = innerHtml.replace(/<[^>]+>/g, '').trim();
+    const base = slugifyHeading(plain);
+    const n = (headingCounts.get(base) ?? 0) + 1;
+    headingCounts.set(base, n);
+    const id = n === 1 ? base : `${base}-${n}`;
+    return `<${tag} id="${id}">${innerHtml}</${tag}>`;
+  });
 }
 
 export function MarkdownRenderer({
   markdown,
+  pageTitle,
   onWikilinkClick,
 }: {
   markdown: string;
+  pageTitle?: string;
   onWikilinkClick?: (target: string) => void;
 }) {
   const segments = useMemo(() => {
-    const linked = markdown.replace(
+    const body = stripLeadingMatchingH1(markdown, pageTitle);
+    const linked = body.replace(
       /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
       (_full, target: string, label?: string) => {
         const clean = target.trim();
@@ -133,7 +211,9 @@ export function MarkdownRenderer({
       },
     );
     return splitSegments(linked);
-  }, [markdown]);
+  }, [markdown, pageTitle]);
+
+  const headingCounts = new Map<string, number>();
 
   return (
     <div
@@ -153,14 +233,19 @@ export function MarkdownRenderer({
           return <MermaidBlock key={i} chart={seg.chart} />;
         }
         if (seg.kind === 'human_lock') {
+          const html = renderHtmlWithHeadingIds(seg.text, headingCounts);
           return (
             <div key={i} className="human-lock-block">
-              <div className="human-lock-badge">Human Lock · Protected Section</div>
-              <div dangerouslySetInnerHTML={{ __html: renderHtml(seg.text) }} />
+              <div className="human-lock-pill">
+                <Lock className="w-3 h-3" aria-hidden="true" />
+                <span>Human Lock · Protected</span>
+              </div>
+              <div dangerouslySetInnerHTML={{ __html: html }} />
             </div>
           );
         }
-        return <div key={i} dangerouslySetInnerHTML={{ __html: renderHtml(seg.text) }} />;
+        const html = renderHtmlWithHeadingIds(seg.text, headingCounts);
+        return <div key={i} dangerouslySetInnerHTML={{ __html: html }} />;
       })}
     </div>
   );

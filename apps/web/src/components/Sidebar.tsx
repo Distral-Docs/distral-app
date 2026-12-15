@@ -1,10 +1,8 @@
 import { useState } from 'react';
 import {
-  Activity,
   ChevronDown,
   ChevronRight,
-  FileText,
-  Folder,
+  Inbox,
   KeyRound,
   LogOut,
   Plus,
@@ -12,8 +10,9 @@ import {
   X,
 } from 'lucide-react';
 import type { PageTreeNode } from '../api';
+import { formatPageSlug, formatSpaceName } from '../ui/platform';
 
-function TreeBranch({
+function SpaceBranch({
   nodes,
   activePath,
   onSelect,
@@ -32,25 +31,25 @@ function TreeBranch({
         if (node.type === 'dir') {
           const isClosed = Boolean(collapsed[node.path]);
           return (
-            <li key={node.path}>
+            <li key={node.path} className={depth === 0 ? 'pt-2 first:pt-0' : ''}>
               <button
                 type="button"
+                aria-expanded={!isClosed}
                 onClick={() =>
                   setCollapsed((prev) => ({ ...prev, [node.path]: !prev[node.path] }))
                 }
-                style={{ paddingLeft: `${depth * 12 + 8}px` }}
-                className="w-full flex items-center gap-1.5 py-1.5 pr-2 text-xs font-semibold uppercase tracking-wider text-[#4B5563] hover:text-[#141517] hover:bg-[#EAECEF] rounded transition cursor-pointer"
+                style={{ paddingInlineStart: `${depth * 10 + 8}px` }}
+                className="w-full flex items-center gap-1.5 py-1.5 pr-2 text-[11px] font-semibold uppercase tracking-[0.07em] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] rounded-sm transition cursor-pointer"
               >
                 {isClosed ? (
-                  <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                  <ChevronRight className="w-3 h-3 shrink-0" aria-hidden="true" />
                 ) : (
-                  <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                  <ChevronDown className="w-3 h-3 shrink-0" aria-hidden="true" />
                 )}
-                <Folder className="w-3.5 h-3.5 shrink-0 text-[#6B7280]" />
-                <span className="truncate">{node.name}</span>
+                <span className="truncate">{formatSpaceName(node.name)}</span>
               </button>
               {!isClosed && node.children && node.children.length > 0 && (
-                <TreeBranch
+                <SpaceBranch
                   nodes={node.children}
                   activePath={activePath}
                   onSelect={onSelect}
@@ -67,21 +66,25 @@ function TreeBranch({
             <button
               type="button"
               onClick={() => onSelect(node.path)}
-              style={{ paddingLeft: `${depth * 12 + 12}px` }}
-              className={`w-full flex items-center gap-2 py-1.5 pr-2 text-[13px] rounded text-left transition cursor-pointer ${
+              style={{ paddingInlineStart: `${depth * 12 + 12}px` }}
+              aria-current={isActive ? 'page' : undefined}
+              className={`group relative w-full flex items-center justify-between gap-2 py-1.5 pr-2.5 text-[13.5px] text-left transition cursor-pointer ${
                 isActive
-                  ? 'bg-white text-[#141517] font-medium shadow-2xs border border-[#E2E4E9]'
-                  : 'text-[#374151] hover:bg-[#EAECEF] hover:text-[#141517]'
+                  ? 'text-[var(--ink-primary)] font-semibold bg-[var(--surface-active)]'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-hover)]'
               }`}
             >
-              <FileText
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  isActive ? 'text-[#E60000]' : 'text-[#6B7280]'
-                }`}
-              />
-              <span className="truncate flex-1">{node.title || node.name}</span>
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-y-1 left-0 w-[2.5px] bg-[var(--signal-red)]"
+                />
+              )}
+              <span className="truncate">
+                {node.title || formatSpaceName(formatPageSlug(node.path))}
+              </span>
               {node.status === 'superseded' && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#92400E] font-medium">
+                <span className="text-[10px] font-mono uppercase tracking-wider px-1 py-0.5 text-[var(--signal-amber)] bg-[var(--signal-amber-soft)] shrink-0">
                   old
                 </span>
               )}
@@ -122,57 +125,69 @@ export function Sidebar({
   onLogout: () => void;
   subject: string;
 }) {
-  const inner = (
-    <div className="h-full flex flex-col bg-[#F4F5F7] border-r border-[#E2E4E9] w-72 select-none">
-      {/* Header */}
-      <div className="px-4 py-3.5 border-b border-[#E2E4E9] flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="inline-block w-2 h-5 bg-[#E60000] rounded-xs" />
-          <span className="font-semibold text-sm tracking-tight text-[#141517]">
-            Distral Docs
+  const initial = subject.trim().charAt(0).toUpperCase() || 'A';
+
+  const rail = (
+    <nav
+      aria-label="Workspace navigation"
+      className="h-full flex flex-col bg-[var(--surface-mist)] border-r border-[var(--rule-hairline)] w-[268px] select-none"
+    >
+      {/* Swiss Wayfinding Brand Lockup */}
+      <div className="h-12 px-4 border-b border-[var(--rule-hairline)] flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2.5">
+          <span className="inline-block w-1.5 h-5 bg-[var(--signal-red)]" aria-hidden="true" />
+          <span className="font-bold text-[15px] tracking-tight text-[var(--ink-primary)]">
+            Distral
+          </span>
+          <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-[var(--ink-muted)]">
+            Canon
           </span>
         </div>
         <button
           type="button"
           onClick={onCloseMobile}
-          className="lg:hidden p-1 text-[#6B7280] hover:text-[#141517]"
+          className="lg:hidden p-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
           aria-label="Close navigation"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Quick Actions */}
-      <div className="p-3 space-y-1.5 border-b border-[#E2E4E9]">
+      {/* Primary Utilities */}
+      <div className="px-3 pt-3 pb-2.5 space-y-1 border-b border-[var(--rule-hairline)] shrink-0">
         <button
           type="button"
           onClick={onOpenSearch}
-          className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-[#4B5563] bg-white border border-[#E2E4E9] rounded hover:border-[#C5C9D2] transition cursor-pointer"
+          className="w-full flex items-center justify-between px-2.5 py-1.5 text-xs text-[var(--ink-secondary)] bg-[var(--surface-sheet)] border border-[var(--rule-hairline)] hover:border-[var(--rule-medium)] rounded-sm transition cursor-pointer"
         >
           <span className="flex items-center gap-2">
-            <Search className="w-3.5 h-3.5 text-[#6B7280]" />
-            Search knowledge...
+            <Search className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+            <span>Search or jump…</span>
           </span>
-          <kbd className="text-[10px] font-mono text-[#6B7280] bg-[#F4F5F7] px-1.5 py-0.5 rounded border border-[#E2E4E9]">
-            ⌘K
-          </kbd>
+          <kbd className="text-[10px] font-mono text-[var(--ink-muted)]">⌘K</kbd>
         </button>
 
         <button
           type="button"
           onClick={onOpenActivity}
-          className={`w-full flex items-center justify-between px-2.5 py-1.5 text-xs font-medium rounded transition cursor-pointer ${
+          className={`relative w-full flex items-center justify-between px-2.5 py-1.5 text-[13px] font-medium rounded-sm transition cursor-pointer ${
             view === 'activity'
-              ? 'bg-[#141517] text-white'
-              : 'text-[#374151] hover:bg-[#EAECEF]'
+              ? 'bg-[var(--surface-active)] text-[var(--ink-primary)] font-semibold'
+              : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-hover)]'
           }`}
         >
+          {view === 'activity' && (
+            <span
+              aria-hidden="true"
+              className="absolute inset-y-1 left-0 w-[2.5px] bg-[var(--signal-red)]"
+            />
+          )}
           <span className="flex items-center gap-2">
-            <Activity className="w-3.5 h-3.5" />
-            Review &amp; Activity
+            <Inbox className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+            <span>Review &amp; Activity</span>
           </span>
           {pendingCount > 0 && (
-            <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded-full bg-[#1D4ED8] text-white">
+            <span className="tabular px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-[var(--signal-cobalt)] text-white rounded-sm">
               {pendingCount}
             </span>
           )}
@@ -181,57 +196,71 @@ export function Sidebar({
         <button
           type="button"
           onClick={onOpenNewPage}
-          className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium text-[#374151] hover:bg-[#EAECEF] rounded transition cursor-pointer"
+          className="w-full flex items-center gap-2 px-2.5 py-1.5 text-[13px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-hover)] rounded-sm transition cursor-pointer"
         >
-          <Plus className="w-3.5 h-3.5" />
-          New Canonical Page
+          <Plus className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+          <span>New Page</span>
         </button>
       </div>
 
-      {/* Page Tree */}
-      <div className="flex-1 overflow-y-auto px-2.5 py-3">
-        <div className="px-2 mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-          Canonical Spaces
+      {/* Team Spaces Tree */}
+      <div className="flex-1 px-2.5 py-3 swiss-scroll scroll-shadow">
+        <div className="px-2 mb-1.5 text-[10px] font-mono uppercase tracking-[0.1em] text-[var(--ink-muted)]">
+          Spaces
         </div>
         {tree.length === 0 ? (
-          <div className="px-2 text-xs text-[#6B7280]">No pages yet.</div>
+          <div className="px-2 py-2 text-xs text-[var(--ink-muted)]">No canonical pages yet.</div>
         ) : (
-          <TreeBranch nodes={tree} activePath={activePath} onSelect={onSelectPage} />
+          <SpaceBranch nodes={tree} activePath={activePath} onSelect={onSelectPage} />
         )}
       </div>
 
-      {/* Footer */}
-      <div className="p-3 border-t border-[#E2E4E9] space-y-1">
+      {/* Quiet Footer */}
+      <div className="px-3 py-2.5 border-t border-[var(--rule-hairline)] shrink-0 space-y-2">
         <button
           type="button"
           onClick={onOpenTokens}
-          className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-[#374151] hover:bg-[#EAECEF] rounded transition cursor-pointer"
+          className="w-full flex items-center gap-2 px-2 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-hover)] rounded-sm transition cursor-pointer"
         >
-          <KeyRound className="w-3.5 h-3.5 text-[#6B7280]" />
-          MCP Tokens &amp; Setup
+          <KeyRound className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+          <span>MCP &amp; Tokens</span>
         </button>
-        <div className="flex items-center justify-between px-2.5 pt-1 text-[11px] text-[#6B7280]">
-          <span className="truncate">{subject}</span>
+
+        <div className="flex items-center justify-between px-2 pt-1 text-xs text-[var(--ink-muted)]">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              aria-hidden="true"
+              className="w-5 h-5 rounded-full bg-[var(--ink-primary)] text-white text-[10px] font-semibold flex items-center justify-center shrink-0"
+            >
+              {initial}
+            </span>
+            <span className="truncate font-mono text-[11px]">{subject}</span>
+          </div>
           <button
             type="button"
             onClick={onLogout}
             title="Sign out"
-            className="flex items-center gap-1 hover:text-[#141517] cursor-pointer"
+            aria-label="Sign out"
+            className="p-1 hover:text-[var(--ink-primary)] cursor-pointer"
           >
-            <LogOut className="w-3.5 h-3.5" />
+            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>
-    </div>
+    </nav>
   );
 
   return (
     <>
-      <aside className="hidden lg:block shrink-0 h-full">{inner}</aside>
+      <aside className="hidden lg:block shrink-0 h-full">{rail}</aside>
       {openMobile && (
         <div className="fixed inset-0 z-40 lg:hidden flex">
-          <div className="relative z-10 h-full">{inner}</div>
-          <div className="flex-1 bg-black/30" onClick={onCloseMobile} />
+          <div className="relative z-10 h-full">{rail}</div>
+          <div
+            className="flex-1 bg-black/30 backdrop-blur-[1px]"
+            onClick={onCloseMobile}
+            aria-hidden="true"
+          />
         </div>
       )}
     </>
