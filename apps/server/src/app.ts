@@ -14,6 +14,7 @@ import {
   openStateDb,
 } from '@distral/core';
 import type { ServerConfig } from './config.js';
+import { DISTRAL_COMMIT, DISTRAL_VERSION } from './version.js';
 import { AuthStore } from './auth/store.js';
 import { OidcBridge } from './auth/oidc.js';
 import { ClientMetadataResolver, type ClientMetadataFetcher } from './auth/client-metadata.js';
@@ -158,7 +159,8 @@ export async function createDistralApp(
     c.json({
       status: 'ok',
       service: 'distral-docs',
-      version: '0.1.0',
+      version: DISTRAL_VERSION,
+      commit: DISTRAL_COMMIT,
       auth_mode: config.authMode,
       mcp_endpoint: `${config.baseUrl}/mcp`,
       llm_assist_enabled: assist.isEnabled(),
