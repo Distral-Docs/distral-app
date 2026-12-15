@@ -19,6 +19,7 @@ import { createBearerAuthMiddleware } from './auth/middleware.js';
 import { createPat } from './auth/tokens.js';
 import { createMcpHandler } from './mcp/handler.js';
 import { createWebApiRoutes } from './web/api-routes.js';
+import { applyBodyLimits } from './limits.js';
 
 export interface DistralAppInstance {
   app: Hono;
@@ -113,6 +114,7 @@ export async function createDistralApp(config: ServerConfig): Promise<DistralApp
     : undefined;
 
   const app = new Hono();
+  applyBodyLimits(app);
 
   app.get('/health', (c) =>
     c.json({

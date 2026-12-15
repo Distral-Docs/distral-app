@@ -42,3 +42,17 @@ jobs:
 
       - name: Build Docker image
         run: docker build -t distral-docs:ci .
+
+      - name: Install from a clean checkout with install.sh
+        run: ./install.sh
+
+      - name: Smoke test the running container
+        run: scripts/smoke-test.sh http://127.0.0.1:3333
+
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Stop the container
+        if: always()
+        run: docker compose down -v
