@@ -23,6 +23,7 @@ import { createPat } from './auth/tokens.js';
 import { createMcpHandler } from './mcp/handler.js';
 import { createWebApiRoutes } from './web/api-routes.js';
 import { applyBodyLimits } from './limits.js';
+import { createFailedSignInCounter } from './auth/rate-limit.js';
 
 export interface DistralAppInstance {
   app: Hono;
@@ -138,6 +139,8 @@ export async function createDistralApp(
 
   const app = new Hono();
   applyBodyLimits(app);
+  // One failed sign-in counter for the OAuth sign-in page and the web login.
+  const failedSignIns = createFailedSignInCounter();
 
   app.get('/health', (c) =>
     c.json({
@@ -157,6 +160,7 @@ export async function createDistralApp(
       config,
       store: authStore,
       oidcBridge,
+      failedPasswords: failedSignIns,
       clientMetadata: new ClientMetadataResolver(options.clientMetadataFetcher),
     }),
   );
@@ -166,7 +170,7 @@ export async function createDistralApp(
   app.use('/mcp/*', bearerAuth);
   app.route('/mcp', createMcpHandler({ knowledge, proposals }));
 
-  app.route('/api', createWebApiRoutes({ config, authStore, knowledge, proposals, comments, assist }));
+  app.route('/api', createWebApiRoutes({ config, authStore, knowledge, proposals, comments, assist, failedSignIns }));
 
   // Static Web/PWA reader assets (when apps/web is built)
   const webDistDir = resolveWebDistDir(config.webDistDir);

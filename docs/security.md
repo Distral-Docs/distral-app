@@ -41,7 +41,15 @@ maintainers rather than in a public issue.
   the local admin's password session and tokens minted on the server with
   `npm run pat:create` can hold it; OAuth clients are never granted it.
 - A new token's scopes and workspaces must be a subset of its creator's.
-- Session cookies from before this change are refused, so everyone signs in
+- Every web session has a record in `auth.db`. Logging out ends it on the
+  server, so a copied cookie stops working. `POST /api/auth/logout-all` ends
+  every session of the signed-in person. Changing `LOCAL_ADMIN_PASSWORD` ends
+  every session opened with the old password.
+- Failed sign-ins (password or access token, on the web login and the OAuth
+  sign-in page together) are limited to 10 per address per 15 minutes; after
+  that the server answers `429` with `Retry-After`. Behind a reverse proxy all
+  callers share the proxy's address, so the limit applies to them together.
+- Session cookies from before these changes are refused, so everyone signs in
   once more after upgrading.
 
 ## How it is checked

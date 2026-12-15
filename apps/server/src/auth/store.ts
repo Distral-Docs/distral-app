@@ -53,6 +53,18 @@ export interface PendingOidcRecord {
   expires_at: number;
 }
 
+export interface WebSessionRecord {
+  id: string;
+  subject: string;
+  /** Set when the session was opened with a PAT. */
+  pat_id: string | null;
+  /** Set when the session was opened with the local admin password: a keyed hash of that password. */
+  password_fp: string | null;
+  created_at: number;
+  expires_at: number;
+  revoked_at: number | null;
+}
+
 export interface PatRecord {
   id: string;
   token_hash: string;
@@ -134,6 +146,17 @@ export class AuthStore {
         resource TEXT NOT NULL,
         expires_at INTEGER NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS web_sessions (
+        id TEXT PRIMARY KEY,
+        subject TEXT NOT NULL,
+        pat_id TEXT,
+        password_fp TEXT,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        revoked_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_web_sessions_subject ON web_sessions(subject);
 
       CREATE TABLE IF NOT EXISTS personal_access_tokens (
         id TEXT PRIMARY KEY,
@@ -453,6 +476,48 @@ export class AuthStore {
       )
       .run(Date.now(), id);
     return Number(res.changes) > 0;
+  }
+
+  saveWebSession(record: Omit<WebSessionRecord, 'revoked_at'>): void {
+    // Drop sessions that ended more than a day ago so the table stays small.
+    this.db.prepare('DELETE FROM web_sessions WHERE expires_at < ?').run(Date.now() - 24 * 60 * 60 * 1000);
+    this.db
+      .prepare(
+        `INSERT INTO web_sessions (id, subject, pat_id, password_fp, created_at, expires_at, revoked_at)
+         VALUES (?, ?, ?, ?, ?, ?, NULL)`,
+      )
+      .run(record.id, record.subject, record.pat_id, record.password_fp, record.created_at, record.expires_at);
+  }
+
+  findWebSession(id: string): WebSessionRecord | null {
+    const row = this.db.prepare('SELECT * FROM web_sessions WHERE id = ?').get(id) as
+      | Record<string, unknown>
+      | undefined;
+    if (!row) return null;
+    return {
+      id: String(row.id),
+      subject: String(row.subject),
+      pat_id: row.pat_id ? String(row.pat_id) : null,
+      password_fp: row.password_fp ? String(row.password_fp) : null,
+      created_at: Number(row.created_at),
+      expires_at: Number(row.expires_at),
+      revoked_at: row.revoked_at !== null && row.revoked_at !== undefined ? Number(row.revoked_at) : null,
+    };
+  }
+
+  revokeWebSession(id: string): boolean {
+    const res = this.db
+      .prepare('UPDATE web_sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?')
+      .run(Date.now(), id);
+    return Number(res.changes) > 0;
+  }
+
+  /** Ends every open session of one person ("sign out everywhere"). Returns how many were open. */
+  revokeWebSessionsForSubject(subject: string): number {
+    const res = this.db
+      .prepare('UPDATE web_sessions SET revoked_at = ? WHERE subject = ? AND revoked_at IS NULL AND expires_at > ?')
+      .run(Date.now(), subject, Date.now());
+    return Number(res.changes);
   }
 
   close(): void {
