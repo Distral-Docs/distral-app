@@ -542,7 +542,7 @@ export function App() {
   }
 
   if (!auth.authenticated || !auth.principal) {
-    return <LoginScreen authMode={auth.auth_mode} onLoggedIn={checkAuthAndLoad} />;
+    return <LoginScreen authMode={auth.auth_mode} oidc={auth.oidc} onLoggedIn={checkAuthAndLoad} />;
   }
 
   const pendingCount = proposals.filter((p) => p.status === 'pending_review').length;

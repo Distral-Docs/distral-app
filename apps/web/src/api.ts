@@ -1,6 +1,8 @@
 export interface AuthMeResponse {
   authenticated: boolean;
   auth_mode: 'local' | 'oidc';
+  /** Present when people sign in through an OIDC provider. */
+  oidc?: { provider_name: string; start_url: string };
   principal?: {
     subject: string;
     clientId: string;

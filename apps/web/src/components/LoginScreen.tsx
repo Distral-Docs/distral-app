@@ -3,18 +3,34 @@ import { AlertCircle, ArrowRight, KeyRound, Lock } from 'lucide-react';
 import { api, ApiError } from '../api';
 import { BrandWordmark } from './BrandMark';
 
+/** An error the server sent back after a provider sign-in (e.g. account not allowed), read once from the URL. */
+function takeSignInError(): string | null {
+  if (typeof window === 'undefined') return null;
+  const url = new URL(window.location.href);
+  const message = url.searchParams.get('sign_in_error');
+  if (!message) return null;
+  url.searchParams.delete('sign_in_error');
+  window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  return message;
+}
+
 export function LoginScreen({
   authMode,
+  oidc,
   onLoggedIn,
 }: {
   authMode: 'local' | 'oidc';
+  oidc?: { provider_name: string; start_url: string };
   onLoggedIn: () => void;
 }) {
   const [mode, setMode] = useState<'password' | 'pat'>(authMode === 'local' ? 'password' : 'pat');
+  // With a provider, people sign in there; the token form is a fallback for agents and admins.
+  const [showTokenForm, setShowTokenForm] = useState(!oidc);
+  const [initialError] = useState(takeSignInError);
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [pat, setPat] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
   const [busy, setBusy] = useState(false);
 
   async function submit(e: FormEvent) {
@@ -97,6 +113,29 @@ export function LoginScreen({
           </div>
         )}
 
+        {oidc && (
+          <div className="space-y-3">
+            <a
+              href={`${oidc.start_url}?return_to=${encodeURIComponent(
+                typeof window === 'undefined' ? '/' : window.location.pathname + window.location.search,
+              )}`}
+              className="w-full py-2.5 px-4 text-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-lg shadow-[var(--shadow-xs)] flex items-center justify-center gap-2 transition"
+            >
+              <span>Continue with {oidc.provider_name}</span>
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </a>
+            {!showTokenForm && (
+              <button
+                type="button"
+                onClick={() => setShowTokenForm(true)}
+                className="w-full text-center text-[12px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+              >
+                Use an access token instead
+              </button>
+            )}
+          </div>
+        )}
+
         {error && (
           <div
             role="alert"
@@ -107,6 +146,7 @@ export function LoginScreen({
           </div>
         )}
 
+        {showTokenForm && (
         <form onSubmit={submit} className="space-y-4">
           {mode === 'password' ? (
             <>
@@ -174,6 +214,7 @@ export function LoginScreen({
             <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </button>
         </form>
+        )}
         </div>
       </div>
     </div>
