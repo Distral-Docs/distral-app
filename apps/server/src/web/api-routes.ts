@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { createHmac, randomUUID } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { z } from 'zod';
 import {
@@ -25,6 +26,7 @@ import {
 } from '@distral/core';
 import type { ServerConfig } from '../config.js';
 import type { AuthStore } from '../auth/store.js';
+import { clientIp, createFailedSignInCounter, type WindowCounter } from '../auth/rate-limit.js';
 import { createPat, hashToken, isPatActive, safeEqualStrings, verifyAccessToken, verifyPat } from '../auth/tokens.js';
 
 const SESSION_COOKIE_NAME = 'distral_session';
@@ -32,14 +34,21 @@ const SESSION_AUDIENCE = 'distral-web-ui';
 
 const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 /** Bumped when the session claims change; older cookies are refused and the user signs in again. */
-const SESSION_VERSION = 2;
+const SESSION_VERSION = 3;
 
-/** The principal a web session acts as, plus the PAT it came from (if any). */
+/** The principal a web session acts as, plus what it was opened with. */
 interface SessionGrant {
   principal: AuthPrincipal;
   patId?: string;
+  /** Set for password sign-ins: changing the password then ends the session. */
+  passwordFingerprint?: string;
   /** Epoch ms after which the session must end (the PAT's own expiry). */
   notAfter?: number | null;
+}
+
+/** A keyed hash of the admin password, so a session can tell when the password changed without storing it. */
+function passwordFingerprint(config: ServerConfig, password: string): string {
+  return createHmac('sha256', config.jwtSecret).update(`distral-session-password:${password}`).digest('hex');
 }
 
 /**
@@ -47,16 +56,31 @@ interface SessionGrant {
  * login never becomes broader than the PAT: same scopes, workspaces, actor
  * type and task policy, and it ends when the PAT expires or is revoked.
  */
-async function mintSessionCookie(config: ServerConfig, grant: SessionGrant): Promise<{ jwt: string; maxAge: number }> {
+async function mintSessionCookie(
+  config: ServerConfig,
+  authStore: AuthStore,
+  grant: SessionGrant,
+): Promise<{ jwt: string; maxAge: number }> {
   const { principal } = grant;
+  const sessionId = `ses_${randomUUID()}`;
   const key = new TextEncoder().encode(config.jwtSecret);
   const nowSec = Math.floor(Date.now() / 1000);
   let maxAge = SESSION_MAX_AGE_SECONDS;
   if (grant.notAfter) {
     maxAge = Math.max(0, Math.min(maxAge, Math.floor(grant.notAfter / 1000) - nowSec));
   }
+  // Every session has a server-side record, so logout and "sign out everywhere" can end it.
+  authStore.saveWebSession({
+    id: sessionId,
+    subject: principal.subject,
+    pat_id: grant.patId ?? null,
+    password_fp: grant.passwordFingerprint ?? null,
+    created_at: nowSec * 1000,
+    expires_at: (nowSec + maxAge) * 1000,
+  });
   const jwt = await new SignJWT({
     sv: SESSION_VERSION,
+    sid: sessionId,
     scopes: principal.scopes,
     workspaces: principal.workspaces,
     actor_type: principal.actorType ?? 'agent',
@@ -87,7 +111,18 @@ async function verifySessionCookie(
       audience: SESSION_AUDIENCE,
       algorithms: ['HS256'],
     });
-    if (payload.sv !== SESSION_VERSION || typeof payload.sub !== 'string') return null;
+    if (payload.sv !== SESSION_VERSION || typeof payload.sub !== 'string' || typeof payload.sid !== 'string') {
+      return null;
+    }
+
+    // The server-side record decides: revoked on logout, ended on password change.
+    const session = authStore.findWebSession(payload.sid);
+    if (!session || session.revoked_at !== null || session.expires_at < Date.now() || session.subject !== payload.sub) {
+      return null;
+    }
+    if (session.password_fp !== null && session.password_fp !== passwordFingerprint(config, config.localAdminPassword)) {
+      return null;
+    }
 
     // A session opened with a PAT ends as soon as that PAT is revoked or expires.
     if (typeof payload.pat_id === 'string') {
@@ -168,8 +203,11 @@ export function createWebApiRoutes(deps: {
   proposals: ProposalService;
   comments: CommentService;
   assist: LlmAssistProvider;
+  /** Shared with the OAuth sign-in page so both count toward the same limit. */
+  failedSignIns?: WindowCounter;
 }): Hono {
   const { config, authStore, knowledge, proposals, comments, assist } = deps;
+  const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
   const app = new Hono();
   const isSecure = config.baseUrl.startsWith('https://');
 
@@ -196,14 +234,24 @@ export function createWebApiRoutes(deps: {
       pat?: string;
     };
 
+    const ip = clientIp(c);
+    if (failedSignIns.blocked(ip)) {
+      c.header('Retry-After', String(failedSignIns.retryAfterSeconds(ip)));
+      return c.json(
+        { code: 'RATE_LIMITED', message: 'Too many failed sign-in attempts. Try again in a few minutes.' },
+        429,
+      );
+    }
+
     if (body.pat) {
       const rawPat = body.pat.trim();
       const patPrincipal = verifyPat(authStore, rawPat);
       const patRecord = patPrincipal ? authStore.findPatByHash(hashToken(rawPat)) : null;
       if (!patPrincipal || !patRecord) {
+        failedSignIns.add(ip);
         return c.json({ code: 'UNAUTHORIZED', message: 'Invalid or expired PAT' }, 401);
       }
-      const { jwt, maxAge } = await mintSessionCookie(config, {
+      const { jwt, maxAge } = await mintSessionCookie(config, authStore, {
         principal: patPrincipal,
         patId: patRecord.id,
         notAfter: patRecord.expires_at,
@@ -234,11 +282,15 @@ export function createWebApiRoutes(deps: {
       !safeEqualStrings(username, config.localAdminUsername) ||
       !safeEqualStrings(password, config.localAdminPassword)
     ) {
+      failedSignIns.add(ip);
       return c.json({ code: 'UNAUTHORIZED', message: 'Invalid username or password' }, 401);
     }
 
     const principal = localAdminPrincipal(username);
-    const { jwt, maxAge } = await mintSessionCookie(config, { principal });
+    const { jwt, maxAge } = await mintSessionCookie(config, authStore, {
+      principal,
+      passwordFingerprint: passwordFingerprint(config, password),
+    });
     setCookie(c, SESSION_COOKIE_NAME, jwt, {
       httpOnly: true,
       sameSite: 'Lax',
@@ -250,10 +302,28 @@ export function createWebApiRoutes(deps: {
     return c.json({ authenticated: true, principal });
   });
 
-  app.post('/auth/logout', (c) => {
+  app.post('/auth/logout', async (c) => {
+    const sid = await sessionIdFromCookie(c);
+    if (sid) authStore.revokeWebSession(sid);
     deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
     return c.json({ ok: true });
   });
+
+  /** Reads the session id from a validly signed cookie, even if the session has already ended. */
+  async function sessionIdFromCookie(c: Context): Promise<string | null> {
+    const token = getCookie(c, SESSION_COOKIE_NAME);
+    if (!token) return null;
+    try {
+      const { payload } = await jwtVerify(token, new TextEncoder().encode(config.jwtSecret), {
+        issuer: config.baseUrl,
+        audience: SESSION_AUDIENCE,
+        algorithms: ['HS256'],
+      });
+      return typeof payload.sid === 'string' ? payload.sid : null;
+    } catch {
+      return null;
+    }
+  }
 
   // Require authentication for all remaining /api routes
   app.use('*', async (c, next) => {
@@ -271,6 +341,13 @@ export function createWebApiRoutes(deps: {
 
   const getPrincipal = (c: Context): AuthPrincipal =>
     c.get('webPrincipal' as never) as unknown as AuthPrincipal;
+
+  // Sign out everywhere: ends every web session of the signed-in person, this one included.
+  app.post('/auth/logout-all', (c) => {
+    const ended = authStore.revokeWebSessionsForSubject(getPrincipal(c).subject);
+    deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
+    return c.json({ ok: true, sessions_ended: ended });
+  });
 
   app.get('/schema', async (c) => {
     try {

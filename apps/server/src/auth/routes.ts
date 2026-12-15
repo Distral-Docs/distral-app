@@ -1,12 +1,12 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
-import { getConnInfo } from '@hono/node-server/conninfo';
 import { z } from 'zod';
 import { ScopeSchema, type Scope } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import { ClientMetadataResolver, isMetadataClientId } from './client-metadata.js';
 import type { OidcBridge } from './oidc.js';
 import type { AuthStore } from './store.js';
+import { clientIp, createFailedSignInCounter, WindowCounter } from './rate-limit.js';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
   AUTH_CODE_TTL_MS,
@@ -103,36 +103,6 @@ function redirectHostLabel(redirectUri: string): { host: string; loopback: boole
     return { host: `${u.protocol}//`, loopback: false };
   } catch {
     return { host: redirectUri, loopback: false };
-  }
-}
-
-/** Counts events per key in a sliding window; used to slow password guessing and registration floods. */
-class WindowCounter {
-  private readonly hits = new Map<string, number[]>();
-  constructor(
-    private readonly limit: number,
-    private readonly windowMs: number,
-  ) {}
-  blocked(key: string): boolean {
-    return this.recent(key).length >= this.limit;
-  }
-  add(key: string): void {
-    const list = this.recent(key);
-    list.push(Date.now());
-    this.hits.set(key, list);
-    if (this.hits.size > 10_000) this.hits.clear();
-  }
-  private recent(key: string): number[] {
-    const cutoff = Date.now() - this.windowMs;
-    return (this.hits.get(key) ?? []).filter((t) => t > cutoff);
-  }
-}
-
-function clientIp(c: Context): string {
-  try {
-    return getConnInfo(c).remote.address ?? 'unknown';
-  } catch {
-    return 'unknown';
   }
 }
 
@@ -274,6 +244,8 @@ export function createOAuthRoutes(deps: {
   config: ServerConfig;
   store: AuthStore;
   oidcBridge?: OidcBridge;
+  /** Shared with the web login so both count toward the same limit. */
+  failedPasswords?: WindowCounter;
   /** Resolves HTTPS client_ids (Client ID Metadata Documents). Injectable for tests. */
   clientMetadata?: ClientMetadataResolver;
 }): Hono {
@@ -284,7 +256,7 @@ export function createOAuthRoutes(deps: {
 
   // Slow down password guessing and registration floods. Behind a reverse proxy every
   // request shares the proxy's address, so these limits then apply to all callers together.
-  const failedPasswords = new WindowCounter(10, 15 * 60 * 1000);
+  const failedPasswords = deps.failedPasswords ?? createFailedSignInCounter();
   const registrations = new WindowCounter(20, 60 * 60 * 1000);
   const MAX_REGISTRATIONS_PER_HOUR = 300;
 
