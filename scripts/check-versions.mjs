@@ -15,6 +15,8 @@ const found = [
   ['package-lock.json (root)', lock.packages?.['']?.version],
   ...workspaces.map((w) => [`${w}/package.json`, read(`${w}/package.json`).version]),
   ...workspaces.map((w) => [`package-lock.json (${w})`, lock.packages?.[w]?.version]),
+  // Claude Code pins plugin users to this version, so it must move with releases.
+  ['plugins/distral-docs/.claude-plugin/plugin.json', read('plugins/distral-docs/.claude-plugin/plugin.json').version],
 ];
 const wrong = found.filter(([, v]) => v !== root);
 if (wrong.length) {
