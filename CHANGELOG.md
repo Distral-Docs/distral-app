@@ -5,6 +5,14 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.3.1](https://github.com/Distral-Docs/distral-app/compare/v0.3.0...v0.3.1) (2026-12-16)
+
+
+### Documentation
+
+* use support@ and security@distral.app as public contacts ([2fd75cb](https://github.com/Distral-Docs/distral-app/commit/2fd75cb27f971704ef775016a96385fba050fd689c5d120d681cf0a2616e6980))
+* use support@ and security@distral.app as public contacts ([d022424](https://github.com/Distral-Docs/distral-app/commit/d0224248817a88617d18aa759dae5706cd1e89285b837ee18e914509058bac10))
+
 ## [0.3.0](https://github.com/Distral-Docs/distral-app/compare/v0.2.0...v0.3.0) (2026-12-16)
 
 
