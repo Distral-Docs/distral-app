@@ -1,0 +1,381 @@
+import { randomUUID } from 'node:crypto';
+import { Hono, type Context } from 'hono';
+import { SignJWT, jwtVerify } from 'jose';
+import { z } from 'zod';
+import { BackendError, type BackendClient } from './backend.js';
+import type { GatewayConfig } from './config.js';
+import { pkceChallenge, randomToken, safeEqual, sha256, type SecretBox } from './crypto.js';
+import { errorPage, pageCsp, workspacePage } from './pages.js';
+import type { GatewayStore } from './store.js';
+import type { TenantResolver } from './tenants.js';
+
+export const ACCESS_TOKEN_TTL_S = 60 * 60;
+const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const AUTH_REQUEST_TTL_MS = 15 * 60 * 1000;
+const CODE_TTL_MS = 60 * 1000;
+const MAX_REGISTRATIONS_PER_IP_PER_HOUR = 30;
+export const SCOPES = ['knowledge:read', 'knowledge:write'];
+
+export interface GatewayPrincipal {
+  linkId: string;
+  clientId: string;
+}
+
+function allowedRedirect(uri: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(uri);
+  } catch {
+    return false;
+  }
+  if (u.hash) return false;
+  if (u.protocol === 'https:') return true;
+  if (u.protocol === 'http:') return u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
+  // Native apps' own schemes (cursor://, vscode://); never script-capable ones.
+  return !['javascript:', 'data:', 'vbscript:', 'file:'].includes(u.protocol);
+}
+
+export class GatewayTokens {
+  private readonly key: Uint8Array;
+  constructor(private readonly config: GatewayConfig) {
+    this.key = new TextEncoder().encode(config.jwtSecret);
+  }
+
+  get resource(): string {
+    return `${this.config.baseUrl}/mcp`;
+  }
+
+  mint(p: GatewayPrincipal): Promise<string> {
+    return new SignJWT({ client_id: p.clientId, scope: SCOPES.join(' ') })
+      .setProtectedHeader({ alg: 'HS256', typ: 'at+jwt' })
+      .setIssuer(this.config.baseUrl)
+      .setAudience(this.resource)
+      .setSubject(p.linkId)
+      .setJti(randomUUID())
+      .setIssuedAt()
+      .setExpirationTime(`${ACCESS_TOKEN_TTL_S}s`)
+      .sign(this.key);
+  }
+
+  async verify(token: string): Promise<GatewayPrincipal | null> {
+    try {
+      const { payload } = await jwtVerify(token, this.key, {
+        issuer: this.config.baseUrl,
+        audience: this.resource,
+        algorithms: ['HS256'],
+        typ: 'at+jwt',
+      });
+      if (typeof payload.sub !== 'string' || typeof payload.client_id !== 'string') return null;
+      return { linkId: payload.sub, clientId: payload.client_id };
+    } catch {
+      return null;
+    }
+  }
+}
+
+function htmlResponse(c: Context, config: GatewayConfig, html: string, status: 200 | 400 | 404 | 502 = 200) {
+  c.header('content-security-policy', pageCsp(config.baseUrl));
+  c.header('cache-control', 'no-store');
+  return c.html(html, status);
+}
+
+export function createOAuthRoutes(deps: {
+  config: GatewayConfig;
+  store: GatewayStore;
+  box: SecretBox;
+  backend: BackendClient;
+  tenants: TenantResolver;
+  tokens: GatewayTokens;
+  /** Hands a fresh Distral access token to the relay so the first MCP call needs no refresh. */
+  primeAccessToken: (linkId: string, accessToken: string, expiresIn: number) => void;
+}) {
+  const { config, store, box, backend, tenants, tokens } = deps;
+  const app = new Hono();
+  const registrations = new Map<string, number[]>();
+
+  const protectedResource = () => ({
+    resource: tokens.resource,
+    authorization_servers: [config.baseUrl],
+    scopes_supported: SCOPES,
+    bearer_methods_supported: ['header'],
+    resource_name: 'Distral Docs',
+  });
+  app.get('/.well-known/oauth-protected-resource', (c) => c.json(protectedResource()));
+  app.get('/.well-known/oauth-protected-resource/mcp', (c) => c.json(protectedResource()));
+  app.get('/.well-known/oauth-authorization-server', (c) =>
+    c.json({
+      issuer: config.baseUrl,
+      authorization_endpoint: `${config.baseUrl}/oauth/authorize`,
+      token_endpoint: `${config.baseUrl}/oauth/token`,
+      registration_endpoint: `${config.baseUrl}/oauth/register`,
+      response_types_supported: ['code'],
+      grant_types_supported: ['authorization_code', 'refresh_token'],
+      code_challenge_methods_supported: ['S256'],
+      token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic'],
+      scopes_supported: SCOPES,
+      authorization_response_iss_parameter_supported: true,
+    }),
+  );
+
+  // ---- dynamic client registration (RFC 7591) ----
+  app.post('/oauth/register', async (c) => {
+    const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+    const hourAgo = Date.now() - 60 * 60 * 1000;
+    const recent = (registrations.get(ip) ?? []).filter((t) => t > hourAgo);
+    if (recent.length >= MAX_REGISTRATIONS_PER_IP_PER_HOUR) {
+      return c.json({ error: 'slow_down', error_description: 'Too many registrations' }, 429);
+    }
+    const parsed = z
+      .object({
+        client_name: z.string().min(1).max(120).default('MCP client'),
+        redirect_uris: z.array(z.string().min(1).max(2000)).min(1).max(10),
+        token_endpoint_auth_method: z.enum(['none', 'client_secret_post', 'client_secret_basic']).default('none'),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'invalid_client_metadata', error_description: 'Invalid registration' }, 400);
+    const bad = parsed.data.redirect_uris.find((u) => !allowedRedirect(u));
+    if (bad) return c.json({ error: 'invalid_redirect_uri', error_description: `Disallowed redirect_uri: ${bad}` }, 400);
+    recent.push(Date.now());
+    registrations.set(ip, recent);
+
+    const clientId = `dgw_${randomUUID().replace(/-/g, '')}`;
+    const secret = parsed.data.token_endpoint_auth_method === 'none' ? null : randomToken(32);
+    store.saveClient({
+      client_id: clientId,
+      client_secret_hash: secret ? sha256(secret) : null,
+      client_name: parsed.data.client_name,
+      redirect_uris: parsed.data.redirect_uris,
+      token_endpoint_auth_method: parsed.data.token_endpoint_auth_method,
+      created_at: Date.now(),
+    });
+    return c.json(
+      {
+        client_id: clientId,
+        ...(secret ? { client_secret: secret, client_secret_expires_at: 0 } : {}),
+        client_id_issued_at: Math.floor(Date.now() / 1000),
+        client_name: parsed.data.client_name,
+        redirect_uris: parsed.data.redirect_uris,
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+        token_endpoint_auth_method: parsed.data.token_endpoint_auth_method,
+      },
+      201,
+    );
+  });
+
+  // ---- step 1: the AI client sends the person here ----
+  app.get('/oauth/authorize', (c) => {
+    const q = c.req.query();
+    const client = q.client_id ? store.getClient(q.client_id) : null;
+    if (!client) return htmlResponse(c, config, errorPage('Unknown app', 'This app is not registered with Distral. Try connecting again.'), 400);
+    const redirectUri = q.redirect_uri ?? (client.redirect_uris.length === 1 ? client.redirect_uris[0] : undefined);
+    if (!redirectUri || !client.redirect_uris.includes(redirectUri)) {
+      return htmlResponse(c, config, errorPage('Invalid redirect', 'The app asked to return to an address it did not register.'), 400);
+    }
+    // From here on, errors go back to the client (RFC 6749 §4.1.2.1).
+    const back = (error: string, description: string) => {
+      const u = new URL(redirectUri);
+      u.searchParams.set('error', error);
+      u.searchParams.set('error_description', description);
+      if (q.state) u.searchParams.set('state', q.state);
+      u.searchParams.set('iss', config.baseUrl);
+      return c.redirect(u.toString(), 302);
+    };
+    if (q.response_type !== 'code') return back('unsupported_response_type', 'Only response_type=code is supported');
+    if (!q.code_challenge || q.code_challenge_method !== 'S256') return back('invalid_request', 'PKCE with S256 is required');
+    if (q.resource && q.resource.replace(/\/+$/, '') !== tokens.resource) return back('invalid_target', `resource must be ${tokens.resource}`);
+
+    const id = randomToken(24);
+    store.saveAuthRequest({
+      id,
+      client_id: client.client_id,
+      redirect_uri: redirectUri,
+      code_challenge: q.code_challenge,
+      client_state: q.state ?? null,
+      expires_at: Date.now() + AUTH_REQUEST_TTL_MS,
+      workspace: null,
+      backend_base: null,
+      backend_state: null,
+      backend_verifier_enc: null,
+    });
+    return htmlResponse(c, config, workspacePage({ requestId: id, clientName: client.client_name, domain: config.cloudTenantDomain }));
+  });
+
+  // ---- step 2: the person names their workspace; send them to sign in there ----
+  app.post('/oauth/authorize/continue', async (c) => {
+    const form = await c.req.parseBody();
+    const requestId = typeof form.request_id === 'string' ? form.request_id : '';
+    const workspace = (typeof form.workspace === 'string' ? form.workspace : '').trim().toLowerCase();
+    const req = store.getAuthRequest(requestId);
+    if (!req) return htmlResponse(c, config, errorPage('Sign-in expired', 'Start connecting again from your app.'), 400);
+    const client = store.getClient(req.client_id);
+    const clientName = client?.client_name ?? 'your app';
+
+    const base = await tenants.resolve(workspace);
+    if (!base) {
+      return htmlResponse(
+        c,
+        config,
+        workspacePage({ requestId, clientName, domain: config.cloudTenantDomain, workspace, error: `No Distral workspace is called "${workspace}". Check the name and try again.` }),
+        404,
+      );
+    }
+    const verifier = randomToken(48);
+    const backendState = randomToken(24);
+    try {
+      const url = await backend.authorizeUrl(base, backendState, pkceChallenge(verifier));
+      store.setAuthRequestBackend(requestId, {
+        workspace,
+        backend_base: base,
+        backend_state: backendState,
+        backend_verifier_enc: box.encrypt(verifier, `auth:${requestId}`),
+      });
+      return c.redirect(url, 302);
+    } catch (err) {
+      console.error(JSON.stringify({ level: 'error', msg: 'backend authorize failed', workspace, error: String(err) }));
+      return htmlResponse(c, config, errorPage('Workspace unavailable', `We couldn't reach the "${workspace}" workspace. Try again in a minute.`), 502);
+    }
+  });
+
+  // ---- step 3: the person's Distral sends them back with a code ----
+  app.get('/oauth/callback', async (c) => {
+    const q = c.req.query();
+    const req = q.state ? store.takeAuthRequestByBackendState(q.state) : null;
+    if (!req || !req.backend_base || !req.backend_verifier_enc || !req.workspace) {
+      return htmlResponse(c, config, errorPage('Sign-in expired', 'Start connecting again from your app.'), 400);
+    }
+    const toClient = (params: Record<string, string>) => {
+      const u = new URL(req.redirect_uri);
+      for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+      if (req.client_state) u.searchParams.set('state', req.client_state);
+      u.searchParams.set('iss', config.baseUrl);
+      return c.redirect(u.toString(), 302);
+    };
+    if (q.error) return toClient({ error: 'access_denied', error_description: 'Sign-in to Distral was cancelled or refused' });
+    try {
+      const meta = await backend.metadata(req.backend_base);
+      // RFC 9207: the code must come from the server we sent the person to.
+      if (q.iss && q.iss !== meta.issuer) return toClient({ error: 'access_denied', error_description: 'Unexpected issuer' });
+      if (!q.code) return toClient({ error: 'access_denied', error_description: 'No code from Distral' });
+      const verifier = box.decrypt(req.backend_verifier_enc, `auth:${req.id}`);
+      const t = await backend.exchangeCode(req.backend_base, q.code, verifier);
+
+      const linkId = randomUUID();
+      store.saveLink({
+        id: linkId,
+        client_id: req.client_id,
+        backend_base: req.backend_base,
+        workspace: req.workspace,
+        refresh_token_enc: box.encrypt(t.refresh_token, `link:${linkId}`),
+        created_at: Date.now(),
+        last_used_at: null,
+      });
+      deps.primeAccessToken(linkId, t.access_token, t.expires_in);
+
+      const code = randomToken(32);
+      store.saveCode({
+        code_hash: sha256(code),
+        client_id: req.client_id,
+        redirect_uri: req.redirect_uri,
+        code_challenge: req.code_challenge,
+        link_id: linkId,
+        expires_at: Date.now() + CODE_TTL_MS,
+      });
+      return toClient({ code });
+    } catch (err) {
+      console.error(JSON.stringify({ level: 'error', msg: 'backend code exchange failed', workspace: req.workspace, error: String(err) }));
+      const msg = err instanceof BackendError && err.grantRefused ? 'Distral refused the sign-in' : 'Could not finish signing in to Distral';
+      return toClient({ error: 'server_error', error_description: msg });
+    }
+  });
+
+  // ---- step 4: the AI client trades the code (and later refresh tokens) for gateway tokens ----
+  app.post('/oauth/token', async (c) => {
+    const ct = c.req.header('content-type') ?? '';
+    const raw: Record<string, unknown> = ct.includes('application/json')
+      ? ((await c.req.json().catch(() => ({}))) as Record<string, unknown>)
+      : await c.req.parseBody();
+    const p: Record<string, string> = {};
+    for (const [k, v] of Object.entries(raw)) if (typeof v === 'string') p[k] = v;
+
+    let clientId = p.client_id;
+    let clientSecret = p.client_secret;
+    const basic = c.req.header('authorization');
+    if (basic?.startsWith('Basic ')) {
+      const decoded = Buffer.from(basic.slice(6), 'base64').toString('utf8');
+      const i = decoded.indexOf(':');
+      if (i > 0) {
+        clientId = decodeURIComponent(decoded.slice(0, i));
+        clientSecret = decodeURIComponent(decoded.slice(i + 1));
+      }
+    }
+    const client = clientId ? store.getClient(clientId) : null;
+    if (!client) return c.json({ error: 'invalid_client' }, 401);
+    if (client.client_secret_hash && (!clientSecret || !safeEqual(sha256(clientSecret), client.client_secret_hash))) {
+      return c.json({ error: 'invalid_client' }, 401);
+    }
+    if (p.resource && p.resource.replace(/\/+$/, '') !== tokens.resource) return c.json({ error: 'invalid_target' }, 400);
+
+    const issue = async (linkId: string, familyId: string) => {
+      const refresh = randomToken(32);
+      store.saveRefresh({
+        token_hash: sha256(refresh),
+        family_id: familyId,
+        client_id: client.client_id,
+        link_id: linkId,
+        expires_at: Date.now() + REFRESH_TTL_MS,
+      });
+      return c.json({
+        access_token: await tokens.mint({ linkId, clientId: client.client_id }),
+        token_type: 'Bearer',
+        expires_in: ACCESS_TOKEN_TTL_S,
+        refresh_token: refresh,
+        scope: SCOPES.join(' '),
+      });
+    };
+
+    if (p.grant_type === 'authorization_code') {
+      if (!p.code || !p.code_verifier) return c.json({ error: 'invalid_request', error_description: 'code and code_verifier are required' }, 400);
+      const code = store.consumeCode(sha256(p.code));
+      if (
+        !code ||
+        code.used_at !== null ||
+        code.expires_at < Date.now() ||
+        code.client_id !== client.client_id ||
+        (p.redirect_uri !== undefined && p.redirect_uri !== code.redirect_uri) ||
+        !safeEqual(pkceChallenge(p.code_verifier), code.code_challenge)
+      ) {
+        return c.json({ error: 'invalid_grant' }, 400);
+      }
+      if (!store.getLink(code.link_id)) return c.json({ error: 'invalid_grant' }, 400);
+      return issue(code.link_id, randomUUID());
+    }
+
+    if (p.grant_type === 'refresh_token') {
+      const existing = p.refresh_token ? store.getRefresh(sha256(p.refresh_token)) : null;
+      if (!existing || existing.client_id !== client.client_id) return c.json({ error: 'invalid_grant' }, 400);
+      if (existing.revoked_at !== null) {
+        // A rotated token came back: someone else may hold it. End the whole family.
+        store.revokeRefreshFamily(existing.family_id);
+        return c.json({ error: 'invalid_grant', error_description: 'Refresh token reuse detected' }, 400);
+      }
+      if (existing.expires_at < Date.now() || !store.getLink(existing.link_id)) return c.json({ error: 'invalid_grant' }, 400);
+      store.revokeRefresh(existing.token_hash);
+      return issue(existing.link_id, existing.family_id);
+    }
+
+    return c.json({ error: 'unsupported_grant_type' }, 400);
+  });
+
+  app.post('/oauth/revoke', async (c) => {
+    const body = (await c.req.parseBody().catch(() => ({}))) as Record<string, unknown>;
+    if (typeof body.token === 'string') {
+      const r = store.getRefresh(sha256(body.token));
+      // Disconnecting the app ends the link, so the gateway stops using the person's Distral token.
+      if (r) store.deleteLink(r.link_id);
+    }
+    return c.body(null, 200);
+  });
+
+  return app;
+}

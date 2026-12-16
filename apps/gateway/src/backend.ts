@@ -1,0 +1,168 @@
+import type { GatewayConfig } from './config.js';
+import type { SecretBox } from './crypto.js';
+import type { GatewayStore } from './store.js';
+
+/**
+ * The gateway as an OAuth client of each Distral server. It registers itself once per server
+ * (dynamic client registration, confidential client), then signs people in with PKCE and keeps
+ * their refresh token, encrypted, to mint short-lived access tokens for the relay.
+ */
+
+export interface BackendMetadata {
+  issuer: string;
+  authorization_endpoint: string;
+  token_endpoint: string;
+  registration_endpoint: string;
+}
+
+export interface BackendTokens {
+  access_token: string;
+  refresh_token: string;
+  expires_in: number;
+}
+
+export class BackendError extends Error {
+  constructor(
+    message: string,
+    /** True when the server refused the grant itself (revoked, expired), as opposed to being unreachable. */
+    readonly grantRefused = false,
+  ) {
+    super(message);
+  }
+}
+
+const TIMEOUT_MS = 10_000;
+const SCOPES = 'knowledge:read knowledge:write';
+
+async function getJson(url: string, init?: RequestInit): Promise<{ status: number; body: Record<string, unknown> }> {
+  const res = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const text = await res.text();
+  let body: Record<string, unknown> = {};
+  try {
+    body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  } catch {
+    throw new BackendError(`${url} did not return JSON (HTTP ${res.status})`);
+  }
+  return { status: res.status, body };
+}
+
+export class BackendClient {
+  private readonly metadataCache = new Map<string, { value: BackendMetadata; until: number }>();
+
+  constructor(
+    private readonly config: GatewayConfig,
+    private readonly store: GatewayStore,
+    private readonly box: SecretBox,
+  ) {}
+
+  get callbackUrl(): string {
+    return `${this.config.baseUrl}/oauth/callback`;
+  }
+
+  resourceFor(base: string): string {
+    return `${base}/mcp`;
+  }
+
+  async metadata(base: string): Promise<BackendMetadata> {
+    const hit = this.metadataCache.get(base);
+    if (hit && hit.until > Date.now()) return hit.value;
+    const { status, body } = await getJson(`${base}/.well-known/oauth-authorization-server`);
+    if (status !== 200) throw new BackendError(`Distral at ${base} has no OAuth metadata (HTTP ${status})`);
+    const need = ['issuer', 'authorization_endpoint', 'token_endpoint', 'registration_endpoint'] as const;
+    for (const k of need) {
+      if (typeof body[k] !== 'string') throw new BackendError(`Distral at ${base} is missing ${k} in its OAuth metadata`);
+    }
+    const value = body as unknown as BackendMetadata;
+    this.metadataCache.set(base, { value, until: Date.now() + 10 * 60 * 1000 });
+    return value;
+  }
+
+  /** The gateway's client id and secret at this Distral, registering on first use. */
+  async credentials(base: string): Promise<{ clientId: string; clientSecret: string | null }> {
+    const known = this.store.getBackendClient(base);
+    if (known) {
+      return {
+        clientId: known.client_id,
+        clientSecret: known.client_secret_enc ? this.box.decrypt(known.client_secret_enc, `backend:${base}`) : null,
+      };
+    }
+    const meta = await this.metadata(base);
+    const { status, body } = await getJson(meta.registration_endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        client_name: this.config.clientName,
+        redirect_uris: [this.callbackUrl],
+        grant_types: ['authorization_code', 'refresh_token'],
+        token_endpoint_auth_method: 'client_secret_post',
+      }),
+    });
+    if (status !== 201 || typeof body.client_id !== 'string') {
+      throw new BackendError(`Registering with Distral at ${base} failed (HTTP ${status})`);
+    }
+    const secret = typeof body.client_secret === 'string' ? body.client_secret : null;
+    this.store.saveBackendClient({
+      backend_base: base,
+      client_id: body.client_id,
+      client_secret_enc: secret ? this.box.encrypt(secret, `backend:${base}`) : null,
+      registered_at: Date.now(),
+    });
+    return { clientId: body.client_id, clientSecret: secret };
+  }
+
+  async authorizeUrl(base: string, state: string, codeChallenge: string): Promise<string> {
+    const meta = await this.metadata(base);
+    const { clientId } = await this.credentials(base);
+    const u = new URL(meta.authorization_endpoint);
+    u.search = new URLSearchParams({
+      response_type: 'code',
+      client_id: clientId,
+      redirect_uri: this.callbackUrl,
+      code_challenge: codeChallenge,
+      code_challenge_method: 'S256',
+      scope: SCOPES,
+      state,
+      resource: this.resourceFor(base),
+    }).toString();
+    return u.toString();
+  }
+
+  private async token(base: string, params: Record<string, string>): Promise<BackendTokens> {
+    const meta = await this.metadata(base);
+    const { clientId, clientSecret } = await this.credentials(base);
+    const form = new URLSearchParams({ ...params, client_id: clientId, resource: this.resourceFor(base) });
+    if (clientSecret) form.set('client_secret', clientSecret);
+    const { status, body } = await getJson(meta.token_endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+    });
+    if (status !== 200) {
+      const refused = body.error === 'invalid_grant' || body.error === 'invalid_client';
+      // A forgotten registration (the server's admin removed it) re-registers on the next sign-in.
+      if (body.error === 'invalid_client') this.store.deleteBackendClient(base);
+      throw new BackendError(`Distral token request failed: ${String(body.error ?? status)}`, refused);
+    }
+    if (typeof body.access_token !== 'string' || typeof body.refresh_token !== 'string') {
+      throw new BackendError('Distral token response is missing tokens');
+    }
+    return {
+      access_token: body.access_token,
+      refresh_token: body.refresh_token,
+      expires_in: typeof body.expires_in === 'number' ? body.expires_in : 3600,
+    };
+  }
+
+  exchangeCode(base: string, code: string, codeVerifier: string): Promise<BackendTokens> {
+    return this.token(base, {
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: this.callbackUrl,
+      code_verifier: codeVerifier,
+    });
+  }
+
+  refresh(base: string, refreshToken: string): Promise<BackendTokens> {
+    return this.token(base, { grant_type: 'refresh_token', refresh_token: refreshToken });
+  }
+}

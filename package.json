@@ -13,8 +13,8 @@
     "ee/packages/*"
   ],
   "scripts": {
-    "build": "npm run build --workspace=@distral/shared && npm run build --workspace=@distral/core && npm run build --workspace=@distral/web && npm run build --workspace=@distral/server",
-    "typecheck": "npm run typecheck --workspace=@distral/shared && npm run typecheck --workspace=@distral/core && npm run typecheck --workspace=@distral/web && npm run typecheck --workspace=@distral/server && npm run typecheck --workspace=@distral/ee-licensing",
+    "build": "npm run build --workspace=@distral/shared && npm run build --workspace=@distral/core && npm run build --workspace=@distral/web && npm run build --workspace=@distral/server && npm run build --workspace=@distral/gateway",
+    "typecheck": "npm run typecheck --workspace=@distral/shared && npm run typecheck --workspace=@distral/core && npm run typecheck --workspace=@distral/web && npm run typecheck --workspace=@distral/server && npm run typecheck --workspace=@distral/gateway && npm run typecheck --workspace=@distral/ee-licensing",
     "test": "vitest run",
     "dev": "npm run dev --workspace=@distral/server",
     "start": "npm run start --workspace=@distral/server",

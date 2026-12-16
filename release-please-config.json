@@ -83,6 +83,11 @@
         },
         {
           "type": "json",
+          "path": "apps/gateway/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
           "path": "ee/packages/licensing/package.json",
           "jsonpath": "$.version"
         },
@@ -105,6 +110,11 @@
           "type": "json",
           "path": "package-lock.json",
           "jsonpath": "$.packages['apps/web'].version"
+        },
+        {
+          "type": "json",
+          "path": "package-lock.json",
+          "jsonpath": "$.packages['apps/gateway'].version"
         },
         {
           "type": "json",
