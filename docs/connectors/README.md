@@ -8,7 +8,7 @@ Tracking issue: ATR-60. Client test status lives in [client-compatibility.md](..
 | --- | --- | --- |
 | Claude (web, desktop, mobile) | Custom connector with your `/mcp` URL today; Connectors Directory listing later | Listing needs a public hosted URL (ATR-93) |
 | ChatGPT | Developer-mode connector with your `/mcp` URL today; app directory listing later | Listing needs a public hosted URL (ATR-93) |
-| Claude Code | Official plugin (ATR-91) or `claude mcp add` | — |
+| Claude Code | Official plugin (ATR-91) or `claude mcp add` | Ready to submit to the Claude plugin directory ([steps](#claude-plugin-directory-claude-code-plugin)) |
 | Cursor, VS Code | One-click install links (ATR-92) | — |
 
 ## Directory submission kit
@@ -37,6 +37,29 @@ The policy pages cover only Distral's hosted service (Distral Cloud and the dire
 2. Set `OPENAI_APPS_CHALLENGE=<token>` on the server and restart it.
 3. Check `curl https://<your-host>/.well-known/openai-apps-challenge` prints the token and nothing else.
 4. Continue the submission. OpenAI only checks the hostname, not the path, so the MCP server must be served from that host or an eligible parent domain.
+
+### Claude plugin directory (Claude Code plugin)
+
+The plugin at `plugins/distral-docs` needs no hosted URL, so it can be submitted now. Checked on 2026-12-16 against Anthropic's [pre-submission checklist](https://claude.com/docs/plugins/pre-submission-checklist): `claude plugin validate --strict` passes, and the folder has only text files and one 6 KB PNG, a README of 300+ words, `license` in `plugin.json`, no hooks, scripts or launchers, and one remote server whose URL is the user's `${user_config.mcp_url}`.
+
+Submit at [claude.ai/directory/manage](https://claude.ai/directory/manage) → **Submit new** → **Plugin bundle** (any paid plan; the submitter's connected GitHub account must be able to push to the repo):
+
+| Portal field | Value |
+| --- | --- |
+| Repository | `Distral-Docs/distral-app` |
+| Plugin path | `plugins/distral-docs` |
+| Branch or tag | Leave empty (follows `main`). release-please bumps `version` on each release. |
+| Reads or stores personal data? | No. The plugin stores nothing; pages Claude writes are stored on the user's own Distral server. |
+| Sends data to services other than its connectors? | No. Only the Distral server whose URL the user enters. |
+| Data retention | None in the plugin. The user's Distral server keeps pages under its own policy. |
+| Intended for people under 18? | No |
+| How new versions arrive | GitHub push webhook (needs repo admin) |
+
+Things a reviewer may raise:
+
+- **Name check.** "Distral" could be held as **Name matches a known brand** if a reviewer reads it as close to another AI brand. A hold isn't a rejection; answer that Distral Docs is our own product name.
+- **The MCP server is also a connector.** Anthropic suggests submitting the remote server as an **MCP connector** too. That needs one public hosted URL, so it waits for `mcp.distral.app` (ATR-98, ATR-93).
+- **Privacy policy URL** points at the draft in this repo. Publish it on the hosted site first if the form asks for one.
 
 ## Listing copy
 
