@@ -29,7 +29,7 @@ What the Claude and ChatGPT directories ask for, and where it lives in this repo
 | Example prompts and reviewer test cases | [Listing copy](#listing-copy) below |
 | Reviewer test account without MFA | Create on the hosted instance before submitting |
 
-The policy pages must be published at stable `https://` URLs before submission. They describe the hosted service (Distral Cloud). Self-hosted operators are responsible for their own instance's policies.
+The policy pages cover only Distral's hosted service (Distral Cloud and the directory-listed connectors), not self-hosted instances, whose operators publish their own. They live in the repo only; the app never serves them. Publish them at stable `https://` URLs on the hosted service's site before submitting. A legal review is needed before Cloud or Enterprise launches or any directory submission, not before.
 
 ### ChatGPT domain verification
 

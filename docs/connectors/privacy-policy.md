@@ -1,4 +1,6 @@
-# Privacy Policy — Distral Docs connectors
+# Privacy Policy — Distral Cloud (hosted service)
+
+> **Scope: Distral's hosted service only (Distral Cloud and its directory-listed connectors).** This is not a policy for self-hosted Distral Docs. If you run your own instance under the Apache-2.0 license, you are its operator and these pages don't apply to it; publish your own. The app does not serve these pages.
 
 > **DRAFT for legal review.** Written by an AI assistant from how the software behaves today. Fill in the bracketed fields and have counsel review it before publishing or submitting to any directory.
 
