@@ -198,7 +198,7 @@ export function createOAuthRoutes(deps: {
       backend_state: null,
       backend_verifier_enc: null,
     });
-    return htmlResponse(c, config, workspacePage({ requestId: id, clientName: client.client_name }));
+    return htmlResponse(c, config, workspacePage({ requestId: id, clientName: client.client_name, domain: config.cloudTenantDomain }));
   });
 
   // ---- step 2: the person names their workspace; send them to sign in there ----
@@ -216,7 +216,7 @@ export function createOAuthRoutes(deps: {
       return htmlResponse(
         c,
         config,
-        workspacePage({ requestId, clientName, workspace, error: `No Distral workspace is called "${workspace}". Check the name and try again.` }),
+        workspacePage({ requestId, clientName, domain: config.cloudTenantDomain, workspace, error: `No Distral workspace is called "${workspace}". Check the name and try again.` }),
         404,
       );
     }

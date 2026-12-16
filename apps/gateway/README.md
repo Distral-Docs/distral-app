@@ -31,12 +31,23 @@ npm run build --workspace=@distral/gateway && npm start --workspace=@distral/gat
 | `GATEWAY_ENCRYPTION_KEY` | 32 random bytes, base64. Wraps the keys that protect stored refresh tokens. Losing it ends every link. |
 | `GATEWAY_DATABASE` | SQLite path (default `./data/gateway.db`). Back it up with the key kept separately. |
 | `CLOUD_TENANTS` | JSON map of workspace name to that tenant's Distral origin. |
+| `CLOUD_TENANT_DOMAIN` | Parent domain shown on the sign-in page (default `cloud.distral.app`, so `acme.cloud.distral.app`). |
 | `GATEWAY_CLIENT_NAME` | Name shown on each Distral's consent page (default `Distral Connect`). |
 | `PORT`, `HOST` | Listen address (default `0.0.0.0:8787`). |
+
+## Deploying on Distral Cloud
+
+The hosted front door follows the Managed Cloud GCP plan (ATR-98, ATR-63):
+
+- **Runtime:** Cloud Run service `mcp-frontdoor` at `mcp.distral.app`, proxied by Cloudflare (orange cloud, SSL Full (strict)). Cloud Run sets `PORT`; `HOST` already defaults to `0.0.0.0`. Raise the request timeout (up to 60 minutes) so streamed MCP responses aren't cut at the default 5 minutes.
+- **Tenants:** each Cloud workspace is `<workspace>.cloud.distral.app`, reached through the Cloudflare Tunnel in front of the tenant hosts.
+- **Secrets:** `GATEWAY_JWT_SECRET` and `GATEWAY_ENCRYPTION_KEY` come from GCP Secret Manager at runtime, never from the image.
+- **Cloudflare rules:** no Access interstitials or bot challenges on `/.well-known/*`, `/oauth/*` or `/mcp`, since AI clients can't solve them. Add an edge rate limit on `/oauth/register`; the gateway's own per-IP limit is a second line.
+- **Storage (blocker for Cloud Run):** the store is SQLite on local disk. Cloud Run's disk is ephemeral and instances scale out, so links would be lost or split. Until the Postgres store lands (Cloud SQL, shared with the control plane), only run it with `max-instances=1` for testing, and expect links to reset on redeploy.
 
 ## Not built yet
 
 - **Tool allowlist**: answer `tools/list` from the reviewed release and forward only those tools.
 - **Self-hosted relay**: address entry, server checks, SSRF fencing, and the `CONNECT_RELAY` admin switch on Distral servers.
-- KMS key wrapper, Postgres store, Docker image and deployment.
+- Postgres store on Cloud SQL (needed before Cloud Run can scale out), a Cloud KMS key wrapper, the Docker image and the deploy pipeline.
 - Client ID Metadata Documents (CIMD) for clients that prefer them over registration.

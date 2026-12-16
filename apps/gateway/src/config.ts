@@ -19,7 +19,11 @@ export interface GatewayConfig {
   cloudTenants: Record<string, string>;
   /** Name the gateway registers under at each Distral server. Admins see it on consent and in logs. */
   clientName: string;
+  /** Parent domain of Cloud workspaces (`<workspace>.cloud.distral.app`), shown on the sign-in page. */
+  cloudTenantDomain: string;
 }
+
+const HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 const WORKSPACE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -69,6 +73,9 @@ export function loadGatewayConfig(env: Record<string, string | undefined> = proc
     cloudTenants = TenantMap.parse(parsed);
   }
 
+  const cloudTenantDomain = (env.CLOUD_TENANT_DOMAIN ?? 'cloud.distral.app').trim().toLowerCase().replace(/^\.+/, '');
+  if (!HOSTNAME.test(cloudTenantDomain)) throw new Error('CLOUD_TENANT_DOMAIN must be a domain name, such as cloud.distral.app');
+
   return {
     port,
     host: env.HOST ?? '0.0.0.0',
@@ -78,6 +85,7 @@ export function loadGatewayConfig(env: Record<string, string | undefined> = proc
     encryptionKey,
     cloudTenants,
     clientName: env.GATEWAY_CLIENT_NAME ?? 'Distral Connect',
+    cloudTenantDomain,
   };
 }
 

@@ -41,6 +41,8 @@ describe('gateway config', () => {
     const c = loadGatewayConfig({ ...env, CLOUD_TENANTS: '{"acme":"https://acme.cloud.example/"}' });
     expect(c.baseUrl).toBe('https://mcp.distral.app');
     expect(c.cloudTenants).toEqual({ acme: 'https://acme.cloud.example' });
+    expect(c.cloudTenantDomain).toBe('cloud.distral.app');
+    expect(loadGatewayConfig({ ...env, CLOUD_TENANT_DOMAIN: 'Cloud.Example.com' }).cloudTenantDomain).toBe('cloud.example.com');
   });
 
   it('refuses weak or missing secrets and non-https origins', () => {
@@ -49,6 +51,7 @@ describe('gateway config', () => {
     expect(() => loadGatewayConfig({ ...env, GATEWAY_BASE_URL: 'http://mcp.distral.app' })).toThrow(/https/);
     expect(() => loadGatewayConfig({ ...env, GATEWAY_BASE_URL: 'https://mcp.distral.app/mcp' })).toThrow(/origin/);
     expect(() => loadGatewayConfig({ ...env, CLOUD_TENANTS: '{"Bad Name":"https://x.example"}' })).toThrow();
+    expect(() => loadGatewayConfig({ ...env, CLOUD_TENANT_DOMAIN: 'evil.example/"><script>' })).toThrow(/CLOUD_TENANT_DOMAIN/);
   });
 });
 

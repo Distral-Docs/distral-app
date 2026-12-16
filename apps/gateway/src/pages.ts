@@ -26,7 +26,14 @@ function layout(title: string, body: string): string {
 <title>${escape(title)}</title><style>${STYLE}</style></head><body><main>${body}</main></body></html>`;
 }
 
-export function workspacePage(opts: { requestId: string; clientName: string; workspace?: string; error?: string }): string {
+export function workspacePage(opts: {
+  requestId: string;
+  clientName: string;
+  /** Parent domain shown after the name, such as cloud.distral.app. */
+  domain: string;
+  workspace?: string;
+  error?: string;
+}): string {
   return layout(
     'Connect to Distral',
     `<h1>Connect ${escape(opts.clientName)} to Distral</h1>
@@ -35,7 +42,7 @@ export function workspacePage(opts: { requestId: string; clientName: string; wor
   <input type="hidden" name="request_id" value="${escape(opts.requestId)}">
   <label for="workspace">Workspace</label>
   <div class="field"><input id="workspace" name="workspace" autocomplete="organization" autocapitalize="none" spellcheck="false" required
-    pattern="[a-zA-Z0-9-]{1,63}" value="${escape(opts.workspace ?? '')}" autofocus><span>.distral.app</span></div>
+    pattern="[a-zA-Z0-9-]{1,63}" value="${escape(opts.workspace ?? '')}" autofocus><span>.${escape(opts.domain)}</span></div>
   ${opts.error ? `<p class="error" role="alert">${escape(opts.error)}</p>` : ''}
   <button type="submit">Continue</button>
 </form>
