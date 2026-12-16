@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Check, Copy, KeyRound, RefreshCw, Trash2, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, KeyRound, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, ApiError, type PatMetadata } from '../api';
+import { clientSetups, type ClientId } from '../ui/connect-clients';
 import { useNativeDialog } from '../ui/platform';
 
 export function TokensModal({
@@ -21,6 +22,8 @@ export function TokensModal({
   const [newToken, setNewToken] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
   const [copiedEndpoint, setCopiedEndpoint] = useState(false);
+  const [client, setClient] = useState<ClientId>('claude-code');
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
   const [rebuildInfo, setRebuildInfo] = useState<string | null>(null);
   const [tokenError, setTokenError] = useState<string | null>(null);
 
@@ -48,6 +51,7 @@ export function TokensModal({
       setNewToken(null);
       setCopiedToken(false);
       setCopiedEndpoint(false);
+      setCopiedSnippet(false);
       setRebuildInfo(null);
       refresh();
     }
@@ -92,6 +96,8 @@ export function TokensModal({
   }
 
   const mcpEndpoint = typeof window !== 'undefined' ? `${window.location.origin}/mcp` : '/mcp';
+  const setups = clientSetups(mcpEndpoint, newToken ?? undefined);
+  const setup = setups.find((s) => s.id === client) ?? setups[0]!;
 
   return (
     <dialog
@@ -160,6 +166,73 @@ export function TokensModal({
             scoped Bearer tokens below.
           </div>
         </div>
+
+        {/* Connect a client */}
+        <section aria-labelledby="connect-client-title" className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 id="connect-client-title" className="text-xs font-semibold text-[var(--ink-secondary)]">
+              Connect a client
+            </h3>
+            <div role="tablist" aria-label="Client" className="flex flex-wrap gap-1">
+              {setups.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={s.id === setup.id}
+                  onClick={() => {
+                    setClient(s.id);
+                    setCopiedSnippet(false);
+                  }}
+                  className={`px-2 py-1 rounded-sm text-2xs font-medium border cursor-pointer transition ${
+                    s.id === setup.id
+                      ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]'
+                      : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-default)]'
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div role="tabpanel" aria-label={setup.label} className="rounded-lg border border-[var(--border-subtle)] overflow-hidden">
+            <div className="px-3 py-1.5 flex items-center justify-between gap-2 bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)]">
+              <span className="text-2xs font-mono text-[var(--ink-muted)]">{setup.snippetLabel}</span>
+              <div className="flex items-center gap-1.5">
+                {setup.installUrl && (
+                  <a
+                    href={setup.installUrl}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] text-2xs font-medium"
+                  >
+                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    <span>{setup.installLabel}</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await navigator.clipboard?.writeText(setup.snippet);
+                    setCopiedSnippet(true);
+                    onNotify?.(`${setup.label} setup copied`);
+                    setTimeout(() => setCopiedSnippet(false), 1600);
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] text-2xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+                >
+                  {copiedSnippet ? (
+                    <Check className="w-3 h-3 text-[var(--status-green)]" aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-3 h-3" aria-hidden="true" />
+                  )}
+                  <span>{copiedSnippet ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+            </div>
+            <pre className="p-3 font-mono text-2xs text-[var(--ink-primary)] bg-[var(--bg-canvas)] overflow-x-auto app-scroll whitespace-pre">
+              {setup.snippet}
+            </pre>
+          </div>
+          <p className="text-2xs text-[var(--ink-muted)]">{setup.note}</p>
+        </section>
 
         {tokenError && (
           <div
