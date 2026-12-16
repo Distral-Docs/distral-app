@@ -10,6 +10,7 @@ Tracking issue: ATR-60. Client test status lives in [client-compatibility.md](..
 | ChatGPT | Developer-mode connector with your `/mcp` URL today; app directory listing later | Listing needs a public hosted URL (ATR-93) |
 | Claude Code | Official plugin (ATR-91) or `claude mcp add` | — |
 | Cursor, VS Code | One-click install links (ATR-92) | — |
+| VS Code / GitHub MCP search | [MCP Registry](https://registry.modelcontextprotocol.io) entry `io.github.distral-docs/distral-docs` from `server.json`, published on each release (ATR-94). Users enter their own host. | — |
 
 ## Directory submission kit
 
