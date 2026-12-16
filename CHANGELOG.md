@@ -5,6 +5,28 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.4.0](https://github.com/Distral-Docs/distral-app/compare/v0.3.1...v0.4.0) (2026-12-16)
+
+
+### Features
+
+* **gateway:** mcp.distral.app front door with workspace sign-in and relay ([b486557](https://github.com/Distral-Docs/distral-app/commit/b486557c41a214f251016ba327b514ba98a0b812e92cdb55b1c131f8a9e4a4c9))
+* **gateway:** mcp.distral.app front door with workspace sign-in and relay ([7aa972c](https://github.com/Distral-Docs/distral-app/commit/7aa972c82d70a7a0c9c03ab5f1753b9b30503d736edebb7fee58830aea54a8f8))
+* **gateway:** show cloud.distral.app workspaces and document the Cloud Run deploy ([b2bc404](https://github.com/Distral-Docs/distral-app/commit/b2bc404a32d269c6b411c3af83eb2810e0e6c25483d7988d35edb411b2a599ec))
+* **seo:** keep Distral servers out of search and point listings at distral.app ([9ce32e1](https://github.com/Distral-Docs/distral-app/commit/9ce32e1726f0b1c11aa561786c105fc5bbbc01df5148de0f5c2d0f62e5c7ef9f))
+
+
+### Bug fixes
+
+* **ci:** use the org's exact case in the MCP Registry namespace ([1d2e66e](https://github.com/Distral-Docs/distral-app/commit/1d2e66eb5b027f3f387c1ee1c9f63b1ad61751845c6e1df873b4bbd40726f097))
+* **ci:** use the org's exact case in the MCP Registry namespace ([cfc5a18](https://github.com/Distral-Docs/distral-app/commit/cfc5a18ec4c771dfc7ccb09b5ad32c543cd5e8dbd6aa9fb5eedadca8093c81cd))
+
+
+### Documentation
+
+* add community health files and restore the Apache-2.0 license text ([1d647e9](https://github.com/Distral-Docs/distral-app/commit/1d647e9cdfb61492a6b18e16a21299ad1821beceacfef473cc6d1e312b4666bf))
+* set support@distral.app as the code of conduct contact ([6fbad92](https://github.com/Distral-Docs/distral-app/commit/6fbad9213b90ca9add1aa83478fcf403b3f8577a2c3100943eff21d03c8b72bb))
+
 ## [0.3.1](https://github.com/Distral-Docs/distral-app/compare/v0.3.0...v0.3.1) (2026-12-16)
 
 
