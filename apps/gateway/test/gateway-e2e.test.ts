@@ -6,12 +6,54 @@ import { randomBytes } from 'node:crypto';
 import { serve } from '@hono/node-server';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import pg from 'pg';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDistralApp, type DistralAppInstance } from '../../server/src/app.js';
 import { loadServerConfig } from '../../server/src/config.js';
 import { createGatewayApp, type GatewayInstance } from '../src/app.js';
 import { loadGatewayConfig } from '../src/config.js';
 import { pkceChallenge } from '../src/crypto.js';
+import { PostgresGatewayStore } from '../src/store-postgres.js';
+import { SqliteGatewayStore, type GatewayStore } from '../src/store.js';
+
+/** Set to run every test against Postgres too, e.g. postgresql://postgres@127.0.0.1:5432/postgres. */
+const PG_URL = process.env.GATEWAY_TEST_DATABASE_URL;
+type StoreKind = 'sqlite' | 'postgres';
+const STORE_KINDS: StoreKind[] = PG_URL ? ['sqlite', 'postgres'] : ['sqlite'];
+
+/** Opens stores for the test and gives raw access to the links table, whichever database it is. */
+async function testDb(kind: StoreKind) {
+  if (kind === 'sqlite') {
+    const store = new SqliteGatewayStore(':memory:');
+    cleanups.push(() => store.close());
+    return {
+      // Every instance shares the one in-process store, as a single SQLite gateway would.
+      open: async (): Promise<GatewayStore> => store,
+      links: async () => store.db.prepare('SELECT * FROM links').all() as Array<Record<string, unknown>>,
+      expireAccessTokens: async () => void store.db.prepare('UPDATE links SET access_expires_at = 0').run(),
+    };
+  }
+  const schema = `gw_${randomBytes(6).toString('hex')}`;
+  const admin = new pg.Client({ connectionString: PG_URL });
+  await admin.connect();
+  await admin.query(`CREATE SCHEMA ${schema}`);
+  cleanups.push(async () => {
+    await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+    await admin.end();
+  });
+  const url = new URL(PG_URL!);
+  url.searchParams.set('options', `-c search_path=${schema}`);
+  return {
+    // Each instance gets its own connection pool, like separate Cloud Run instances.
+    open: async (): Promise<GatewayStore> => {
+      const store = await PostgresGatewayStore.connect(url.toString());
+      cleanups.push(() => store.close());
+      return store;
+    },
+    links: async () => (await admin.query(`SELECT * FROM ${schema}.gateway_links`)).rows as Array<Record<string, unknown>>,
+    expireAccessTokens: async () => void (await admin.query(`UPDATE ${schema}.gateway_links SET access_expires_at = 0`)),
+  };
+}
 
 const ADMIN_PASSWORD = 'gateway-e2e-password';
 const CLIENT_REDIRECT = 'http://127.0.0.1:48123/callback';
@@ -28,7 +70,7 @@ async function listen(fetchFn: (req: Request) => Response | Promise<Response>) {
   return { server, base: `http://127.0.0.1:${port}`, port };
 }
 
-async function start() {
+async function start(kind: StoreKind = 'sqlite', instances = 1) {
   // A real Distral server: the "acme" Cloud tenant.
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'distral-gw-backend-'));
   cleanups.push(() => fs.rm(dataDir, { recursive: true, force: true }));
@@ -48,23 +90,38 @@ async function start() {
   const backendInstance = distral;
   cleanups.push(() => new Promise<void>((r) => b.server.close(() => (backendInstance.close(), r()))));
 
-  // The gateway, with acme in its tenant map.
-  let gateway: GatewayInstance | null = null;
-  const g = await listen((req) => gateway!.app.fetch(req));
-  gateway = createGatewayApp(
-    loadGatewayConfig({
-      PORT: String(g.port),
-      GATEWAY_BASE_URL: g.base,
-      GATEWAY_DATABASE: ':memory:',
-      GATEWAY_JWT_SECRET: 'gateway-e2e-jwt-secret-at-least-32-characters',
-      GATEWAY_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
-      CLOUD_TENANTS: JSON.stringify({ acme: b.base }),
-    }),
-  );
-  const gw = gateway;
-  cleanups.push(() => new Promise<void>((r) => g.server.close(() => (gw.close(), r()))));
+  // The gateway, with acme in its tenant map. Several instances share one store, as on Cloud Run.
+  const db = await testDb(kind);
+  const env = {
+    GATEWAY_JWT_SECRET: 'gateway-e2e-jwt-secret-at-least-32-characters',
+    GATEWAY_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+    CLOUD_TENANTS: JSON.stringify({ acme: b.base }),
+  };
+  // All instances sit behind one public origin, so they must agree on it.
+  const g = await listen((req) => gateways[0]!.app.fetch(req));
+  const gateways: GatewayInstance[] = [];
+  const bases: string[] = [g.base];
+  for (let i = 0; i < instances; i++) {
+    const config = loadGatewayConfig({ ...env, PORT: String(g.port), GATEWAY_BASE_URL: g.base });
+    gateways.push(await createGatewayApp(config, { store: await db.open() }));
+  }
+  // Extra instances listen on their own ports but present the shared origin's config.
+  for (let i = 1; i < instances; i++) {
+    const extra = await listen(rewriteTo(gateways[i]!, g.base));
+    bases.push(extra.base);
+    cleanups.push(() => new Promise<void>((r) => extra.server.close(() => r())));
+  }
+  cleanups.push(() => new Promise<void>((r) => g.server.close(() => r())));
 
-  return { backendBase: b.base, gatewayBase: g.base, distral: backendInstance, gateway: gw };
+  return { backendBase: b.base, gatewayBase: g.base, instanceBases: bases, distral: backendInstance, gateway: gateways[0]!, gateways, db };
+}
+
+/** Serves an instance on another port as if requests came to the shared public origin. */
+function rewriteTo(instance: GatewayInstance, origin: string) {
+  return (req: Request) => {
+    const u = new URL(req.url);
+    return instance.app.fetch(new Request(origin + u.pathname + u.search, req));
+  };
 }
 
 /** Runs the whole connect flow the way Claude or ChatGPT would, signing in at the backend as admin. */
@@ -167,9 +224,9 @@ async function mcpClient(gatewayBase: string, accessToken: string) {
   return client;
 }
 
-describe('Distral gateway (mcp.distral.app front door)', () => {
+describe.each(STORE_KINDS)('Distral gateway (mcp.distral.app front door) on %s', (kind) => {
   it('publishes OAuth metadata and asks unauthenticated MCP clients to sign in', async () => {
-    const { gatewayBase } = await start();
+    const { gatewayBase } = await start(kind);
     const as = (await (await fetch(`${gatewayBase}/.well-known/oauth-authorization-server`)).json()) as Record<string, unknown>;
     expect(as).toMatchObject({
       issuer: gatewayBase,
@@ -186,7 +243,7 @@ describe('Distral gateway (mcp.distral.app front door)', () => {
   });
 
   it('connects a client to its Cloud workspace and relays MCP calls to that Distral', async () => {
-    const { gatewayBase, backendBase, gateway } = await start();
+    const { gatewayBase, backendBase, db } = await start(kind);
     const { toBackend, toClient, tokens } = await fullyConnected(gatewayBase);
 
     // The person was sent to their own Distral, as the gateway's registered client.
@@ -207,25 +264,27 @@ describe('Distral gateway (mcp.distral.app front door)', () => {
     expect(schema.isError).toBeFalsy();
 
     // The Distral refresh token is stored encrypted, never in the clear.
-    const row = gateway.store.db.prepare('SELECT refresh_token_enc FROM links').get() as { refresh_token_enc: string };
-    expect(row.refresh_token_enc.startsWith('v1.')).toBe(true);
-    const dump = JSON.stringify(gateway.store.db.prepare('SELECT * FROM links').all());
-    expect(dump).not.toMatch(/"refresh_token"/);
+    const [row] = await db.links();
+    expect(String(row!.refresh_token_enc).startsWith('v1.')).toBe(true);
+    expect(String(row!.access_token_enc).startsWith('v1.')).toBe(true);
+    expect(JSON.stringify(await db.links())).not.toContain(tokens.access_token!);
   });
 
   it('refreshes Distral tokens behind the scenes, rotating them', async () => {
-    const { gatewayBase, gateway } = await start();
+    const { gatewayBase, gateway, db } = await start(kind);
     const { tokens } = await fullyConnected(gatewayBase);
-    const before = (gateway.store.db.prepare('SELECT refresh_token_enc FROM links').get() as { refresh_token_enc: string }).refresh_token_enc;
+    const [before] = await db.links();
+    await db.expireAccessTokens();
     gateway.relay.forgetAccessTokens();
     const client = await mcpClient(gatewayBase, tokens.access_token!);
     await client.listTools();
-    const after = (gateway.store.db.prepare('SELECT refresh_token_enc FROM links').get() as { refresh_token_enc: string }).refresh_token_enc;
-    expect(after).not.toBe(before);
+    const [after] = await db.links();
+    expect(after!.refresh_token_enc).not.toBe(before!.refresh_token_enc);
+    expect(after!.access_token_enc).not.toBe(before!.access_token_enc);
   });
 
   it('rotates its own refresh tokens and ends the family when one is replayed', async () => {
-    const { gatewayBase } = await start();
+    const { gatewayBase } = await start(kind);
     const { clientId, tokens } = await fullyConnected(gatewayBase);
     const first = await tokenRequest(gatewayBase, { grant_type: 'refresh_token', refresh_token: tokens.refresh_token!, client_id: clientId });
     expect(first.status).toBe(200);
@@ -238,10 +297,11 @@ describe('Distral gateway (mcp.distral.app front door)', () => {
   });
 
   it('ends the link when the Distral server revokes the gateway', async () => {
-    const { gatewayBase, gateway, distral } = await start();
+    const { gatewayBase, gateway, distral, db } = await start(kind);
     const { tokens } = await fullyConnected(gatewayBase);
     // The tenant's admin cuts the gateway off: its refresh tokens there are revoked.
     distral.authStore.db.prepare('UPDATE oauth_refresh_tokens SET revoked_at = ?').run(Date.now());
+    await db.expireAccessTokens();
     gateway.relay.forgetAccessTokens();
 
     const res = await fetch(`${gatewayBase}/mcp`, {
@@ -254,18 +314,18 @@ describe('Distral gateway (mcp.distral.app front door)', () => {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
     });
     expect(res.status).toBe(401);
-    expect(gateway.store.db.prepare('SELECT COUNT(*) AS n FROM links').get()).toEqual({ n: 0 });
+    expect(await db.links()).toHaveLength(0);
   });
 
   it('shows an error for an unknown workspace and never redirects anywhere', async () => {
-    const { gatewayBase } = await start();
+    const { gatewayBase } = await start(kind);
     const { cont } = await connect(gatewayBase, { workspace: 'nope' });
     expect(cont.status).toBe(404);
     expect(await cont.text()).toContain('No Distral workspace is called &quot;nope&quot;');
   });
 
   it('refuses codes with the wrong PKCE verifier, and codes used twice', async () => {
-    const { gatewayBase } = await start();
+    const { gatewayBase } = await start(kind);
     const { clientId, verifier, cont } = await connect(gatewayBase);
     const { backToGateway } = await finishAtBackend(cont);
     const toClient = new URL((await fetch(backToGateway, { redirect: 'manual' })).headers.get('location')!);
@@ -279,15 +339,53 @@ describe('Distral gateway (mcp.distral.app front door)', () => {
   });
 
   it('disconnecting the app deletes the link', async () => {
-    const { gatewayBase, gateway } = await start();
+    const { gatewayBase, db } = await start(kind);
     const { tokens } = await fullyConnected(gatewayBase);
     await fetch(`${gatewayBase}/oauth/revoke`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ token: tokens.refresh_token! }).toString(),
     });
-    expect(gateway.store.db.prepare('SELECT COUNT(*) AS n FROM links').get()).toEqual({ n: 0 });
+    expect(await db.links()).toHaveLength(0);
     const res = await fetch(`${gatewayBase}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${tokens.access_token}` }, body: '{}' });
     expect(res.status).toBe(401);
+  });
+
+  it('lets several instances share a link and spends each Distral refresh token once', async () => {
+    const { gatewayBase, instanceBases, gateways, db } = await start(kind, 3);
+    const { tokens } = await fullyConnected(gatewayBase);
+    // Every instance must refresh at the same moment: with no shared lock, Distral would see
+    // its refresh token reused, revoke it and end the link.
+    await db.expireAccessTokens();
+    for (const g of gateways) g.relay.forgetAccessTokens();
+    const call = (base: string) =>
+      fetch(`${base}/mcp`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${tokens.access_token}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          'mcp-protocol-version': '2025-06-18',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+      });
+    const results = await Promise.all(instanceBases.flatMap((base) => [call(base), call(base)]));
+    expect(results.map((r) => r.status)).not.toContain(401);
+    expect(results.map((r) => r.status)).not.toContain(502);
+    await Promise.all(results.map((r) => r.body?.cancel()));
+    expect(await db.links()).toHaveLength(1);
+  });
+
+  it('lets only one of two simultaneous refreshes with the same token win', async () => {
+    const { gatewayBase, instanceBases, db } = await start(kind, 2);
+    const { clientId, tokens } = await fullyConnected(gatewayBase);
+    const params = { grant_type: 'refresh_token', refresh_token: tokens.refresh_token!, client_id: clientId };
+    const [a, b] = await Promise.all(instanceBases.map((base) => tokenRequest(base, params)));
+    expect([a!.status, b!.status].sort()).toEqual([200, 400]);
+    // The loser looks like a replay, so the whole family ends, the winner's new token included.
+    const winner = a!.status === 200 ? a! : b!;
+    const after = await tokenRequest(gatewayBase, { ...params, refresh_token: winner.json.refresh_token! });
+    expect(after.status).toBe(400);
+    expect(await db.links()).toHaveLength(1);
   });
 });

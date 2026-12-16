@@ -4,21 +4,27 @@ import type { GatewayConfig } from './config.js';
 import { LocalKeyWrapper, SecretBox, type KeyWrapper } from './crypto.js';
 import { createOAuthRoutes, GatewayTokens } from './oauth.js';
 import { Relay } from './relay.js';
-import { GatewayStore } from './store.js';
+import { PostgresGatewayStore } from './store-postgres.js';
+import { SqliteGatewayStore, type GatewayStore } from './store.js';
 import { StaticTenantResolver, type TenantResolver } from './tenants.js';
 
 export interface GatewayInstance {
   app: Hono;
   store: GatewayStore;
   relay: Relay;
-  close(): void;
+  close(): Promise<void>;
 }
 
-export function createGatewayApp(
+/** Postgres when GATEWAY_DATABASE_URL is set (hosted, many instances), otherwise SQLite (one instance). */
+export async function openGatewayStore(config: GatewayConfig): Promise<GatewayStore> {
+  return config.databaseUrl ? PostgresGatewayStore.connect(config.databaseUrl) : new SqliteGatewayStore(config.databasePath);
+}
+
+export async function createGatewayApp(
   config: GatewayConfig,
-  opts: { tenants?: TenantResolver; keyWrapper?: KeyWrapper } = {},
-): GatewayInstance {
-  const store = new GatewayStore(config.databasePath);
+  opts: { tenants?: TenantResolver; keyWrapper?: KeyWrapper; store?: GatewayStore } = {},
+): Promise<GatewayInstance> {
+  const store = opts.store ?? (await openGatewayStore(config));
   const box = new SecretBox(opts.keyWrapper ?? new LocalKeyWrapper(config.encryptionKey));
   const backend = new BackendClient(config, store, box);
   const tokens = new GatewayTokens(config);
