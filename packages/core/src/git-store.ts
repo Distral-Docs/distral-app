@@ -303,13 +303,18 @@ export class GitKnowledgeStore {
   /**
    * Serializes mutating Git operations in-process to prevent index.lock races.
    */
+  /** Called with how long each write waited for the single-writer lock, in seconds. */
+  onWriteLockWait?: (seconds: number) => void;
+
   async withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
     let release!: () => void;
     const prev = this.writeQueue;
     this.writeQueue = new Promise<void>((resolve) => {
       release = resolve;
     });
+    const waitStart = process.hrtime.bigint();
     await prev;
+    this.onWriteLockWait?.(Number(process.hrtime.bigint() - waitStart) / 1e9);
     try {
       return await fn();
     } finally {

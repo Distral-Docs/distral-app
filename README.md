@@ -22,6 +22,8 @@ Distral Docs is a persistent, model-agnostic MCP knowledge layer and Modern Swis
   - Deterministic zero-LLM `TopicRouter` (`suggest_route`), 3-way Markdown reconciler (`reconcile_conflict`), and reviewable `ChangeProposal` queue (`propose_change`, `list_proposals`, `resolve_proposal`).
   - Merge and routing quality are measured on test corpora in CI; see [docs/evaluation.md](docs/evaluation.md) (merge: 42/42 cases, routing: 30/32).
   - Optional opt-in `LlmAssistProvider` (`ollama`, `openai_compatible`, `anthropic`, `gemini`) disabled by default; generates reviewable proposals only.
+- **Security & releases:** report vulnerabilities privately (see [SECURITY.md](SECURITY.md)); release images are signed with cosign and carry an SBOM and SLSA provenance ([docs/releasing.md](docs/releasing.md)).
+- **Observability:** JSON logs with a request ID on every line, `/ready` (Git + SQLite) beside `/health`, Prometheus `/metrics` (off unless `METRICS_TOKEN` is set) and optional OpenTelemetry traces. See [docs/observability.md](docs/observability.md).
 - **Images & export:** uploaded images wait outside Git until a page that uses them is saved, then go into the same commit as the page; unused uploads are deleted after 7 days. Pages export as one Markdown file, a Markdown bundle, or a ZIP with the images inside. See [docs/assets-and-export.md](docs/assets-and-export.md).
 - **Authenticated MCP & Web/PWA Reader (`@distral/server` + `@distral/web`):**
   - Streamable HTTP `/mcp` (15 focused tools + `document-implementation` prompt).
@@ -96,3 +98,19 @@ Signing in to the web UI with a token gives a session with exactly that token's 
 | `list_proposals` | `knowledge:read` | List pending or resolved change proposals |
 | `resolve_proposal` | `knowledge:write` | Approve (commit atomically) or reject a pending change proposal |
 | `capture_raw_source` | `raw:write` | Explicit opt-in capture to `raw/` (disabled unless enabled in `_schema/workspace-policy.yaml`) |
+
+## License
+
+Distral Docs is open core:
+
+- Everything outside the [`ee/`](ee/) folder is licensed under the
+  [Apache License 2.0](LICENSE). That is the whole of Distral Community: the
+  wiki, the MCP server, the web app and search.
+- Code in [`ee/`](ee/) is under the [Distral Commercial License](ee/LICENSE).
+  You can read, run and change it to develop and test Distral; production use
+  needs a Distral Enterprise or Cloud subscription.
+
+The Apache-2.0 code never depends on `ee/`, and the Community Docker image
+doesn't contain it. A server runs with every paid feature off unless it's given
+a licensed feature set; `GET /api/features` and `/health` show the edition. See
+[`ee/README.md`](ee/README.md) for how paid features plug in.

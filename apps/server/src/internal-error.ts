@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { currentRequestId, logger } from './observability/logger.js';
 
 export interface InternalErrorBody {
   code: 'INTERNAL_ERROR';
@@ -12,8 +13,9 @@ export interface InternalErrorBody {
  * Raw exception text can carry file paths, SQL and other internals (ATR-69).
  */
 export function internalError(err: unknown, where: string): InternalErrorBody {
-  const requestId = randomUUID();
-  console.error(`[distral] internal error ${requestId} in ${where}:`, err);
+  // The same ID as the request's X-Request-Id header and access log line.
+  const requestId = currentRequestId() ?? randomUUID();
+  logger.error('internal error', { where, err, request_id: requestId });
   return {
     code: 'INTERNAL_ERROR',
     message: `Internal server error. Quote request ID ${requestId} when reporting this.`,

@@ -1,0 +1,2 @@
+# Accepted Trivy findings. One CVE ID per line, each with a comment saying
+# why it is accepted and when to look at it again. Keep this list short.

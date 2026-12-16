@@ -26,6 +26,7 @@ import {
   type LlmAssistProvider,
   type ProposalService,
 } from '@distral/core';
+import { COMMUNITY_FEATURES, describeFeatures, type FeatureSet } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import type { AuthStore } from '../auth/store.js';
 import { clientIp, createFailedSignInCounter, type WindowCounter } from '../auth/rate-limit.js';
@@ -259,6 +260,8 @@ export function createWebApiRoutes(deps: {
   assist: LlmAssistProvider;
   /** Shared with the OAuth sign-in page so both count toward the same limit. */
   failedSignIns?: WindowCounter;
+  /** The edition and paid features this server runs with. Community by default. */
+  features?: FeatureSet;
 }): Hono {
   const { config, authStore, knowledge, proposals, comments, assist } = deps;
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
@@ -412,6 +415,10 @@ export function createWebApiRoutes(deps: {
     deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
     return c.json({ ok: true, sessions_ended: ended });
   });
+
+  // Which edition this is and which paid features are on, so the web app can
+  // leave out what isn't licensed.
+  app.get('/features', (c) => c.json(describeFeatures(deps.features ?? COMMUNITY_FEATURES)));
 
   app.get('/schema', async (c) => {
     try {

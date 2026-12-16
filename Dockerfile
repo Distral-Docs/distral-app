@@ -22,7 +22,10 @@ FROM node:24-slim AS runtime
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl \
+# Take Debian security updates the base image doesn't have yet; the Trivy
+# scan in CI fails on fixable high and critical findings.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+  && apt-get install -y --no-install-recommends git ca-certificates curl \
   && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json ./
@@ -30,8 +33,12 @@ COPY packages/shared/package.json packages/shared/package.json
 COPY packages/core/package.json packages/core/package.json
 COPY apps/server/package.json apps/server/package.json
 
+# The server runs with node alone. Dropping npm, npx and corepack after the
+# install removes their bundled dependencies (and their CVEs) from the image.
 RUN npm ci --omit=dev --workspace=@distral/shared --workspace=@distral/core --workspace=@distral/server --include-workspace-root \
-  && npm cache clean --force
+  && npm cache clean --force \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /root/.npm
 
 COPY --from=builder /app/packages/shared/dist packages/shared/dist
 COPY --from=builder /app/packages/core/dist packages/core/dist
@@ -42,6 +49,9 @@ RUN mkdir -p /data && chown -R node:node /data /app
 
 USER node
 
+# The commit this image was built from, shown on /health. CI passes it in.
+ARG DISTRAL_COMMIT=""
+ENV DISTRAL_COMMIT=${DISTRAL_COMMIT}
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=3333

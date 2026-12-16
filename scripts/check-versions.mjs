@@ -1,0 +1,25 @@
+#!/usr/bin/env node
+// The release version lives in the root package.json. Every workspace
+// package.json and the lockfile must match it. CI runs this so a hand edit
+// (or a release PR that missed a file) fails loudly.
+import fs from 'node:fs';
+
+const read = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
+const root = read('package.json').version;
+const manifest = read('.release-please-manifest.json')['.'];
+const lock = read('package-lock.json');
+const workspaces = ['packages/shared', 'packages/core', 'apps/server', 'apps/web', 'ee/packages/licensing'];
+
+const found = [
+  ['.release-please-manifest.json', manifest],
+  ['package-lock.json (root)', lock.packages?.['']?.version],
+  ...workspaces.map((w) => [`${w}/package.json`, read(`${w}/package.json`).version]),
+  ...workspaces.map((w) => [`package-lock.json (${w})`, lock.packages?.[w]?.version]),
+];
+const wrong = found.filter(([, v]) => v !== root);
+if (wrong.length) {
+  console.error(`Version is ${root} in package.json, but:`);
+  for (const [where, v] of wrong) console.error(`  ${where}: ${v}`);
+  process.exit(1);
+}
+console.log(`All versions are ${root}.`);

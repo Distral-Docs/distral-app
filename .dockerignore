@@ -12,3 +12,6 @@ data
 .DS_Store
 coverage
 brand
+
+# Commercial code; the Community image leaves it out.
+ee/

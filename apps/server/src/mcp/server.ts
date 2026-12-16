@@ -1,5 +1,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { internalError } from '../internal-error.js';
+import { DISTRAL_VERSION } from '../version.js';
+import { logger } from '../observability/logger.js';
+import { withSpan } from '../observability/tracing.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import {
@@ -76,13 +79,15 @@ export function createDistralMcpServer(deps: {
   knowledge: KnowledgeService;
   proposals: ProposalService;
   principal: AuthPrincipal;
+  /** Called after every tool call with its outcome and duration. */
+  onToolCall?: (tool: string, outcome: 'ok' | 'error', seconds: number) => void;
 }): McpServer {
-  const { knowledge, proposals, principal } = deps;
+  const { knowledge, proposals, principal, onToolCall } = deps;
 
   const server = new McpServer(
     {
       name: 'distral-docs',
-      version: '0.1.0',
+      version: DISTRAL_VERSION,
     },
     {
       instructions: SERVER_INSTRUCTIONS,
@@ -92,6 +97,27 @@ export function createDistralMcpServer(deps: {
       },
     },
   );
+
+  // Every tool call gets a span, a log line and metrics, whatever the tool.
+  type AnyHandler = (...args: unknown[]) => Promise<CallToolResult>;
+  type RegisterTool = (name: string, config: unknown, handler: AnyHandler) => unknown;
+  const registerTool = server.registerTool.bind(server) as unknown as RegisterTool;
+  (server as unknown as { registerTool: RegisterTool }).registerTool = (name, config, handler) =>
+    registerTool(name, config, async (...args: unknown[]) => {
+      const start = process.hrtime.bigint();
+      const result = await withSpan('mcp.tool', { 'mcp.tool.name': name }, () => handler(...args));
+      const seconds = Number(process.hrtime.bigint() - start) / 1e9;
+      const outcome = result.isError ? 'error' : 'ok';
+      onToolCall?.(name, outcome, seconds);
+      logger.info('mcp tool call', {
+        tool: name,
+        outcome,
+        duration_ms: Math.round(seconds * 10000) / 10,
+        subject: principal.subject,
+        client_id: principal.clientId,
+      });
+      return result;
+    });
 
   // 1. search_knowledge
   server.registerTool(
