@@ -115,6 +115,11 @@
           "type": "json",
           "path": "plugins/distral-docs/.claude-plugin/plugin.json",
           "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "server.json",
+          "jsonpath": "$.version"
         }
       ]
     }
