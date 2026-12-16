@@ -27,7 +27,7 @@ What the Claude and ChatGPT directories ask for, and where it lives in this repo
 | Light and dark icons (ChatGPT) | `brand/connectors/mark-light-128.png`, `mark-dark-128.png` |
 | Privacy policy | [privacy-policy.md](./privacy-policy.md) (**draft, needs legal review**) |
 | Terms of service | [terms-of-service.md](./terms-of-service.md) (**draft, needs legal review**) |
-| Support contact and docs | [support.md](./support.md) (atreyavis@gmail.com) |
+| Support contact and docs | [support.md](./support.md) (support@distral.app) |
 | Example prompts and reviewer test cases | [Listing copy](#listing-copy) below |
 | Reviewer test account without MFA | Create on the hosted instance before submitting |
 

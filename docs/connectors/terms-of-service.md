@@ -17,4 +17,4 @@
 8. **Termination.** You can stop using the service at any time. We may suspend accounts that breach these terms. You can export your content before closing a workspace.
 9. **Liability.** `[LIMITATION OF LIABILITY AND DISCLAIMERS AS ADVISED BY COUNSEL]`.
 10. **Governing law.** `[JURISDICTION]`.
-11. **Contact.** atreyavis@gmail.com.
+11. **Contact.** support@distral.app.

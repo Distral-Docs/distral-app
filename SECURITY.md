@@ -6,6 +6,8 @@ Please report security problems **privately**, not in public issues, pull reques
 
 Use GitHub's private vulnerability reporting: **[Report a vulnerability](https://github.com/Distral-Docs/distral-app/security/advisories/new)** (the "Security" tab → "Report a vulnerability"). Only the maintainers can see the report.
 
+If you can't use GitHub, email **security@distral.app** instead. Don't put exploit details in other channels.
+
 Please include:
 
 - what an attacker can do, and what they need first (an account? a role? network access?);
