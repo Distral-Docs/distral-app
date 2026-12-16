@@ -67,3 +67,7 @@ Community releases ship **monthly**, in the first week of the month: merge the o
 - **Private vulnerability reporting:** Settings → Code security → enable "Private vulnerability reporting", so the link in `SECURITY.md` works.
 - **Code scanning:** CodeQL results show under Security → Code scanning once the workflow has run on `main`.
 - **Squash merging** keeps one conventional commit per PR. Merge commits also work, as long as the commits inside the PR follow the format.
+
+## MCP Registry
+
+Each stable release also publishes `server.json` to the official MCP Registry (`io.github.distral-docs/distral-docs`), so Distral shows up in VS Code's and GitHub's MCP search. The `publish-mcp-registry` job in `release-please.yml` calls `.github/workflows/publish-mcp-registry.yml`, which signs in with GitHub OIDC (no secret). release-please bumps the version in `server.json`, and `scripts/check-versions.mjs` fails CI if it drifts. To publish an existing release by hand, run **Publish to MCP Registry** from the Actions tab with the release tag.

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.distral-docs/distral-docs",
+  "title": "Distral Docs",
+  "description": "Persistent, model-agnostic knowledge base: search, read and record decisions and docs.",
+  "websiteUrl": "https://github.com/Distral-Docs/distral-app",
+  "repository": {
+    "url": "https://github.com/Distral-Docs/distral-app",
+    "source": "github"
+  },
+  "version": "0.2.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://{host}/mcp",
+      "variables": {
+        "host": {
+          "description": "Your Distral Docs server's host name, such as docs.example.com. Sign-in uses OAuth.",
+          "isRequired": true
+        }
+      }
+    }
+  ]
+}

@@ -46,3 +46,16 @@ jobs:
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
       sha: ${{ needs.release-please.outputs.sha }}
+
+
+  # Lists the release in the official MCP Registry (VS Code and GitHub's MCP
+  # search). Skipped for pre-releases.
+  publish-mcp-registry:
+    needs: [release-please, promote]
+    if: needs.release-please.outputs.release_created == 'true' && !contains(needs.release-please.outputs.tag_name, '-')
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/publish-mcp-registry.yml
+    with:
+      ref: ${{ needs.release-please.outputs.sha }}
