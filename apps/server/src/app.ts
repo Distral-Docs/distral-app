@@ -23,6 +23,8 @@ import { createOAuthRoutes } from './auth/routes.js';
 import { ensureLocalAdminUser } from './auth/users.js';
 import {
   BASELINE_SECURITY_HEADERS,
+  ROBOTS_TXT,
+  SEARCH_ENGINE_HEADERS,
   buildWebCsp,
   inlineScriptHashes,
   webStaticSecurityHeaders,
@@ -177,7 +179,7 @@ export async function createDistralApp(
   app.use('*', observabilityMiddleware(metrics));
   app.use('*', async (c, next) => {
     await next();
-    for (const [name, value] of Object.entries(BASELINE_SECURITY_HEADERS)) {
+    for (const [name, value] of Object.entries({ ...BASELINE_SECURITY_HEADERS, ...SEARCH_ENGINE_HEADERS })) {
       if (!c.res.headers.has(name)) c.res.headers.set(name, value);
     }
   });
@@ -198,6 +200,11 @@ export async function createDistralApp(
       data_dir: path.basename(config.dataDir),
     }),
   );
+
+  app.get('/robots.txt', (c) => {
+    c.header('cache-control', 'public, max-age=3600');
+    return c.text(ROBOTS_TXT);
+  });
 
   registerReadyRoute(app, {
     store: gitStore,

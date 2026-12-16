@@ -47,6 +47,31 @@ export function webStaticSecurityHeaders(csp: string): Record<string, string> {
   };
 }
 
+/**
+ * Every response asks search engines not to index or follow it. A Distral
+ * server is a private, signed-in workspace: the only pages a crawler could
+ * reach are the sign-in and consent screens, and those should never show up
+ * in search results. The product's public site is distral.app.
+ */
+export const SEARCH_ENGINE_HEADERS: Record<string, string> = {
+  'x-robots-tag': 'noindex, nofollow',
+};
+
+/**
+ * robots.txt for a Distral server. Crawling the app shell stays allowed so
+ * crawlers can read the noindex header; the API, MCP and OAuth endpoints have
+ * nothing for them.
+ */
+export const ROBOTS_TXT = [
+  '# Distral Docs is a private, signed-in workspace. Every page is sent with',
+  '# X-Robots-Tag: noindex, nofollow.',
+  'User-agent: *',
+  'Disallow: /api/',
+  'Disallow: /mcp',
+  'Disallow: /oauth/',
+  '',
+].join('\n');
+
 /** Headers for every response, set only where a route hasn't set its own. */
 export const BASELINE_SECURITY_HEADERS: Record<string, string> = {
   'x-content-type-options': 'nosniff',
