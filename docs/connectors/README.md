@@ -11,7 +11,7 @@ Tracking issue: ATR-60. Client test status lives in [client-compatibility.md](..
 | Claude Code | Official plugin (ATR-91) or `claude mcp add` | Ready to submit to the Claude plugin directory ([steps](#claude-plugin-directory-claude-code-plugin)) |
 | Cursor, VS Code | One-click install links (ATR-92) | — |
 | Gemini Enterprise | Admin creates an OAuth client in Distral, then adds a Custom MCP Server data store. See [gemini-enterprise.md](./gemini-enterprise.md) | — |
-| VS Code / GitHub MCP search | [MCP Registry](https://registry.modelcontextprotocol.io) entry `io.github.distral-docs/distral-docs` from `server.json`, published on each release (ATR-94). Users enter their own host. | — |
+| VS Code / GitHub MCP search | [MCP Registry](https://registry.modelcontextprotocol.io) entry `io.github.Distral-Docs/distral-docs` from `server.json`, published on each release (ATR-94). Users enter their own host. | — |
 
 ## Directory submission kit
 

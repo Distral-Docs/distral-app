@@ -2,7 +2,7 @@ name: Publish to MCP Registry
 
 # Lists Distral in the official MCP Registry (registry.modelcontextprotocol.io),
 # which VS Code and GitHub's MCP search read. Signs in with this workflow's
-# GitHub OIDC token, so no secret is needed; the io.github.distral-docs/
+# GitHub OIDC token, so no secret is needed; the io.github.Distral-Docs/
 # namespace in server.json must match this repository's owner.
 # Runs after each release; run it by hand to (re)publish a released commit.
 on:
