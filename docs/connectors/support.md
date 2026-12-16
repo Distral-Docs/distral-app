@@ -4,7 +4,7 @@
 **Connect a client:** [client-compatibility.md](../client-compatibility.md)
 **Bug reports and feature requests:** https://github.com/Distral-Docs/distral-app/issues
 **Security issues:** see [SECURITY.md](../../SECURITY.md). Please don't open a public issue.
-**Hosted service (Distral Cloud) support:** `[SUPPORT EMAIL — to be set before submission]`
+**Hosted service (Distral Cloud) support:** atreyavis@gmail.com
 
 ## Common connection problems
 

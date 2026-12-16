@@ -3,7 +3,7 @@
 > **DRAFT for legal review.** Written by an AI assistant. Fill in the bracketed fields and have counsel review it before publishing or submitting to any directory.
 
 **Effective date:** `[DATE]`
-**Operator:** `[LEGAL ENTITY NAME]` ("we")
+**Operator:** Distral Docs ("we")
 
 1. **The service.** Distral Docs is a knowledge base that AI clients can read and write through the Model Context Protocol. These terms cover the hosted service (Distral Cloud) and its official connectors. Self-hosted use of the open-source software is governed by its Apache-2.0 license, not these terms.
 2. **Your account.** You're responsible for activity under your account and the tokens and connectors you authorize. Revoke a connector or token as soon as you no longer trust it.
@@ -15,4 +15,4 @@
 8. **Termination.** You can stop using the service at any time. We may suspend accounts that breach these terms. You can export your content before closing a workspace.
 9. **Liability.** `[LIMITATION OF LIABILITY AND DISCLAIMERS AS ADVISED BY COUNSEL]`.
 10. **Governing law.** `[JURISDICTION]`.
-11. **Contact.** `[CONTACT EMAIL]`.
+11. **Contact.** atreyavis@gmail.com.

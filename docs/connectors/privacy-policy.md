@@ -3,8 +3,8 @@
 > **DRAFT for legal review.** Written by an AI assistant from how the software behaves today. Fill in the bracketed fields and have counsel review it before publishing or submitting to any directory.
 
 **Effective date:** `[DATE]`
-**Operator:** `[LEGAL ENTITY NAME]` ("we")
-**Contact:** `[PRIVACY EMAIL]`
+**Operator:** Distral Docs ("we")
+**Contact:** atreyavis@gmail.com
 
 This policy covers the Distral Docs hosted service ("Distral Cloud") and the official connectors that let AI clients such as Claude and ChatGPT reach it. If you connect a client to a Distral Docs server that someone else runs (a self-hosted instance), that operator's policy applies instead, and we receive none of your data.
 
@@ -31,11 +31,11 @@ The AI client you connect (for example Claude or ChatGPT) receives the tool resu
 
 ## Retention and deletion
 
-Workspace content and its history are kept until you close the workspace. Deleting a page moves it to the workspace trash, and its earlier versions stay in the workspace's history. Closing a workspace deletes its repository and databases within `[N]` days, and backups within `[N]` days. To have a specific page removed from history, write to `[PRIVACY EMAIL]`. Revoking a connector or token stops access immediately.
+Workspace content and its history are kept until you close the workspace. Deleting a page moves it to the workspace trash, and its earlier versions stay in the workspace's history. Closing a workspace deletes its repository and databases within `[N]` days, and backups within `[N]` days. To have a specific page removed from history, write to atreyavis@gmail.com. Revoking a connector or token stops access immediately.
 
 ## Your rights
 
-You can export your workspace at any time, and ask us to access, correct or delete your personal data by writing to `[PRIVACY EMAIL]`. `[ADD JURISDICTION-SPECIFIC RIGHTS (GDPR/UK GDPR/CCPA) AS ADVISED BY COUNSEL.]`
+You can export your workspace at any time, and ask us to access, correct or delete your personal data by writing to atreyavis@gmail.com. `[ADD JURISDICTION-SPECIFIC RIGHTS (GDPR/UK GDPR/CCPA) AS ADVISED BY COUNSEL.]`
 
 ## Security
 
