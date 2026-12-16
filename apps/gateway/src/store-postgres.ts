@@ -74,7 +74,8 @@ type Param = string | number | null;
 
 /**
  * Postgres store for the hosted front door, where Cloud Run runs several gateway instances
- * against one Cloud SQL database. Tables are prefixed `gateway_` so they can share a database
+ * against one database (Neon for now, through its pooled, transaction-mode endpoint).
+ * Only transaction-scoped features are used, so a transaction-mode pooler is safe. Tables are prefixed `gateway_` so they can share a database
  * with the control plane. Link locks are transaction-scoped advisory locks.
  */
 export class PostgresGatewayStore implements GatewayStore {
@@ -92,16 +93,18 @@ export class PostgresGatewayStore implements GatewayStore {
       p.on('error', (err) => console.error(JSON.stringify({ level: 'error', msg: 'postgres pool error', error: String(err) })));
     }
     try {
+      // Transaction-scoped lock: session locks don't survive a transaction-mode pooler such as Neon's.
       const client = await pool.connect();
       try {
-        await client.query('SELECT pg_advisory_lock($1)', [SCHEMA_LOCK]);
-        try {
-          await client.query(SCHEMA);
-        } finally {
-          await client.query('SELECT pg_advisory_unlock($1)', [SCHEMA_LOCK]);
-        }
-      } finally {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock($1)', [SCHEMA_LOCK]);
+        await client.query(SCHEMA);
+        await client.query('COMMIT');
         client.release();
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        client.release(true);
+        throw err;
       }
     } catch (err) {
       await Promise.all([pool.end(), lockPool.end()]);

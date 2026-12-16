@@ -11,7 +11,7 @@ export interface GatewayConfig {
   baseUrl: string;
   /** SQLite file for clients, links and tokens, or ':memory:'. Used when databaseUrl is not set. */
   databasePath: string;
-  /** Postgres connection string (Cloud SQL). Required to run more than one instance. */
+  /** Postgres connection string (Neon's pooled endpoint when hosted). Required to run more than one instance. */
   databaseUrl: string | null;
   /** Signs the gateway's own access tokens (HS256). At least 32 characters. */
   jwtSecret: string;
