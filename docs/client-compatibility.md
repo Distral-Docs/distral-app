@@ -2,6 +2,8 @@
 
 Distral Docs exposes a standard Streamable HTTP MCP endpoint at `/mcp` paired with OAuth 2.1 (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, PKCE `S256`, Dynamic Client Registration at `/oauth/register`) and Bearer Personal Access Tokens (`dst_pat_...`).
 
+For official connectors, directory listings and the submission kit, see [connectors/README.md](./connectors/README.md).
+
 **Support is tracked and claimed strictly per client.** Distral Docs does not claim universal mobile or voice client compatibility unless explicitly validated.
 
 | Client | Transport / Auth Path | Current Status | Notes |

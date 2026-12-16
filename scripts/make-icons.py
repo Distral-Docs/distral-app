@@ -13,6 +13,11 @@ Outputs in apps/web/public/:
   icon-192.png, icon-512.png, favicon.png   (the app tile, transparent corners)
   icon-maskable-512.png, apple-touch-icon.png  (full-bleed, for OS masks)
 
+Outputs in brand/connectors/ (connector directory listings and the Claude Code plugin):
+  icon-128.png, icon-64.png      the app tile, each under 10 KB
+  mark-light-128.png             mark for light backgrounds (ChatGPT light icon)
+  mark-dark-128.png              mark for dark backgrounds (ChatGPT dark icon)
+
 Backgrounds are removed with colour-to-alpha, which is exact when the result is
 drawn back over the original background and close to it over the app's own
 light and dark surfaces. Needs Pillow and NumPy. The outputs are committed, so
@@ -95,6 +100,25 @@ def save(img: Image.Image, rel: str) -> None:
     print(f"wrote {path.relative_to(ROOT)} {img.size[0]}x{img.size[1]}")
 
 
+CONNECTORS = ROOT / "brand" / "connectors"
+MAX_DIRECTORY_ICON_BYTES = 10 * 1024
+
+
+def save_small(img: Image.Image, name: str) -> None:
+    """Saves a directory icon, reducing colours until it fits under 10 KB."""
+    CONNECTORS.mkdir(parents=True, exist_ok=True)
+    path = CONNECTORS / name
+    img.save(path, optimize=True)
+    for colours in (256, 128, 64, 32):
+        if path.stat().st_size <= MAX_DIRECTORY_ICON_BYTES:
+            break
+        img.quantize(colors=colours, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).save(path, optimize=True)
+    size = path.stat().st_size
+    if size > MAX_DIRECTORY_ICON_BYTES:
+        raise SystemExit(f"{path} is {size} bytes; directories want under 10 KB")
+    print(f"{path.relative_to(ROOT)}: {size} bytes")
+
+
 def main() -> None:
     wordmark_dark_full = colour_to_alpha(load("wordmark-dark.png"), DARK_BG)
     mark_light = trim(colour_to_alpha(load("mark.png"), LIGHT_BG))
@@ -110,6 +134,11 @@ def main() -> None:
     save(full_bleed(mark_dark, 512, 0.62), "icon-maskable-512.png")
     # iOS rounds the corners itself and shows transparency as black.
     save(full_bleed(mark_dark, 180, 0.74), "apple-touch-icon.png")
+
+    save_small(tile.resize((128, 128), Image.LANCZOS), "icon-128.png")
+    save_small(tile.resize((64, 64), Image.LANCZOS), "icon-64.png")
+    save_small(centred(mark_light, 128), "mark-light-128.png")
+    save_small(centred(mark_dark, 128), "mark-dark-128.png")
 
 
 if __name__ == "__main__":

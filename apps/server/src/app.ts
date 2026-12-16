@@ -205,6 +205,14 @@ export async function createDistralApp(
   });
   registerMetricsRoute(app, metrics, config.metrics);
 
+  // ChatGPT app submission: OpenAI fetches this to prove we control the MCP
+  // server's domain. It must return the token alone, as plain text.
+  app.get('/.well-known/openai-apps-challenge', (c) => {
+    if (!config.openaiAppsChallenge) return c.text('Not Found', 404);
+    c.header('Cache-Control', 'no-store');
+    return c.text(config.openaiAppsChallenge);
+  });
+
   app.route(
     '/',
     createOAuthRoutes({
