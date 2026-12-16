@@ -1,7 +1,7 @@
 {
   "name": "distral-docs",
   "displayName": "Distral Docs",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Connect Claude Code to a Distral Docs server (hosted or self-hosted): search and read canonical pages before you code, and record decisions and implementation notes after.",
   "author": {
     "name": "Distral Docs",

@@ -5,6 +5,56 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.2.0](https://github.com/Distral-Docs/distral-app/compare/v0.1.0...v0.2.0) (2026-12-16)
+
+
+### Features
+
+* add Freshness SLAs, Git image uploads, and multi-page/Swiss PDF export ([9abcfdb](https://github.com/Distral-Docs/distral-app/commit/9abcfdbba3069ec59ec7e998de330f28567b8c2848ad28459d898a2e47dce7aa))
+* **auth:** sign in to the web app with OIDC ([6219b35](https://github.com/Distral-Docs/distral-app/commit/6219b3552ff6ecb9e77e9c64ed0b9e967cd831216557fb08c8fc8c14618d9e30))
+* **auth:** users, roles and per-workspace permissions ([f54f0c6](https://github.com/Distral-Docs/distral-app/commit/f54f0c6ee23d722f32a9e40de966366d811c316a7eb3137442005e25f71bd62c))
+* **connectors:** directory readiness kit for Claude and ChatGPT ([c99625b](https://github.com/Distral-Docs/distral-app/commit/c99625bfa0f35e9c9534697245f16708b84ad4803c63e1c183a9caeec0ad53b5))
+* **connectors:** directory readiness kit for Claude and ChatGPT listings ([b27340f](https://github.com/Distral-Docs/distral-app/commit/b27340f18adbef451b267f4f1fe1b32c7061cf8254f1629331190715ae31b5d7))
+* **connectors:** official Claude Code plugin and marketplace ([e41575e](https://github.com/Distral-Docs/distral-app/commit/e41575e90827e0478c3064dc125dee7101f523beeb11fe28366ea60542725c6d))
+* **connectors:** official Claude Code plugin and marketplace ([9f62fe9](https://github.com/Distral-Docs/distral-app/commit/9f62fe98ba93853ced7aa6e8e6127b6a6f9a35f79924f95c0cc8ba465125674e))
+* **db:** numbered SQLite migrations with upgrade tests from v0.1.0 ([c27ed63](https://github.com/Distral-Docs/distral-app/commit/c27ed636c5f2894c8021680d4b137d248b43439a70cbf2598546148443c2645a))
+* **db:** numbered SQLite migrations with upgrade tests from v0.1.0 ([b3bedda](https://github.com/Distral-Docs/distral-app/commit/b3beddae46fc2c2098d80233cd10f8a876875add61b671325b0b67314edf7fde))
+* ee/ folder, commercial license and edition feature flags (ATR-79) ([306c9ae](https://github.com/Distral-Docs/distral-app/commit/306c9ae9b469fc19949c9e89db579fcb8c7d823f92432a954a68786368755a98))
+* ee/ folder, commercial license and edition feature flags (ATR-79) ([7befa80](https://github.com/Distral-Docs/distral-app/commit/7befa80bef311246a8ce031d9853fa09a4e7a1acc322d8d7a7b6e6e0983c9539))
+* move, rename, delete and restore pages (ATR-73) ([691d8b1](https://github.com/Distral-Docs/distral-app/commit/691d8b1df034fe3dfa0c0de74101590bd355bf8e0a7f1ebe3298245012550ce9))
+* only people can verify pages ([ff2a6c3](https://github.com/Distral-Docs/distral-app/commit/ff2a6c39f16bc22a69790afd615fdbd292f11f0661d4c0d6e0a6a7777e2b0df4))
+* **server:** JSON logs with request IDs, /ready, Prometheus /metrics and optional OpenTelemetry (ATR-78) ([23260c9](https://github.com/Distral-Docs/distral-app/commit/23260c9c7ed362484f8df5d2c72a83af0d32a428172340522229cce5a03dba93))
+* **web:** connect-a-client panel with Cursor install link and setup snippets ([c42b063](https://github.com/Distral-Docs/distral-app/commit/c42b0637b3f6165873fb4c5770032afb7d1893781184b7d925ed238392999706))
+* **web:** connect-a-client panel with Cursor install link and setup snippets ([4940118](https://github.com/Distral-Docs/distral-app/commit/4940118c16089cb2bc34bab5db8a584715d5a7dff80a230570c10aa8c172e2ff))
+* **web:** use the real Distral ribbon logo everywhere ([d7caebd](https://github.com/Distral-Docs/distral-app/commit/d7caebd8e8b2398df0f546e7535f7d7f411f592bad7a7abb3967b946c4a5ad92))
+
+
+### Bug fixes
+
+* **auth:** rate-limit web login and make web sessions revocable ([a1f3653](https://github.com/Distral-Docs/distral-app/commit/a1f36537f423bcd8253f3c74dba2f207ba7c6755694a01f9eaad264d7fadb4e9))
+* **auth:** rate-limit web login and make web sessions revocable ([4d7f3e0](https://github.com/Distral-Docs/distral-app/commit/4d7f3e037aadc65fb8240c2bbfac7e31c5a7d177422b97d4a1d2f71b8a8832f4))
+* **auth:** scope web sessions to their credential and require admin for token management ([29d2416](https://github.com/Distral-Docs/distral-app/commit/29d2416ed4145ee298580cc0ffe34ebb46df301a7a48858f1933923f2d82bc29))
+* **auth:** scope web sessions to their credential; admin-only token management ([667c2c0](https://github.com/Distral-Docs/distral-app/commit/667c2c0d7354de591e80c9dbb119b9d68f1848f3adcdf3d292897005b6224353))
+* clear verification on edits and compute freshness in one place ([43305ed](https://github.com/Distral-Docs/distral-app/commit/43305ed775c2ba6bef243bb6d9efc94ad6c29bfb771ac1c63d7e7fafb23bbb8a))
+* **data:** keep audit log, proposals and comments in state.db so backups and index rebuilds keep them ([7734e05](https://github.com/Distral-Docs/distral-app/commit/7734e053d564f4b7a10795123faecb807129ca7e54f8126e5d40a264786a9e86))
+* **data:** move audit log, proposals and comments to state.db; fix backup docs ([ed78831](https://github.com/Distral-Docs/distral-app/commit/ed788316b20f239eafdd5e850e67f252e40c2a182c504553ca9ae4714908e1c0))
+* **editor:** keep image titles, escaped alt text and unfilled images through an edit ([98a0bb2](https://github.com/Distral-Docs/distral-app/commit/98a0bb2f85c929e31928fb0eab26566a2ba456543f7b9b2c0a46e3e02c42c486))
+* keep uploads out of Git until a page is saved; make exports complete ([e26954b](https://github.com/Distral-Docs/distral-app/commit/e26954b70fa2af44989b3866e0156aba04a6f44cc37d0189744f6a9d9f087ca2))
+* **pwa:** filter large chunks with a manifest transform so CI builds pass ([8a48408](https://github.com/Distral-Docs/distral-app/commit/8a48408ad77e5de15e36a6093e1e6be5cd1839d4c8e923620d9968b1552fe18f))
+* **pwa:** open offline on any page, keep server pages out of the cache, slim the precache ([d4f7df4](https://github.com/Distral-Docs/distral-app/commit/d4f7df4c288a0f705f25d6af8963d90580cc5d2ca2fb13a1f3980aba553fb8e0))
+* reject nameless page files and list in-use workspaces in get_schema ([54f6c9f](https://github.com/Distral-Docs/distral-app/commit/54f6c9fd4d8ac427c2af265e1c2a734956074f16b54238ec38ec6233536cec35))
+* **security:** add CSP and security headers, stop leaking internal error text ([42c2586](https://github.com/Distral-Docs/distral-app/commit/42c258695a27df3b5d2797ef451ac350052f0efcf3987cb6135dd725e8358020))
+* **security:** add CSP and security headers, stop leaking internal error text ([dafef9b](https://github.com/Distral-Docs/distral-app/commit/dafef9b6576974b27a4b2e5f86b4030928c479a4b79cb8cf884ed77afbfe2097))
+* **web:** polish UI rough edges from the Dec 15 audit (ATR-74) ([04dfdf8](https://github.com/Distral-Docs/distral-app/commit/04dfdf8c39222a8c0b1dda8e267f62f5bc9f64e3bf4b5ee62644e2e1b88bfab0))
+* **web:** polish UI rough edges from the Dec 15 audit (ATR-74) ([bc8efab](https://github.com/Distral-Docs/distral-app/commit/bc8efab58a2d8755e8ab942866dbe9fa37cded8f2ae64344b15f6627f15bde2f))
+
+
+### Documentation
+
+* **connectors:** fill in operator name and contact email ([f650218](https://github.com/Distral-Docs/distral-app/commit/f650218769dce5bf6ce6599a2eda52825a6bd2756cd9840f2b56e18dcc6ee666))
+* **connectors:** keep the support page for every user ([abc2c0a](https://github.com/Distral-Docs/distral-app/commit/abc2c0a3765c84fcbd5048bc3ffd8f3446f25c51b19c74b621d3cb17f0a9a606))
+* **connectors:** label policy pages as covering the hosted service only ([0f80ed5](https://github.com/Distral-Docs/distral-app/commit/0f80ed540b8a45bcc8e2260f6d4aa741f241dbd2b45ffdc5339c9fab813a5a03))
+
 ## 0.1.0 (2026-12-14)
 
 First tagged release.
