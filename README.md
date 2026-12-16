@@ -51,6 +51,15 @@ npm test
 DATA_DIR=./data PORT=3333 BASE_URL=http://127.0.0.1:3333 npm start
 ```
 
+### Claude Code Plugin
+
+```text
+/plugin marketplace add Distral-Docs/distral-app
+/plugin install distral-docs@distral
+```
+
+Enter your server's `/mcp` URL when asked; Claude Code signs in with OAuth. The plugin adds the `recall-context` and `document-implementation` skills. See [plugins/distral-docs](./plugins/distral-docs/README.md).
+
 ### Mint a Scoped PAT for Headless Coding Agents
 
 ```bash

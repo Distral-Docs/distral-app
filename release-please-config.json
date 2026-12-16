@@ -110,6 +110,11 @@
           "type": "json",
           "path": "package-lock.json",
           "jsonpath": "$.packages['ee/packages/licensing'].version"
+        },
+        {
+          "type": "json",
+          "path": "plugins/distral-docs/.claude-plugin/plugin.json",
+          "jsonpath": "$.version"
         }
       ]
     }

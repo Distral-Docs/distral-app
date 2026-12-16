@@ -1,0 +1,38 @@
+{
+  "name": "distral-docs",
+  "displayName": "Distral Docs",
+  "version": "0.1.0",
+  "description": "Connect Claude Code to a Distral Docs server (hosted or self-hosted): search and read canonical pages before you code, and record decisions and implementation notes after.",
+  "author": {
+    "name": "Distral Docs",
+    "url": "https://github.com/Distral-Docs"
+  },
+  "homepage": "https://github.com/Distral-Docs/distral-app/tree/main/plugins/distral-docs",
+  "repository": "https://github.com/Distral-Docs/distral-app",
+  "license": "Apache-2.0",
+  "keywords": [
+    "mcp",
+    "knowledge-base",
+    "documentation",
+    "memory",
+    "decisions"
+  ],
+  "icon": "./icon.png",
+  "documentationUrl": "https://github.com/Distral-Docs/distral-app/tree/main/plugins/distral-docs#readme",
+  "supportUrl": "https://github.com/Distral-Docs/distral-app/issues",
+  "privacyPolicyUrl": "https://github.com/Distral-Docs/distral-app/blob/main/docs/connectors/privacy-policy.md",
+  "userConfig": {
+    "mcp_url": {
+      "type": "string",
+      "title": "Distral MCP URL",
+      "description": "Your Distral Docs server's MCP endpoint, ending in /mcp, such as https://docs.example.com/mcp. Claude Code signs you in with OAuth the first time it connects.",
+      "required": true
+    }
+  },
+  "mcpServers": {
+    "distral": {
+      "type": "http",
+      "url": "${user_config.mcp_url}"
+    }
+  }
+}
