@@ -16,6 +16,7 @@ For official connectors, directory listings and the submission kit, see [connect
 | ChatGPT Connectors | Remote HTTPS MCP (`/mcp`) + OAuth 2.1 DCR or CIMD + PKCE (`S256`) | **Flow simulated; live test pending** | Simulated with both DCR and a metadata document (`https://chatgpt.com/oauth/client.json`), the stable redirect `https://chatgpt.com/connector_platform_oauth_redirect` (Distral returns `iss` per RFC 9207, which ChatGPT requires for that redirect), and extra OIDC scopes in the request. Needs a live run. |
 | Claude Code (OAuth) | Streamable HTTP + OAuth 2.1 with Client ID Metadata Document | **Flow simulated** | Simulated with Claude Code's metadata client ID and a loopback redirect on a random port. PATs remain the simplest setup for coding agents. |
 | Gemini Custom Apps | Remote HTTPS MCP (`/mcp`) + OAuth 2.1 DCR + PKCE (`S256`) | **Not Yet Validated** | Needs a live test. |
+| Gemini Enterprise | Custom MCP Server data store + OAuth 2.0 with an admin-created confidential client (PKCE on) | **Flow tested; live test pending** | `admin-oauth-clients.test.ts` runs the flow with the Gemini redirect and HTTP Basic client auth. Setup: [connectors/gemini-enterprise.md](./connectors/gemini-enterprise.md). |
 
 ## Client Configuration Examples
 

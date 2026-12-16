@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { SignJWT, jwtVerify } from 'jose';
 import { ScopeSchema, type AuthPrincipal, type Scope } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
-import type { AuthStore, PatRecord } from './store.js';
+import { ADMIN_CLIENT_PREFIX, type AuthStore, type PatRecord } from './store.js';
 
 export const ACCESS_TOKEN_TTL_SECONDS = 6 * 60 * 60; // 6 hours
 export const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -160,4 +160,14 @@ export function verifyPat(store: AuthStore, rawToken: string): AuthPrincipal | n
     taskPolicyId: rec.task_policy_id ?? undefined,
     actorType: rec.actor_type,
   };
+}
+
+/**
+ * Access tokens are stateless JWTs, so deleting a client does not void them by itself. For clients
+ * an admin created (and can delete from the admin screen), refuse tokens once the client is gone.
+ */
+export function dropIfClientDeleted(principal: AuthPrincipal | null, store: AuthStore): AuthPrincipal | null {
+  if (!principal) return null;
+  if (principal.clientId.startsWith(ADMIN_CLIENT_PREFIX) && !store.getClient(principal.clientId)) return null;
+  return principal;
 }

@@ -46,7 +46,7 @@ const DcrRequestSchema = z.object({
     .default('none'),
 });
 
-function isAllowedRedirectUri(uri: string): boolean {
+export function isAllowedRedirectUri(uri: string): boolean {
   let parsed: URL;
   try {
     parsed = new URL(uri);
