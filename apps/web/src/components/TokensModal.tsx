@@ -3,6 +3,7 @@ import { Check, Copy, ExternalLink, KeyRound, RefreshCw, Trash2, X } from 'lucid
 import { api, ApiError, type PatMetadata } from '../api';
 import { clientSetups, type ClientId } from '../ui/connect-clients';
 import { useNativeDialog } from '../ui/platform';
+import { OAuthClientsSection } from './OAuthClientsSection';
 
 export function TokensModal({
   open,
@@ -378,6 +379,8 @@ export function TokensModal({
             )}
           </div>
         </div>
+
+        <OAuthClientsSection open={open} onNotify={onNotify} />
 
         {/* Footer Index Utility */}
         <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">

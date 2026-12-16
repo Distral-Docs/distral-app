@@ -202,6 +202,23 @@ export interface ChangeProposal {
   committed_revision: string | null;
 }
 
+/** A confidential OAuth client an admin created (for connectors such as Gemini Enterprise). */
+export interface OAuthClientMetadata {
+  client_id: string;
+  client_name: string;
+  redirect_uris: string[];
+  grant_types: string[];
+  token_endpoint_auth_method: string;
+  created_at: string;
+}
+
+export interface OAuthEndpoints {
+  mcp_url: string;
+  authorization_url: string;
+  token_url: string;
+  scopes: string;
+}
+
 export interface PatMetadata {
   id: string;
   label: string;
@@ -627,6 +644,17 @@ export const api = {
     }),
   revokeToken: (id: string) =>
     apiFetch<{ revoked: boolean }>(`/api/admin/tokens/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  listOAuthClients: () =>
+    apiFetch<{ clients: OAuthClientMetadata[]; endpoints: OAuthEndpoints }>('/api/admin/oauth-clients'),
+  createOAuthClient: (body: { client_name: string; redirect_uris: string[] }) =>
+    apiFetch<{ client: OAuthClientMetadata; client_secret: string; endpoints: OAuthEndpoints }>(
+      '/api/admin/oauth-clients',
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  deleteOAuthClient: (clientId: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/admin/oauth-clients/${encodeURIComponent(clientId)}`, {
       method: 'DELETE',
     }),
   listUsers: () => apiFetch<{ users: DistralUser[] }>('/api/admin/users'),

@@ -2,7 +2,7 @@ import type { MiddlewareHandler } from 'hono';
 import type { AuthPrincipal } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import type { AuthStore } from './store.js';
-import { verifyAccessToken, verifyPat } from './tokens.js';
+import { dropIfClientDeleted, verifyAccessToken, verifyPat } from './tokens.js';
 import { applyUserAccess } from './users.js';
 
 export type AuthVariables = {
@@ -35,6 +35,7 @@ export function createBearerAuthMiddleware(deps: {
       principal = verifyPat(store, token);
     } else {
       principal = await verifyAccessToken(config, token, expectedResource);
+      principal = dropIfClientDeleted(principal, store);
     }
 
     // A deactivated user's tokens stop working; a user's role and grants cap every token they hold.

@@ -10,6 +10,7 @@ Tracking issue: ATR-60. Client test status lives in [client-compatibility.md](..
 | ChatGPT | Developer-mode connector with your `/mcp` URL today; app directory listing later | Listing needs a public hosted URL (ATR-93) |
 | Claude Code | Official plugin (ATR-91) or `claude mcp add` | — |
 | Cursor, VS Code | One-click install links (ATR-92) | — |
+| Gemini Enterprise | Admin creates an OAuth client in Distral, then adds a Custom MCP Server data store. See [gemini-enterprise.md](./gemini-enterprise.md) | — |
 
 ## Directory submission kit
 

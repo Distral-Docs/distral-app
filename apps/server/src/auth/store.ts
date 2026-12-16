@@ -127,6 +127,9 @@ export const AUTH_MIGRATIONS: readonly Migration[] = [
 ];
 
 
+/** Client ids issued from the admin screen (confidential clients for connectors such as Gemini Enterprise). */
+export const ADMIN_CLIENT_PREFIX = 'dst_app_';
+
 export interface OAuthClientRecord {
   client_id: string;
   client_secret_hash: string | null;
@@ -286,6 +289,43 @@ export class AuthStore {
       ) as OAuthClientRecord['token_endpoint_auth_method'],
       created_at: String(row.created_at),
     };
+  }
+
+  /** Clients whose id starts with `prefix`, newest first. Secrets are never returned. */
+  listClients(prefix: string): Array<Omit<OAuthClientRecord, 'client_secret_hash'>> {
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM oauth_clients WHERE substr(client_id, 1, length(?)) = ? ORDER BY created_at DESC",
+      )
+      .all(prefix, prefix) as Array<Record<string, unknown>>;
+    return rows.map((row) => ({
+      client_id: String(row.client_id),
+      client_name: String(row.client_name),
+      redirect_uris: JSON.parse(String(row.redirect_uris_json)) as string[],
+      grant_types: JSON.parse(String(row.grant_types_json)) as string[],
+      token_endpoint_auth_method: String(
+        row.token_endpoint_auth_method,
+      ) as OAuthClientRecord['token_endpoint_auth_method'],
+      created_at: String(row.created_at),
+    }));
+  }
+
+  /**
+   * Remove a client along with its pending authorization codes and refresh tokens, so it can
+   * neither finish a sign-in nor refresh. Access tokens already issued run out at their expiry.
+   */
+  deleteClient(clientId: string): boolean {
+    this.db.exec('BEGIN');
+    try {
+      this.db.prepare('DELETE FROM oauth_auth_codes WHERE client_id = ?').run(clientId);
+      this.db.prepare('DELETE FROM oauth_refresh_tokens WHERE client_id = ?').run(clientId);
+      const res = this.db.prepare('DELETE FROM oauth_clients WHERE client_id = ?').run(clientId);
+      this.db.exec('COMMIT');
+      return Number(res.changes) > 0;
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
   }
 
   saveAuthCode(record: Omit<AuthCodeRecord, 'used_at'>): void {

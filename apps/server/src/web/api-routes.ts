@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { internalError } from '../internal-error.js';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { z } from 'zod';
 import {
@@ -28,11 +28,11 @@ import {
 } from '@distral/core';
 import { COMMUNITY_FEATURES, describeFeatures, type FeatureSet } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
-import type { AuthStore } from '../auth/store.js';
+import { ADMIN_CLIENT_PREFIX, type AuthStore } from '../auth/store.js';
 import { clientIp, createFailedSignInCounter, type WindowCounter } from '../auth/rate-limit.js';
-import { createPat, hashToken, isPatActive, safeEqualStrings, verifyAccessToken, verifyPat } from '../auth/tokens.js';
+import { createPat, dropIfClientDeleted, hashToken, isPatActive, safeEqualStrings, verifyAccessToken, verifyPat } from '../auth/tokens.js';
 import { applyUserAccess, assertCanManage, ROLE_SCOPES, SignInRefusedError, UserAdminError, userForSignIn } from '../auth/users.js';
-import { redirectWithSignInError, type OidcIdentity } from '../auth/routes.js';
+import { isAllowedRedirectUri, redirectWithSignInError, type OidcIdentity } from '../auth/routes.js';
 
 const SESSION_COOKIE_NAME = 'distral_session';
 const SESSION_AUDIENCE = 'distral-web-ui';
@@ -192,7 +192,7 @@ async function resolveCredential(
     if (raw.startsWith('dst_pat_')) {
       return verifyPat(authStore, raw);
     }
-    return verifyAccessToken(config, raw, `${config.baseUrl}/mcp`);
+    return dropIfClientDeleted(await verifyAccessToken(config, raw, `${config.baseUrl}/mcp`), authStore);
   }
 
   return null;
@@ -1119,6 +1119,91 @@ export function createWebApiRoutes(deps: {
       knowledge.policy.assertScope(getPrincipal(c), 'admin');
       const revoked = authStore.revokePat(c.req.param('id'));
       return c.json({ revoked });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // OAuth clients created by an admin, for connectors that need a pre-registered confidential
+  // client (client id + secret) instead of dynamic registration, such as Gemini Enterprise.
+  const oauthEndpoints = () => ({
+    mcp_url: `${config.baseUrl}/mcp`,
+    authorization_url: `${config.baseUrl}/oauth/authorize`,
+    token_url: `${config.baseUrl}/oauth/token`,
+    // offline_access is ignored by Distral (refresh tokens are always issued) but some clients expect it.
+    scopes: 'knowledge:read knowledge:write offline_access',
+  });
+
+  app.get('/admin/oauth-clients', (c) => {
+    try {
+      knowledge.policy.assertScope(getPrincipal(c), 'admin');
+      return c.json({ clients: authStore.listClients(ADMIN_CLIENT_PREFIX), endpoints: oauthEndpoints() });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/admin/oauth-clients', async (c) => {
+    try {
+      knowledge.policy.assertScope(getPrincipal(c), 'admin');
+      const body = z
+        .object({
+          client_name: z.string().trim().min(1).max(80),
+          redirect_uris: z
+            .array(
+              z
+                .string()
+                .url()
+                .refine(
+                  (uri) => isAllowedRedirectUri(uri) && /^(https:|http:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/])/.test(uri),
+                  'Redirect URIs must use https (or http on localhost)',
+                ),
+            )
+            .min(1)
+            .max(10),
+        })
+        .parse(await c.req.json());
+
+      const clientId = `${ADMIN_CLIENT_PREFIX}${randomUUID().replace(/-/g, '')}`;
+      const clientSecret = randomBytes(32).toString('hex');
+      const createdAt = new Date().toISOString();
+      authStore.saveClient({
+        client_id: clientId,
+        client_secret_hash: hashToken(clientSecret),
+        client_name: body.client_name,
+        redirect_uris: body.redirect_uris,
+        grant_types: ['authorization_code', 'refresh_token'],
+        token_endpoint_auth_method: 'client_secret_post',
+        created_at: createdAt,
+      });
+      return c.json(
+        {
+          client: {
+            client_id: clientId,
+            client_name: body.client_name,
+            redirect_uris: body.redirect_uris,
+            grant_types: ['authorization_code', 'refresh_token'],
+            token_endpoint_auth_method: 'client_secret_post',
+            created_at: createdAt,
+          },
+          // Shown once. Only its hash is stored.
+          client_secret: clientSecret,
+          endpoints: oauthEndpoints(),
+        },
+        201,
+      );
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.delete('/admin/oauth-clients/:id', (c) => {
+    try {
+      knowledge.policy.assertScope(getPrincipal(c), 'admin');
+      const id = c.req.param('id');
+      // Only admin-created clients can be removed here; dynamic and metadata clients are not managed.
+      const deleted = id.startsWith(ADMIN_CLIENT_PREFIX) ? authStore.deleteClient(id) : false;
+      return c.json({ deleted });
     } catch (err) {
       return handleApiError(c, err);
     }
