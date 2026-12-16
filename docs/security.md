@@ -25,6 +25,12 @@ maintainers rather than in a public issue.
   may load over https so pages can embed them. Every response also sends
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`. The
   code is in `apps/server/src/web/security-headers.ts`.
+- **Search engines.** A Distral server is a private workspace, so every
+  response sends `X-Robots-Tag: noindex, nofollow` and the web app's
+  `index.html` carries the same robots meta tag. `/robots.txt` keeps crawlers
+  off `/api/`, `/mcp` and `/oauth/` but leaves the app shell crawlable, so a
+  crawler that finds a link still sees the noindex and drops the page. The
+  public site for the product is distral.app.
 - **Error messages.** An unexpected error is logged in full with a request
   ID. The client gets only `INTERNAL_ERROR`, a generic message and that
   request ID, both on `/api` (also in the `X-Request-Id` header) and in MCP

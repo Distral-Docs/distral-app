@@ -71,6 +71,10 @@ If exposing Distral Docs behind Cloudflare Access, bypass browser interstitials 
 
 OAuth 2.1 + PKCE (`S256`) and audience-bound JWT / scoped PAT verification run directly in Distral Docs.
 
+### Search engines
+
+Distral keeps itself out of search results: every response carries `X-Robots-Tag: noindex, nofollow`, and `/robots.txt` keeps crawlers off the API, MCP and OAuth endpoints. If Cloudflare's managed robots.txt is on for your domain, Cloudflare adds its own rules in front of Distral's file; that is fine, since the noindex header still applies to every page.
+
 ---
 
 ## 3. Optional Server-Side LLM Assistance (Off by Default)

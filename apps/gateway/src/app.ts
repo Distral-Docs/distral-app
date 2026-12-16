@@ -30,6 +30,8 @@ export function createGatewayApp(
     await next();
     c.header('x-content-type-options', 'nosniff');
     c.header('referrer-policy', 'no-referrer');
+    // Sign-in and error pages only; none of them belongs in search results.
+    c.header('x-robots-tag', 'noindex, nofollow');
     if (config.baseUrl.startsWith('https://')) c.header('strict-transport-security', 'max-age=31536000');
   });
 

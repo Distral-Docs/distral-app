@@ -2,6 +2,8 @@
 
 **The assistant thinks. The user directs persistence. Distral remembers.**
 
+A self-hosted, open-source knowledge base that Claude, ChatGPT, Gemini and coding agents such as Claude Code and Cursor share over MCP, stored as Markdown in a Git repository you own. Website: [distral.app](https://distral.app).
+
 Distral Docs is a persistent, model-agnostic MCP knowledge layer and Modern Swiss Wiki reader backed by canonical Git + Markdown storage, a derived, rebuildable SQLite search index, and a small SQLite state database for the audit log, review proposals and comments. Assistants and coding agents reason in their own context and read or write concise, versioned Markdown documentation through a single authenticated Streamable HTTP `/mcp` endpoint.
 
 ---

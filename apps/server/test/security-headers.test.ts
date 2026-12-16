@@ -71,6 +71,28 @@ describe('web app security headers', () => {
   });
 });
 
+describe('search engines', () => {
+  it('asks search engines not to index any page of a Distral server', async () => {
+    const app = await boot();
+    for (const url of ['/', '/some/client/route', '/assets/app.js', '/health', '/oauth/authorize', '/api/auth/me', '/robots.txt']) {
+      const res = await app.app.request(url);
+      expect(res.headers.get('x-robots-tag'), url).toBe('noindex, nofollow');
+    }
+  });
+
+  it('serves a robots.txt that keeps crawlers off the API, MCP and OAuth endpoints', async () => {
+    const app = await boot();
+    const res = await app.app.request('/robots.txt');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/plain');
+    const body = await res.text();
+    expect(body).toContain('User-agent: *');
+    for (const path of ['/api/', '/mcp', '/oauth/']) expect(body).toContain(`Disallow: ${path}`);
+    // The app shell stays crawlable so the noindex header is seen.
+    expect(body).not.toMatch(/^Disallow: \/$/m);
+  });
+});
+
 describe('internal API errors', () => {
   it('logs the real error and returns a generic message with a request ID', async () => {
     const app = await boot();

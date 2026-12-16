@@ -181,6 +181,7 @@ describe('Distral gateway (mcp.distral.app front door)', () => {
 
     const res = await fetch(`${gatewayBase}/mcp`, { method: 'POST', body: '{}' });
     expect(res.status).toBe(401);
+    expect(res.headers.get('x-robots-tag')).toBe('noindex, nofollow');
     expect(res.headers.get('www-authenticate')).toContain(`resource_metadata="${gatewayBase}/.well-known/oauth-protected-resource/mcp"`);
   });
 
