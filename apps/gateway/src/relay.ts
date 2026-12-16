@@ -1,0 +1,186 @@
+import { randomUUID } from 'node:crypto';
+import type { Context } from 'hono';
+import { BackendError, type BackendClient } from './backend.js';
+import type { GatewayConfig } from './config.js';
+import type { SecretBox } from './crypto.js';
+import type { GatewayTokens } from './oauth.js';
+import type { GatewayStore, LinkRecord } from './store.js';
+
+/** Largest request body the relay forwards. MCP requests are small JSON-RPC messages. */
+export const MAX_BODY_BYTES = 4 * 1024 * 1024;
+/** How long the relay waits for the Distral server to start answering. Streams may then run on. */
+const RESPONSE_TIMEOUT_MS = 60_000;
+/** Refresh a little before expiry so a request never carries a token that lapses in flight. */
+const EXPIRY_SKEW_MS = 60_000;
+
+const FORWARD_REQUEST_HEADERS = ['content-type', 'accept', 'mcp-session-id', 'mcp-protocol-version', 'last-event-id'];
+const FORWARD_RESPONSE_HEADERS = ['content-type', 'mcp-session-id', 'cache-control'];
+
+/**
+ * The streaming relay behind /mcp. It swaps the client's gateway token for a Distral access
+ * token, forwards the request to the person's Distral, and streams the answer back without
+ * reading or keeping it. Only metadata is logged: never bodies, tool names or arguments.
+ */
+export class Relay {
+  private readonly accessTokens = new Map<string, { token: string; until: number }>();
+  /** One refresh per link at a time, so rotation never races itself. */
+  private readonly refreshing = new Map<string, Promise<string | null>>();
+
+  constructor(
+    private readonly config: GatewayConfig,
+    private readonly store: GatewayStore,
+    private readonly box: SecretBox,
+    private readonly backend: BackendClient,
+    private readonly tokens: GatewayTokens,
+  ) {}
+
+  primeAccessToken(linkId: string, token: string, expiresIn: number): void {
+    this.accessTokens.set(linkId, { token, until: Date.now() + expiresIn * 1000 - EXPIRY_SKEW_MS });
+  }
+
+  /** Drops cached Distral access tokens (for tests, and after a key rotation). */
+  forgetAccessTokens(): void {
+    this.accessTokens.clear();
+  }
+
+  private async accessToken(link: LinkRecord, forceRefresh = false): Promise<string | null> {
+    const hit = this.accessTokens.get(link.id);
+    if (!forceRefresh && hit && hit.until > Date.now()) return hit.token;
+    const pending = this.refreshing.get(link.id);
+    if (pending) return pending;
+    const run = (async () => {
+      const current = this.store.getLink(link.id);
+      if (!current) return null;
+      try {
+        const rt = this.box.decrypt(current.refresh_token_enc, `link:${link.id}`);
+        const t = await this.backend.refresh(current.backend_base, rt);
+        this.store.updateLinkRefreshToken(link.id, this.box.encrypt(t.refresh_token, `link:${link.id}`));
+        this.primeAccessToken(link.id, t.access_token, t.expires_in);
+        return t.access_token;
+      } catch (err) {
+        if (err instanceof BackendError && err.grantRefused) {
+          // The person's Distral revoked us (or the admin turned the relay off): end the link,
+          // so the client is asked to connect again.
+          this.store.deleteLink(link.id);
+          this.accessTokens.delete(link.id);
+          log({ msg: 'link ended by Distral', link: link.id, backend: hostOf(current.backend_base) });
+          return null;
+        }
+        throw err;
+      }
+    })();
+    this.refreshing.set(link.id, run);
+    try {
+      return await run;
+    } finally {
+      this.refreshing.delete(link.id);
+    }
+  }
+
+  private unauthorized(c: Context, error?: 'invalid_token') {
+    const meta = `${this.config.baseUrl}/.well-known/oauth-protected-resource/mcp`;
+    c.header('WWW-Authenticate', `Bearer resource_metadata="${meta}", scope="knowledge:read knowledge:write"${error ? `, error="${error}"` : ''}`);
+    return c.json({ error: error ?? 'unauthorized', error_description: error ? 'Token is invalid or expired' : 'Missing Bearer token' }, 401);
+  }
+
+  async handle(c: Context): Promise<Response> {
+    const started = Date.now();
+    const requestId = randomUUID();
+    c.header('x-request-id', requestId);
+
+    const auth = c.req.header('authorization');
+    if (!auth?.startsWith('Bearer ')) return this.unauthorized(c);
+    const principal = await this.tokens.verify(auth.slice(7).trim());
+    if (!principal) return this.unauthorized(c, 'invalid_token');
+    const link = this.store.getLink(principal.linkId);
+    if (!link || link.client_id !== principal.clientId) return this.unauthorized(c, 'invalid_token');
+
+    const method = c.req.method;
+    let body: ArrayBuffer | undefined;
+    if (method === 'POST') {
+      const declared = Number(c.req.header('content-length') ?? 0);
+      if (declared > MAX_BODY_BYTES) return c.json({ error: 'payload_too_large' }, 413);
+      body = await c.req.arrayBuffer();
+      if (body.byteLength > MAX_BODY_BYTES) return c.json({ error: 'payload_too_large' }, 413);
+    }
+    const headers = new Headers();
+    for (const h of FORWARD_REQUEST_HEADERS) {
+      const v = c.req.header(h);
+      if (v) headers.set(h, v);
+    }
+
+    const send = async (token: string) => {
+      headers.set('authorization', `Bearer ${token}`);
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), RESPONSE_TIMEOUT_MS);
+      // Stop the upstream stream when the client goes away.
+      c.req.raw.signal.addEventListener('abort', () => ac.abort(), { once: true });
+      try {
+        return await fetch(this.backend.resourceFor(link.backend_base), {
+          method,
+          headers,
+          body: body && body.byteLength > 0 ? body : undefined,
+          redirect: 'manual',
+          signal: ac.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    let upstream: Response;
+    try {
+      const token = await this.accessToken(link);
+      if (!token) return this.unauthorized(c, 'invalid_token');
+      upstream = await send(token);
+      if (upstream.status === 401) {
+        // The cached token was revoked or the server restarted with new keys: refresh once and retry.
+        await upstream.body?.cancel();
+        const fresh = await this.accessToken(link, true);
+        if (!fresh) return this.unauthorized(c, 'invalid_token');
+        upstream = await send(fresh);
+      }
+    } catch (err) {
+      log({ level: 'error', msg: 'relay failed', request_id: requestId, link: link.id, backend: hostOf(link.backend_base), error: String(err) });
+      return c.json({ error: 'bad_gateway', error_description: 'Could not reach your Distral workspace' }, 502);
+    }
+
+    this.store.touchLink(link.id);
+    log({
+      msg: 'relay',
+      request_id: requestId,
+      link: link.id,
+      backend: hostOf(link.backend_base),
+      method,
+      status: upstream.status,
+      ms: Date.now() - started,
+      request_bytes: body?.byteLength ?? 0,
+    });
+
+    if (upstream.status >= 300 && upstream.status < 400) {
+      // Never follow or pass on redirects from a backend.
+      await upstream.body?.cancel();
+      return c.json({ error: 'bad_gateway', error_description: 'Unexpected redirect from Distral' }, 502);
+    }
+    const out = new Headers({ 'x-request-id': requestId });
+    for (const h of FORWARD_RESPONSE_HEADERS) {
+      const v = upstream.headers.get(h);
+      if (v) out.set(h, v);
+    }
+    return new Response(upstream.body, { status: upstream.status, headers: out });
+  }
+}
+
+function hostOf(base: string): string {
+  try {
+    return new URL(base).host;
+  } catch {
+    return 'invalid';
+  }
+}
+
+function log(entry: Record<string, unknown>): void {
+  const line = JSON.stringify({ level: 'info', time: new Date().toISOString(), ...entry });
+  if (entry.level === 'error') console.error(line);
+  else if (process.env.LOG_LEVEL !== 'warn') console.log(line);
+}

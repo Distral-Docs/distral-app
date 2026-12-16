@@ -1,0 +1,86 @@
+import { z } from 'zod';
+
+/**
+ * Settings for the Distral front door (the gateway behind https://mcp.distral.app/mcp).
+ * Every value comes from the environment so the same image runs in tests, staging and production.
+ */
+export interface GatewayConfig {
+  port: number;
+  host: string;
+  /** Public origin of the gateway, such as https://mcp.distral.app. No trailing slash. */
+  baseUrl: string;
+  /** SQLite file for clients, links and tokens, or ':memory:'. */
+  databasePath: string;
+  /** Signs the gateway's own access tokens (HS256). At least 32 characters. */
+  jwtSecret: string;
+  /** 32-byte key (base64) that wraps the per-row keys protecting each link's Distral refresh token. */
+  encryptionKey: Buffer;
+  /** Cloud workspace name → that tenant's Distral base URL. Replaced by the Cloud tenant registry later. */
+  cloudTenants: Record<string, string>;
+  /** Name the gateway registers under at each Distral server. Admins see it on consent and in logs. */
+  clientName: string;
+}
+
+const WORKSPACE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+const TenantMap = z.record(
+  z.string().regex(WORKSPACE_NAME, 'workspace names are lowercase letters, digits and hyphens'),
+  z
+    .string()
+    .url()
+    .transform((u) => u.replace(/\/+$/, '')),
+);
+
+function originOf(raw: string, name: string): string {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw new Error(`${name} must be a URL`);
+  }
+  if (u.pathname !== '/' || u.search || u.hash) throw new Error(`${name} must be an origin with no path, such as https://mcp.distral.app`);
+  const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) {
+    throw new Error(`${name} must use https (http is allowed only on localhost)`);
+  }
+  return u.origin;
+}
+
+export function loadGatewayConfig(env: Record<string, string | undefined> = process.env): GatewayConfig {
+  const port = Number(env.PORT ?? 8787);
+  const baseUrl = originOf(env.GATEWAY_BASE_URL ?? `http://localhost:${port}`, 'GATEWAY_BASE_URL');
+
+  const jwtSecret = env.GATEWAY_JWT_SECRET ?? '';
+  if (jwtSecret.length < 32) throw new Error('GATEWAY_JWT_SECRET must be at least 32 characters');
+
+  const encryptionKey = Buffer.from(env.GATEWAY_ENCRYPTION_KEY ?? '', 'base64');
+  if (encryptionKey.length !== 32) {
+    throw new Error('GATEWAY_ENCRYPTION_KEY must be 32 random bytes, base64-encoded (openssl rand -base64 32)');
+  }
+
+  let cloudTenants: Record<string, string> = {};
+  if (env.CLOUD_TENANTS) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(env.CLOUD_TENANTS);
+    } catch {
+      throw new Error('CLOUD_TENANTS must be JSON, such as {"acme":"https://acme.cloud.distral.app"}');
+    }
+    cloudTenants = TenantMap.parse(parsed);
+  }
+
+  return {
+    port,
+    host: env.HOST ?? '0.0.0.0',
+    baseUrl,
+    databasePath: env.GATEWAY_DATABASE ?? './data/gateway.db',
+    jwtSecret,
+    encryptionKey,
+    cloudTenants,
+    clientName: env.GATEWAY_CLIENT_NAME ?? 'Distral Connect',
+  };
+}
+
+export function isWorkspaceName(name: string): boolean {
+  return WORKSPACE_NAME.test(name);
+}
