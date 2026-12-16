@@ -1,0 +1,37 @@
+name: Feature request
+description: Suggest something Distral should do.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The problem or job behind the idea. This matters more than the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like Distral to do?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you do today instead?
+      description: Workarounds or other tools you've tried.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of Distral?
+      multiple: true
+      options:
+        - MCP tools
+        - Web app
+        - Sign-in and permissions
+        - Search
+        - Ontology and schema
+        - Merging and proposals
+        - Deployment and operations
+        - Claude Code plugin
+        - Not sure
