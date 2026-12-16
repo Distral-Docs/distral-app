@@ -1,6 +1,6 @@
-# Distral Docs plugin for Claude Code
+# Distral Docs plugin for Claude
 
-Connects Claude Code to a [Distral Docs](https://github.com/Distral-Docs/distral-app) server, hosted or self-hosted, and adds two skills:
+Connects Claude to a [Distral Docs](https://github.com/Distral-Docs/distral-app) server, hosted or self-hosted, and adds two skills:
 
 | Skill | What it does |
 | --- | --- |
@@ -46,6 +46,17 @@ claude plugin validate .            # the marketplace at the repo root
 claude --plugin-dir ./plugins/distral-docs
 ```
 
+## What the plugin runs and sends
+
+- **No local code.** The plugin has no hooks, scripts or local servers. It adds two skills and one remote MCP server.
+- **One remote server, the one you choose.** The MCP server is the URL you enter as **Distral MCP URL**. The plugin has no built-in endpoint and talks to no other service.
+- **What reaches that server.** Only the MCP tool calls Claude makes: search queries, the pages it reads, and the pages and proposals it writes. When you ask Claude to document your work, the page it writes summarizes that work, so that summary is stored on your Distral server. Claude does not send the server your session transcript.
+- **Sign-in.** OAuth 2.1 with PKCE against your server. Tokens are kept by Claude, not by the plugin.
+
 ## Privacy
 
-The plugin talks only to the Distral server whose URL you enter. Claude sends that server the tool calls it makes (search queries, page reads and the pages it writes), never the rest of your session. For the hosted service, see the [privacy policy](https://github.com/Distral-Docs/distral-app/blob/main/docs/connectors/privacy-policy.md). For a self-hosted server, its operator's policy applies.
+For the hosted Distral service, see the [privacy policy](https://github.com/Distral-Docs/distral-app/blob/main/docs/connectors/privacy-policy.md). For a self-hosted server, its operator's policy applies.
+
+## License
+
+Apache-2.0, like the rest of [Distral Docs](https://github.com/Distral-Docs/distral-app/blob/main/LICENSE).
