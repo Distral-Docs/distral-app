@@ -5,6 +5,22 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.3.0](https://github.com/Distral-Docs/distral-app/compare/v0.2.0...v0.3.0) (2026-12-16)
+
+
+### Features
+
+* **auth:** admin-created OAuth clients for Gemini Enterprise ([477d47c](https://github.com/Distral-Docs/distral-app/commit/477d47c091377c1813a78040411f4325378b4824e2c839039613bd89633fb1f6))
+* **auth:** admin-created OAuth clients for Gemini Enterprise ([f2fde0a](https://github.com/Distral-Docs/distral-app/commit/f2fde0a62f79d13662a17112cb45f134560c1c53ca72250ecb6f5cd613e2c4e2))
+* **connectors:** publish Distral to the official MCP Registry ([0a4b758](https://github.com/Distral-Docs/distral-app/commit/0a4b7587db70d5fe25a7335dbb0f1756dd2d25f80dc632b193f03d3c3f3f96fc))
+* **connectors:** publish Distral to the official MCP Registry ([aad9c64](https://github.com/Distral-Docs/distral-app/commit/aad9c648ef6eaca411edaea7f6ee674106b2b1c945d98d461fde4b659a8a7845))
+
+
+### Documentation
+
+* **plugin:** get the Claude Code plugin ready for the Claude directory ([81f152c](https://github.com/Distral-Docs/distral-app/commit/81f152cddc24d8676d5be882ef6c69d301b6e04f3d7241fbcd3136c2a67dde69))
+* **plugin:** get the Claude Code plugin ready for the Claude directory ([94e8403](https://github.com/Distral-Docs/distral-app/commit/94e84036074a4f06cf209125acf24fb2799c441659a441c67bb391b4c714158d))
+
 ## [0.2.0](https://github.com/Distral-Docs/distral-app/compare/v0.1.0...v0.2.0) (2026-12-16)
 
 
