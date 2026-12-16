@@ -56,6 +56,11 @@ const EnvSchema = z.object({
   WEB_DIST_DIR: z.string().optional(),
   METRICS_ENABLED: z.enum(['true', 'false']).optional(),
   METRICS_TOKEN: z.string().min(16, 'METRICS_TOKEN must be at least 16 characters').optional(),
+  OPENAI_APPS_CHALLENGE: z
+    .string()
+    .trim()
+    .regex(/^[\x21-\x7e]{1,512}$/, 'OPENAI_APPS_CHALLENGE must be the token alone, with no spaces')
+    .optional(),
 });
 
 export interface ServerConfig {
@@ -110,6 +115,11 @@ export interface ServerConfig {
     /** When set, /metrics needs "Authorization: Bearer <token>". */
     token?: string;
   };
+  /**
+   * Token from the ChatGPT app submission's "Connect MCP server" step. When set,
+   * GET /.well-known/openai-apps-challenge returns it as plain text.
+   */
+  openaiAppsChallenge?: string;
 }
 
 function loadOrCreateSecret(filePath: string, bytes = 32): { value: string; generated: boolean } {
@@ -211,5 +221,6 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       enabled: parsed.METRICS_ENABLED === 'true' || Boolean(parsed.METRICS_TOKEN),
       token: parsed.METRICS_TOKEN || undefined,
     },
+    openaiAppsChallenge: parsed.OPENAI_APPS_CHALLENGE,
   };
 }
