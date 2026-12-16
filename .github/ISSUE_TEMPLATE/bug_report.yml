@@ -1,0 +1,64 @@
+name: Bug report
+description: Something in Distral doesn't work the way it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. Security problems go through [SECURITY.md](https://github.com/Distral-Docs/distral-app/blob/main/SECURITY.md), not here.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Distral version
+      description: "`/health` shows it, for example 0.3.1."
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: How do you run Distral?
+      options:
+        - Docker Compose (install.sh)
+        - Docker image on my own platform
+        - From source (npm start)
+        - Distral Cloud
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: client
+    attributes:
+      label: Where did it happen?
+      multiple: true
+      options:
+        - Web app
+        - Claude (claude.ai or desktop)
+        - ChatGPT
+        - Claude Code
+        - Cursor
+        - VS Code
+        - Another MCP client
+        - Server or API only
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Server log lines around the problem, with the request ID if you have it. Remove tokens, emails and page contents you don't want public.
+      render: text
