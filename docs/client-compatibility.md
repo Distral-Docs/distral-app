@@ -17,6 +17,36 @@ Distral Docs exposes a standard Streamable HTTP MCP endpoint at `/mcp` paired wi
 
 ## Client Configuration Examples
 
+The web app's **MCP & API Keys** dialog has a **Connect a client** panel that fills in your server's URL (and a new token, if you just created one) for each client below, with copy buttons and a one-click **Add to Cursor** link.
+
+### Claude Code
+
+```bash
+claude mcp add --transport http distral https://docs.example.com/mcp
+```
+
+Or install the official plugin, which also adds Distral skills: `/plugin marketplace add Distral-Docs/distral-app`, then `/plugin install distral-docs@distral`. Add `--header "Authorization: Bearer dst_pat_..."` to the `claude mcp add` command to use a PAT instead of OAuth.
+
+### Cursor
+
+One-click link: `cursor://anysphere.cursor-deeplink/mcp/install?name=distral&config=<base64 of {"url":"https://docs.example.com/mcp"}>`. Or add to `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "distral": { "url": "https://docs.example.com/mcp" }
+  }
+}
+```
+
+### VS Code
+
+```bash
+code --add-mcp '{"name":"distral","type":"http","url":"https://docs.example.com/mcp"}'
+```
+
+Or run **MCP: Add Server**, choose **HTTP**, and paste the URL. For a PAT, add `"headers":{"Authorization":"Bearer dst_pat_..."}` to the JSON.
+
 ### Scoped Bearer PAT (Headless Coding Agents)
 
 ```json

@@ -62,7 +62,7 @@ npm run pat:create -- \
   --task-policy "coding-agent-docs"
 ```
 
-Pass the returned token as `Authorization: Bearer dst_pat_...` to `/mcp`, or create tokens directly inside the Web UI under **MCP Tokens & Setup**.
+Pass the returned token as `Authorization: Bearer dst_pat_...` to `/mcp`, or create tokens directly inside the Web UI under **MCP & API Keys**. That dialog's **Connect a client** panel gives ready-to-paste setup for Claude Code, Cursor (with a one-click install link), VS Code, and Claude or ChatGPT connectors; see [docs/client-compatibility.md](./docs/client-compatibility.md#client-configuration-examples).
 
 Only an admin can list, create or revoke tokens, and a new token never gets scopes or workspaces its creator does not hold. The local admin's password sign-in carries the `admin` scope. In `AUTH_MODE=oidc`, mint an admin token for yourself on the server and sign in to the web UI with it:
 
