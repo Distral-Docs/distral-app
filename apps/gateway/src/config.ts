@@ -9,8 +9,10 @@ export interface GatewayConfig {
   host: string;
   /** Public origin of the gateway, such as https://mcp.distral.app. No trailing slash. */
   baseUrl: string;
-  /** SQLite file for clients, links and tokens, or ':memory:'. */
+  /** SQLite file for clients, links and tokens, or ':memory:'. Used when databaseUrl is not set. */
   databasePath: string;
+  /** Postgres connection string (Cloud SQL). Required to run more than one instance. */
+  databaseUrl: string | null;
   /** Signs the gateway's own access tokens (HS256). At least 32 characters. */
   jwtSecret: string;
   /** 32-byte key (base64) that wraps the per-row keys protecting each link's Distral refresh token. */
@@ -50,6 +52,13 @@ function originOf(raw: string, name: string): string {
   return u.origin;
 }
 
+function databaseUrl(raw: string | undefined): string | null {
+  const v = raw?.trim();
+  if (!v) return null;
+  if (!/^postgres(ql)?:\/\//.test(v)) throw new Error('GATEWAY_DATABASE_URL must be a postgres:// or postgresql:// connection string');
+  return v;
+}
+
 export function loadGatewayConfig(env: Record<string, string | undefined> = process.env): GatewayConfig {
   const port = Number(env.PORT ?? 8787);
   const baseUrl = originOf(env.GATEWAY_BASE_URL ?? `http://localhost:${port}`, 'GATEWAY_BASE_URL');
@@ -81,6 +90,7 @@ export function loadGatewayConfig(env: Record<string, string | undefined> = proc
     host: env.HOST ?? '0.0.0.0',
     baseUrl,
     databasePath: env.GATEWAY_DATABASE ?? './data/gateway.db',
+    databaseUrl: databaseUrl(env.GATEWAY_DATABASE_URL),
     jwtSecret,
     encryptionKey,
     cloudTenants,

@@ -22,8 +22,9 @@ const FORWARD_RESPONSE_HEADERS = ['content-type', 'mcp-session-id', 'cache-contr
  * reading or keeping it. Only metadata is logged: never bodies, tool names or arguments.
  */
 export class Relay {
+  /** Per-instance cache of decrypted access tokens. The sealed copy in the store is shared by all instances. */
   private readonly accessTokens = new Map<string, { token: string; until: number }>();
-  /** One refresh per link at a time, so rotation never races itself. */
+  /** Joins concurrent refreshes of one link inside this instance; the store lock covers other instances. */
   private readonly refreshing = new Map<string, Promise<string | null>>();
 
   constructor(
@@ -43,32 +44,55 @@ export class Relay {
     this.accessTokens.clear();
   }
 
-  private async accessToken(link: LinkRecord, forceRefresh = false): Promise<string | null> {
+  /** The stored access token for a link, if it is still good and isn't the one that just failed. */
+  private storedAccessToken(link: LinkRecord, failed?: string): string | null {
+    if (!link.access_token_enc || !link.access_expires_at || link.access_expires_at - EXPIRY_SKEW_MS <= Date.now()) return null;
+    const token = this.box.decrypt(link.access_token_enc, `link-at:${link.id}`);
+    if (token === failed) return null;
+    this.accessTokens.set(link.id, { token, until: link.access_expires_at - EXPIRY_SKEW_MS });
+    return token;
+  }
+
+  /**
+   * A Distral access token for the link. Pass `failed` after a 401 to get a different one.
+   * Refreshing spends the link's Distral refresh token, so it happens under the store's link
+   * lock, and an instance that waited for the lock uses what the winner stored instead.
+   */
+  private async accessToken(link: LinkRecord, failed?: string): Promise<string | null> {
     const hit = this.accessTokens.get(link.id);
-    if (!forceRefresh && hit && hit.until > Date.now()) return hit.token;
+    if (hit && hit.until > Date.now() && hit.token !== failed) return hit.token;
+    const stored = this.storedAccessToken(link, failed);
+    if (stored) return stored;
     const pending = this.refreshing.get(link.id);
     if (pending) return pending;
-    const run = (async () => {
-      const current = this.store.getLink(link.id);
+    const run = this.store.withLinkLock(link.id, async () => {
+      const current = await this.store.getLink(link.id);
       if (!current) return null;
+      const fresh = this.storedAccessToken(current, failed);
+      if (fresh) return fresh;
       try {
         const rt = this.box.decrypt(current.refresh_token_enc, `link:${link.id}`);
         const t = await this.backend.refresh(current.backend_base, rt);
-        this.store.updateLinkRefreshToken(link.id, this.box.encrypt(t.refresh_token, `link:${link.id}`));
+        const expiresAt = Date.now() + t.expires_in * 1000;
+        await this.store.updateLinkTokens(link.id, {
+          refresh_token_enc: this.box.encrypt(t.refresh_token, `link:${link.id}`),
+          access_token_enc: this.box.encrypt(t.access_token, `link-at:${link.id}`),
+          access_expires_at: expiresAt,
+        });
         this.primeAccessToken(link.id, t.access_token, t.expires_in);
         return t.access_token;
       } catch (err) {
         if (err instanceof BackendError && err.grantRefused) {
           // The person's Distral revoked us (or the admin turned the relay off): end the link,
           // so the client is asked to connect again.
-          this.store.deleteLink(link.id);
+          await this.store.deleteLink(link.id);
           this.accessTokens.delete(link.id);
           log({ msg: 'link ended by Distral', link: link.id, backend: hostOf(current.backend_base) });
           return null;
         }
         throw err;
       }
-    })();
+    });
     this.refreshing.set(link.id, run);
     try {
       return await run;
@@ -92,7 +116,7 @@ export class Relay {
     if (!auth?.startsWith('Bearer ')) return this.unauthorized(c);
     const principal = await this.tokens.verify(auth.slice(7).trim());
     if (!principal) return this.unauthorized(c, 'invalid_token');
-    const link = this.store.getLink(principal.linkId);
+    const link = await this.store.getLink(principal.linkId);
     if (!link || link.client_id !== principal.clientId) return this.unauthorized(c, 'invalid_token');
 
     const method = c.req.method;
@@ -136,7 +160,7 @@ export class Relay {
       if (upstream.status === 401) {
         // The cached token was revoked or the server restarted with new keys: refresh once and retry.
         await upstream.body?.cancel();
-        const fresh = await this.accessToken(link, true);
+        const fresh = await this.accessToken(link, token);
         if (!fresh) return this.unauthorized(c, 'invalid_token');
         upstream = await send(fresh);
       }
@@ -145,7 +169,7 @@ export class Relay {
       return c.json({ error: 'bad_gateway', error_description: 'Could not reach your Distral workspace' }, 502);
     }
 
-    this.store.touchLink(link.id);
+    this.store.touchLink(link.id).catch((err: unknown) => log({ level: 'error', msg: 'touch failed', link: link.id, error: String(err) }));
     log({
       msg: 'relay',
       request_id: requestId,

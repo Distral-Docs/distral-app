@@ -7,11 +7,11 @@ One MCP URL, `https://mcp.distral.app/mcp`, for every Distral workspace. Claude,
 1. The client registers with the gateway (dynamic client registration) and opens `/oauth/authorize`.
 2. The gateway asks for the workspace name and looks it up (`CLOUD_TENANTS` for now; the Cloud tenant registry later).
 3. It signs the person in at that Distral as an OAuth client of its own, "Distral Connect" (registered once per server, PKCE, confidential). The person sees their Distral's own login and consent.
-4. It stores a **link**: the workspace, and that Distral's refresh token, envelope-encrypted (AES-256-GCM, a data key per secret, wrapped by `GATEWAY_ENCRYPTION_KEY`, bound to the row).
+4. It stores a **link**: the workspace, and that Distral's refresh and access tokens, envelope-encrypted (AES-256-GCM, a data key per secret, wrapped by `GATEWAY_ENCRYPTION_KEY`, bound to the row).
 5. It returns its own code to the client, then issues its own tokens: 1-hour access JWTs that carry only the link id, and 30-day refresh tokens that rotate with reuse detection.
 6. `/mcp` swaps the gateway token for a Distral access token (refreshed and rotated as needed) and streams the request and response through. If the Distral refuses a refresh, the link is deleted and the client is asked to connect again.
 
-What it keeps: clients, links (workspace, Distral host, encrypted refresh token, timestamps), and hashes of its own codes and refresh tokens. What it never keeps or logs: request or response bodies, tool names or arguments. Each relayed request logs request id, link id, Distral host, HTTP method, status, latency and request size.
+What it keeps: clients, links (workspace, Distral host, encrypted Distral tokens, timestamps), and hashes of its own codes and refresh tokens. What it never keeps or logs: request or response bodies, tool names or arguments. Each relayed request logs request id, link id, Distral host, HTTP method, status, latency and request size.
 
 ## Run it
 
@@ -29,7 +29,8 @@ npm run build --workspace=@distral/gateway && npm start --workspace=@distral/gat
 | `GATEWAY_BASE_URL` | Public origin, no path. https, or http on localhost. |
 | `GATEWAY_JWT_SECRET` | Signs gateway access tokens. 32+ characters. |
 | `GATEWAY_ENCRYPTION_KEY` | 32 random bytes, base64. Wraps the keys that protect stored refresh tokens. Losing it ends every link. |
-| `GATEWAY_DATABASE` | SQLite path (default `./data/gateway.db`). Back it up with the key kept separately. |
+| `GATEWAY_DATABASE_URL` | Postgres connection string. When set, the gateway uses Postgres instead of SQLite and any number of instances can share it. Tables are prefixed `gateway_`. |
+| `GATEWAY_DATABASE` | SQLite path when no `GATEWAY_DATABASE_URL` is set (default `./data/gateway.db`). One instance only. Back it up with the key kept separately. |
 | `CLOUD_TENANTS` | JSON map of workspace name to that tenant's Distral origin. |
 | `CLOUD_TENANT_DOMAIN` | Parent domain shown on the sign-in page (default `cloud.distral.app`, so `acme.cloud.distral.app`). |
 | `GATEWAY_CLIENT_NAME` | Name shown on each Distral's consent page (default `Distral Connect`). |
@@ -43,11 +44,13 @@ The hosted front door follows the Managed Cloud GCP plan (ATR-98, ATR-63):
 - **Tenants:** each Cloud workspace is `<workspace>.cloud.distral.app`, reached through the Cloudflare Tunnel in front of the tenant hosts.
 - **Secrets:** `GATEWAY_JWT_SECRET` and `GATEWAY_ENCRYPTION_KEY` come from GCP Secret Manager at runtime, never from the image.
 - **Cloudflare rules:** no Access interstitials or bot challenges on `/.well-known/*`, `/oauth/*` or `/mcp`, since AI clients can't solve them. Add an edge rate limit on `/oauth/register`; the gateway's own per-IP limit is a second line.
-- **Storage (blocker for Cloud Run):** the store is SQLite on local disk. Cloud Run's disk is ephemeral and instances scale out, so links would be lost or split. Until the Postgres store lands (Cloud SQL, shared with the control plane), only run it with `max-instances=1` for testing, and expect links to reset on redeploy.
+- **Storage:** set `GATEWAY_DATABASE_URL` to the Cloud SQL Postgres database (it can share the control plane's database; tables are prefixed `gateway_`). From Cloud Run, attach the instance and use its socket: `postgresql://USER:PASSWORD@/DB?host=/cloudsql/PROJECT:REGION:INSTANCE`, with the password from Secret Manager. Never run Cloud Run on SQLite: its disk is wiped on restart and instances can't share it.
+- **Many instances:** instances share everything through Postgres. Refreshing a link's Distral token takes a Postgres advisory lock, so two instances never spend the same refresh token, and the fresh Distral access token is stored sealed for the others to use. Codes, refresh-token rotation and sign-in callbacks are each decided in one statement, so only one instance can win.
+- **Rate limits:** the `/oauth/register` limit counts per instance, so the Cloudflare edge limit is the real one.
 
 ## Not built yet
 
 - **Tool allowlist**: answer `tools/list` from the reviewed release and forward only those tools.
 - **Self-hosted relay**: address entry, server checks, SSRF fencing, and the `CONNECT_RELAY` admin switch on Distral servers.
-- Postgres store on Cloud SQL (needed before Cloud Run can scale out), a Cloud KMS key wrapper, the Docker image and the deploy pipeline.
+- A Cloud KMS key wrapper, the Docker image and the deploy pipeline.
 - Client ID Metadata Documents (CIMD) for clients that prefer them over registration.

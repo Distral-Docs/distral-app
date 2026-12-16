@@ -79,7 +79,7 @@ export class BackendClient {
 
   /** The gateway's client id and secret at this Distral, registering on first use. */
   async credentials(base: string): Promise<{ clientId: string; clientSecret: string | null }> {
-    const known = this.store.getBackendClient(base);
+    const known = await this.store.getBackendClient(base);
     if (known) {
       return {
         clientId: known.client_id,
@@ -101,13 +101,18 @@ export class BackendClient {
       throw new BackendError(`Registering with Distral at ${base} failed (HTTP ${status})`);
     }
     const secret = typeof body.client_secret === 'string' ? body.client_secret : null;
-    this.store.saveBackendClient({
+    // Another instance may have registered at the same moment. Keep whichever registration was
+    // stored first, so every link at this Distral is tied to the same client.
+    const kept = await this.store.saveBackendClientIfAbsent({
       backend_base: base,
       client_id: body.client_id,
       client_secret_enc: secret ? this.box.encrypt(secret, `backend:${base}`) : null,
       registered_at: Date.now(),
     });
-    return { clientId: body.client_id, clientSecret: secret };
+    return {
+      clientId: kept.client_id,
+      clientSecret: kept.client_secret_enc ? this.box.decrypt(kept.client_secret_enc, `backend:${base}`) : null,
+    };
   }
 
   async authorizeUrl(base: string, state: string, codeChallenge: string): Promise<string> {
@@ -140,7 +145,7 @@ export class BackendClient {
     if (status !== 200) {
       const refused = body.error === 'invalid_grant' || body.error === 'invalid_client';
       // A forgotten registration (the server's admin removed it) re-registers on the next sign-in.
-      if (body.error === 'invalid_client') this.store.deleteBackendClient(base);
+      if (body.error === 'invalid_client') await this.store.deleteBackendClient(base);
       throw new BackendError(`Distral token request failed: ${String(body.error ?? status)}`, refused);
     }
     if (typeof body.access_token !== 'string' || typeof body.refresh_token !== 'string') {

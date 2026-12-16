@@ -140,7 +140,7 @@ export function createOAuthRoutes(deps: {
 
     const clientId = `dgw_${randomUUID().replace(/-/g, '')}`;
     const secret = parsed.data.token_endpoint_auth_method === 'none' ? null : randomToken(32);
-    store.saveClient({
+    await store.saveClient({
       client_id: clientId,
       client_secret_hash: secret ? sha256(secret) : null,
       client_name: parsed.data.client_name,
@@ -164,9 +164,9 @@ export function createOAuthRoutes(deps: {
   });
 
   // ---- step 1: the AI client sends the person here ----
-  app.get('/oauth/authorize', (c) => {
+  app.get('/oauth/authorize', async (c) => {
     const q = c.req.query();
-    const client = q.client_id ? store.getClient(q.client_id) : null;
+    const client = q.client_id ? await store.getClient(q.client_id) : null;
     if (!client) return htmlResponse(c, config, errorPage('Unknown app', 'This app is not registered with Distral. Try connecting again.'), 400);
     const redirectUri = q.redirect_uri ?? (client.redirect_uris.length === 1 ? client.redirect_uris[0] : undefined);
     if (!redirectUri || !client.redirect_uris.includes(redirectUri)) {
@@ -186,7 +186,7 @@ export function createOAuthRoutes(deps: {
     if (q.resource && q.resource.replace(/\/+$/, '') !== tokens.resource) return back('invalid_target', `resource must be ${tokens.resource}`);
 
     const id = randomToken(24);
-    store.saveAuthRequest({
+    await store.saveAuthRequest({
       id,
       client_id: client.client_id,
       redirect_uri: redirectUri,
@@ -206,9 +206,9 @@ export function createOAuthRoutes(deps: {
     const form = await c.req.parseBody();
     const requestId = typeof form.request_id === 'string' ? form.request_id : '';
     const workspace = (typeof form.workspace === 'string' ? form.workspace : '').trim().toLowerCase();
-    const req = store.getAuthRequest(requestId);
+    const req = await store.getAuthRequest(requestId);
     if (!req) return htmlResponse(c, config, errorPage('Sign-in expired', 'Start connecting again from your app.'), 400);
-    const client = store.getClient(req.client_id);
+    const client = await store.getClient(req.client_id);
     const clientName = client?.client_name ?? 'your app';
 
     const base = await tenants.resolve(workspace);
@@ -224,7 +224,7 @@ export function createOAuthRoutes(deps: {
     const backendState = randomToken(24);
     try {
       const url = await backend.authorizeUrl(base, backendState, pkceChallenge(verifier));
-      store.setAuthRequestBackend(requestId, {
+      await store.setAuthRequestBackend(requestId, {
         workspace,
         backend_base: base,
         backend_state: backendState,
@@ -240,7 +240,7 @@ export function createOAuthRoutes(deps: {
   // ---- step 3: the person's Distral sends them back with a code ----
   app.get('/oauth/callback', async (c) => {
     const q = c.req.query();
-    const req = q.state ? store.takeAuthRequestByBackendState(q.state) : null;
+    const req = q.state ? await store.takeAuthRequestByBackendState(q.state) : null;
     if (!req || !req.backend_base || !req.backend_verifier_enc || !req.workspace) {
       return htmlResponse(c, config, errorPage('Sign-in expired', 'Start connecting again from your app.'), 400);
     }
@@ -261,19 +261,21 @@ export function createOAuthRoutes(deps: {
       const t = await backend.exchangeCode(req.backend_base, q.code, verifier);
 
       const linkId = randomUUID();
-      store.saveLink({
+      await store.saveLink({
         id: linkId,
         client_id: req.client_id,
         backend_base: req.backend_base,
         workspace: req.workspace,
         refresh_token_enc: box.encrypt(t.refresh_token, `link:${linkId}`),
+        access_token_enc: box.encrypt(t.access_token, `link-at:${linkId}`),
+        access_expires_at: Date.now() + t.expires_in * 1000,
         created_at: Date.now(),
         last_used_at: null,
       });
       deps.primeAccessToken(linkId, t.access_token, t.expires_in);
 
       const code = randomToken(32);
-      store.saveCode({
+      await store.saveCode({
         code_hash: sha256(code),
         client_id: req.client_id,
         redirect_uri: req.redirect_uri,
@@ -309,7 +311,7 @@ export function createOAuthRoutes(deps: {
         clientSecret = decodeURIComponent(decoded.slice(i + 1));
       }
     }
-    const client = clientId ? store.getClient(clientId) : null;
+    const client = clientId ? await store.getClient(clientId) : null;
     if (!client) return c.json({ error: 'invalid_client' }, 401);
     if (client.client_secret_hash && (!clientSecret || !safeEqual(sha256(clientSecret), client.client_secret_hash))) {
       return c.json({ error: 'invalid_client' }, 401);
@@ -318,7 +320,7 @@ export function createOAuthRoutes(deps: {
 
     const issue = async (linkId: string, familyId: string) => {
       const refresh = randomToken(32);
-      store.saveRefresh({
+      await store.saveRefresh({
         token_hash: sha256(refresh),
         family_id: familyId,
         client_id: client.client_id,
@@ -336,7 +338,7 @@ export function createOAuthRoutes(deps: {
 
     if (p.grant_type === 'authorization_code') {
       if (!p.code || !p.code_verifier) return c.json({ error: 'invalid_request', error_description: 'code and code_verifier are required' }, 400);
-      const code = store.consumeCode(sha256(p.code));
+      const code = await store.consumeCode(sha256(p.code));
       if (
         !code ||
         code.used_at !== null ||
@@ -347,20 +349,24 @@ export function createOAuthRoutes(deps: {
       ) {
         return c.json({ error: 'invalid_grant' }, 400);
       }
-      if (!store.getLink(code.link_id)) return c.json({ error: 'invalid_grant' }, 400);
+      if (!(await store.getLink(code.link_id))) return c.json({ error: 'invalid_grant' }, 400);
       return issue(code.link_id, randomUUID());
     }
 
     if (p.grant_type === 'refresh_token') {
-      const existing = p.refresh_token ? store.getRefresh(sha256(p.refresh_token)) : null;
+      const existing = p.refresh_token ? await store.getRefresh(sha256(p.refresh_token)) : null;
       if (!existing || existing.client_id !== client.client_id) return c.json({ error: 'invalid_grant' }, 400);
       if (existing.revoked_at !== null) {
         // A rotated token came back: someone else may hold it. End the whole family.
-        store.revokeRefreshFamily(existing.family_id);
+        await store.revokeRefreshFamily(existing.family_id);
         return c.json({ error: 'invalid_grant', error_description: 'Refresh token reuse detected' }, 400);
       }
-      if (existing.expires_at < Date.now() || !store.getLink(existing.link_id)) return c.json({ error: 'invalid_grant' }, 400);
-      store.revokeRefresh(existing.token_hash);
+      if (existing.expires_at < Date.now() || !(await store.getLink(existing.link_id))) return c.json({ error: 'invalid_grant' }, 400);
+      if (!(await store.claimRefresh(existing.token_hash))) {
+        // Another request rotated this token first: treat it like a replay.
+        await store.revokeRefreshFamily(existing.family_id);
+        return c.json({ error: 'invalid_grant', error_description: 'Refresh token reuse detected' }, 400);
+      }
       return issue(existing.link_id, existing.family_id);
     }
 
@@ -370,9 +376,9 @@ export function createOAuthRoutes(deps: {
   app.post('/oauth/revoke', async (c) => {
     const body = (await c.req.parseBody().catch(() => ({}))) as Record<string, unknown>;
     if (typeof body.token === 'string') {
-      const r = store.getRefresh(sha256(body.token));
+      const r = await store.getRefresh(sha256(body.token));
       // Disconnecting the app ends the link, so the gateway stops using the person's Distral token.
-      if (r) store.deleteLink(r.link_id);
+      if (r) await store.deleteLink(r.link_id);
     }
     return c.body(null, 200);
   });
