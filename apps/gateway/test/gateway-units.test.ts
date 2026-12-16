@@ -22,7 +22,11 @@ describe('SecretBox', () => {
   it('refuses a value moved to another row, or tampered with', () => {
     const sealed = box.encrypt('secret', 'link:1');
     expect(() => box.decrypt(sealed, 'link:2')).toThrow();
-    const tampered = sealed.slice(0, -2) + (sealed.endsWith('A') ? 'BB' : 'AA');
+    // Flip one bit of the ciphertext (decoded bytes, so base64 padding bits can't hide it).
+    const [v, wrapped, body] = sealed.split('.');
+    const bytes = Buffer.from(body!, 'base64url');
+    bytes[bytes.length - 1]! ^= 1;
+    const tampered = `${v}.${wrapped}.${bytes.toString('base64url')}`;
     expect(() => box.decrypt(tampered, 'link:1')).toThrow();
   });
 
