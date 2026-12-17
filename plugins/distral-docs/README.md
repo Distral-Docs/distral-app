@@ -16,7 +16,7 @@ Claude also gets all of the server's MCP tools (`search_knowledge`, `read_page`,
 /plugin install distral-docs@distral
 ```
 
-When Claude Code asks for **Distral MCP URL**, enter your server's MCP endpoint, such as `https://docs.example.com/mcp`. For a local server that's `http://127.0.0.1:3333/mcp`. The first time Claude Code connects it opens your browser to sign in with OAuth; run `/mcp` if you need to sign in again.
+When Claude Code asks for **Distral MCP URL**, enter your server's MCP endpoint, such as `https://docs.example.com/mcp`. For a local server that's `http://127.0.0.1:3333/mcp`. For Distral Cloud, or to reach your own server through Distral Connect, enter `https://mcp.distral.app/mcp` and pick your workspace or server when the sign-in page opens. The first time Claude Code connects it opens your browser to sign in with OAuth; run `/mcp` if you need to sign in again.
 
 From a shell you can set the URL at install time:
 
@@ -49,7 +49,7 @@ claude --plugin-dir ./plugins/distral-docs
 ## What the plugin runs and sends
 
 - **No local code.** The plugin has no hooks, scripts or local servers. It adds two skills and one remote MCP server.
-- **One remote server, the one you choose.** The MCP server is the URL you enter as **Distral MCP URL**. The plugin has no built-in endpoint and talks to no other service.
+- **One remote server, the one you choose.** The MCP server is the URL you enter as **Distral MCP URL**. The plugin has no built-in endpoint and talks to no other service. If you enter `https://mcp.distral.app/mcp`, Distral's hosted Distral Connect service relays your requests to the Distral you sign in to; it keeps encrypted sign-in tokens and link metadata, never request or response bodies ([how it works](https://github.com/Distral-Docs/distral-app/blob/main/apps/gateway/README.md)).
 - **What reaches that server.** Only the MCP tool calls Claude makes: search queries, the pages it reads, and the pages and proposals it writes. When you ask Claude to document your work, the page it writes summarizes that work, so that summary is stored on your Distral server. Claude does not send the server your session transcript.
 - **Sign-in.** OAuth 2.1 with PKCE against your server. Tokens are kept by Claude, not by the plugin.
 

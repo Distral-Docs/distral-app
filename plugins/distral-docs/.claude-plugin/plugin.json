@@ -25,7 +25,7 @@
     "mcp_url": {
       "type": "string",
       "title": "Distral MCP URL",
-      "description": "Your Distral Docs server's MCP endpoint, ending in /mcp, such as https://docs.example.com/mcp. Claude Code signs you in with OAuth the first time it connects.",
+      "description": "Your Distral Docs MCP endpoint, ending in /mcp. For Distral Cloud, or to reach your own server through Distral Connect, use https://mcp.distral.app/mcp. For a self-hosted server, its own address, such as https://docs.example.com/mcp. Claude Code signs you in with OAuth the first time it connects.",
       "required": true
     }
   },

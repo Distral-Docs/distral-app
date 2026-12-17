@@ -1,12 +1,41 @@
 # Distral Docs
 
-**The assistant thinks. The user directs persistence. Distral remembers.**
+[![Release](https://img.shields.io/github/v/release/Distral-Docs/distral-app?sort=semver)](https://github.com/Distral-Docs/distral-app/releases)
+[![CI](https://github.com/Distral-Docs/distral-app/actions/workflows/ci.yml/badge.svg)](https://github.com/Distral-Docs/distral-app/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-A self-hosted, open-source knowledge base that Claude, ChatGPT, Gemini and coding agents such as Claude Code and Cursor share over MCP, stored as Markdown in a Git repository you own. Website: [distral.app](https://distral.app).
+**The assistant thinks. You direct. Distral remembers.**
 
-Distral Docs is a persistent, model-agnostic MCP knowledge layer and Modern Swiss Wiki reader backed by canonical Git + Markdown storage, a derived, rebuildable SQLite search index, and a small SQLite state database for the audit log, review proposals and comments. Assistants and coding agents reason in their own context and read or write concise, versioned Markdown documentation through a single authenticated Streamable HTTP `/mcp` endpoint.
+One memory for every assistant you think with. Brainstorm in Claude, ChatGPT or Gemini, build in Claude Code or Cursor, and when something is worth keeping, say so: Distral turns it into a versioned Markdown page that every assistant, agent and teammate reads next. Pages live in a Git repository you own. Website: [distral.app](https://distral.app).
 
----
+- **One MCP endpoint for every client.** Streamable HTTP `/mcp` with real OAuth 2.1 sign-in for chatbots and scoped tokens for coding agents. 19 tools, from `search_knowledge` to `propose_change`.
+- **Agents can't overwrite people's work.** Every write names the revision it expects, `<!-- human:lock -->` sections stay word for word, and overlapping edits go through a three-way merge or a review inbox.
+- **Plain Git + Markdown.** Clone it, grep it, revert it. Search is a rebuildable SQLite index beside it.
+- **A typed knowledge graph.** Page properties and relations (`depends_on`, `decided_in`, ...) are checked on every write.
+- **Self-host in a minute.** One container, no Postgres or Redis. Apache-2.0.
+
+## Connect your assistant
+
+| You want to | Do this |
+| --- | --- |
+| Run your own server | `curl -fsSL https://distral.app/install \| bash` ([Quickstart](#quickstart)) |
+| Add Distral to Claude or ChatGPT | Add the connector URL `https://mcp.distral.app/mcp`, then choose Distral Cloud or type your own server's address and sign in on its page ([Distral Connect](#distral-connect-mcpdistralapp)). Or add your server's own `https://<your-host>/mcp` as a custom connector. |
+| Use Claude Code | `/plugin marketplace add Distral-Docs/distral-app`, then `/plugin install distral-docs@distral` ([plugin](plugins/distral-docs/README.md)) |
+| Use Cursor, VS Code or another MCP client | Point it at `https://<your-host>/mcp`; the web app's **MCP & API Keys → Connect a client** panel gives ready-to-paste setup ([client guide](docs/client-compatibility.md#client-configuration-examples)) |
+
+Which clients have been tested, and how, is tracked per client in [docs/client-compatibility.md](docs/client-compatibility.md).
+
+## Editions
+
+| | What it is | Status |
+| --- | --- | --- |
+| **Community** | Everything in this repository outside `ee/`: the wiki, MCP server, OAuth and OIDC sign-in, roles, search and the web app. Apache-2.0. | Available, free |
+| **Cloud** | Distral hosted for you at `cloud.distral.app`: one sign-in, and your workspace's MCP endpoint reached through `mcp.distral.app`. | Invite-only beta. Ask at support@distral.app |
+| **Enterprise** | Paid features under [`ee/`](ee/README.md), such as SCIM provisioning, enforced single sign-on and audit log export, switched on by a license. | In development |
+
+### Distral Connect (`mcp.distral.app`)
+
+[`apps/gateway`](apps/gateway/README.md) runs the hosted front door at `https://mcp.distral.app/mcp`. Claude, ChatGPT and other MCP clients connect to that one URL; the person picks Distral Cloud or types their own server's address, signs in on that Distral's own page, and the gateway relays their MCP requests from then on. It keeps encrypted tokens and link metadata, never request or response bodies. Self-hosted servers allow it by default and can turn it off with `CONNECT_RELAY=deny` or the admin switch under **MCP & API Keys → Distral Connect** ([details](docs/deployment-and-oidc.md#distral-connect-mcpdistralapp)).
 
 ## Architecture Overview
 
@@ -28,7 +57,7 @@ Distral Docs is a persistent, model-agnostic MCP knowledge layer and Modern Swis
 - **Observability:** JSON logs with a request ID on every line, `/ready` (Git + SQLite) beside `/health`, Prometheus `/metrics` (off unless `METRICS_TOKEN` is set) and optional OpenTelemetry traces. See [docs/observability.md](docs/observability.md).
 - **Images & export:** uploaded images wait outside Git until a page that uses them is saved, then go into the same commit as the page; unused uploads are deleted after 7 days. Pages export as one Markdown file, a Markdown bundle, or a ZIP with the images inside. See [docs/assets-and-export.md](docs/assets-and-export.md).
 - **Authenticated MCP & Web/PWA Reader (`@distral/server` + `@distral/web`):**
-  - Streamable HTTP `/mcp` (15 focused tools + `document-implementation` prompt).
+  - Streamable HTTP `/mcp` (19 tools + the `document-implementation` prompt).
   - Embedded OAuth 2.1 AS (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, Dynamic Client Registration at `/oauth/register`, Client ID Metadata Documents, PKCE `S256`, RFC 8707 audience-bound JWTs, rotating refresh tokens, a consent page that names the app and where it redirects), upstream OIDC bridge (`AUTH_MODE=oidc`, with a required allowlist of emails or domains), local login mode, and scoped PATs (`dst_pat_...`).
   - Modern Swiss Wiki Web & installable PWA reader with collapsible spaces, `⌘K` search, Mermaid diagram rendering, Transit-Line revision diffs, direct human commits, provenance/backlinks drawer, and Proposals Review Inbox.
 
