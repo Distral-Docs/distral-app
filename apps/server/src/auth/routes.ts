@@ -15,12 +15,23 @@ const WEB_SIGN_IN_TTL_MS = 10 * 60 * 1000;
 
 /** Only same-site paths, so the sign-in can't be used to bounce people to another site. */
 /** Sends a person back to the sign-in screen with a message, instead of a JSON error page. */
-export function redirectWithSignInError(c: Context, message: string): Response {
-  return c.redirect(`/?sign_in_error=${encodeURIComponent(message)}`, 302);
+export function redirectWithSignInError(c: Context, message: string, basePath = ''): Response {
+  return c.redirect(`${basePath}/?sign_in_error=${encodeURIComponent(message)}`, 302);
 }
 
-export function safeReturnPath(raw: string | undefined): string {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\') || /[\r\n]/.test(raw)) return '/';
+/**
+ * Only paths on this server, under its base path, so the sign-in can't be used to bounce people
+ * to another site or, on Distral Cloud, to another workspace on the same host.
+ */
+export function safeReturnPath(raw: string | undefined, basePath = ''): string {
+  const home = `${basePath}/`;
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\') || /[\r\n\\]/.test(raw)) return home;
+  if (basePath) {
+    if (raw !== basePath && !raw.startsWith(home) && !raw.startsWith(`${basePath}?`)) return home;
+    // A dot segment or an encoded slash in the path could climb out of the workspace.
+    const pathOnly = raw.split(/[?#]/)[0] ?? '';
+    if (/(^|\/)(\.|%2e){1,2}(\/|$)/i.test(pathOnly) || /%2f|%5c/i.test(pathOnly)) return home;
+  }
   return raw;
 }
 import type { AuthStore } from './store.js';
@@ -169,6 +180,7 @@ const PAGE_STYLE = `
 
 /** Consent step after an upstream (OIDC) sign-in: the user approves this client explicitly. */
 function renderConsentPage(params: {
+  basePath: string;
   clientName: string;
   redirectUri: string;
   scopes: Scope[];
@@ -191,7 +203,7 @@ function renderConsentPage(params: {
     <p>Signed in as <strong>${escapeHtml(params.subject)}</strong>. This grants access to <code>${escapeHtml(params.resource)}</code> with scopes:</p>
     <ul>${scopeList}</ul>
     ${redirectNotice(redirectHostLabel(params.redirectUri))}
-    <form method="POST" action="/oauth/consent">
+    <form method="POST" action="${escapeHtml(params.basePath)}/oauth/consent">
       <input type="hidden" name="consent_id" value="${escapeHtml(params.consentId)}" />
       <button type="submit" name="decision" value="approve">Allow</button>
       <button type="submit" name="decision" value="deny" class="secondary">Deny</button>
@@ -202,6 +214,7 @@ function renderConsentPage(params: {
 }
 
 function renderLocalAuthorizePage(params: {
+  basePath: string;
   clientName: string;
   clientId: string;
   redirectUri: string;
@@ -243,7 +256,7 @@ function renderLocalAuthorizePage(params: {
     <ul>${scopeList}</ul>
     ${redirectNotice(target)}
     ${params.errorMessage ? `<div class="err">${escapeHtml(params.errorMessage)}</div>` : ''}
-    <form method="POST" action="/oauth/authorize">
+    <form method="POST" action="${escapeHtml(params.basePath)}/oauth/authorize">
       <input type="hidden" name="client_id" value="${escapeHtml(params.clientId)}" />
       <input type="hidden" name="redirect_uri" value="${escapeHtml(params.redirectUri)}" />
       <input type="hidden" name="state" value="${escapeHtml(params.state)}" />
@@ -601,6 +614,7 @@ export function createOAuthRoutes(deps: {
 
     return c.html(
       renderLocalAuthorizePage({
+        basePath: config.basePath,
         clientName: validated.client.client_name,
         clientId: validated.client.client_id,
         redirectUri: validated.redirectUri,
@@ -649,6 +663,7 @@ export function createOAuthRoutes(deps: {
       failedPasswords.add(ip);
       return c.html(
         renderLocalAuthorizePage({
+        basePath: config.basePath,
           clientName: validated.client.client_name,
           clientId: validated.client.client_id,
           redirectUri: validated.redirectUri,
@@ -689,7 +704,7 @@ export function createOAuthRoutes(deps: {
       nonce,
       oidc_code_verifier: verifier,
       client_id: WEB_SIGN_IN_CLIENT_ID,
-      redirect_uri: safeReturnPath(c.req.query('return_to')),
+      redirect_uri: safeReturnPath(c.req.query('return_to'), config.basePath),
       client_state: null,
       client_code_challenge: '',
       scopes: [],
@@ -731,7 +746,7 @@ export function createOAuthRoutes(deps: {
 
       const isWebSignIn = pending.client_id === WEB_SIGN_IN_CLIENT_ID;
       if (!userAllowed(identity)) {
-        if (isWebSignIn) return redirectWithSignInError(c, 'This account is not allowed to use this Distral server.');
+        if (isWebSignIn) return redirectWithSignInError(c, 'This account is not allowed to use this Distral server.', config.basePath);
         return c.json(
           { error: 'access_denied', error_description: 'This account is not allowed to use this Distral server' },
           403,
@@ -739,9 +754,9 @@ export function createOAuthRoutes(deps: {
       }
       if (isWebSignIn) {
         if (!deps.completeWebSignIn) {
-          return redirectWithSignInError(c, 'Web sign-in is not available on this server.');
+          return redirectWithSignInError(c, 'Web sign-in is not available on this server.', config.basePath);
         }
-        return deps.completeWebSignIn(c, identity, safeReturnPath(pending.redirect_uri));
+        return deps.completeWebSignIn(c, identity, safeReturnPath(pending.redirect_uri, config.basePath));
       }
       const client = store.getClient(pending.client_id);
       if (!client) {
@@ -781,6 +796,7 @@ export function createOAuthRoutes(deps: {
       });
       return c.html(
         renderConsentPage({
+          basePath: config.basePath,
           clientName: client.client_name,
           redirectUri: pending.redirect_uri,
           scopes: grantedScopes,
@@ -792,7 +808,7 @@ export function createOAuthRoutes(deps: {
     } catch (err) {
       if (pending.client_id === WEB_SIGN_IN_CLIENT_ID) {
         console.error('[distral] web sign-in with the OIDC provider failed:', err);
-        return redirectWithSignInError(c, 'Signing in with your provider failed. Try again.');
+        return redirectWithSignInError(c, 'Signing in with your provider failed. Try again.', config.basePath);
       }
       return c.json(
         {

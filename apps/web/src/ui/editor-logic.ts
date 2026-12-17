@@ -1,3 +1,4 @@
+import { storageKey } from './base-path';
 /**
  * Pure helpers behind the page editor: path checks, wikilink autocomplete,
  * word counts and the on-device draft that survives a closed tab.
@@ -165,7 +166,9 @@ export interface StoredDraft {
   fields: DraftFields;
 }
 
-const DRAFT_PREFIX = 'distral:draft:';
+// Every workspace on a shared host (Distral Cloud) sees the same localStorage, so drafts are kept
+// apart by base path. Self-hosted servers keep the plain key.
+const DRAFT_PREFIX = storageKey('distral:draft:');
 
 /** One draft per page being edited, plus one for a new page. */
 export function draftKey(mode: 'create' | 'edit', pagePath: string): string {

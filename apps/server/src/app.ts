@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { COMMUNITY_FEATURES, type FeatureSet } from '@distral/shared';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import {
   AuditStore,
   CommentService,
@@ -68,6 +68,18 @@ const MIME_TYPES: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
   '.woff2': 'font/woff2',
 };
+
+/**
+ * Points the web app at its base path. The web build uses relative URLs, so the same build works
+ * at the root of a host and under a prefix such as /w/acme: `<base href>` decides where its
+ * scripts, icons, manifest and service worker load from, and the meta tag tells the app which part
+ * of the address is the prefix. The service worker precaches what this returns, so offline pages
+ * get the same base.
+ */
+export function prepareIndexHtml(html: string, basePath: string): string {
+  const tags = `<base href="${basePath}/" />\n    <meta name="distral-base-path" content="${basePath}" />`;
+  return html.replace(/<head>/i, `<head>\n    ${tags}`);
+}
 
 function resolveWebDistDir(configured?: string): string | null {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -175,7 +187,11 @@ export async function createDistralApp(
       })
     : undefined);
 
-  const app = new Hono();
+  // Every route lives under the base path (e.g. /w/acme on Distral Cloud). `root` answers at the
+  // host's root and mounts `app` under the prefix; with no prefix they are the same app.
+  const basePath = config.basePath;
+  const root = new Hono();
+  const app = basePath ? new Hono() : root;
   // First, so the request ID, access log and metrics cover everything below.
   app.use('*', observabilityMiddleware(metrics));
   app.use('*', async (c, next) => {
@@ -250,8 +266,18 @@ export async function createDistralApp(
     const staticSecurityHeaders = webStaticSecurityHeaders(
       buildWebCsp(inlineScriptHashes(fs.readFileSync(path.join(webDistDir, 'index.html'), 'utf8'))),
     );
+    const indexHtml = prepareIndexHtml(fs.readFileSync(path.join(webDistDir, 'index.html'), 'utf8'), basePath);
+    const htmlResponse = () =>
+      new Response(indexHtml, {
+        status: 200,
+        headers: {
+          ...staticSecurityHeaders,
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-cache',
+        },
+      });
     app.get('*', (c) => {
-      const reqPath = c.req.path;
+      const reqPath = c.req.path.slice(basePath.length) || '/';
       if (
         reqPath.startsWith('/api/') ||
         reqPath === '/api' ||
@@ -264,6 +290,7 @@ export async function createDistralApp(
 
       // Crawlers and AI clients ask for /favicon.ico by convention; the web build ships a PNG.
       const rel = reqPath === '/' ? 'index.html' : reqPath === '/favicon.ico' ? 'favicon.png' : reqPath.replace(/^\/+/, '');
+      if (rel === 'index.html') return htmlResponse();
       const candidate = path.resolve(webDistDir, rel);
       const isInside = candidate === webDistDir || candidate.startsWith(`${webDistDir}${path.sep}`);
 
@@ -286,24 +313,30 @@ export async function createDistralApp(
       }
 
       // SPA fallback to index.html for client-side navigation routes
-      if (!path.extname(rel)) {
-        const indexHtml = fs.readFileSync(path.join(webDistDir, 'index.html'));
-        return new Response(indexHtml, {
-          status: 200,
-          headers: {
-            ...staticSecurityHeaders,
-            'content-type': 'text/html; charset=utf-8',
-            'cache-control': 'no-cache',
-          },
-        });
-      }
+      if (!path.extname(rel)) return htmlResponse();
 
       return c.notFound();
     });
   }
 
+  if (basePath) {
+    root.route(basePath, app);
+    // Container health checks probe the host's root.
+    root.get('/health', (c) => root.fetch(new Request(new URL(`${basePath}/health`, c.req.url), c.req.raw)));
+    // OAuth discovery for an issuer with a path (RFC 8414 §3.1, RFC 9728 §3.1): the well-known
+    // segment goes between the host and the path, e.g.
+    // /.well-known/oauth-authorization-server/w/acme. These answer with the same documents the
+    // server serves under its prefix.
+    for (const doc of ['oauth-authorization-server', 'oauth-protected-resource']) {
+      const forward = (suffix: string) => (c: Context) =>
+        root.fetch(new Request(new URL(`${basePath}/.well-known/${doc}${suffix}`, c.req.url), c.req.raw));
+      root.get(`/.well-known/${doc}${basePath}`, forward(''));
+      if (doc === 'oauth-protected-resource') root.get(`/.well-known/${doc}${basePath}/mcp`, forward('/mcp'));
+    }
+  }
+
   return {
-    app,
+    app: root,
     config,
     knowledge,
     proposals,

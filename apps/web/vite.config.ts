@@ -7,6 +7,9 @@ import { VitePWA } from 'vite-plugin-pwa';
 export const PRECACHE_MAX_BYTES = 1024 * 1024;
 
 export default defineConfig({
+  // Relative URLs, so one build serves a server at the root of its host and a Distral Cloud
+  // workspace under /w/<name>. The server adds <base href> to index.html (apps/server/src/app.ts).
+  base: './',
   plugins: [
     react(),
     tailwindcss(),
@@ -21,11 +24,13 @@ export default defineConfig({
         theme_color: '#FFFFFF',
         background_color: '#FFFFFF',
         display: 'standalone',
-        start_url: '/',
+        // Relative to the manifest, which sits at the app's base path.
+        start_url: './',
+        scope: './',
         icons: [
-          { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-          { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {
@@ -51,10 +56,12 @@ export default defineConfig({
             // page falls back to the precached app shell. Server pages (sign-in, OAuth consent,
             // API) are never handled or cached by the service worker. This function is copied into
             // sw.js as text, so the list has to stay inline.
+            // Paths are compared below the worker's scope, which is the app's base path
+            // (e.g. /w/acme/ on Distral Cloud), so the same rule works with or without a prefix.
             urlPattern: ({ request, url }) =>
               request.mode === 'navigate' &&
-              !['/api/', '/mcp', '/oauth/', '/.well-known/', '/health'].some((p) =>
-                url.pathname.startsWith(p),
+              !['api/', 'mcp', 'oauth/', '.well-known/', 'health'].some((p) =>
+                url.pathname.startsWith(new URL((self as unknown as { registration: { scope: string } }).registration.scope).pathname + p),
               ),
             handler: 'NetworkFirst',
             options: {
@@ -66,7 +73,8 @@ export default defineConfig({
           {
             // Hashed build chunks left out of the precache: cache on first use.
             urlPattern: ({ request, url }) =>
-              request.destination === 'script' && url.pathname.startsWith('/assets/'),
+              request.destination === 'script' &&
+              url.pathname.startsWith(new URL((self as unknown as { registration: { scope: string } }).registration.scope).pathname + 'assets/'),
             handler: 'CacheFirst',
             options: {
               cacheName: 'distral-lazy-chunks',

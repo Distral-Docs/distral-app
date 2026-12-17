@@ -1,3 +1,5 @@
+import { withBase } from './ui/base-path';
+
 export interface AuthMeResponse {
   authenticated: boolean;
   auth_mode: 'local' | 'oidc';
@@ -457,7 +459,7 @@ export class ApiError extends Error {
 }
 
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+  const res = await fetch(withBase(url), {
     credentials: 'include',
     ...init,
     headers: {
@@ -579,7 +581,7 @@ export const api = {
     const formData = new FormData();
     formData.append('workspace', workspace || 'default');
     formData.append('file', file);
-    const res = await fetch('/api/assets', {
+    const res = await fetch(withBase('/api/assets'), {
       method: 'POST',
       credentials: 'include',
       body: formData,
@@ -598,13 +600,13 @@ export const api = {
     }
     return json as unknown as UploadedAssetResponse;
   },
-  exportPageUrl: (pagePath: string) => `/api/export/page?path=${encodeURIComponent(pagePath)}`,
+  exportPageUrl: (pagePath: string) => withBase(`/api/export/page?path=${encodeURIComponent(pagePath)}`),
   exportBundleUrl: (opts?: { workspace?: string; format?: 'zip' | 'markdown' }) => {
     const params = new URLSearchParams();
     if (opts?.workspace) params.set('workspace', opts.workspace);
     if (opts?.format) params.set('format', opts.format);
     const qs = params.toString();
-    return qs ? `/api/export/bundle?${qs}` : '/api/export/bundle';
+    return withBase(qs ? `/api/export/bundle?${qs}` : '/api/export/bundle');
   },
   schema: () => apiFetch<SchemaResponse>('/api/schema'),
   graph: () => apiFetch<GraphResponse>('/api/graph'),

@@ -276,6 +276,22 @@ describe('asset reference helpers', () => {
     expect(absolute).toContain(`![c](${BASE}/api/assets/eng/c-1.png)`);
   });
 
+  it('recognizes its own images when it runs under a path prefix (a Distral Cloud workspace)', () => {
+    const CLOUD = 'https://cloud.example.test/w/acme';
+    const md = [
+      `![a](${CLOUD}/api/assets/eng/a-1.png)`,
+      '![b](/api/assets/eng/b-1.png)',
+      '![c](https://cloud.example.test/w/other/api/assets/eng/c-1.png)',
+      '![d](https://cloud.example.test/api/assets/eng/d-1.png)',
+    ].join('\n');
+    const opts = { origins: [CLOUD] };
+    // Another workspace on the same host, or the bare host, is not this server.
+    expect(extractReferencedAssetPaths(md, opts).sort()).toEqual(['assets/eng/a-1.png', 'assets/eng/b-1.png']);
+    const absolute = absolutizeAssetUrls(md, CLOUD, opts);
+    expect(absolute).toContain(`![b](${CLOUD}/api/assets/eng/b-1.png)`);
+    expect(absolute).toContain('![c](https://cloud.example.test/w/other/api/assets/eng/c-1.png)');
+  });
+
   it('refuses a ZIP with more entries than the format can count', async () => {
     const entries = Array.from({ length: 0x10000 }, (_, i) => ({
       name: `f${i}.txt`,

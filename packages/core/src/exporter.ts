@@ -157,9 +157,10 @@ export async function buildZipArchive(entries: ZipEntryInput[]): Promise<Buffer>
 
 export interface AssetUrlOptions {
   /**
-   * Origins (scheme + host + port) whose absolute `/api/assets/` URLs count as this
-   * server's images. Absolute URLs on any other origin are left alone. When omitted,
-   * any origin counts.
+   * This server's base URLs (scheme, host, port and any path prefix, such as
+   * `https://cloud.distral.app/w/acme`). Absolute `<base>/api/assets/` URLs count as this
+   * server's images; absolute URLs anywhere else are left alone. When omitted, any
+   * origin counts.
    */
   origins?: string[];
 }
@@ -169,11 +170,17 @@ export interface AssetUrlOptions {
  * and bare `assets/...` used as a Markdown link target or an `<img src>`.
  */
 const ASSET_URL_REGEX =
-  /(https?:\/\/[^/\s"'()<>]+)?\/api\/(assets\/[^\s"'()<>]+)|(?<=\]\(\s*|\bsrc=["'])(assets\/[^\s"'()<>]+)/gi;
+  /(https?:\/\/[^/\s"'()<>]+(?:\/[A-Za-z0-9._~-]+)*)?\/api\/(assets\/[^\s"'()<>]+)|(?<=\]\(\s*|\bsrc=["'])(assets\/[^\s"'()<>]+)/gi;
 
-function originOf(url: string): string | null {
+/**
+ * "https://Host/w/acme/" → "https://host/w/acme". A server under a path prefix (a Distral Cloud
+ * workspace) serves its images at `<origin><prefix>/api/assets/...`, so the prefix is part of
+ * what identifies this server.
+ */
+function serverBaseOf(url: string): string | null {
   try {
-    return new URL(url).origin.toLowerCase();
+    const parsed = new URL(url);
+    return `${parsed.origin.toLowerCase()}${parsed.pathname.replace(/\/+$/, '')}`;
   } catch {
     return null;
   }
@@ -190,12 +197,12 @@ export function mapAssetUrls(
   options?: AssetUrlOptions,
 ): string {
   const origins = options?.origins
-    ?.map((o) => originOf(o))
+    ?.map((o) => serverBaseOf(o))
     .filter((o): o is string => o !== null);
   return markdown.replace(
     ASSET_URL_REGEX,
     (match: string, origin: string | undefined, apiPath: string | undefined, barePath: string | undefined) => {
-      if (origin && origins && !origins.includes(origin.toLowerCase())) return match;
+      if (origin && origins && !origins.includes(serverBaseOf(origin) ?? '')) return match;
       const candidate = apiPath ?? barePath;
       if (!candidate) return match;
       let assetPath: string;

@@ -69,6 +69,12 @@ export interface ServerConfig {
   port: number;
   host: string;
   baseUrl: string;
+  /**
+   * The path part of BASE_URL without a trailing slash: "" for a server at the root of its host,
+   * "/w/acme" for a Distral Cloud workspace at https://cloud.distral.app/w/acme. Every route,
+   * cookie and link lives under it.
+   */
+  basePath: string;
   dataDir: string;
   repoDir: string;
   indexDbPath: string;
@@ -129,6 +135,20 @@ export interface ServerConfig {
   connectRelay: { mode: 'allow' | 'deny'; origins: string[] };
 }
 
+/**
+ * "https://cloud.distral.app/w/acme" → "/w/acme"; "https://wiki.example.com" → "". Only plain
+ * segments are allowed, so the prefix can be put into paths, cookies and HTML without escaping.
+ */
+export function basePathFromBaseUrl(baseUrl: string): string {
+  const url = new URL(baseUrl);
+  if (url.search || url.hash) throw new Error('BASE_URL must not have a query string or fragment');
+  const basePath = url.pathname.replace(/\/+$/, '');
+  if (basePath && !/^(\/[A-Za-z0-9_-][A-Za-z0-9._~-]*)+$/.test(basePath)) {
+    throw new Error(`BASE_URL path "${url.pathname}" may only hold letters, digits and . _ ~ - between slashes`);
+  }
+  return basePath;
+}
+
 function loadOrCreateSecret(filePath: string, bytes = 32): { value: string; generated: boolean } {
   if (fs.existsSync(filePath)) {
     return { value: fs.readFileSync(filePath, 'utf8').trim(), generated: false };
@@ -149,6 +169,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
   fs.mkdirSync(dataDir, { recursive: true });
 
   const baseUrl = (parsed.BASE_URL ?? `http://${parsed.HOST}:${parsed.PORT}`).replace(/\/+$/, '');
+  const basePath = basePathFromBaseUrl(baseUrl);
   const jwtSecret =
     parsed.JWT_SECRET ?? loadOrCreateSecret(path.join(dataDir, '.jwt-secret'), 32).value;
 
@@ -195,6 +216,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     port: parsed.PORT,
     host: parsed.HOST,
     baseUrl,
+    basePath,
     dataDir,
     repoDir: path.join(dataDir, 'repo'),
     indexDbPath: path.join(dataDir, 'index.db'),
