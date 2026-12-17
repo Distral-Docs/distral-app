@@ -53,8 +53,8 @@ jobs:
       AR_REPO: ${{ vars.GCP_ARTIFACT_REPOSITORY }}
       SERVICE: ${{ vars.GATEWAY_SERVICE || 'mcp-frontdoor' }}
       BASE_URL: ${{ vars.GATEWAY_BASE_URL }}
-      CLOUD_TENANTS: ${{ vars.CLOUD_TENANTS || '{}' }}
-      CLOUD_TENANT_DOMAIN: ${{ vars.CLOUD_TENANT_DOMAIN || 'cloud.distral.app' }}
+      # Empty until Distral Cloud launches; then https://cloud.distral.app.
+      CLOUD_URL: ${{ vars.CLOUD_URL }}
       MAX_INSTANCES: ${{ vars.GATEWAY_MAX_INSTANCES || '10' }}
       OPENAI_APPS_CHALLENGE: ${{ vars.OPENAI_APPS_CHALLENGE }}
     steps:
@@ -72,7 +72,10 @@ jobs:
             echo "The gateway-production environment is missing: ${missing[*]}. See docs/deploy/gateway-cloud-run.md." >&2
             exit 1
           fi
-          echo "$CLOUD_TENANTS" | jq -e 'type == "object"' >/dev/null || { echo "CLOUD_TENANTS must be a JSON object" >&2; exit 1; }
+          if [ -n "$CLOUD_URL" ] && ! [[ "$CLOUD_URL" =~ ^https://[a-z0-9.-]+$ ]]; then
+            echo "CLOUD_URL must be an https origin with no path, such as https://cloud.distral.app" >&2
+            exit 1
+          fi
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
@@ -143,7 +146,7 @@ jobs:
           DIGEST: ${{ steps.image.outputs.digest }}
         run: |
           set -euo pipefail
-          # "^|^" switches gcloud's list delimiter so the JSON in CLOUD_TENANTS can keep its commas.
+          # "^|^" switches gcloud's list delimiter, so values may contain commas.
           gcloud run deploy "$SERVICE" \
             --region "$REGION" \
             --image "$DEST@$DIGEST" \
@@ -156,7 +159,7 @@ jobs:
             --cpu-boost \
             --min-instances 0 \
             --max-instances "$MAX_INSTANCES" \
-            --set-env-vars "^|^GATEWAY_BASE_URL=$BASE_URL|CLOUD_TENANT_DOMAIN=$CLOUD_TENANT_DOMAIN|CLOUD_TENANTS=$CLOUD_TENANTS|OPENAI_APPS_CHALLENGE=$OPENAI_APPS_CHALLENGE" \
+            --set-env-vars "^|^GATEWAY_BASE_URL=$BASE_URL|CLOUD_URL=$CLOUD_URL|OPENAI_APPS_CHALLENGE=$OPENAI_APPS_CHALLENGE" \
             --set-secrets "GATEWAY_JWT_SECRET=gateway-jwt-secret:latest,GATEWAY_ENCRYPTION_KEY=gateway-encryption-key:latest,GATEWAY_DATABASE_URL=gateway-database-url:latest" \
             --quiet
 

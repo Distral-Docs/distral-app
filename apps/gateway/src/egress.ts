@@ -10,7 +10,7 @@ import { Agent, fetch as undiciFetch } from 'undici';
  *   resolves to must be public, and the socket connects to the address that was checked (no
  *   second lookup an attacker could re-point);
  * - never follows redirects (callers pass redirect: 'manual' or 'error').
- * Cloud tenants are reached with the plain fetch; they are Distral's own servers.
+ * Distral Cloud is reached with the plain fetch; it is Distral's own.
  */
 
 const blocked = new net.BlockList();
