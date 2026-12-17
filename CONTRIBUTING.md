@@ -39,7 +39,7 @@ DATA_DIR=./data PORT=3333 BASE_URL=http://127.0.0.1:3333 npm start
 1. **Run the checks CI runs:** `npm run build`, `npm run typecheck`, `npm test`, `node scripts/check-ee-boundary.mjs` and `node scripts/check-versions.mjs`.
 2. **Add or update tests** for the behaviour you changed.
 3. **Changing the reconciler or router?** Run `npm run eval:merge` or `npm run eval:route` and say in the PR whether the scores moved ([docs/evaluation.md](docs/evaluation.md)).
-4. **Changing the UI or sign-in?** Run the end-to-end tests: `./install.sh`, then `npm run e2e` (see the CI workflow for the environment variables it sets).
+4. **Changing the UI or sign-in?** Run the end-to-end tests: `./install.sh --build` (so the container runs your code, not the published image), then `npm run e2e` (see the CI workflow for the environment variables it sets).
 5. **Update the docs** in `docs/` and the README when you change a setting, an MCP tool or anything an operator sees.
 
 ## Pull request rules

@@ -36,11 +36,13 @@ Distral Docs is a persistent, model-agnostic MCP knowledge layer and Modern Swis
 
 ## Quickstart
 
-### Option A: Single-Command Docker Compose
+### Option A: One-line install with Docker (about a minute)
 
 ```bash
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/Distral-Docs/distral-app/main/install.sh | bash
 ```
+
+This needs only Docker. It installs into `~/distral-docs`, pulls the published image (amd64 and arm64), writes `.env` with a random admin password, starts the server and prints how to sign in. Run it again to upgrade. From a checkout, `./install.sh` does the same in the checkout, and `./install.sh --build` builds the image from your source instead (several minutes).
 
 See [docs/deployment-and-oidc.md](docs/deployment-and-oidc.md) for OIDC setup, Cloudflare Tunnel bypass rules, backups, and upgrades.
 
