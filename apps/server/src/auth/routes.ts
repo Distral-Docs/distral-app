@@ -38,6 +38,7 @@ import type { AuthStore } from './store.js';
 import { RELAY_REFUSED_MESSAGE, type ConnectRelayPolicy } from './connect-relay.js';
 import { clientIp, createFailedSignInCounter, WindowCounter } from './rate-limit.js';
 import { ROLE_SCOPES, SignInRefusedError, userForSignIn } from './users.js';
+import { escapeHtml, ICONS, linkStrip, renderAuthPage, renderMessagePage } from './auth-page.js';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
   AUTH_CODE_TTL_MS,
@@ -152,72 +153,95 @@ function parseRequestedScopes(rawScope: string | undefined, defaults: Scope[]): 
   return scopes.length > 0 ? scopes : defaults;
 }
 
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+/** What each scope lets an app do, in words a person can judge. */
+const SCOPE_TEXT: Record<Scope, { title: string; detail: string; icon: string }> = {
+  'knowledge:read': { title: 'Search and read your pages', detail: 'Including their history, links and open proposals.', icon: ICONS.book },
+  'knowledge:write': { title: 'Create and edit pages', detail: 'Every change is kept in the page history, so it can be reviewed and undone.', icon: ICONS.pencil },
+  'raw:write': { title: 'Save raw sources', detail: 'Store source material, such as transcripts, next to your pages.', icon: ICONS.inbox },
+  admin: { title: 'Administer this server', detail: 'Manage tokens and settings.', icon: ICONS.lock },
+};
+
+function scopeList(scopes: Scope[]): string {
+  if (scopes.length === 0) {
+    return `<ul class="perms"><li>${ICONS.lock}<div><strong>No access to your pages</strong><span>Your role on this workspace doesn't allow this app to read or change anything.</span></div></li></ul>`;
+  }
+  return `<ul class="perms">${scopes
+    .map((s) => {
+      const t = SCOPE_TEXT[s]!;
+      return `<li>${t.icon}<div><strong>${escapeHtml(t.title)}</strong><span>${escapeHtml(t.detail)}</span></div></li>`;
+    })
+    .join('')}</ul>`;
+}
+
+/** How this server names itself on sign-in pages: its workspace (Distral Cloud's /w/<name>) or its host. */
+export function serverLabel(baseUrl: string, basePath: string): { name: string; sub: string } {
+  let host = baseUrl;
+  try {
+    host = new URL(baseUrl).host;
+  } catch {
+    // keep the raw value
+  }
+  const workspace = basePath.split('/').filter(Boolean).pop();
+  return workspace ? { name: workspace, sub: host } : { name: host, sub: 'Distral server' };
 }
 
 function redirectNotice(target: { host: string; loopback: boolean }): string {
   const warn = target.loopback
-    ? '<p class="warn">This app runs on this computer. Approve only if you just started the sign-in yourself, because any program on the computer can use this address.</p>'
+    ? `<p class="warn">${ICONS.alert}<span>This app runs on this computer. Approve only if you just started the sign-in yourself, because any program on the computer can use this address.</span></p>`
     : '';
-  return `<p>After you approve, you will be sent to <strong>${escapeHtml(target.host)}</strong>. Only continue if you started this sign-in from that app.</p>${warn}`;
+  return `${warn}<p class="note">${ICONS.lock}<span>After you approve, you will be sent to <strong>${escapeHtml(target.host)}</strong>. Only continue if you started this sign-in from that app.</span></p>`;
 }
 
-const PAGE_STYLE = `
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f6f6f4; color: #161615; margin: 0; padding: 32px 16px; }
-    .card { max-width: 440px; margin: 0 auto; background: #fff; border: 1px solid #deded9; border-radius: 10px; padding: 24px; }
-    h1 { font-size: 18px; margin: 0 0 8px; }
-    p { font-size: 14px; color: #4a4a47; line-height: 1.5; }
-    ul { font-size: 13px; padding-left: 20px; }
-    button { width: 100%; margin-top: 12px; padding: 10px; background: #161615; color: #fff; border: 0; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; }
-    button.secondary { background: #fff; color: #161615; border: 1px solid #cfcfc9; }
-    .warn { background: #fff4e5; color: #7a4b00; padding: 8px 10px; border-radius: 6px; font-size: 13px; }`;
-
-/** Consent step after an upstream (OIDC) sign-in: the user approves this client explicitly. */
-function renderConsentPage(params: {
-  basePath: string;
+interface AppSide {
   clientName: string;
   redirectUri: string;
+  /** The client is Distral Connect (mcp.distral.app), relaying for another AI app. */
+  viaRelay: boolean;
+}
+
+function appIntro(app: AppSide, target: { host: string }, server: { name: string; sub: string }, basePath: string): string {
+  const lead = app.viaRelay
+    ? `${escapeHtml(app.clientName)} links the AI app you're setting up, such as ChatGPT, Claude or Gemini, to <strong>${escapeHtml(server.name)}</strong>.`
+    : `${escapeHtml(app.clientName)} wants to use <strong>${escapeHtml(server.name)}</strong>.`;
+  return `<p class="lead">${lead}</p>
+</div>
+${linkStrip({ appName: app.clientName, appSub: target.host, distralName: server.name, distralSub: server.sub, assetBase: basePath })}`;
+}
+
+/** Consent step after an upstream (OIDC) sign-in: the user approves this client explicitly. */
+export function renderConsentPage(params: AppSide & {
+  basePath: string;
+  server: { name: string; sub: string };
   scopes: Scope[];
-  resource: string;
   subject: string;
   consentId: string;
 }): string {
-  const scopeList = params.scopes.map((s) => `<li><code>${escapeHtml(s)}</code></li>`).join('');
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Authorize ${escapeHtml(params.clientName)} — Distral Docs</title>
-  <style>${PAGE_STYLE}</style>
-</head>
-<body>
-  <div class="card">
-    <h1>Allow ${escapeHtml(params.clientName)} to use your wiki?</h1>
-    <p>Signed in as <strong>${escapeHtml(params.subject)}</strong>. This grants access to <code>${escapeHtml(params.resource)}</code> with scopes:</p>
-    <ul>${scopeList}</ul>
-    ${redirectNotice(redirectHostLabel(params.redirectUri))}
-    <form method="POST" action="${escapeHtml(params.basePath)}/oauth/consent">
-      <input type="hidden" name="consent_id" value="${escapeHtml(params.consentId)}" />
-      <button type="submit" name="decision" value="approve">Allow</button>
-      <button type="submit" name="decision" value="deny" class="secondary">Deny</button>
-    </form>
+  const target = redirectHostLabel(params.redirectUri);
+  return renderAuthPage({
+    title: `Allow ${params.clientName}`,
+    assetBase: params.basePath,
+    body: `<div class="head"><h1>${
+      params.viaRelay ? `Connect your AI app to ${escapeHtml(params.server.name)}?` : `Allow ${escapeHtml(params.clientName)} to use ${escapeHtml(params.server.name)}?`
+    }</h1>
+${appIntro(params, target, params.server, params.basePath)}
+<p class="section">It will be able to</p>
+${scopeList(params.scopes)}
+<div class="meta"><p>Signed in as <strong>${escapeHtml(params.subject)}</strong></p></div>
+<form method="POST" action="${escapeHtml(params.basePath)}/oauth/consent">
+  <input type="hidden" name="consent_id" value="${escapeHtml(params.consentId)}" />
+  <div class="row">
+    <button type="submit" name="decision" value="deny" class="btn secondary">Deny</button>
+    <button type="submit" name="decision" value="approve" class="btn">Allow</button>
   </div>
-</body>
-</html>`;
+</form>
+${redirectNotice(target)}`,
+  });
 }
 
-function renderLocalAuthorizePage(params: {
+export function renderLocalAuthorizePage(params: AppSide & {
   basePath: string;
-  clientName: string;
+  server: { name: string; sub: string };
   clientId: string;
-  redirectUri: string;
   state: string;
   codeChallenge: string;
   codeChallengeMethod: string;
@@ -226,51 +250,28 @@ function renderLocalAuthorizePage(params: {
   errorMessage?: string;
 }): string {
   const target = redirectHostLabel(params.redirectUri);
-  const scopeList = params.scopes
-    .map((s) => `<li><code>${escapeHtml(s)}</code></li>`)
-    .join('');
-
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Authorize ${escapeHtml(params.clientName)} — Distral Docs</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f6f6f4; color: #161615; margin: 0; padding: 32px 16px; }
-    .card { max-width: 440px; margin: 0 auto; background: #fff; border: 1px solid #deded9; border-radius: 10px; padding: 24px; }
-    h1 { font-size: 18px; margin: 0 0 8px; }
-    p { font-size: 14px; color: #4a4a47; line-height: 1.5; }
-    ul { font-size: 13px; padding-left: 20px; }
-    label { display: block; font-size: 13px; font-weight: 600; margin-top: 14px; }
-    input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: 8px 10px; margin-top: 6px; border: 1px solid #cfcfc9; border-radius: 6px; font-size: 14px; }
-    button { width: 100%; margin-top: 18px; padding: 10px; background: #161615; color: #fff; border: 0; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; }
-    .warn { background: #fff4e5; color: #7a4b00; padding: 8px 10px; border-radius: 6px; font-size: 13px; }
-    .err { background: #fde8e8; color: #9b1c1c; padding: 8px 10px; border-radius: 6px; font-size: 13px; margin-bottom: 12px; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <h1>Authorize ${escapeHtml(params.clientName)}</h1>
-    <p>Grant access to Distral Docs MCP (<code>${escapeHtml(params.resource)}</code>) with scopes:</p>
-    <ul>${scopeList}</ul>
-    ${redirectNotice(target)}
-    ${params.errorMessage ? `<div class="err">${escapeHtml(params.errorMessage)}</div>` : ''}
-    <form method="POST" action="${escapeHtml(params.basePath)}/oauth/authorize">
-      <input type="hidden" name="client_id" value="${escapeHtml(params.clientId)}" />
-      <input type="hidden" name="redirect_uri" value="${escapeHtml(params.redirectUri)}" />
-      <input type="hidden" name="state" value="${escapeHtml(params.state)}" />
-      <input type="hidden" name="code_challenge" value="${escapeHtml(params.codeChallenge)}" />
-      <input type="hidden" name="code_challenge_method" value="${escapeHtml(params.codeChallengeMethod)}" />
-      <input type="hidden" name="scope" value="${escapeHtml(params.scopes.join(' '))}" />
-      <input type="hidden" name="resource" value="${escapeHtml(params.resource)}" />
-      <label>Username <input type="text" name="username" required autocomplete="username" /></label>
-      <label>Password <input type="password" name="password" required autocomplete="current-password" /></label>
-      <button type="submit">Approve &amp; Continue</button>
-    </form>
-  </div>
-</body>
-</html>`;
+  return renderAuthPage({
+    title: `Authorize ${params.clientName}`,
+    assetBase: params.basePath,
+    body: `<div class="head"><h1>Authorize ${escapeHtml(params.clientName)}</h1>
+${appIntro(params, target, params.server, params.basePath)}
+<p class="section">It will be able to</p>
+${scopeList(params.scopes)}
+${params.errorMessage ? `<p class="alert" role="alert">${ICONS.alert}<span>${escapeHtml(params.errorMessage)}</span></p>` : ''}
+<form method="POST" action="${escapeHtml(params.basePath)}/oauth/authorize">
+  <input type="hidden" name="client_id" value="${escapeHtml(params.clientId)}" />
+  <input type="hidden" name="redirect_uri" value="${escapeHtml(params.redirectUri)}" />
+  <input type="hidden" name="state" value="${escapeHtml(params.state)}" />
+  <input type="hidden" name="code_challenge" value="${escapeHtml(params.codeChallenge)}" />
+  <input type="hidden" name="code_challenge_method" value="${escapeHtml(params.codeChallengeMethod)}" />
+  <input type="hidden" name="scope" value="${escapeHtml(params.scopes.join(' '))}" />
+  <input type="hidden" name="resource" value="${escapeHtml(params.resource)}" />
+  <div class="field"><label for="username">Username</label><input id="username" type="text" name="username" required autocomplete="username" autofocus /></div>
+  <div class="field"><label for="password">Password</label><input id="password" type="password" name="password" required autocomplete="current-password" /></div>
+  <div class="field-end"><button type="submit" class="btn">Approve &amp; Continue</button></div>
+</form>
+${redirectNotice(target)}`,
+  });
 }
 
 export function createOAuthRoutes(deps: {
@@ -291,6 +292,14 @@ export function createOAuthRoutes(deps: {
   const clientMetadata = deps.clientMetadata ?? new ClientMetadataResolver();
   const app = new Hono();
   const mcpResourceUrl = canonicalResource(`${config.baseUrl}/mcp`);
+  const server = serverLabel(config.baseUrl, config.basePath);
+  const relayClient = (client: { redirect_uris: string[] }) => deps.relayPolicy?.isRelayClient(client) ?? false;
+  /** Errors in steps a person sees in their browser get a page, not JSON. */
+  const pageError = (c: Context, status: 400 | 403 | 502, title: string, message: string) =>
+    c.html(
+      renderMessagePage({ title, message, assetBase: config.basePath, hint: 'You can close this tab and start connecting again from your app.' }),
+      status,
+    );
 
   // Slow down password guessing and registration floods. Behind a reverse proxy every
   // request shares the proxy's address, so these limits then apply to all callers together.
@@ -615,6 +624,8 @@ export function createOAuthRoutes(deps: {
     return c.html(
       renderLocalAuthorizePage({
         basePath: config.basePath,
+        server,
+        viaRelay: relayClient(validated.client),
         clientName: validated.client.client_name,
         clientId: validated.client.client_id,
         redirectUri: validated.redirectUri,
@@ -663,7 +674,9 @@ export function createOAuthRoutes(deps: {
       failedPasswords.add(ip);
       return c.html(
         renderLocalAuthorizePage({
-        basePath: config.basePath,
+          basePath: config.basePath,
+          server,
+          viaRelay: relayClient(validated.client),
           clientName: validated.client.client_name,
           clientId: validated.client.client_id,
           redirectUri: validated.redirectUri,
@@ -716,25 +729,28 @@ export function createOAuthRoutes(deps: {
 
   app.get('/oauth/callback', async (c) => {
     if (!oidcBridge) {
-      return c.json({ error: 'invalid_request', error_description: 'OIDC not enabled' }, 400);
+      return pageError(c, 400, 'Sign-in unavailable', 'This Distral server does not sign people in through a provider.');
     }
     const errParam = c.req.query('error');
     if (errParam) {
-      return c.json(
-        { error: errParam, error_description: c.req.query('error_description') ?? 'Upstream OIDC error' },
+      const cancelled = errParam === 'access_denied';
+      return pageError(
+        c,
         400,
+        cancelled ? 'Sign-in cancelled' : 'Sign-in failed',
+        cancelled ? 'Nothing was connected.' : (c.req.query('error_description') ?? 'Your sign-in provider reported an error.'),
       );
     }
 
     const state = c.req.query('state');
     const code = c.req.query('code');
     if (!state || !code) {
-      return c.json({ error: 'invalid_request', error_description: 'Missing state or code' }, 400);
+      return pageError(c, 400, 'Sign-in link incomplete', 'This sign-in link is missing information.');
     }
 
     const pending = store.consumePendingOidc(state);
     if (!pending || pending.expires_at < Date.now()) {
-      return c.json({ error: 'invalid_grant', error_description: 'Expired or unknown OAuth state' }, 400);
+      return pageError(c, 400, 'Sign-in expired', 'This sign-in took too long or was already used.');
     }
 
     try {
@@ -747,10 +763,7 @@ export function createOAuthRoutes(deps: {
       const isWebSignIn = pending.client_id === WEB_SIGN_IN_CLIENT_ID;
       if (!userAllowed(identity)) {
         if (isWebSignIn) return redirectWithSignInError(c, 'This account is not allowed to use this Distral server.', config.basePath);
-        return c.json(
-          { error: 'access_denied', error_description: 'This account is not allowed to use this Distral server' },
-          403,
-        );
+        return pageError(c, 403, 'Account not allowed', 'This account is not allowed to use this Distral server. Sign in with another account, or ask an admin to invite you.');
       }
       if (isWebSignIn) {
         if (!deps.completeWebSignIn) {
@@ -760,7 +773,7 @@ export function createOAuthRoutes(deps: {
       }
       const client = store.getClient(pending.client_id);
       if (!client) {
-        return c.json({ error: 'invalid_client', error_description: 'Unknown client_id' }, 400);
+        return pageError(c, 400, 'Unknown app', 'The app that started this sign-in is no longer registered with this server.');
       }
 
       // Create the user on first sign-in (or accept their invite), and never grant a chatbot
@@ -774,7 +787,7 @@ export function createOAuthRoutes(deps: {
         );
       } catch (err) {
         if (err instanceof SignInRefusedError) {
-          return c.json({ error: 'access_denied', error_description: err.message }, 403);
+          return pageError(c, 403, 'Account not allowed', err.message);
         }
         throw err;
       }
@@ -797,11 +810,12 @@ export function createOAuthRoutes(deps: {
       return c.html(
         renderConsentPage({
           basePath: config.basePath,
+          server,
+          viaRelay: relayClient(client),
           clientName: client.client_name,
           redirectUri: pending.redirect_uri,
           scopes: grantedScopes,
-          resource: pending.resource,
-          subject: identity.subject,
+          subject: identity.email ?? identity.subject,
           consentId,
         }),
       );
@@ -810,13 +824,8 @@ export function createOAuthRoutes(deps: {
         console.error('[distral] web sign-in with the OIDC provider failed:', err);
         return redirectWithSignInError(c, 'Signing in with your provider failed. Try again.', config.basePath);
       }
-      return c.json(
-        {
-          error: 'server_error',
-          error_description: err instanceof Error ? err.message : 'OIDC callback failed',
-        },
-        502,
-      );
+      console.error('[distral] OAuth sign-in with the OIDC provider failed:', err);
+      return pageError(c, 502, 'Sign-in failed', 'We couldn’t finish signing you in with your provider.');
     }
   });
 
@@ -826,7 +835,7 @@ export function createOAuthRoutes(deps: {
     const consentId = typeof form.consent_id === 'string' ? form.consent_id : '';
     const rec = takeConsent(consentId);
     if (!rec) {
-      return c.json({ error: 'invalid_request', error_description: 'Expired or unknown consent request' }, 400);
+      return pageError(c, 400, 'Approval expired', 'This approval took too long or was already answered.');
     }
     if (form.decision !== 'approve') {
       const redirect = new URL(rec.redirectUri);

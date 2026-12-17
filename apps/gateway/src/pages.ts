@@ -1,34 +1,8 @@
 /** The gateway's small HTML pages: choose Distral Cloud or your own server, confirm a server, and an error. No scripts, no external assets. */
+import { escapeHtml as escape, ICONS, linkStrip, renderAuthPage, renderMessagePage } from './auth-page.js';
 
-const escape = (s: string) =>
-  s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
-
-const STYLE = `
-  :root { color-scheme: light dark; --ink:#16161a; --muted:#5f5f6b; --line:#d9d9de; --bg:#fafafa; --card:#fff; --accent:#5b33d1; --accent-ink:#fff; --bad:#b3261e; }
-  @media (prefers-color-scheme: dark) { :root { --ink:#ececf1; --muted:#a0a0ab; --line:#33333a; --bg:#111114; --card:#1a1a1f; --accent:#a68dff; --accent-ink:#111114; --bad:#f5544a; } }
-  * { box-sizing: border-box; }
-  body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--bg); color:var(--ink);
-         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 24px; }
-  main { width:100%; max-width:420px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:28px; }
-  h1 { font-size:20px; margin:0 0 6px; }
-  p { margin:0 0 16px; color:var(--muted); }
-  label { display:block; font-weight:600; margin-bottom:6px; }
-  .field { display:flex; align-items:center; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
-  .field input { flex:1; border:0; padding:10px 12px; font:inherit; background:transparent; color:inherit; min-width:0; }
-  .field span { padding:10px 12px; color:var(--muted); border-left:1px solid var(--line); }
-  button { margin-top:16px; width:100%; padding:10px 12px; border:0; border-radius:8px; background:var(--accent); color:var(--accent-ink); font:inherit; font-weight:600; cursor:pointer; }
-  button.secondary { background:transparent; color:var(--ink); border:1px solid var(--line); }
-  hr { border:0; border-top:1px solid var(--line); margin:24px 0; }
-  .host { font: 600 17px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--ink); word-break:break-all;
-          padding:10px 12px; border:1px solid var(--line); border-radius:8px; }
-  .error { color:var(--bad); margin:12px 0 0; }
-  .note { font-size:13px; margin:16px 0 0; }
-`;
-
-function layout(title: string, body: string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escape(title)}</title><link rel="icon" type="image/png" href="/favicon.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><style>${STYLE}</style></head><body><main>${body}</main></body></html>`;
-}
+/** The gateway serves its pages and their assets from its own root. */
+const ASSET_BASE = '';
 
 export function signInPage(opts: {
   requestId: string;
@@ -45,54 +19,54 @@ export function signInPage(opts: {
     ? `<form method="post" action="/oauth/authorize/continue">
   <input type="hidden" name="request_id" value="${escape(opts.requestId)}">
   <input type="hidden" name="cloud" value="yes">
-  <button type="submit"${opts.serverError ? '' : ' autofocus'}>Continue with Distral Cloud</button>
+  <button type="submit" class="btn">Continue with Distral Cloud ${ICONS.arrowRight}</button>
 </form>
-${opts.error ? `<p class="error" role="alert">${escape(opts.error)}</p>` : ''}`
+${opts.error ? `<p class="alert inline" role="alert">${ICONS.alert}<span>${escape(opts.error)}</span></p>` : ''}`
     : '';
   const own = opts.selfHosted
-    ? `${opts.cloud ? '<hr>' : ''}
+    ? `${opts.cloud ? '<div class="divider">or</div>' : ''}
 <form method="post" action="/oauth/authorize/continue">
   <input type="hidden" name="request_id" value="${escape(opts.requestId)}">
-  <label for="server">${opts.cloud ? 'Or your own Distral server' : 'Your Distral server'}</label>
-  <div class="field"><input id="server" name="server" type="text" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" required
-    placeholder="docs.example.com" value="${escape(opts.server ?? '')}"${opts.serverError || !opts.cloud ? ' autofocus' : ''}></div>
-  ${opts.serverError ? `<p class="error" role="alert">${escape(opts.serverError)}</p>` : ''}
-  <button type="submit"${opts.cloud ? ' class="secondary"' : ''}>Continue with my server</button>
+  <label for="server">${opts.cloud ? 'Your own Distral server' : 'Your Distral server'}</label>
+  <input id="server" name="server" type="text" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" required
+    placeholder="docs.example.com" value="${escape(opts.server ?? '')}"${opts.serverError || !opts.cloud ? ' autofocus' : ''}>
+  ${opts.serverError ? `<p class="alert inline" role="alert">${ICONS.alert}<span>${escape(opts.serverError)}</span></p>` : ''}
+  <div class="field-end"><button type="submit" class="btn${opts.cloud ? ' secondary' : ''}">${ICONS.server} Continue with my server</button></div>
 </form>`
     : '';
   const lead = opts.cloud
-    ? 'Sign in to Distral Cloud, or use your own Distral server. You’ll sign in on Distral’s own page next.'
+    ? 'Choose where your Distral lives. You’ll sign in on the next page.'
     : 'Enter your Distral server’s address. You’ll sign in on your server’s own page next.';
-  return layout(
-    'Connect to Distral',
-    `<h1>Connect ${escape(opts.clientName)} to Distral</h1>
-<p>${lead}</p>
+  return renderAuthPage({
+    title: 'Connect to Distral',
+    assetBase: ASSET_BASE,
+    body: `<div class="head"><h1>Connect ${escape(opts.clientName)} to Distral</h1><p class="lead">${lead}</p></div>
 ${cloud}
 ${own}
-<p class="note">Requests from ${escape(opts.clientName)} pass through Distral's connection service on their way to your Distral. Their content is never stored.</p>`,
-  );
+<p class="note">${ICONS.lock}<span>Requests from ${escape(opts.clientName)} pass through Distral's connection service on their way to your Distral. Their content is never stored.</span></p>`,
+  });
 }
 
 /** Asks the person to confirm the self-hosted server before they are sent to its sign-in page. */
 export function confirmServerPage(opts: { requestId: string; clientName: string; server: string; host: string }): string {
-  return layout(
-    'Confirm your Distral server',
-    `<h1>Connect to ${escape(opts.host)}?</h1>
-<p>${escape(opts.clientName)} will read and write your knowledge on the Distral server at:</p>
-<p class="host">${escape(opts.host)}</p>
-<p>Only continue if this is your organization's server and you typed or chose this address yourself. If a link or a message sent you here, go back.</p>
+  return renderAuthPage({
+    title: 'Confirm your Distral server',
+    assetBase: ASSET_BASE,
+    body: `<div class="head"><h1>Connect to ${escape(opts.host)}?</h1><p class="lead">${escape(opts.clientName)} will read and write your knowledge on this Distral server.</p></div>
+${linkStrip({ appName: opts.clientName, appSub: 'AI app', distralName: opts.host, distralSub: 'Your Distral server', assetBase: ASSET_BASE })}
+<p class="warn">${ICONS.alert}<span>Only continue if this is your organization's server and you typed or chose this address yourself. If a link or a message sent you here, go back.</span></p>
 <form method="post" action="/oauth/authorize/continue">
   <input type="hidden" name="request_id" value="${escape(opts.requestId)}">
   <input type="hidden" name="server" value="${escape(opts.server)}">
   <input type="hidden" name="confirmed" value="yes">
-  <button type="submit">Yes, sign in at ${escape(opts.host)}</button>
+  <button type="submit" class="btn">Yes, sign in at ${escape(opts.host)} ${ICONS.arrowRight}</button>
 </form>
-<p class="note">You'll sign in on that server's own page. Requests then pass through Distral's connection service; their content is never stored.</p>`,
-  );
+<p class="note">${ICONS.lock}<span>You'll sign in on that server's own page. Requests then pass through Distral's connection service; their content is never stored.</span></p>`,
+  });
 }
 
 export function errorPage(title: string, message: string): string {
-  return layout(title, `<h1>${escape(title)}</h1><p>${escape(message)}</p>`);
+  return renderMessagePage({ title, message, assetBase: ASSET_BASE });
 }
 
 /** CSP for the pages: inline style only, and a form that may continue to the person's Distral. */
@@ -102,6 +76,7 @@ export function pageCsp(baseUrl: string): string {
     "default-src 'none'",
     "style-src 'unsafe-inline'",
     "img-src 'self'",
+    "font-src 'self'",
     `form-action 'self' https:${http}`,
     "frame-ancestors 'none'",
     "base-uri 'none'",
