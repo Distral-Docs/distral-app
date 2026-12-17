@@ -240,7 +240,7 @@ export async function createDistralApp(
   const bearerAuth = createBearerAuthMiddleware({ config, store: authStore, relayPolicy });
   app.use('/mcp', bearerAuth);
   app.use('/mcp/*', bearerAuth);
-  app.route('/mcp', createMcpHandler({ knowledge, proposals, metrics }));
+  app.route('/mcp', createMcpHandler({ baseUrl: config.baseUrl, knowledge, proposals, metrics }));
 
   app.route('/api', createWebApiRoutes({ config, authStore, knowledge, proposals, comments, assist, failedSignIns, features, relayPolicy }));
 
@@ -262,7 +262,8 @@ export async function createDistralApp(
         return c.notFound();
       }
 
-      const rel = reqPath === '/' ? 'index.html' : reqPath.replace(/^\/+/, '');
+      // Crawlers and AI clients ask for /favicon.ico by convention; the web build ships a PNG.
+      const rel = reqPath === '/' ? 'index.html' : reqPath === '/favicon.ico' ? 'favicon.png' : reqPath.replace(/^\/+/, '');
       const candidate = path.resolve(webDistDir, rel);
       const isInside = candidate === webDistDir || candidate.startsWith(`${webDistDir}${path.sep}`);
 

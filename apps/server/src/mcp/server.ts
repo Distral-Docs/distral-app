@@ -76,6 +76,8 @@ async function runTool(fn: () => Promise<unknown>): Promise<CallToolResult> {
 }
 
 export function createDistralMcpServer(deps: {
+  /** Public origin of this server; its icons are served from there. */
+  baseUrl?: string;
   knowledge: KnowledgeService;
   proposals: ProposalService;
   principal: AuthPrincipal;
@@ -87,7 +89,18 @@ export function createDistralMcpServer(deps: {
   const server = new McpServer(
     {
       name: 'distral-docs',
+      title: 'Distral Docs',
       version: DISTRAL_VERSION,
+      websiteUrl: 'https://distral.app',
+      // Clients that show a server icon (connector chips, app lists) fetch these.
+      ...(deps.baseUrl
+        ? {
+            icons: [
+              { src: `${deps.baseUrl}/icon-192.png`, mimeType: 'image/png', sizes: ['192x192'] },
+              { src: `${deps.baseUrl}/icon-512.png`, mimeType: 'image/png', sizes: ['512x512'] },
+            ],
+          }
+        : {}),
     },
     {
       instructions: SERVER_INSTRUCTIONS,

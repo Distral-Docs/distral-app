@@ -27,7 +27,7 @@ const STYLE = `
 
 function layout(title: string, body: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escape(title)}</title><style>${STYLE}</style></head><body><main>${body}</main></body></html>`;
+<title>${escape(title)}</title><link rel="icon" type="image/png" href="/favicon.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><style>${STYLE}</style></head><body><main>${body}</main></body></html>`;
 }
 
 export function signInPage(opts: {
@@ -101,6 +101,7 @@ export function pageCsp(baseUrl: string): string {
   return [
     "default-src 'none'",
     "style-src 'unsafe-inline'",
+    "img-src 'self'",
     `form-action 'self' https:${http}`,
     "frame-ancestors 'none'",
     "base-uri 'none'",

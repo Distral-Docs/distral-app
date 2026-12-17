@@ -6,16 +6,18 @@ import { createDistralMcpServer } from './server.js';
 import type { DistralMetrics } from '../observability/metrics.js';
 
 export function createMcpHandler(deps: {
+  baseUrl?: string;
   knowledge: KnowledgeService;
   proposals: ProposalService;
   metrics?: DistralMetrics;
 }): Hono<{ Variables: AuthVariables }> {
-  const { knowledge, proposals, metrics } = deps;
+  const { baseUrl, knowledge, proposals, metrics } = deps;
   const app = new Hono<{ Variables: AuthVariables }>();
 
   app.all('/', async (c) => {
     const principal = c.get('principal');
     const server = createDistralMcpServer({
+      baseUrl,
       knowledge,
       proposals,
       principal,
