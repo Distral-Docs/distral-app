@@ -5,6 +5,33 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.5.0](https://github.com/Distral-Docs/distral-app/compare/v0.4.0...v0.5.0) (2026-12-17)
+
+
+### Features
+
+* **gateway:** connect self-hosted servers through mcp.distral.app ([ce86cfb](https://github.com/Distral-Docs/distral-app/commit/ce86cfb933fff99ea4b938710e9fb24bc4e98d8a5942af5623e19bb5f6885a6a))
+* **gateway:** Docker image and Cloud Run deploy pipeline ([fe6edda](https://github.com/Distral-Docs/distral-app/commit/fe6edda4505051064224f590fa148126cfe054c1e560c7a8a4111638cd505c90))
+* **gateway:** Docker image and Cloud Run deploy pipeline ([1e31883](https://github.com/Distral-Docs/distral-app/commit/1e3188334412a1e1bea4233e65f869534e063712efe19d29c543c83b63ad61d3))
+* **gateway:** Postgres store so the front door can run on Cloud Run ([6714eb3](https://github.com/Distral-Docs/distral-app/commit/6714eb3bd7d275c693a6b9530c5d097a60b7cc3c98e235de989c3c63021ad51d))
+* **gateway:** self-hosted relay with private-network fencing and CONNECT_RELAY switch ([2683b93](https://github.com/Distral-Docs/distral-app/commit/2683b933618bdd13e9e3a1fc5576cf581aafb9602927b86cc13acae1149b7e22))
+* **gateway:** use Neon's pooled Postgres as the hosted default ([63ec0a8](https://github.com/Distral-Docs/distral-app/commit/63ec0a8f5c4c04924244f4a3f6a5a3a0946695fd6ef11b205818f1b43ad16783))
+* install from the published image instead of building locally ([f18855a](https://github.com/Distral-Docs/distral-app/commit/f18855a5d6ccecaa99971e2f097a99f507ebca7280501da4471ab603cd93356b))
+* install from the published image instead of building locally ([0758270](https://github.com/Distral-Docs/distral-app/commit/0758270c21746e76749504edf8f26b32ae35a67f7bd0314c511cac323e070221))
+
+
+### Bug fixes
+
+* stop install.sh when another server holds the port ([fc194cf](https://github.com/Distral-Docs/distral-app/commit/fc194cf518e5fdd2326a7b3726c558582d0e58cb562f442a4ae839253fac2aea))
+* stop install.sh when another server holds the port ([1d0ed74](https://github.com/Distral-Docs/distral-app/commit/1d0ed740dc78dfbe868a0d19cec5295229582e7d1b50d16326261591750bdba7))
+
+
+### Documentation
+
+* **gateway:** step-by-step Neon setup and zsh-safe commands in the deploy guide ([6ccc822](https://github.com/Distral-Docs/distral-app/commit/6ccc822cc7fc3280ef094ddd432c38bf55c847624b54762799db6af80a895ada))
+* use the short distral.app/install command ([ffc5503](https://github.com/Distral-Docs/distral-app/commit/ffc55038780f898460e7d65d9df48144224d10c6e3de99912cb58b9e54837a15))
+* use the short distral.app/install command ([9057cdd](https://github.com/Distral-Docs/distral-app/commit/9057cddcbf0afbf2418905a1c9ae6eb8b2c6867d1989de06d146678a9c1ff104))
+
 ## [0.4.0](https://github.com/Distral-Docs/distral-app/compare/v0.3.1...v0.4.0) (2026-12-16)
 
 
