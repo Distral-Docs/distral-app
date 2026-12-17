@@ -2,7 +2,8 @@
 # Installs (or upgrades) a self-hosted Distral Docs server with Docker.
 #
 # Without a checkout:
-#   curl -fsSL https://raw.githubusercontent.com/Distral-Docs/distral-app/main/install.sh | bash
+#   curl -fsSL https://distral.app/install | bash
+# (distral.app/install serves this file from main; the raw GitHub URL works too)
 # From a checkout of this repository:
 #   ./install.sh            pull the published image (about a minute)
 #   ./install.sh --build    build the image from this checkout instead (several minutes)
@@ -25,7 +26,7 @@ main() {
   for arg in "$@"; do
     case "$arg" in
       --build) build=1 ;;
-      -h|--help) sed -n '2,17p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+      -h|--help) sed -n '2,18p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
       *) echo "Unknown option: $arg (try --help)" >&2; exit 2 ;;
     esac
   done
