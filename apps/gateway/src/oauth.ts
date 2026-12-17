@@ -5,7 +5,8 @@ import { z } from 'zod';
 import { BackendError, type BackendClient } from './backend.js';
 import type { GatewayConfig } from './config.js';
 import { pkceChallenge, randomToken, safeEqual, sha256, type SecretBox } from './crypto.js';
-import { errorPage, pageCsp, workspacePage } from './pages.js';
+import { EgressError, isBlockedHost, normalizeServerAddress } from './egress.js';
+import { confirmServerPage, errorPage, pageCsp, workspacePage } from './pages.js';
 import type { GatewayStore } from './store.js';
 import type { TenantResolver } from './tenants.js';
 
@@ -33,6 +34,14 @@ function allowedRedirect(uri: string): boolean {
   if (u.protocol === 'http:') return u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
   // Native apps' own schemes (cursor://, vscode://); never script-capable ones.
   return !['javascript:', 'data:', 'vbscript:', 'file:'].includes(u.protocol);
+}
+
+/** Hosts that belong to Distral Cloud: reached by workspace name, never typed as a self-hosted server. */
+export function isCloudBase(base: string, config: GatewayConfig): boolean {
+  const u = new URL(base);
+  const h = u.hostname.toLowerCase();
+  if (h === config.cloudTenantDomain || h.endsWith(`.${config.cloudTenantDomain}`)) return true;
+  return Object.values(config.cloudTenants).some((t) => new URL(t).origin === u.origin);
 }
 
 export class GatewayTokens {
@@ -73,7 +82,7 @@ export class GatewayTokens {
   }
 }
 
-function htmlResponse(c: Context, config: GatewayConfig, html: string, status: 200 | 400 | 404 | 502 = 200) {
+function htmlResponse(c: Context, config: GatewayConfig, html: string, status: 200 | 400 | 403 | 404 | 502 = 200) {
   c.header('content-security-policy', pageCsp(config.baseUrl));
   c.header('cache-control', 'no-store');
   return c.html(html, status);
@@ -198,39 +207,76 @@ export function createOAuthRoutes(deps: {
       backend_state: null,
       backend_verifier_enc: null,
     });
-    return htmlResponse(c, config, workspacePage({ requestId: id, clientName: client.client_name, domain: config.cloudTenantDomain }));
+    return htmlResponse(
+      c,
+      config,
+      workspacePage({ requestId: id, clientName: client.client_name, domain: config.cloudTenantDomain, selfHosted: config.selfHosted.enabled }),
+    );
   });
 
-  // ---- step 2: the person names their workspace; send them to sign in there ----
+  // ---- step 2: the person names their Cloud workspace or their own server; send them to sign in there ----
   app.post('/oauth/authorize/continue', async (c) => {
     const form = await c.req.parseBody();
     const requestId = typeof form.request_id === 'string' ? form.request_id : '';
-    const workspace = (typeof form.workspace === 'string' ? form.workspace : '').trim().toLowerCase();
     const req = await store.getAuthRequest(requestId);
     if (!req) return htmlResponse(c, config, errorPage('Sign-in expired', 'Start connecting again from your app.'), 400);
     const client = await store.getClient(req.client_id);
     const clientName = client?.client_name ?? 'your app';
+    const page = (extra: { workspace?: string; error?: string; server?: string; serverError?: string }) =>
+      workspacePage({ requestId, clientName, domain: config.cloudTenantDomain, selfHosted: config.selfHosted.enabled, ...extra });
 
-    const base = await tenants.resolve(workspace);
-    if (!base) {
-      return htmlResponse(
-        c,
-        config,
-        workspacePage({ requestId, clientName, domain: config.cloudTenantDomain, workspace, error: `No Distral workspace is called "${workspace}". Check the name and try again.` }),
-        404,
-      );
-    }
-    const verifier = randomToken(48);
-    const backendState = randomToken(24);
-    try {
+    const sendToBackend = async (base: string, label: string) => {
+      const verifier = randomToken(48);
+      const backendState = randomToken(24);
       const url = await backend.authorizeUrl(base, backendState, pkceChallenge(verifier));
       await store.setAuthRequestBackend(requestId, {
-        workspace,
+        workspace: label,
         backend_base: base,
         backend_state: backendState,
         backend_verifier_enc: box.encrypt(verifier, `auth:${requestId}`),
       });
       return c.redirect(url, 302);
+    };
+
+    if (typeof form.server === 'string' && config.selfHosted.enabled) {
+      const typed = form.server;
+      let base: string;
+      try {
+        base = normalizeServerAddress(typed, { allowInsecure: config.selfHosted.allowInsecureTargets });
+      } catch (err) {
+        const msg = err instanceof EgressError ? err.message : 'That address isn’t valid.';
+        return htmlResponse(c, config, page({ server: typed, serverError: msg }), 400);
+      }
+      const host = new URL(base).hostname;
+      if (base === config.baseUrl) {
+        return htmlResponse(c, config, page({ server: typed, serverError: 'Enter your own Distral server’s address, not this one.' }), 400);
+      }
+      if (isCloudBase(base, config)) {
+        return htmlResponse(c, config, page({ server: typed, serverError: 'That’s a Distral Cloud address. Enter the workspace name above instead.' }), 400);
+      }
+      if (isBlockedHost(host, config.selfHosted.blockedHosts)) {
+        return htmlResponse(c, config, page({ server: typed, serverError: `Distral Connect can’t be used with ${host}.` }), 403);
+      }
+      const problem = await backend.checkSelfHosted(base);
+      if (problem) return htmlResponse(c, config, page({ server: typed, serverError: problem }), 400);
+      if (form.confirmed !== 'yes') {
+        return htmlResponse(c, config, confirmServerPage({ requestId, clientName, server: base, host: new URL(base).host }));
+      }
+      try {
+        return await sendToBackend(base, new URL(base).host);
+      } catch (err) {
+        console.error(JSON.stringify({ level: 'error', msg: 'backend authorize failed', backend: new URL(base).host, error: String(err) }));
+        return htmlResponse(c, config, errorPage('Server unavailable', `We couldn't start signing in at ${new URL(base).host}. Try again in a minute.`), 502);
+      }
+    }
+
+    const workspace = (typeof form.workspace === 'string' ? form.workspace : '').trim().toLowerCase();
+    const base = await tenants.resolve(workspace);
+    if (!base) {
+      return htmlResponse(c, config, page({ workspace, error: `No Distral workspace is called "${workspace}". Check the name and try again.` }), 404);
+    }
+    try {
+      return await sendToBackend(base, workspace);
     } catch (err) {
       console.error(JSON.stringify({ level: 'error', msg: 'backend authorize failed', workspace, error: String(err) }));
       return htmlResponse(c, config, errorPage('Workspace unavailable', `We couldn't reach the "${workspace}" workspace. Try again in a minute.`), 502);

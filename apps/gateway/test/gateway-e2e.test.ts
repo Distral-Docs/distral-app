@@ -9,6 +9,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import pg from 'pg';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDistralApp, type DistralAppInstance } from '../../server/src/app.js';
+import { ConnectRelayPolicy } from '../../server/src/auth/connect-relay.js';
 import { loadServerConfig } from '../../server/src/config.js';
 import { createGatewayApp, type GatewayInstance } from '../src/app.js';
 import { loadGatewayConfig } from '../src/config.js';
@@ -70,8 +71,20 @@ async function listen(fetchFn: (req: Request) => Response | Promise<Response>) {
   return { server, base: `http://127.0.0.1:${port}`, port };
 }
 
-async function start(kind: StoreKind = 'sqlite', instances = 1) {
-  // A real Distral server: the "acme" Cloud tenant.
+interface StartOptions {
+  /** Serve the Distral as the "acme" Cloud tenant (default) or leave it out of the tenant map, as a self-hosted server. */
+  tenant?: boolean;
+  backendEnv?: Record<string, string>;
+  gatewayEnv?: Record<string, string>;
+}
+
+async function start(kind: StoreKind = 'sqlite', instances = 1, opts: StartOptions = {}) {
+  // The gateway's public origin is fixed first, so the Distral can name it as its relay.
+  const gateways: GatewayInstance[] = [];
+  const g = await listen((req) => gateways[0]!.app.fetch(req));
+  cleanups.push(() => new Promise<void>((r) => g.server.close(() => r())));
+
+  // A real Distral server: the "acme" Cloud tenant, or someone's own server.
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'distral-gw-backend-'));
   cleanups.push(() => fs.rm(dataDir, { recursive: true, force: true }));
   let distral: DistralAppInstance | null = null;
@@ -85,21 +98,22 @@ async function start(kind: StoreKind = 'sqlite', instances = 1) {
       LOCAL_ADMIN_USERNAME: 'admin',
       LOCAL_ADMIN_PASSWORD: ADMIN_PASSWORD,
       JWT_SECRET: 'gateway-e2e-backend-jwt-secret-32-chars!!',
+      CONNECT_RELAY_ORIGINS: g.base,
+      ...opts.backendEnv,
     }),
   );
   const backendInstance = distral;
   cleanups.push(() => new Promise<void>((r) => b.server.close(() => (backendInstance.close(), r()))));
 
-  // The gateway, with acme in its tenant map. Several instances share one store, as on Cloud Run.
+  // The gateway. Several instances share one store, as on Cloud Run.
   const db = await testDb(kind);
   const env = {
     GATEWAY_JWT_SECRET: 'gateway-e2e-jwt-secret-at-least-32-characters',
     GATEWAY_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
-    CLOUD_TENANTS: JSON.stringify({ acme: b.base }),
+    CLOUD_TENANTS: JSON.stringify(opts.tenant === false ? {} : { acme: b.base }),
+    ...opts.gatewayEnv,
   };
   // All instances sit behind one public origin, so they must agree on it.
-  const g = await listen((req) => gateways[0]!.app.fetch(req));
-  const gateways: GatewayInstance[] = [];
   const bases: string[] = [g.base];
   for (let i = 0; i < instances; i++) {
     const config = loadGatewayConfig({ ...env, PORT: String(g.port), GATEWAY_BASE_URL: g.base });
@@ -111,7 +125,6 @@ async function start(kind: StoreKind = 'sqlite', instances = 1) {
     bases.push(extra.base);
     cleanups.push(() => new Promise<void>((r) => extra.server.close(() => r())));
   }
-  cleanups.push(() => new Promise<void>((r) => g.server.close(() => r())));
 
   return { backendBase: b.base, gatewayBase: g.base, instanceBases: bases, distral: backendInstance, gateway: gateways[0]!, gateways, db };
 }
@@ -125,7 +138,7 @@ function rewriteTo(instance: GatewayInstance, origin: string) {
 }
 
 /** Runs the whole connect flow the way Claude or ChatGPT would, signing in at the backend as admin. */
-async function connect(gatewayBase: string, opts: { workspace?: string } = {}) {
+async function connect(gatewayBase: string, opts: { workspace?: string; server?: string } = {}) {
   const reg = await fetch(`${gatewayBase}/oauth/register`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -152,13 +165,23 @@ async function connect(gatewayBase: string, opts: { workspace?: string } = {}) {
   expect(html).toContain('Connect Claude to Distral');
   const requestId = html.match(/name="request_id" value="([^"]+)"/)![1]!;
 
-  const cont = await fetch(`${gatewayBase}/oauth/authorize/continue`, {
-    method: 'POST',
-    redirect: 'manual',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ request_id: requestId, workspace: opts.workspace ?? 'ACME' }).toString(),
-  });
-  return { clientId, verifier, cont };
+  const post = (fields: Record<string, string>) =>
+    fetch(`${gatewayBase}/oauth/authorize/continue`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ request_id: requestId, ...fields }).toString(),
+    });
+  if (opts.server === undefined) {
+    return { clientId, verifier, cont: await post({ workspace: opts.workspace ?? 'ACME' }), requestId };
+  }
+  // A self-hosted server: the gateway checks it and asks the person to confirm the host first.
+  const check = await post({ server: opts.server });
+  if (check.status !== 200) return { clientId, verifier, cont: check, requestId };
+  const confirmHtml = await check.text();
+  expect(confirmHtml).toContain('name="confirmed" value="yes"');
+  const server = confirmHtml.match(/name="server" value="([^"]+)"/)![1]!;
+  return { clientId, verifier, cont: await post({ server, confirmed: 'yes' }), requestId, confirmHtml };
 }
 
 async function finishAtBackend(cont: Response) {
@@ -195,8 +218,8 @@ async function tokenRequest(gatewayBase: string, params: Record<string, string>)
   return { status: res.status, json: (await res.json()) as Record<string, string> };
 }
 
-async function fullyConnected(gatewayBase: string) {
-  const { clientId, verifier, cont } = await connect(gatewayBase);
+async function fullyConnected(gatewayBase: string, opts: { server?: string } = {}) {
+  const { clientId, verifier, cont } = await connect(gatewayBase, opts);
   const { toBackend, backToGateway } = await finishAtBackend(cont);
   const cb = await fetch(backToGateway, { redirect: 'manual' });
   expect(cb.status).toBe(302);
@@ -387,5 +410,112 @@ describe.each(STORE_KINDS)('Distral gateway (mcp.distral.app front door) on %s',
     const after = await tokenRequest(gatewayBase, { ...params, refresh_token: winner.json.refresh_token! });
     expect(after.status).toBe(400);
     expect(await db.links()).toHaveLength(1);
+  });
+});
+
+/** Self-hosted servers are reached by address. Tests run on 127.0.0.1, so the private-network fence is relaxed for them. */
+const SELF_HOSTED: StartOptions = { tenant: false, gatewayEnv: { RELAY_ALLOW_INSECURE_TARGETS: 'true' } };
+
+const mcpPing = (gatewayBase: string, accessToken: string) =>
+  fetch(`${gatewayBase}/mcp`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${accessToken}`,
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      'mcp-protocol-version': '2025-06-18',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+  });
+
+describe.each(STORE_KINDS)('Distral gateway with self-hosted servers on %s', (kind) => {
+  it('connects to a server by address after the person confirms its host, and relays MCP calls', async () => {
+    const { gatewayBase, backendBase, db } = await start(kind, 1, SELF_HOSTED);
+    // The sign-in page offers both: a Cloud workspace, or the person's own server.
+    expect(await (await connect(gatewayBase, { workspace: 'unknown' })).cont.text()).toContain('name="server"');
+    const { confirmHtml } = await connect(gatewayBase, { server: backendBase });
+    expect(confirmHtml).toContain(`Connect to ${new URL(backendBase).host}?`);
+
+    const { toBackend, tokens } = await fullyConnected(gatewayBase, { server: `${backendBase}/mcp` });
+    expect(toBackend.origin).toBe(backendBase);
+    const client = await mcpClient(gatewayBase, tokens.access_token!);
+    const { tools } = await client.listTools();
+    expect(tools.length).toBeGreaterThan(0);
+    const [link] = await db.links();
+    expect(link!.backend_base).toBe(backendBase);
+    expect(link!.workspace).toBe(new URL(backendBase).host);
+  });
+
+  it('refuses a server whose admin turned Distral Connect off, with a clear message', async () => {
+    const { gatewayBase, backendBase } = await start(kind, 1, { ...SELF_HOSTED, backendEnv: { CONNECT_RELAY: 'deny' } });
+    const { cont } = await connect(gatewayBase, { server: backendBase });
+    expect(cont.status).toBe(400);
+    expect(cont.headers.get('location')).toBeNull();
+    expect(await cont.text()).toContain('has turned off Distral Connect');
+  });
+
+  it('ends the link at once when the admin turns Distral Connect off', async () => {
+    const { gatewayBase, backendBase, distral, db } = await start(kind, 1, SELF_HOSTED);
+    const own = await fullyConnected(gatewayBase, { server: backendBase });
+    const ok = await mcpPing(gatewayBase, own.tokens.access_token!);
+    expect(ok.status).toBe(200);
+    await ok.body?.cancel();
+
+    expect(new ConnectRelayPolicy(distral.config, distral.authStore).set('deny', 'test').revoked_refresh_tokens).toBe(1);
+    // The gateway still holds a valid-looking access token: the server refuses it, the refresh
+    // that follows is refused too, and the gateway ends the link.
+    const res = await mcpPing(gatewayBase, own.tokens.access_token!);
+    expect(res.status).toBe(401);
+    expect(await db.links()).toHaveLength(0);
+  });
+
+  it('refuses addresses that are not a Distral server, its own address, and blocked hosts', async () => {
+    const { gatewayBase } = await start(kind, 1, { ...SELF_HOSTED, gatewayEnv: { ...SELF_HOSTED.gatewayEnv, RELAY_BLOCKED_HOSTS: 'evil.example' } });
+    const other = await listen(() => new Response('hello', { status: 200 }));
+    cleanups.push(() => new Promise<void>((r) => other.server.close(() => r())));
+
+    const notDistral = await connect(gatewayBase, { server: other.base });
+    expect(notDistral.cont.status).toBe(400);
+    expect(await notDistral.cont.text()).toContain("doesn&#39;t look like a Distral server");
+
+    const itself = await connect(gatewayBase, { server: gatewayBase });
+    expect(itself.cont.status).toBe(400);
+    expect(await itself.cont.text()).toContain('not this one');
+
+    const blockedHost = await connect(gatewayBase, { server: 'https://docs.evil.example' });
+    expect(blockedHost.cont.status).toBe(403);
+
+    const cloud = await connect(gatewayBase, { server: 'acme.cloud.distral.app' });
+    expect(cloud.cont.status).toBe(400);
+    expect(await cloud.cont.text()).toContain('Distral Cloud address');
+  });
+
+  it('keeps private networks out of reach when the fence is up', async () => {
+    const { gatewayBase, backendBase } = await start(kind, 1, { tenant: false });
+    for (const server of [backendBase, 'localhost', 'https://127.0.0.1', 'https://10.0.0.5', 'https://[::1]', 'https://intranet', 'https://docs.example.com:8443']) {
+      const { cont } = await connect(gatewayBase, { server });
+      expect(cont.status, server).toBe(400);
+      expect(cont.headers.get('location'), server).toBeNull();
+    }
+  });
+
+  it('offers only Cloud workspaces when self-hosted servers are turned off', async () => {
+    const { gatewayBase, backendBase } = await start(kind, 1, { tenant: false, gatewayEnv: { RELAY_SELF_HOSTED: 'off', RELAY_ALLOW_INSECURE_TARGETS: 'true' } });
+    const { cont } = await connect(gatewayBase, { server: backendBase });
+    expect(cont.status).toBe(404);
+    expect(await cont.text()).not.toContain('name="server"');
+  });
+
+  it('rate-limits each connection', async () => {
+    const { gatewayBase } = await start(kind, 1, { gatewayEnv: { RELAY_RATE_LIMIT_PER_SECOND: '1' } });
+    const { tokens } = await fullyConnected(gatewayBase);
+    const statuses: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const r = await mcpPing(gatewayBase, tokens.access_token!);
+      statuses.push(r.status);
+      await r.body?.cancel();
+    }
+    expect(statuses.slice(0, 2)).toEqual([200, 200]);
+    expect(statuses).toContain(429);
   });
 });

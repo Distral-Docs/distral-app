@@ -4,6 +4,7 @@ import type { ServerConfig } from '../config.js';
 import type { AuthStore } from './store.js';
 import { dropIfClientDeleted, verifyAccessToken, verifyPat } from './tokens.js';
 import { applyUserAccess } from './users.js';
+import type { ConnectRelayPolicy } from './connect-relay.js';
 
 export type AuthVariables = {
   principal: AuthPrincipal;
@@ -12,6 +13,7 @@ export type AuthVariables = {
 export function createBearerAuthMiddleware(deps: {
   config: ServerConfig;
   store: AuthStore;
+  relayPolicy?: ConnectRelayPolicy;
 }): MiddlewareHandler<{ Variables: AuthVariables }> {
   const { config, store } = deps;
   const resourceMetadataUrl = `${config.baseUrl}/.well-known/oauth-protected-resource`;
@@ -36,6 +38,8 @@ export function createBearerAuthMiddleware(deps: {
     } else {
       principal = await verifyAccessToken(config, token, expectedResource);
       principal = dropIfClientDeleted(principal, store);
+      // Turning Distral Connect off ends relay access at once, not when its tokens expire.
+      if (principal && deps.relayPolicy?.refusesClientId(principal.clientId)) principal = null;
     }
 
     // A deactivated user's tokens stop working; a user's role and grants cap every token they hold.

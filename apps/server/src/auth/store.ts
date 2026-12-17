@@ -124,6 +124,19 @@ export const AUTH_MIGRATIONS: readonly Migration[] = [
         );
       `),
   },
+  {
+    version: 4,
+    name: 'server settings (admin switches such as the Distral Connect relay)',
+    up: (db) =>
+      db.exec(`
+        CREATE TABLE server_settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          updated_by TEXT
+        );
+      `),
+  },
 ];
 
 
@@ -425,6 +438,37 @@ export class AuthStore {
       revoked_at: row.revoked_at !== null && row.revoked_at !== undefined ? Number(row.revoked_at) : null,
       replaced_by_hash: row.replaced_by_hash ? String(row.replaced_by_hash) : null,
     };
+  }
+
+  /** Every client's id and redirect URIs, for policies that match clients by where they send people. */
+  listClientRedirects(): Array<{ client_id: string; redirect_uris: string[] }> {
+    const rows = this.db.prepare('SELECT client_id, redirect_uris_json FROM oauth_clients').all() as Array<Record<string, unknown>>;
+    return rows.map((row) => ({ client_id: String(row.client_id), redirect_uris: JSON.parse(String(row.redirect_uris_json)) as string[] }));
+  }
+
+  /** Revokes every live refresh token of these clients. Returns how many were revoked. */
+  revokeRefreshTokensForClients(clientIds: string[]): number {
+    let n = 0;
+    const stmt = this.db.prepare('UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL');
+    for (const id of clientIds) n += Number(stmt.run(Date.now(), id).changes);
+    return n;
+  }
+
+  getSetting(key: string): { value: string; updated_at: string; updated_by: string | null } | null {
+    const row = this.db.prepare('SELECT value, updated_at, updated_by FROM server_settings WHERE key = ?').get(key) as
+      | Record<string, unknown>
+      | undefined;
+    if (!row) return null;
+    return { value: String(row.value), updated_at: String(row.updated_at), updated_by: row.updated_by == null ? null : String(row.updated_by) };
+  }
+
+  setSetting(key: string, value: string, updatedBy: string | null): void {
+    this.db
+      .prepare(
+        `INSERT INTO server_settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+      )
+      .run(key, value, new Date().toISOString(), updatedBy);
   }
 
   rotateRefreshToken(oldHash: string, newHash: string): void {

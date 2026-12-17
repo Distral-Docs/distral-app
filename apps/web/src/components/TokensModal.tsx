@@ -4,6 +4,7 @@ import { api, ApiError, type PatMetadata } from '../api';
 import { clientSetups, type ClientId } from '../ui/connect-clients';
 import { useNativeDialog } from '../ui/platform';
 import { OAuthClientsSection } from './OAuthClientsSection';
+import { ConnectRelaySection } from './ConnectRelaySection';
 
 export function TokensModal({
   open,
@@ -381,6 +382,8 @@ export function TokensModal({
         </div>
 
         <OAuthClientsSection open={open} onNotify={onNotify} />
+
+        <ConnectRelaySection open={open} onNotify={onNotify} />
 
         {/* Footer Index Utility */}
         <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">

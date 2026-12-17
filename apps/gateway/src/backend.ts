@@ -1,4 +1,5 @@
 import type { GatewayConfig } from './config.js';
+import type { FetchLike } from './egress.js';
 import type { SecretBox } from './crypto.js';
 import type { GatewayStore } from './store.js';
 
@@ -34,8 +35,17 @@ export class BackendError extends Error {
 const TIMEOUT_MS = 10_000;
 const SCOPES = 'knowledge:read knowledge:write';
 
-async function getJson(url: string, init?: RequestInit): Promise<{ status: number; body: Record<string, unknown> }> {
-  const res = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
+async function getJson(fetchFn: FetchLike, url: string, init?: RequestInit): Promise<{ status: number; body: Record<string, unknown> }> {
+  let res: Response;
+  try {
+    res = await fetchFn(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  } catch (err) {
+    throw new BackendError(`Could not reach ${new URL(url).host}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (res.status >= 300 && res.status < 400) {
+    await res.body?.cancel();
+    throw new BackendError(`${url} answered with a redirect, which the gateway never follows`);
+  }
   const text = await res.text();
   let body: Record<string, unknown> = {};
   try {
@@ -53,6 +63,8 @@ export class BackendClient {
     private readonly config: GatewayConfig,
     private readonly store: GatewayStore,
     private readonly box: SecretBox,
+    /** The fetch to use for a given Distral: fenced for self-hosted servers, plain for Cloud tenants. */
+    readonly fetchFor: (base: string) => FetchLike = () => (url, init) => fetch(url, init),
   ) {}
 
   get callbackUrl(): string {
@@ -66,13 +78,17 @@ export class BackendClient {
   async metadata(base: string): Promise<BackendMetadata> {
     const hit = this.metadataCache.get(base);
     if (hit && hit.until > Date.now()) return hit.value;
-    const { status, body } = await getJson(`${base}/.well-known/oauth-authorization-server`);
+    const { status, body } = await getJson(this.fetchFor(base), `${base}/.well-known/oauth-authorization-server`);
     if (status !== 200) throw new BackendError(`Distral at ${base} has no OAuth metadata (HTTP ${status})`);
     const need = ['issuer', 'authorization_endpoint', 'token_endpoint', 'registration_endpoint'] as const;
     for (const k of need) {
       if (typeof body[k] !== 'string') throw new BackendError(`Distral at ${base} is missing ${k} in its OAuth metadata`);
     }
     const value = body as unknown as BackendMetadata;
+    // The gateway only ever talks to the server it was pointed at.
+    for (const k of need) {
+      if (new URL(String(body[k])).origin !== base) throw new BackendError(`Distral at ${base} lists ${k} on another host`);
+    }
     this.metadataCache.set(base, { value, until: Date.now() + 10 * 60 * 1000 });
     return value;
   }
@@ -87,7 +103,7 @@ export class BackendClient {
       };
     }
     const meta = await this.metadata(base);
-    const { status, body } = await getJson(meta.registration_endpoint, {
+    const { status, body } = await getJson(this.fetchFor(base), meta.registration_endpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -137,7 +153,7 @@ export class BackendClient {
     const { clientId, clientSecret } = await this.credentials(base);
     const form = new URLSearchParams({ ...params, client_id: clientId, resource: this.resourceFor(base) });
     if (clientSecret) form.set('client_secret', clientSecret);
-    const { status, body } = await getJson(meta.token_endpoint, {
+    const { status, body } = await getJson(this.fetchFor(base), meta.token_endpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: form.toString(),
@@ -169,5 +185,37 @@ export class BackendClient {
 
   refresh(base: string, refreshToken: string): Promise<BackendTokens> {
     return this.token(base, { grant_type: 'refresh_token', refresh_token: refreshToken });
+  }
+
+  /**
+   * Checks that a self-hosted address is a Distral server that lets the relay link to it:
+   * /health names Distral Docs and reports connect_relay "allow", and its OAuth metadata is
+   * complete and served by that same origin. Returns a message for the person, or null if fine.
+   */
+  async checkSelfHosted(base: string): Promise<string | null> {
+    let health: { status: number; body: Record<string, unknown> };
+    try {
+      health = await getJson(this.fetchFor(base), `${base}/health`);
+    } catch (err) {
+      // A server that answers with something other than JSON (or a redirect) is not a Distral.
+      if (err instanceof BackendError && !err.message.startsWith('Could not reach')) return `${new URL(base).host} doesn't look like a Distral server.`;
+      return `We couldn't reach a Distral server at ${new URL(base).host}. Check the address, and that the server is online and public.`;
+    }
+    if (health.status !== 200 || health.body.service !== 'distral-docs') {
+      return `${new URL(base).host} doesn't look like a Distral server.`;
+    }
+    const relay = health.body.connect_relay;
+    if (relay === 'deny') {
+      return `The admin of ${new URL(base).host} has turned off Distral Connect. Add the server's own address to your app instead.`;
+    }
+    if (relay !== 'allow') {
+      return `${new URL(base).host} runs a Distral version that's too old for Distral Connect. Ask its admin to update it.`;
+    }
+    try {
+      await this.metadata(base);
+    } catch (err) {
+      return `${new URL(base).host} has an incomplete sign-in setup (${err instanceof Error ? err.message : 'no OAuth metadata'}).`;
+    }
+    return null;
   }
 }

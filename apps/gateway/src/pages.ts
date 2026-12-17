@@ -1,4 +1,4 @@
-/** The gateway's two small HTML pages: choose a workspace, and an error. No scripts, no external assets. */
+/** The gateway's small HTML pages: choose a workspace or server, confirm a server, and an error. No scripts, no external assets. */
 
 const escape = (s: string) =>
   s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
@@ -17,6 +17,10 @@ const STYLE = `
   .field input { flex:1; border:0; padding:10px 12px; font:inherit; background:transparent; color:inherit; min-width:0; }
   .field span { padding:10px 12px; color:var(--muted); border-left:1px solid var(--line); }
   button { margin-top:16px; width:100%; padding:10px 12px; border:0; border-radius:8px; background:var(--accent); color:var(--accent-ink); font:inherit; font-weight:600; cursor:pointer; }
+  button.secondary { background:transparent; color:var(--ink); border:1px solid var(--line); }
+  hr { border:0; border-top:1px solid var(--line); margin:24px 0; }
+  .host { font: 600 17px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--ink); word-break:break-all;
+          padding:10px 12px; border:1px solid var(--line); border-radius:8px; }
   .error { color:var(--bad); margin:12px 0 0; }
   .note { font-size:13px; margin:16px 0 0; }
 `;
@@ -33,20 +37,54 @@ export function workspacePage(opts: {
   domain: string;
   workspace?: string;
   error?: string;
+  /** Offer the "your own server" form too. */
+  selfHosted?: boolean;
+  server?: string;
+  serverError?: string;
 }): string {
+  const own = opts.selfHosted
+    ? `<hr>
+<form method="post" action="/oauth/authorize/continue">
+  <input type="hidden" name="request_id" value="${escape(opts.requestId)}">
+  <label for="server">Or your own Distral server</label>
+  <div class="field"><input id="server" name="server" type="text" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" required
+    placeholder="docs.example.com" value="${escape(opts.server ?? '')}"${opts.serverError ? ' autofocus' : ''}></div>
+  ${opts.serverError ? `<p class="error" role="alert">${escape(opts.serverError)}</p>` : ''}
+  <button type="submit" class="secondary">Continue with my server</button>
+</form>`
+    : '';
   return layout(
     'Connect to Distral',
     `<h1>Connect ${escape(opts.clientName)} to Distral</h1>
 <p>Enter your Distral workspace. You'll sign in on your workspace's own page next.</p>
 <form method="post" action="/oauth/authorize/continue">
   <input type="hidden" name="request_id" value="${escape(opts.requestId)}">
-  <label for="workspace">Workspace</label>
+  <label for="workspace">Distral Cloud workspace</label>
   <div class="field"><input id="workspace" name="workspace" autocomplete="organization" autocapitalize="none" spellcheck="false" required
-    pattern="[a-zA-Z0-9-]{1,63}" value="${escape(opts.workspace ?? '')}" autofocus><span>.${escape(opts.domain)}</span></div>
+    pattern="[a-zA-Z0-9-]{1,63}" value="${escape(opts.workspace ?? '')}"${opts.serverError ? '' : ' autofocus'}><span>.${escape(opts.domain)}</span></div>
   ${opts.error ? `<p class="error" role="alert">${escape(opts.error)}</p>` : ''}
   <button type="submit">Continue</button>
 </form>
-<p class="note">Requests from ${escape(opts.clientName)} pass through Distral's connection service on their way to your workspace. Their content is never stored.</p>`,
+${own}
+<p class="note">Requests from ${escape(opts.clientName)} pass through Distral's connection service on their way to your Distral. Their content is never stored.</p>`,
+  );
+}
+
+/** Asks the person to confirm the self-hosted server before they are sent to its sign-in page. */
+export function confirmServerPage(opts: { requestId: string; clientName: string; server: string; host: string }): string {
+  return layout(
+    'Confirm your Distral server',
+    `<h1>Connect to ${escape(opts.host)}?</h1>
+<p>${escape(opts.clientName)} will read and write your knowledge on the Distral server at:</p>
+<p class="host">${escape(opts.host)}</p>
+<p>Only continue if this is your organization's server and you typed or chose this address yourself. If a link or a message sent you here, go back.</p>
+<form method="post" action="/oauth/authorize/continue">
+  <input type="hidden" name="request_id" value="${escape(opts.requestId)}">
+  <input type="hidden" name="server" value="${escape(opts.server)}">
+  <input type="hidden" name="confirmed" value="yes">
+  <button type="submit">Yes, sign in at ${escape(opts.host)}</button>
+</form>
+<p class="note">You'll sign in on that server's own page. Requests then pass through Distral's connection service; their content is never stored.</p>`,
   );
 }
 
