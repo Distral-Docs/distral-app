@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { internalError } from '../internal-error.js';
+import type { OidcBridge } from '../auth/oidc.js';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
@@ -265,6 +266,8 @@ export function createWebApiRoutes(deps: {
   features?: FeatureSet;
   /** Whether Distral Connect (mcp.distral.app) may link to this server. */
   relayPolicy?: ConnectRelayPolicy;
+  /** With AUTH_MODE=oidc: signing out also ends the provider's session, where it supports that. */
+  oidcBridge?: Partial<Pick<OidcBridge, 'buildLogoutUrl'>>;
 }): Hono {
   const { config, authStore, knowledge, proposals, comments, assist } = deps;
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
@@ -376,7 +379,17 @@ export function createWebApiRoutes(deps: {
     const sid = await sessionIdFromCookie(c);
     if (sid) authStore.revokeWebSession(sid);
     deleteCookie(c, SESSION_COOKIE_NAME, { path: config.basePath || '/' });
-    return c.json({ ok: true });
+    // The browser goes on to the provider, which ends its session and sends it back here. Otherwise
+    // "Continue with …" would sign the person straight back in without asking.
+    let logoutUrl: string | null = null;
+    if (config.authMode === 'oidc' && deps.oidcBridge?.buildLogoutUrl) {
+      try {
+        logoutUrl = await deps.oidcBridge.buildLogoutUrl(`${config.baseUrl}/`);
+      } catch {
+        // The local session has ended either way.
+      }
+    }
+    return c.json(logoutUrl ? { ok: true, logout_url: logoutUrl } : { ok: true });
   });
 
   /** Reads the session id from a validly signed cookie, even if the session has already ended. */

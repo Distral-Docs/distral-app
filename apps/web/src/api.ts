@@ -489,7 +489,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  logout: () => apiFetch<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+  logout: () => apiFetch<{ ok: boolean; logout_url?: string }>('/api/auth/logout', { method: 'POST' }),
   tree: (workspace?: string) =>
     apiFetch<{ root_path: string; pages: PageTreeNode[]; total_pages: number }>(
       workspace ? `/api/tree?workspace=${encodeURIComponent(workspace)}` : '/api/tree',

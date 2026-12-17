@@ -7,6 +7,8 @@ export interface OidcDiscoveryDoc {
   token_endpoint: string;
   jwks_uri: string;
   userinfo_endpoint?: string;
+  /** OpenID Connect RP-Initiated Logout 1.0. */
+  end_session_endpoint?: string;
 }
 
 export interface OidcBridgeConfig {
@@ -59,6 +61,19 @@ export class OidcBridge {
     url.searchParams.set('nonce', params.nonce);
     url.searchParams.set('code_challenge', computePkceS256(params.codeVerifier));
     url.searchParams.set('code_challenge_method', 'S256');
+    return url.toString();
+  }
+
+  /**
+   * Where to send the browser so the provider ends its own session too (RP-initiated logout), or null
+   * when the provider doesn't offer that. Without it, "Continue with …" signs people straight back in.
+   */
+  async buildLogoutUrl(postLogoutRedirectUri: string): Promise<string | null> {
+    const doc = await this.getDiscovery();
+    if (!doc.end_session_endpoint) return null;
+    const url = new URL(doc.end_session_endpoint);
+    url.searchParams.set('client_id', this.cfg.clientId);
+    url.searchParams.set('post_logout_redirect_uri', postLogoutRedirectUri);
     return url.toString();
   }
 

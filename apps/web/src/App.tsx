@@ -446,7 +446,12 @@ export function App() {
   async function handleLogout() {
     if (!confirmLeave()) return;
     try {
-      await api.logout();
+      const res = await api.logout();
+      // Single sign-on: let the provider end its session too, so the next sign-in asks again.
+      if (res.logout_url && /^https?:\/\//.test(res.logout_url)) {
+        window.location.assign(res.logout_url);
+        return;
+      }
     } catch {
       // Signing out locally still matters if the server is unreachable.
     }
