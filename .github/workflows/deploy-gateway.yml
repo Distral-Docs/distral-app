@@ -57,6 +57,8 @@ jobs:
       CLOUD_URL: ${{ vars.CLOUD_URL }}
       MAX_INSTANCES: ${{ vars.GATEWAY_MAX_INSTANCES || '10' }}
       OPENAI_APPS_CHALLENGE: ${{ vars.OPENAI_APPS_CHALLENGE }}
+      # Optional Google-hosted copy of icon-512.png, so Gemini can show the connector icon.
+      GATEWAY_ICON_URL: ${{ vars.GATEWAY_ICON_URL }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -159,7 +161,7 @@ jobs:
             --cpu-boost \
             --min-instances 0 \
             --max-instances "$MAX_INSTANCES" \
-            --set-env-vars "^|^GATEWAY_BASE_URL=$BASE_URL|CLOUD_URL=$CLOUD_URL|OPENAI_APPS_CHALLENGE=$OPENAI_APPS_CHALLENGE" \
+            --set-env-vars "^|^GATEWAY_BASE_URL=$BASE_URL|CLOUD_URL=$CLOUD_URL|OPENAI_APPS_CHALLENGE=$OPENAI_APPS_CHALLENGE|GATEWAY_ICON_URL=$GATEWAY_ICON_URL" \
             --set-secrets "GATEWAY_JWT_SECRET=gateway-jwt-secret:latest,GATEWAY_ENCRYPTION_KEY=gateway-encryption-key:latest,GATEWAY_DATABASE_URL=gateway-database-url:latest" \
             --quiet
 

@@ -56,6 +56,14 @@ describe('gateway config', () => {
     expect(() => loadGatewayConfig({ ...env, CLOUD_URL: 'http://cloud.distral.app' })).toThrow(/CLOUD_URL/);
     expect(() => loadGatewayConfig({ ...env, CLOUD_URL: 'https://cloud.distral.app/w/acme' })).toThrow(/CLOUD_URL/);
   });
+
+  it('accepts an optional https .png connector icon (GATEWAY_ICON_URL) for Gemini', () => {
+    expect(loadGatewayConfig(env).iconUrl).toBeNull();
+    const url = 'https://storage.googleapis.com/distral-public-assets/icon-512.png';
+    expect(loadGatewayConfig({ ...env, GATEWAY_ICON_URL: url }).iconUrl).toBe(url);
+    expect(() => loadGatewayConfig({ ...env, GATEWAY_ICON_URL: 'http://example.com/i.png' })).toThrow(/GATEWAY_ICON_URL/);
+    expect(() => loadGatewayConfig({ ...env, GATEWAY_ICON_URL: 'https://example.com/i.svg' })).toThrow(/GATEWAY_ICON_URL/);
+  });
 });
 
 describe('backend metadata location', () => {

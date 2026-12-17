@@ -123,6 +123,19 @@ In the repository's **Settings → Environments**, create `gateway-production`. 
 | `GATEWAY_SERVICE` | Optional, default `mcp-frontdoor` |
 | `GATEWAY_MAX_INSTANCES` | Optional, default `10` |
 | `OPENAI_APPS_CHALLENGE` | Optional. The ChatGPT app submission's domain-verification token |
+| `GATEWAY_ICON_URL` | Optional. A public `https://storage.googleapis.com/...png` copy of `icon-512.png`. Gemini only shows custom-connector icons from Google-hosted addresses; see below. |
+
+### Connector icon for Gemini (optional)
+
+Gemini's web app only loads images from Google hosts, so it can't show `https://mcp.distral.app/icon-512.png` and falls back to a puzzle piece. Put a copy in a public Cloud Storage bucket and point `GATEWAY_ICON_URL` at it:
+
+```bash
+gcloud storage buckets create gs://distral-public-assets --project=distral-cloud --location=us-central1 --uniform-bucket-level-access
+gcloud storage buckets add-iam-policy-binding gs://distral-public-assets --member=allUsers --role=roles/storage.objectViewer
+gcloud storage cp apps/web/public/icon-512.png gs://distral-public-assets/icon-512.png --cache-control="public, max-age=86400"
+```
+
+Then set the variable to `https://storage.googleapis.com/distral-public-assets/icon-512.png` and redeploy. The gateway lists it first in `serverInfo.icons` and as `logo_uri` in its OAuth metadata. Remove and re-add the connector in Gemini to see it; Gemini doesn't refresh icons for existing connectors.
 
 ## 7. First deploy
 

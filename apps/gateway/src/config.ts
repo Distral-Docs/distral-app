@@ -36,6 +36,12 @@ export interface GatewayConfig {
   linkRateLimitPerSecond: number;
   /** ChatGPT app submission domain-verification token, served at /.well-known/openai-apps-challenge. */
   openaiAppsChallenge: string | null;
+  /**
+   * An extra https copy of the 512px icon, listed first in serverInfo.icons and as logo_uri.
+   * Gemini only shows icons from Google-hosted addresses (its page's CSP), e.g. a public
+   * storage.googleapis.com object. Unset: only the gateway's own icons are named.
+   */
+  iconUrl: string | null;
 }
 
 const WORKSPACE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -89,6 +95,11 @@ export function loadGatewayConfig(env: Record<string, string | undefined> = proc
     throw new Error('OPENAI_APPS_CHALLENGE must be the token alone, with no spaces');
   }
 
+  const iconUrl = env.GATEWAY_ICON_URL?.trim() || null;
+  if (iconUrl && !/^https:\/\/[^\s"'<>]+\.png$/i.test(iconUrl)) {
+    throw new Error('GATEWAY_ICON_URL must be an https address of a .png file');
+  }
+
   return {
     port,
     host: env.HOST ?? '0.0.0.0',
@@ -110,6 +121,7 @@ export function loadGatewayConfig(env: Record<string, string | undefined> = proc
     },
     linkRateLimitPerSecond: rate,
     openaiAppsChallenge: challenge,
+    iconUrl,
   };
 }
 
