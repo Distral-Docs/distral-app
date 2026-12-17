@@ -5,6 +5,14 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.6.1](https://github.com/Distral-Docs/distral-app/compare/v0.6.0...v0.6.1) (2026-12-17)
+
+
+### Bug fixes
+
+* **web:** stop the service worker answering sign-in pages with the app shell ([16f809b](https://github.com/Distral-Docs/distral-app/commit/16f809b843a88398d0ba7107ff24e892139471e5aaa892c8db3f78f12423b391))
+* **web:** stop the service worker answering sign-in pages with the app shell ([772d6a0](https://github.com/Distral-Docs/distral-app/commit/772d6a08aeb3a61bf2f1303504cf6ed6f2f128ea242bbf7f7d4afda60d0a37cd))
+
 ## [0.6.0](https://github.com/Distral-Docs/distral-app/compare/v0.5.0...v0.6.0) (2026-12-17)
 
 
