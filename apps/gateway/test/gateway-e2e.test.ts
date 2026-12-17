@@ -322,9 +322,10 @@ describe.each(STORE_KINDS)('Distral gateway (mcp.distral.app front door) on %s',
       issuer: gatewayBase,
       code_challenge_methods_supported: ['S256'],
       authorization_response_iss_parameter_supported: true,
+      logo_uri: `${gatewayBase}/icon-512.png`,
     });
     const pr = (await (await fetch(`${gatewayBase}/.well-known/oauth-protected-resource/mcp`)).json()) as Record<string, unknown>;
-    expect(pr).toMatchObject({ resource: `${gatewayBase}/mcp`, authorization_servers: [gatewayBase] });
+    expect(pr).toMatchObject({ resource: `${gatewayBase}/mcp`, authorization_servers: [gatewayBase], logo_uri: `${gatewayBase}/icon-512.png` });
 
     const res = await fetch(`${gatewayBase}/mcp`, { method: 'POST', body: '{}' });
     expect(res.status).toBe(401);

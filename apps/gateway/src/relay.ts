@@ -263,7 +263,10 @@ export class Relay {
   /** The same icons a Distral server names (apps/server/src/mcp/server.ts), served by the gateway. */
   private icons() {
     const base = this.config.baseUrl;
+    // Gemini reads the first icon and shows it only from a Google-hosted address; see config.iconUrl.
+    const hosted = this.config.iconUrl ? [{ src: this.config.iconUrl, mimeType: 'image/png', sizes: ['512x512'] }] : [];
     return [
+      ...hosted,
       { src: `${base}/icon-192.png`, mimeType: 'image/png', sizes: ['192x192'], theme: 'light' },
       { src: `${base}/icon-512.png`, mimeType: 'image/png', sizes: ['512x512'], theme: 'light' },
       { src: `${base}/icon-dark-192.png`, mimeType: 'image/png', sizes: ['192x192'], theme: 'dark' },

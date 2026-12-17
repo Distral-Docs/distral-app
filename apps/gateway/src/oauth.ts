@@ -118,12 +118,15 @@ export function createOAuthRoutes(deps: {
     return url;
   };
 
+  // Some clients (Gemini among them) take the connector's icon from logo_uri in this metadata.
+  const logoUri = config.iconUrl ?? `${config.baseUrl}/icon-512.png`;
   const protectedResource = () => ({
     resource: tokens.resource,
     authorization_servers: [config.baseUrl],
     scopes_supported: SCOPES,
     bearer_methods_supported: ['header'],
     resource_name: 'Distral Docs',
+    logo_uri: logoUri,
   });
   app.get('/.well-known/oauth-protected-resource', (c) => c.json(protectedResource()));
   app.get('/.well-known/oauth-protected-resource/mcp', (c) => c.json(protectedResource()));
@@ -139,6 +142,7 @@ export function createOAuthRoutes(deps: {
       token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic'],
       scopes_supported: SCOPES,
       authorization_response_iss_parameter_supported: true,
+      logo_uri: logoUri,
     }),
   );
 
