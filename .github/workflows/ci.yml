@@ -160,8 +160,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-    outputs:
-      gateway-digest: ${{ steps.gateway-push.outputs.digest }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -183,7 +181,6 @@ jobs:
         id: image
         run: |
           echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-          echo "gateway=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/distral-gateway" >> "$GITHUB_OUTPUT"
 
       - name: Labels
         id: meta
@@ -208,6 +205,35 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # The gateway image is small and amd64-only, so it is published on its own instead of
+  # waiting for the multi-arch app image (arm64 is built under emulation and takes minutes).
+  publish-gateway-edge:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test-and-build, gateway-image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.gateway-push.outputs.digest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image name
+        id: image
+        run: echo "gateway=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/distral-gateway" >> "$GITHUB_OUTPUT"
 
       - name: Gateway labels
         id: gateway-meta
@@ -268,7 +294,7 @@ jobs:
   # exact image just published. Set the repository variable GATEWAY_DEPLOY_ON_MAIN to
   # "false" to turn this off and deploy by hand (Actions -> Deploy gateway) instead.
   deploy-gateway:
-    needs: [publish-edge, gateway-changes]
+    needs: [publish-gateway-edge, gateway-changes]
     if: >-
       github.repository_owner == 'Distral-Docs' &&
       vars.GATEWAY_DEPLOY_ON_MAIN != 'false' &&
@@ -279,5 +305,5 @@ jobs:
       id-token: write
     uses: ./.github/workflows/deploy-gateway.yml
     with:
-      digest: ${{ needs.publish-edge.outputs.gateway-digest }}
+      digest: ${{ needs.publish-gateway-edge.outputs.digest }}
     secrets: inherit
