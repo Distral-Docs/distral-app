@@ -248,6 +248,17 @@ async function mcpClient(gatewayBase: string, accessToken: string) {
 }
 
 describe.each(STORE_KINDS)('Distral gateway (mcp.distral.app front door) on %s', (kind) => {
+  it('serves the Distral icon where clients look for one', async () => {
+    const { gatewayBase } = await start(kind);
+    for (const p of ['/favicon.ico', '/favicon.png', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png']) {
+      const res = await fetch(`${gatewayBase}${p}`);
+      expect(res.status, p).toBe(200);
+      expect(res.headers.get('content-type'), p).toBe('image/png');
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      expect([...bytes.slice(1, 4)], p).toEqual([0x50, 0x4e, 0x47]); // "PNG"
+    }
+  });
+
   it('publishes OAuth metadata and asks unauthenticated MCP clients to sign in', async () => {
     const { gatewayBase } = await start(kind);
     const as = (await (await fetch(`${gatewayBase}/.well-known/oauth-authorization-server`)).json()) as Record<string, unknown>;

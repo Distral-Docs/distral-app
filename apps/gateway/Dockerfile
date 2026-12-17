@@ -46,6 +46,7 @@ RUN npm ci --omit=dev --workspace=@distral/gateway \
      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /root/.npm
 
 COPY --from=builder /app/apps/gateway/dist apps/gateway/dist
+COPY apps/gateway/assets apps/gateway/assets
 
 # Only used when no GATEWAY_DATABASE_URL is set (local runs on SQLite).
 RUN mkdir -p /app/data && chown node:node /app/data

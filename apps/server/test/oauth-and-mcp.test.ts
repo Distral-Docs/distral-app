@@ -261,6 +261,16 @@ describe('OAuth 2.1, OIDC Bridge, PATs & Streamable HTTP MCP Server (ATR-56)', (
 
     // Connect real MCP client with OAuth access token
     const client = await connectMcpClient(baseUrl, tokens.access_token);
+    // serverInfo names Distral and points at icons on this server, for clients that show one.
+    expect(client.getServerVersion()).toMatchObject({
+      name: 'distral-docs',
+      title: 'Distral Docs',
+      websiteUrl: 'https://distral.app',
+      icons: [
+        { src: `${baseUrl}/icon-192.png`, mimeType: 'image/png', sizes: ['192x192'] },
+        { src: `${baseUrl}/icon-512.png`, mimeType: 'image/png', sizes: ['512x512'] },
+      ],
+    });
     const tools = await client.listTools();
     expect(tools.tools.map((t) => t.name).sort()).toEqual([
       'capture_raw_source',

@@ -8,6 +8,7 @@ import { Relay } from './relay.js';
 import { PostgresGatewayStore } from './store-postgres.js';
 import { SqliteGatewayStore, type GatewayStore } from './store.js';
 import { StaticTenantResolver, type TenantResolver } from './tenants.js';
+import { addIconRoutes } from './icons.js';
 
 export interface GatewayInstance {
   app: Hono;
@@ -45,6 +46,7 @@ export async function createGatewayApp(
     if (config.baseUrl.startsWith('https://')) c.header('strict-transport-security', 'max-age=31536000');
   });
 
+  addIconRoutes(app);
   app.get('/health', (c) => c.json({ status: 'ok', service: 'distral-gateway' }));
   // ChatGPT app submission checks that we control this host.
   app.get('/.well-known/openai-apps-challenge', (c) => {
