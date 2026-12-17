@@ -39,8 +39,10 @@ Distral Docs is a persistent, model-agnostic MCP knowledge layer and Modern Swis
 ### Option A: One-line install with Docker (about a minute)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Distral-Docs/distral-app/main/install.sh | bash
+curl -fsSL https://distral.app/install | bash
 ```
+
+`distral.app/install` serves [`install.sh`](install.sh) from `main`; if you'd rather read it first or fetch it from GitHub directly, use `curl -fsSL https://raw.githubusercontent.com/Distral-Docs/distral-app/main/install.sh | bash`.
 
 This needs only Docker. It installs into `~/distral-docs`, pulls the published image (amd64 and arm64), writes `.env` with a random admin password, starts the server and prints how to sign in. Run it again to upgrade. From a checkout, `./install.sh` does the same in the checkout, and `./install.sh --build` builds the image from your source instead (several minutes).
 

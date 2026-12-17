@@ -7,8 +7,10 @@ Distral Docs packages the HTTP MCP server, OAuth 2.1 Authorization Server, Git+M
 ## 1. Single-Command Docker Compose Quickstart
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Distral-Docs/distral-app/main/install.sh | bash
+curl -fsSL https://distral.app/install | bash
 ```
+
+`distral.app/install` serves [`install.sh`](../install.sh) from `main`; if you'd rather read it first or fetch it from GitHub directly, use `curl -fsSL https://raw.githubusercontent.com/Distral-Docs/distral-app/main/install.sh | bash`.
 
 The installer needs only Docker with the Compose plugin. It downloads `docker-compose.yml` into `~/distral-docs` (set `DISTRAL_DIR` to change it), writes `.env` with a random admin password and JWT secret, pulls `ghcr.io/distral-docs/distral-app:latest` and waits until `/health` answers. To set the public URL or port of a new install, pass them in: `curl -fsSL … | BASE_URL=https://docs.example.com PORT=8080 bash`.
 
