@@ -1,6 +1,9 @@
 name: Deploy gateway
 
 # Ships the gateway image (the mcp.distral.app front door) to Cloud Run.
+#   - Called by CI after every push to main that changes the gateway, with the
+#     edge digest just published (turn off with repository variable
+#     GATEWAY_DEPLOY_ON_MAIN = "false").
 #   - Called by the release workflow with the promoted digest, when the
 #     repository variable GATEWAY_AUTO_DEPLOY is "true".
 #   - Or run by hand from Actions with an image tag (a version, "latest" or "edge").

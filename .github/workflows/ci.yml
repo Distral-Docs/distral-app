@@ -160,6 +160,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      gateway-digest: ${{ steps.gateway-push.outputs.digest }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -217,6 +219,7 @@ jobs:
             org.opencontainers.image.description=Distral front door (mcp.distral.app)
 
       - name: Build and push edge gateway image
+        id: gateway-push
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
@@ -232,3 +235,49 @@ jobs:
           labels: ${{ steps.gateway-meta.outputs.labels }}
           cache-from: type=gha,scope=gateway
           cache-to: type=gha,mode=max,scope=gateway
+
+  # Did this push change anything that goes into the gateway image or its deploy?
+  gateway-changes:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Compare with the previous main
+        id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          paths=(apps/gateway package.json package-lock.json tsconfig.base.json .github/workflows/deploy-gateway.yml)
+          if [[ "$BEFORE" =~ ^0+$ ]] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            changed=true
+          elif git diff --quiet "$BEFORE" "$GITHUB_SHA" -- "${paths[@]}"; then
+            changed=false
+          else
+            changed=true
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "Gateway changed: $changed" >> "$GITHUB_STEP_SUMMARY"
+
+  # Ships the gateway to Cloud Run (mcp.distral.app) whenever main changes it, using the
+  # exact image just published. Set the repository variable GATEWAY_DEPLOY_ON_MAIN to
+  # "false" to turn this off and deploy by hand (Actions -> Deploy gateway) instead.
+  deploy-gateway:
+    needs: [publish-edge, gateway-changes]
+    if: >-
+      github.repository_owner == 'Distral-Docs' &&
+      vars.GATEWAY_DEPLOY_ON_MAIN != 'false' &&
+      needs.gateway-changes.outputs.changed == 'true'
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    uses: ./.github/workflows/deploy-gateway.yml
+    with:
+      digest: ${{ needs.publish-edge.outputs.gateway-digest }}
+    secrets: inherit

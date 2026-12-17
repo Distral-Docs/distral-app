@@ -125,7 +125,9 @@ In the repository's **Settings → Environments**, create `gateway-production`. 
 
 Run **Actions → Deploy gateway** with tag `edge` (or a release such as `0.4.0`). The workflow copies that image's digest to Artifact Registry, deploys it with a 60-minute request timeout (so streamed MCP responses aren't cut), and checks `/health` and the OAuth issuer on the new revision.
 
-To deploy every stable release automatically, set the repository variable `GATEWAY_AUTO_DEPLOY` to `true`. Pre-releases never deploy.
+After that, deploys are automatic: every push to `main` that changes the gateway (`apps/gateway/`, the root `package.json`, `package-lock.json`, `tsconfig.base.json` or this workflow) deploys the image CI just built and tested, once all CI jobs pass. Merging a pull request is enough. To pause it, set the repository variable `GATEWAY_DEPLOY_ON_MAIN` to `false` and deploy by hand from **Actions → Deploy gateway**.
+
+Releases can also deploy, if you set the repository variable `GATEWAY_AUTO_DEPLOY` to `true`, but with deploys from `main` on, leave it off: a release is cut from an earlier `main` commit and could roll the gateway back. Pre-releases never deploy.
 
 ## 8. Domain and Cloudflare
 

@@ -33,7 +33,7 @@ The version lives in one place: `version` in the root `package.json`. Release PR
 
 Images are built **once**, on `main`, by the CI workflow. A release does not rebuild anything: it adds tags to the image CI already built and tested for that commit, so `:X.Y.Z` has the same digest as the `:sha-<commit>` that passed CI. The digest is printed in the release job summary.
 
-The gateway (the `mcp.distral.app` front door) ships the same way as its own image, `ghcr.io/distral-docs/distral-gateway`: `:edge` and `:sha-<commit>` from CI, `:X.Y.Z` and `:latest` (stable only) on release, signed with cosign. When the repository variable `GATEWAY_AUTO_DEPLOY` is `true`, a stable release also deploys it to Cloud Run; see [deploy/gateway-cloud-run.md](deploy/gateway-cloud-run.md).
+The gateway (the `mcp.distral.app` front door) ships the same way as its own image, `ghcr.io/distral-docs/distral-gateway`: `:edge` and `:sha-<commit>` from CI, `:X.Y.Z` and `:latest` (stable only) on release, signed with cosign. Every push to `main` that changes the gateway deploys it to Cloud Run once CI passes (turn off with the repository variable `GATEWAY_DEPLOY_ON_MAIN` = `false`); see [deploy/gateway-cloud-run.md](deploy/gateway-cloud-run.md).
 
 Self-hosters who want predictable upgrades should pin `:X.Y` (patches only) or `:X.Y.Z`. `:edge` is for trying unreleased changes.
 
