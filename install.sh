@@ -68,7 +68,36 @@ main() {
     exit 1
   fi
 
-  # 3. First run: write .env with random secrets.
+  # 3. Make sure nothing else holds the port or the container name. Otherwise
+  # the health check below could get its answer from another server (an older
+  # install, say) and print a password that server doesn't know.
+  local port
+  port="$( [ -f .env ] && grep -E '^PORT=' .env | cut -d= -f2 || true)"
+  port="${port:-${PORT:-3333}}"
+  if [ -z "$(docker compose ps -q --status running 2>/dev/null)" ]; then
+    local other
+    other="$(docker ps -a -q --filter 'name=^/distral-docs$')"
+    case "$(docker compose ps -a -q 2>/dev/null)" in
+      *"$other"*) other="" ;; # it's this install's own (stopped) container
+    esac
+    if [ -n "$other" ]; then
+      local other_dir
+      other_dir="$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' "$other" 2>/dev/null || true)"
+      echo "Error: another Distral Docs container (distral-docs) already exists${other_dir:+, from $other_dir}." >&2
+      echo "Stop and remove it first (its data volume is kept): docker rm -f distral-docs" >&2
+      echo "Or, to keep using that install, run the installer from its folder${other_dir:+: cd $other_dir && ./install.sh}" >&2
+      exit 1
+    fi
+    local probe=0
+    curl -s -o /dev/null --max-time 3 "http://127.0.0.1:${port}/" || probe=$?
+    if [ "$probe" != 7 ]; then
+      echo "Error: something is already using port ${port}. Stop it, or install on another port: PORT=3334 BASE_URL=http://127.0.0.1:3334 (for a new install)." >&2
+      echo "To see what it is: lsof -nP -iTCP:${port} -sTCP:LISTEN   (or: docker ps)" >&2
+      exit 1
+    fi
+  fi
+
+  # 4. First run: write .env with random secrets.
   local new_password=""
   if [ ! -f .env ]; then
     local jwt_secret
@@ -89,12 +118,12 @@ EOF
     chmod 600 .env
   fi
 
-  # 4. --build makes every later `docker compose` command here use the local build.
+  # 5. --build makes every later `docker compose` command here use the local build.
   if [ "$build" = 1 ] && ! grep -q '^COMPOSE_FILE=' .env; then
     echo "COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml" >> .env
   fi
 
-  # 5. Start it.
+  # 6. Start it.
   if [ "$build" = 1 ] || grep -q '^COMPOSE_FILE=.*docker-compose.build.yml' .env; then
     echo "Building Distral Docs from source. This takes several minutes the first time."
     docker compose up -d --build
@@ -109,13 +138,24 @@ EOF
     docker compose up -d
   fi
 
-  # 6. Wait for it to answer.
-  local port
-  port="$(grep -E '^PORT=' .env | cut -d= -f2 || true)"
-  port="${port:-3333}"
+  # 7. Wait for it to answer.
   echo "Waiting for Distral Docs to start…"
   for _ in $(seq 1 60); do
-    if curl -sf "http://127.0.0.1:${port}/health" >/dev/null 2>&1; then
+    if [ -n "$(docker compose ps -q --status running 2>/dev/null)" ] \
+      && curl -sf "http://127.0.0.1:${port}/health" >/dev/null 2>&1; then
+      # macOS lets a program on 127.0.0.1 share the port with Docker's listener,
+      # and then the browser reaches that program instead of this server.
+      local others=""
+      if command -v lsof >/dev/null 2>&1; then
+        others="$(lsof -nP -iTCP:"${port}" -sTCP:LISTEN 2>/dev/null | awk 'NR>1 {print $1" (pid "$2")"}' \
+          | grep -viE '^(com\.docke|docker|vpnkit|orbstack|rootlessk|containerd|limactl|colima|podman|gvproxy)' | sort -u | tr '\n' ' ' || true)"
+      fi
+      if [ -n "$others" ]; then
+        echo "" >&2
+        echo "Error: Distral Docs started, but another program is also listening on port ${port}: ${others}" >&2
+        echo "Your browser may reach that program instead. Stop it (kill <pid>) and open http://127.0.0.1:${port}/ again." >&2
+        exit 1
+      fi
       echo ""
       echo "Distral Docs is running."
       echo "  Web reader:   http://127.0.0.1:${port}/"
