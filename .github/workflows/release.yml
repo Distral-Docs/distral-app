@@ -262,6 +262,15 @@ jobs:
           (cd /tmp/release && npm ci && npm run build)
           node scripts/make-upgrade-fixture.mjs /tmp/release "apps/server/test/fixtures/data-v$VERSION.tar.gz"
 
+      # The PR below is opened with GITHUB_TOKEN, so CI never runs on it.
+      # Run the upgrade test here instead, against main plus the new fixture.
+      - name: Check main can open the new fixture
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          npx vitest run apps/server/test/upgrade-from-releases.test.ts
+
       - name: Open a pull request with the fixture
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -275,7 +284,18 @@ jobs:
           git add "apps/server/test/fixtures/data-v$VERSION.tar.gz"
           git commit -m "test: add upgrade fixture for v$VERSION"
           git push -u origin "$branch"
-          gh api "repos/$GITHUB_REPOSITORY/pulls" \
+          number=$(gh api "repos/$GITHUB_REPOSITORY/pulls" \
             -f title="test: add upgrade fixture for v$VERSION" \
             -f head="$branch" -f base=main \
-            -f body="Adds the data directory written by v$VERSION, so the upgrade test checks that later releases can still open it. Made by the release workflow."
+            -f body="Adds the data directory written by v$VERSION, so the upgrade test checks that later releases can still open it. Made by the release workflow, which ran the upgrade test on it and merges it." \
+            --jq .number)
+          # Merge only this PR, and only this file. Every other PR still
+          # waits for a person.
+          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number/files" --jq '.[].filename')
+          if [ "$files" != "apps/server/test/fixtures/data-v$VERSION.tar.gz" ]; then
+            echo "::warning::PR #$number changes more than the fixture; leaving it for review."
+            exit 0
+          fi
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$number/merge" \
+            -f merge_method=squash -f sha="$(git rev-parse HEAD)"
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch"
