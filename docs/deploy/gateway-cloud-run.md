@@ -88,19 +88,21 @@ gcloud iam service-accounts add-iam-policy-binding gateway-runtime@$PROJECT.iam.
 
 ## 5. Let GitHub Actions sign in (Workload Identity Federation)
 
-Only jobs in this repository's `gateway-production` environment can act as the deployer.
+Only jobs in this repository's `gateway-production` environment can act as the deployer. The binding matches the token's `environment` claim rather than its whole subject (`sub`), because the subject's format can differ between organizations and setups, and a binding on the wrong subject fails with `Permission 'iam.serviceAccounts.getAccessToken' denied`.
 
 ```bash
 gcloud iam workload-identity-pools create github --location=global --project $PROJECT
 gcloud iam workload-identity-pools providers create-oidc distral-app --location=global --project $PROJECT \
   --workload-identity-pool=github \
   --issuer-uri=https://token.actions.githubusercontent.com \
-  --attribute-mapping=google.subject=assertion.sub,attribute.repository=assertion.repository \
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.environment=has(assertion.environment) ? assertion.environment : ''" \
   --attribute-condition="assertion.repository == 'Distral-Docs/distral-app'"
 gcloud iam service-accounts add-iam-policy-binding gateway-deployer@$PROJECT.iam.gserviceaccount.com --project $PROJECT \
   --role=roles/iam.workloadIdentityUser \
-  --member="principal://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/subject/repo:Distral-Docs/distral-app:environment:gateway-production"
+  --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.environment/gateway-production"
 ```
+
+If you created the provider before this mapping was added, update it with `gcloud iam workload-identity-pools providers update-oidc distral-app` and the same `--location`, `--workload-identity-pool`, `--project` and `--attribute-mapping`, then add the binding above. Once a deploy works, remove any broader binding, such as `principalSet://.../attribute.repository/Distral-Docs/distral-app`. Check the bindings with `gcloud iam service-accounts get-iam-policy gateway-deployer@$PROJECT.iam.gserviceaccount.com --project $PROJECT`. A failed deploy prints the subject GitHub presented.
 
 Print the provider name for step 6: `echo projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/distral-app`.
 

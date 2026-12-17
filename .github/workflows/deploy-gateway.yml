@@ -123,7 +123,7 @@ jobs:
           echo "GitHub OIDC subject: $sub"
           gcloud auth login --cred-file="$cred" --quiet
           if ! gcloud config set project "$PROJECT" --quiet; then
-            echo "::error::Google refused to let '$sub' act as $DEPLOY_SA. Bind roles/iam.workloadIdentityUser for principal://iam.googleapis.com/projects/<PROJECT_NUMBER>/locations/global/workloadIdentityPools/github/subject/$sub on that service account (docs/deploy/gateway-cloud-run.md, step 5)."
+            echo "::error::Google refused to let '$sub' act as $DEPLOY_SA. Check the provider's attribute.environment mapping and the principalSet binding for attribute.environment/gateway-production (docs/deploy/gateway-cloud-run.md, step 5)."
             exit 1
           fi
           gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
