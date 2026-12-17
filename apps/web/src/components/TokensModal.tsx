@@ -1,3 +1,4 @@
+import { BASE_PATH } from '../ui/base-path';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Check, Copy, ExternalLink, KeyRound, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, ApiError, type PatMetadata } from '../api';
@@ -97,7 +98,7 @@ export function TokensModal({
     onNotify?.('Search index rebuilt');
   }
 
-  const mcpEndpoint = typeof window !== 'undefined' ? `${window.location.origin}/mcp` : '/mcp';
+  const mcpEndpoint = typeof window !== 'undefined' ? `${window.location.origin}${BASE_PATH}/mcp` : '/mcp';
   const setups = clientSetups(mcpEndpoint, newToken ?? undefined);
   const setup = setups.find((s) => s.id === client) ?? setups[0]!;
 

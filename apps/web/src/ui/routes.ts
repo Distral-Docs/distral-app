@@ -1,3 +1,4 @@
+import { BASE_PATH, stripBase, withBase } from './base-path';
 /**
  * URL routing for the reader.
  *
@@ -85,4 +86,14 @@ export function parseUrl(pathname: string, search: string): Route {
 
 export function sameRoute(a: Route, b: Route): boolean {
   return routeToUrl(a) === routeToUrl(b);
+}
+
+/** The browser address for a route, with this server's base path (e.g. /w/acme/p/eng). */
+export function routeHref(route: Route, basePath: string = BASE_PATH): string {
+  return withBase(routeToUrl(route), basePath);
+}
+
+/** Reads a route from the address bar, which carries this server's base path. */
+export function parseLocation(pathname: string, search: string, basePath: string = BASE_PATH): Route {
+  return parseUrl(stripBase(pathname, basePath), search);
 }

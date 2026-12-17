@@ -18,7 +18,20 @@ describe.skipIf(!built)('installed app service worker', () => {
   });
 
   it('leaves server pages (sign-in, OAuth consent, API) to the network', () => {
-    expect(sw).toContain('["/api/","/mcp","/oauth/","/.well-known/","/health"]');
+    expect(sw).toContain('["api/","mcp","oauth/",".well-known/","health"]');
+    // Compared below the worker's scope, so a workspace under /w/<name> is covered too.
+    expect(sw).toContain('registration.scope).pathname+');
+  });
+
+  it('registers the worker relative to the base path, never at the host root', () => {
+    const register = fs.readFileSync(path.join(dist, 'registerSW.js'), 'utf8');
+    expect(register).toContain("register('./sw.js', { scope: './' })");
+    const manifest = JSON.parse(fs.readFileSync(path.join(dist, 'manifest.webmanifest'), 'utf8'));
+    expect(manifest.start_url).toBe('./');
+    expect(manifest.scope).toBe('./');
+    for (const icon of manifest.icons) expect(icon.src.startsWith('/')).toBe(false);
+    const html = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+    expect(html).not.toMatch(/(src|href)="\/(?!\/)/);
   });
 
   it('does not download large diagram-only chunks at install', () => {

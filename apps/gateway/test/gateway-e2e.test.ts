@@ -87,7 +87,7 @@ async function start(kind: StoreKind = 'sqlite', instances = 1, opts: StartOptio
   cleanups.push(() => new Promise<void>((r) => g.server.close(() => r())));
 
   // A stand-in for cloud.distral.app: its control plane names the person's workspace, and its
-  // router serves each workspace under /w/<name>. Here "acme" is the real Distral below.
+  // router forwards /w/<name>/* to that workspace's Distral, which runs under the prefix. Here "acme" is the real Distral below.
   const cloudTenant = opts.tenant !== false;
   let backendBase = '';
   const cloud = await listen(async (req) => {
@@ -100,10 +100,13 @@ async function start(kind: StoreKind = 'sqlite', instances = 1, opts: StartOptio
       else back.searchParams.set('workspace', opts.cloudAnswer ?? 'acme');
       return Response.redirect(back.toString(), 302);
     }
-    let path: string | null = null;
-    if (u.pathname === '/.well-known/oauth-authorization-server/w/acme') path = '/.well-known/oauth-authorization-server';
-    else if (u.pathname.startsWith('/w/acme/')) path = u.pathname.slice('/w/acme'.length);
-    if (path === null) return new Response('not found', { status: 404 });
+    // The router forwards the path unchanged; the workspace's Distral serves it under its prefix.
+    const forwarded =
+      u.pathname.startsWith('/w/acme/') ||
+      u.pathname === '/.well-known/oauth-authorization-server/w/acme' ||
+      u.pathname.startsWith('/.well-known/oauth-protected-resource/w/acme');
+    if (!forwarded) return new Response('not found', { status: 404 });
+    const path = u.pathname;
     const init: RequestInit & { duplex?: string } = { method: req.method, headers: req.headers, redirect: 'manual' };
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       init.body = req.body;

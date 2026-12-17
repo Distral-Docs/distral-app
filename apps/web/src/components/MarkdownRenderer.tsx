@@ -3,7 +3,8 @@ import DOMPurify from 'dompurify';
 import { Check, Copy, Lock, Maximize2, X } from 'lucide-react';
 import { useNativeDialog, type ThemeMode } from '../ui/platform';
 import { linkifyWikilinks, renderMarkdownHtml } from '../ui/markdown-render';
-import { parseUrl } from '../ui/routes';
+import { parseLocation } from '../ui/routes';
+import { BASE_PATH, withBase } from '../ui/base-path';
 
 let lastMermaidTheme: ThemeMode | null = null;
 let renderSequence = 0;
@@ -310,6 +311,18 @@ function splitSegments(markdown: string): Segment[] {
   return segments;
 }
 
+// Pages store this server's own links without its base path (`/p/eng`, `/api/assets/...`), so
+// they keep working if the wiki moves. On a server under a prefix (Distral Cloud's /w/<name>),
+// rendered links and images get the prefix here, after sanitizing.
+if (BASE_PATH) {
+  DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+    for (const attr of ['href', 'src']) {
+      const value = node.getAttribute(attr);
+      if (value && value.startsWith('/') && !value.startsWith('//')) node.setAttribute(attr, withBase(value));
+    }
+  });
+}
+
 function escapeAttr(val: string): string {
   return val.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
@@ -407,7 +420,7 @@ export function MarkdownRenderer({
         const href = anchor.getAttribute('href') || '';
         if (!href.startsWith('/') || href.startsWith('//')) return;
         const url = new URL(href, window.location.origin);
-        const route = parseUrl(url.pathname, url.search);
+        const route = parseLocation(url.pathname, url.search);
         if (route.kind === 'page') {
           e.preventDefault();
           onWikilinkClick(route.path);

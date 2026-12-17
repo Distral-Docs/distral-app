@@ -62,7 +62,7 @@ import {
   useTheme,
 } from './ui/platform';
 import { describeFreshness } from './ui/freshness';
-import { parseUrl, routeToUrl, type Route } from './ui/routes';
+import { parseLocation, routeHref, type Route } from './ui/routes';
 
 type ErrorKind = 'not_found' | 'forbidden' | 'unauthorized' | 'offline' | 'failed';
 
@@ -294,7 +294,7 @@ export function App() {
         case 'home': {
           const target = defaultPagePath(treeRef.current);
           if (target) {
-            window.history.replaceState(null, '', routeToUrl({ kind: 'page', path: target }));
+            window.history.replaceState(null, '', routeHref({ kind: 'page', path: target }));
             appliedUrlRef.current = currentLocation();
             await openPage(target);
           } else {
@@ -322,7 +322,7 @@ export function App() {
   const navigate = useCallback(
     (route: Route, opts: { replace?: boolean; force?: boolean } = {}) => {
       if (!opts.force && !confirmLeave()) return;
-      const url = routeToUrl(route);
+      const url = routeHref(route);
       if (url !== currentLocation()) {
         if (opts.replace) window.history.replaceState(null, '', url);
         else window.history.pushState(null, '', url);
@@ -349,7 +349,7 @@ export function App() {
     setAuth(me);
     if (me.authenticated) {
       await refreshLists();
-      await applyRoute(parseUrl(window.location.pathname, window.location.search));
+      await applyRoute(parseLocation(window.location.pathname, window.location.search));
     }
   }, [refreshLists, applyRoute]);
 
@@ -370,7 +370,7 @@ export function App() {
         if (appliedUrlRef.current) window.history.pushState(null, '', appliedUrlRef.current);
         return;
       }
-      void applyRoute(parseUrl(window.location.pathname, window.location.search));
+      void applyRoute(parseLocation(window.location.pathname, window.location.search));
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -999,7 +999,7 @@ export function App() {
                 initialFocus={graphFocus}
                 onOpenPage={selectPage}
                 onFocusChange={(path) => {
-                  const url = routeToUrl({ kind: 'graph', focus: path ?? undefined });
+                  const url = routeHref({ kind: 'graph', focus: path ?? undefined });
                   window.history.replaceState(null, '', url);
                   appliedUrlRef.current = currentLocation();
                 }}

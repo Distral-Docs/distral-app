@@ -87,6 +87,12 @@ Distral keeps itself out of search results: every response carries `X-Robots-Tag
 
 ---
 
+### Serving Distral under a path
+
+`BASE_URL` may include a path, such as `https://example.com/wiki`. Distral then serves everything under that path: the web app, `/api`, `/mcp`, `/oauth` and its OAuth metadata. The session cookie is limited to the path, and the installed app's service worker only covers it. A reverse proxy in front must forward the path **unchanged** (don't strip the prefix). Distral Cloud uses this to run each workspace at `https://cloud.distral.app/w/<workspace>`.
+
+For an issuer with a path, OAuth clients look for metadata at `/.well-known/oauth-authorization-server/wiki` and `/.well-known/oauth-protected-resource/wiki/mcp` on the host (RFC 8414, RFC 9728). Distral answers those too, so forward them to it as well. `/health` also answers at the host's root, for container health checks.
+
 ## 3. Optional Server-Side LLM Assistance (Off by Default)
 
 Normal reads and writes do **not** call any server-side LLM. If you explicitly want optional server-side reconciliation or reviewable Mermaid diagram suggestions:

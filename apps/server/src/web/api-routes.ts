@@ -227,7 +227,7 @@ export function createWebSignInCompleter(deps: { config: ServerConfig; authStore
         { defaultRole: config.defaultRole, ownerEmails: config.ownerEmails },
       );
     } catch (err) {
-      if (err instanceof SignInRefusedError) return redirectWithSignInError(c, err.message);
+      if (err instanceof SignInRefusedError) return redirectWithSignInError(c, err.message, config.basePath);
       throw err;
     }
     const principal: AuthPrincipal = {
@@ -245,7 +245,7 @@ export function createWebSignInCompleter(deps: { config: ServerConfig; authStore
       httpOnly: true,
       sameSite: 'Lax',
       secure: config.baseUrl.startsWith('https://'),
-      path: '/',
+      path: config.basePath || '/',
       maxAge,
     });
     return c.redirect(returnTo, 302);
@@ -277,7 +277,7 @@ export function createWebApiRoutes(deps: {
     return c.json({
       authenticated: Boolean(principal),
       auth_mode: config.authMode,
-      ...(config.oidc ? { oidc: { provider_name: config.oidc.providerName, start_url: '/oauth/web/start' } } : {}),
+      ...(config.oidc ? { oidc: { provider_name: config.oidc.providerName, start_url: `${config.basePath}/oauth/web/start` } } : {}),
       ...(principal ? { principal } : {}),
       llm_assist: {
         enabled: assist.isEnabled(),
@@ -325,7 +325,7 @@ export function createWebApiRoutes(deps: {
         httpOnly: true,
         sameSite: 'Lax',
         secure: isSecure,
-        path: '/',
+        path: config.basePath || '/',
         maxAge,
       });
       return c.json({ authenticated: true, principal: patEffective });
@@ -365,7 +365,7 @@ export function createWebApiRoutes(deps: {
       httpOnly: true,
       sameSite: 'Lax',
       secure: isSecure,
-      path: '/',
+      path: config.basePath || '/',
       maxAge,
     });
 
@@ -375,7 +375,7 @@ export function createWebApiRoutes(deps: {
   app.post('/auth/logout', async (c) => {
     const sid = await sessionIdFromCookie(c);
     if (sid) authStore.revokeWebSession(sid);
-    deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
+    deleteCookie(c, SESSION_COOKIE_NAME, { path: config.basePath || '/' });
     return c.json({ ok: true });
   });
 
@@ -415,7 +415,7 @@ export function createWebApiRoutes(deps: {
   // Sign out everywhere: ends every web session of the signed-in person, this one included.
   app.post('/auth/logout-all', (c) => {
     const ended = authStore.revokeWebSessionsForSubject(getPrincipal(c).subject);
-    deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
+    deleteCookie(c, SESSION_COOKIE_NAME, { path: config.basePath || '/' });
     return c.json({ ok: true, sessions_ended: ended });
   });
 
