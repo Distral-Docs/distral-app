@@ -189,6 +189,7 @@ export function renderAuthPage(opts: {
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
 <title>${escapeHtml(opts.title)} · Distral</title>
+<link rel="icon" type="image/svg+xml" href="${base}/favicon.svg">
 <link rel="icon" type="image/png" href="${base}/favicon.png">
 <style>${opts.style ?? authPageStyle(opts.assetBase)}</style>
 </head>

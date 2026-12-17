@@ -6,15 +6,21 @@ Sources (the master artwork, as supplied):
   brand/source/wordmark-dark.png   mark + a sample "distral docs", on near-black;
                                    only its mark is used, for the dark variant
   brand/source/wordmark-light.png  sample lockup on white, kept for reference
-  brand/source/app-icon.png        the rounded app tile, on light grey
+  brand/source/app-icon.png        the old rounded app tile, on light grey (no longer used)
 
 Outputs in apps/web/public/:
   brand/mark-{light,dark}.png  (transparent; the app sets "Distral Docs" as live text beside it)
-  icon-192.png, icon-512.png, favicon.png   (the app tile, transparent corners)
-  icon-maskable-512.png, apple-touch-icon.png  (full-bleed, for OS masks)
+  icon-192.png, icon-512.png, favicon.png   (the ribbon alone on transparent, no tile: Atreya,
+                                            2026-12-17, found the dark tile made the mark murky)
+  icon-dark-{192,512}.png      (the dark-theme ribbon, lifted to read on dark surfaces; MCP clients
+                                pick it through serverInfo.icons theme "dark")
+  favicon.svg                  (wraps a light- and a dark-theme PNG of the ribbon; browsers that
+                                read SVG favicons switch with the system theme)
+  icon-maskable-512.png, apple-touch-icon.png  (full-bleed on near-white: iOS shows transparency
+                                                as black, and maskable icons must be opaque)
 
 Outputs in brand/connectors/ (connector directory listings and the Claude Code plugin):
-  icon-128.png, icon-64.png      the app tile, each under 10 KB
+  icon-128.png, icon-64.png      the ribbon on transparent, each under 10 KB
   mark-light-128.png             mark for light backgrounds (ChatGPT light icon)
   mark-dark-128.png              mark for dark backgrounds (ChatGPT dark icon)
 
@@ -33,7 +39,6 @@ SRC = ROOT / "brand" / "source"
 OUT = ROOT / "apps" / "web" / "public"
 LIGHT_BG = (255, 255, 255)
 DARK_BG = (11, 13, 16)  # background of wordmark-dark.png
-TILE_TOP, TILE_BOTTOM = (43, 46, 51), (15, 17, 20)  # the app tile's own gradient
 MARK_RIGHT_EDGE = 1080  # in wordmark-dark.png the mark ends before this x; the text starts at ~1120
 
 
@@ -71,26 +76,38 @@ def centred(img: Image.Image, size: int, fill: float = 1.0) -> Image.Image:
     return out
 
 
-def app_tile() -> Image.Image:
-    src = Image.open(SRC / "app-icon.png").convert("RGB")
-    dark = np.array(src).astype(int).mean(axis=2) < 110
-    rows = np.where(dark.sum(axis=1) > 600)[0]
-    cols = np.where(dark.sum(axis=0) > 600)[0]
-    tile = src.crop((cols.min(), rows.min(), cols.max() + 1, rows.max() + 1))
-    w, h = tile.size
-    mask = Image.new("L", (w * 4, h * 4), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w * 4 - 1, h * 4 - 1), radius=round(w * 0.235) * 4, fill=255)
-    out = tile.convert("RGBA")
-    out.putalpha(mask.resize((w, h), Image.LANCZOS))
-    return out
+PAPER = (248, 248, 250)  # the web app's light sidebar, for icons that can't be transparent
 
 
 def full_bleed(mark: Image.Image, size: int, fill: float) -> Image.Image:
-    t = np.linspace(0, 1, size)[:, None, None]
-    grad = np.array(TILE_TOP, float) * (1 - t) + np.array(TILE_BOTTOM, float) * t
-    canvas = Image.fromarray((grad * np.ones((size, size, 3))).round().astype(np.uint8), "RGB").convert("RGBA")
+    canvas = Image.new("RGBA", (size, size), PAPER + (255,))
     canvas.alpha_composite(centred(mark, size, fill))
     return canvas.convert("RGB")
+
+
+def brightened(img: Image.Image, gamma: float = 0.45) -> Image.Image:
+    """Lifts the dark-theme ribbon's graphite so it reads on dark tab bars at favicon size."""
+    arr = np.array(img).astype(np.float64)
+    arr[..., :3] = 255 * (arr[..., :3] / 255) ** gamma
+    return Image.fromarray(arr.clip(0, 255).round().astype(np.uint8), "RGBA")
+
+
+def svg_favicon(light: Image.Image, dark: Image.Image) -> str:
+    import base64
+    import io
+
+    def data(img: Image.Image) -> str:
+        buf = io.BytesIO()
+        img.save(buf, format="PNG", optimize=True)
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+        "<style>.d{display:none}@media (prefers-color-scheme:dark){.l{display:none}.d{display:inline}}</style>"
+        f'<image class="l" width="64" height="64" href="{data(light)}"/>'
+        f'<image class="d" width="64" height="64" href="{data(dark)}"/>'
+        "</svg>\n"
+    )
 
 
 def save(img: Image.Image, rel: str) -> None:
@@ -123,20 +140,32 @@ def main() -> None:
     wordmark_dark_full = colour_to_alpha(load("wordmark-dark.png"), DARK_BG)
     mark_light = trim(colour_to_alpha(load("mark.png"), LIGHT_BG))
     mark_dark = trim(wordmark_dark_full.crop((0, 0, MARK_RIGHT_EDGE, wordmark_dark_full.height)))
-    tile = app_tile()
 
     save(centred(mark_light, 192), "brand/mark-light.png")
     save(centred(mark_dark, 192), "brand/mark-dark.png")
-    save(tile.resize((64, 64), Image.LANCZOS), "favicon.png")
-    save(tile.resize((192, 192), Image.LANCZOS), "icon-192.png")
-    save(tile.resize((512, 512), Image.LANCZOS), "icon-512.png")
+    favicon = centred(mark_light, 64)
+    save(favicon, "favicon.png")
+    (OUT / "favicon.svg").write_text(svg_favicon(favicon, brightened(centred(mark_dark, 64))))
+    print("wrote apps/web/public/favicon.svg")
+    save(centred(mark_light, 192, 0.92), "icon-192.png")
+    save(centred(mark_light, 512, 0.92), "icon-512.png")
+    # For MCP clients with dark surfaces (serverInfo.icons with theme "dark").
+    save(brightened(centred(mark_dark, 192, 0.92)), "icon-dark-192.png")
+    save(brightened(centred(mark_dark, 512, 0.92)), "icon-dark-512.png")
     # Maskable icons must keep their content inside the centre 80% circle.
-    save(full_bleed(mark_dark, 512, 0.62), "icon-maskable-512.png")
+    save(full_bleed(mark_light, 512, 0.62), "icon-maskable-512.png")
     # iOS rounds the corners itself and shows transparency as black.
-    save(full_bleed(mark_dark, 180, 0.74), "apple-touch-icon.png")
+    save(full_bleed(mark_light, 180, 0.74), "apple-touch-icon.png")
 
-    save_small(tile.resize((128, 128), Image.LANCZOS), "icon-128.png")
-    save_small(tile.resize((64, 64), Image.LANCZOS), "icon-64.png")
+    save_small(centred(mark_light, 128, 0.92), "icon-128.png")
+    save_small(centred(mark_light, 64), "icon-64.png")
+
+    # Plugin packages carry their own copies.
+    plugins = ROOT / "plugins"
+    for rel in ("distral-docs/icon.png", "chatgpt/assets/composer-icon.png"):
+        (plugins / rel).write_bytes((CONNECTORS / "icon-128.png").read_bytes())
+    (plugins / "chatgpt/assets/logo.png").write_bytes((OUT / "icon-512.png").read_bytes())
+    print("copied icons into plugins/")
     save_small(centred(mark_light, 128), "mark-light-128.png")
     save_small(centred(mark_dark, 128), "mark-dark-128.png")
 

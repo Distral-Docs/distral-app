@@ -306,7 +306,7 @@ async function mcpClient(gatewayBase: string, accessToken: string) {
 describe.each(STORE_KINDS)('Distral gateway (mcp.distral.app front door) on %s', (kind) => {
   it('serves the Distral icon where clients look for one', async () => {
     const { gatewayBase } = await start(kind);
-    for (const p of ['/favicon.ico', '/favicon.png', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png']) {
+    for (const p of ['/favicon.ico', '/favicon.png', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/icon-dark-192.png', '/icon-dark-512.png']) {
       const res = await fetch(`${gatewayBase}${p}`);
       expect(res.status, p).toBe(200);
       expect(res.headers.get('content-type'), p).toBe('image/png');
@@ -352,6 +352,11 @@ describe.each(STORE_KINDS)('Distral gateway (mcp.distral.app front door) on %s',
     expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(['search_knowledge', 'read_page', 'create_page']));
     const schema = await client.callTool({ name: 'get_schema', arguments: {} });
     expect(schema.isError).toBeFalsy();
+    // Its icons are served by the gateway: clients only show same-origin icons fetched without credentials.
+    expect(client.getServerVersion()?.icons?.map((i) => i.src)).toEqual(
+      ['icon-192.png', 'icon-512.png', 'icon-dark-192.png', 'icon-dark-512.png'].map((f) => `${gatewayBase}/${f}`),
+    );
+    expect(client.getServerVersion()?.title).toBe('Distral Docs');
 
     // The Distral refresh token is stored encrypted, never in the clear.
     const [row] = await db.links();

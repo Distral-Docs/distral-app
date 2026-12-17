@@ -92,12 +92,15 @@ export function createDistralMcpServer(deps: {
       title: 'Distral Docs',
       version: DISTRAL_VERSION,
       websiteUrl: 'https://distral.app',
-      // Clients that show a server icon (connector chips, app lists) fetch these.
+      // Clients that show a server icon (connector chips, app lists) fetch these: the ribbon on
+      // transparent, plus a lifted version for dark surfaces (theme "dark").
       ...(deps.baseUrl
         ? {
             icons: [
-              { src: `${deps.baseUrl}/icon-192.png`, mimeType: 'image/png', sizes: ['192x192'] },
-              { src: `${deps.baseUrl}/icon-512.png`, mimeType: 'image/png', sizes: ['512x512'] },
+              { src: `${deps.baseUrl}/icon-192.png`, mimeType: 'image/png', sizes: ['192x192'], theme: 'light' },
+              { src: `${deps.baseUrl}/icon-512.png`, mimeType: 'image/png', sizes: ['512x512'], theme: 'light' },
+              { src: `${deps.baseUrl}/icon-dark-192.png`, mimeType: 'image/png', sizes: ['192x192'], theme: 'dark' },
+              { src: `${deps.baseUrl}/icon-dark-512.png`, mimeType: 'image/png', sizes: ['512x512'], theme: 'dark' },
             ],
           }
         : {}),

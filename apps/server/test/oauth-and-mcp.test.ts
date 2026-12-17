@@ -267,8 +267,10 @@ describe('OAuth 2.1, OIDC Bridge, PATs & Streamable HTTP MCP Server (ATR-56)', (
       title: 'Distral Docs',
       websiteUrl: 'https://distral.app',
       icons: [
-        { src: `${baseUrl}/icon-192.png`, mimeType: 'image/png', sizes: ['192x192'] },
-        { src: `${baseUrl}/icon-512.png`, mimeType: 'image/png', sizes: ['512x512'] },
+        { src: `${baseUrl}/icon-192.png`, mimeType: 'image/png', sizes: ['192x192'], theme: 'light' },
+        { src: `${baseUrl}/icon-512.png`, mimeType: 'image/png', sizes: ['512x512'], theme: 'light' },
+        { src: `${baseUrl}/icon-dark-192.png`, mimeType: 'image/png', sizes: ['192x192'], theme: 'dark' },
+        { src: `${baseUrl}/icon-dark-512.png`, mimeType: 'image/png', sizes: ['512x512'], theme: 'dark' },
       ],
     });
     const tools = await client.listTools();
