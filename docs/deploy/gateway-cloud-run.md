@@ -88,27 +88,29 @@ gcloud iam service-accounts add-iam-policy-binding gateway-runtime@$PROJECT.iam.
 
 ## 5. Let GitHub Actions sign in (Workload Identity Federation)
 
-Only jobs in this repository's `gateway-production` environment can act as the deployer.
+Only jobs in this repository's `gateway-production` environment can act as the deployer. The binding matches the token's `environment` claim rather than its whole subject (`sub`), because the subject's format can differ between organizations and setups, and a binding on the wrong subject fails with `Permission 'iam.serviceAccounts.getAccessToken' denied`.
 
 ```bash
 gcloud iam workload-identity-pools create github --location=global --project $PROJECT
 gcloud iam workload-identity-pools providers create-oidc distral-app --location=global --project $PROJECT \
   --workload-identity-pool=github \
   --issuer-uri=https://token.actions.githubusercontent.com \
-  --attribute-mapping=google.subject=assertion.sub,attribute.repository=assertion.repository \
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.environment=has(assertion.environment) ? assertion.environment : ''" \
   --attribute-condition="assertion.repository == 'Distral-Docs/distral-app'"
 gcloud iam service-accounts add-iam-policy-binding gateway-deployer@$PROJECT.iam.gserviceaccount.com --project $PROJECT \
   --role=roles/iam.workloadIdentityUser \
-  --member="principal://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/subject/repo:Distral-Docs/distral-app:environment:gateway-production"
+  --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.environment/gateway-production"
 ```
 
-Check that the last binding is there. The output must list `roles/iam.workloadIdentityUser` with the `principal://.../subject/repo:Distral-Docs/distral-app:environment:gateway-production` member:
+If you created the provider before this mapping was added, update it with `gcloud iam workload-identity-pools providers update-oidc distral-app` and the same `--location`, `--workload-identity-pool`, `--project` and `--attribute-mapping`, then add the binding above.
+
+Check that the binding is there. The output must list `roles/iam.workloadIdentityUser` with the `principalSet://.../attribute.environment/gateway-production` member:
 
 ```bash
 gcloud iam service-accounts get-iam-policy gateway-deployer@$PROJECT.iam.gserviceaccount.com --project $PROJECT
 ```
 
-If it's missing, run the `add-iam-policy-binding` command again; it often fails right after the service account is created. New bindings can take a few minutes to apply. Until then, the deploy fails at "Sign in to Google Cloud" with `Permission 'iam.serviceAccounts.getAccessToken' denied`.
+If it's missing, run the `add-iam-policy-binding` command again; it often fails right after the service account is created. New bindings can take a few minutes to apply. Until then, the deploy fails at "Sign in to Google Cloud" with `Permission 'iam.serviceAccounts.getAccessToken' denied`, and the log prints the subject GitHub presented.
 
 This binding only lets jobs in the `gateway-production` environment act as the deployer. A wider binding to `principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository/Distral-Docs/distral-app` also works, but then any workflow in the repository can deploy, including one on an unreviewed branch. Prefer the environment binding, and remove the wider one once deploys work.
 
@@ -135,7 +137,9 @@ In the repository's **Settings → Environments**, create `gateway-production`. 
 
 Run **Actions → Deploy gateway** with tag `edge` (or a release such as `0.4.0`). The workflow copies that image's digest to Artifact Registry, deploys it with a 60-minute request timeout (so streamed MCP responses aren't cut), and checks `/health` and the OAuth issuer on the new revision.
 
-To deploy every stable release automatically, set the repository variable `GATEWAY_AUTO_DEPLOY` to `true`. Pre-releases never deploy.
+After that, deploys are automatic: every push to `main` that changes the gateway (`apps/gateway/`, the root `package.json`, `package-lock.json`, `tsconfig.base.json` or this workflow) deploys the image CI just built and tested, once all CI jobs pass. Merging a pull request is enough. To pause it, set the repository variable `GATEWAY_DEPLOY_ON_MAIN` to `false` and deploy by hand from **Actions → Deploy gateway**.
+
+Releases can also deploy, if you set the repository variable `GATEWAY_AUTO_DEPLOY` to `true`, but with deploys from `main` on, leave it off: a release is cut from an earlier `main` commit and could roll the gateway back. Pre-releases never deploy.
 
 ## 8. Domain and Cloudflare
 

@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import { BackendClient } from './backend.js';
 import type { GatewayConfig } from './config.js';
 import { LocalKeyWrapper, SecretBox, type KeyWrapper } from './crypto.js';
-import { createOAuthRoutes, GatewayTokens } from './oauth.js';
+import { createGuardedFetch, type FetchLike } from './egress.js';
+import { createOAuthRoutes, GatewayTokens, isCloudBase } from './oauth.js';
 import { Relay } from './relay.js';
 import { PostgresGatewayStore } from './store-postgres.js';
 import { SqliteGatewayStore, type GatewayStore } from './store.js';
@@ -26,7 +27,10 @@ export async function createGatewayApp(
 ): Promise<GatewayInstance> {
   const store = opts.store ?? (await openGatewayStore(config));
   const box = new SecretBox(opts.keyWrapper ?? new LocalKeyWrapper(config.encryptionKey));
-  const backend = new BackendClient(config, store, box);
+  // Cloud tenants are Distral's own servers; every other (self-hosted) server is reached through the fenced fetch.
+  const plainFetch: FetchLike = (url, init) => fetch(url, init);
+  const guardedFetch = createGuardedFetch({ allowInsecure: config.selfHosted.allowInsecureTargets });
+  const backend = new BackendClient(config, store, box, (base) => (isCloudBase(base, config) ? plainFetch : guardedFetch));
   const tokens = new GatewayTokens(config);
   const relay = new Relay(config, store, box, backend, tokens);
   const tenants = opts.tenants ?? new StaticTenantResolver(config.cloudTenants);

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { loadGatewayConfig } from '../src/config.js';
 import { LocalKeyWrapper, SecretBox } from '../src/crypto.js';
+import { createGuardedFetch, isBlockedHost, isPublicAddress, normalizeServerAddress } from '../src/egress.js';
 import { StaticTenantResolver } from '../src/tenants.js';
 
 const env = {
@@ -62,5 +63,54 @@ describe('StaticTenantResolver', () => {
     expect(await r.resolve('other')).toBeNull();
     expect(await r.resolve('__proto__')).toBeNull();
     expect(await r.resolve('constructor')).toBeNull();
+  });
+});
+
+describe('egress fence for self-hosted servers', () => {
+  it('treats only globally routable addresses as public', () => {
+    for (const ip of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111', '::ffff:8.8.8.8']) expect(isPublicAddress(ip), ip).toBe(true);
+    for (const ip of [
+      '127.0.0.1', '10.1.2.3', '172.16.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '224.0.0.1', '255.255.255.255',
+      '::1', '::', 'fe80::1', 'fd00::1', 'fc00::1', 'ff02::1', '2001:db8::1',
+      '::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:169.254.169.254', '64:ff9b::10.0.0.1', '::127.0.0.1', 'not-an-ip',
+    ]) {
+      expect(isPublicAddress(ip), ip).toBe(false);
+    }
+  });
+
+  it('turns what people type into an https origin, and refuses the rest', () => {
+    expect(normalizeServerAddress('docs.example.com')).toBe('https://docs.example.com');
+    expect(normalizeServerAddress(' https://Docs.Example.com/mcp?x=1 ')).toBe('https://docs.example.com');
+    expect(normalizeServerAddress('https://docs.example.com:443/')).toBe('https://docs.example.com');
+    for (const bad of [
+      '', 'http://docs.example.com', 'https://docs.example.com:8443', 'https://user:pw@docs.example.com', 'https://10.0.0.1',
+      'https://[::1]', 'localhost', 'https://intranet', 'https://printer.local', 'https://db.internal', 'ftp://docs.example.com',
+    ]) {
+      expect(() => normalizeServerAddress(bad), bad).toThrow();
+    }
+    expect(normalizeServerAddress('http://127.0.0.1:8080', { allowInsecure: true })).toBe('http://127.0.0.1:8080');
+  });
+
+  it('matches blocked hosts and their subdomains only', () => {
+    expect(isBlockedHost('evil.example', ['evil.example'])).toBe(true);
+    expect(isBlockedHost('docs.Evil.example', ['evil.example'])).toBe(true);
+    expect(isBlockedHost('notevil.example', ['evil.example'])).toBe(false);
+  });
+
+  it('refuses to connect to hosts that resolve to private addresses, and to anything but https:443', async () => {
+    const guarded = createGuardedFetch();
+    await expect(guarded('https://localhost/health')).rejects.toThrow();
+    await expect(guarded('https://127.0.0.1/health')).rejects.toThrow(/private or reserved/);
+    await expect(guarded('http://example.com/health')).rejects.toThrow(/https on port 443/);
+    await expect(guarded('https://example.com:8443/health')).rejects.toThrow(/https on port 443/);
+  });
+
+  it('allows the relaxed fence only for a gateway on localhost', () => {
+    expect(() => loadGatewayConfig({ ...env, RELAY_ALLOW_INSECURE_TARGETS: 'true' })).toThrow(/local development only/);
+    expect(loadGatewayConfig({ ...env, GATEWAY_BASE_URL: 'http://localhost:8787', RELAY_ALLOW_INSECURE_TARGETS: 'true' }).selfHosted.allowInsecureTargets).toBe(true);
+    const c = loadGatewayConfig({ ...env, RELAY_BLOCKED_HOSTS: ' Evil.example, .bad.test ' });
+    expect(c.selfHosted).toEqual({ enabled: true, blockedHosts: ['evil.example', 'bad.test'], allowInsecureTargets: false });
+    expect(loadGatewayConfig({ ...env, RELAY_SELF_HOSTED: 'off' }).selfHosted.enabled).toBe(false);
+    expect(() => loadGatewayConfig({ ...env, RELAY_RATE_LIMIT_PER_SECOND: '0' })).toThrow();
   });
 });

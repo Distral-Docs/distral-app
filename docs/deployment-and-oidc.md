@@ -71,6 +71,12 @@ If exposing Distral Docs behind Cloudflare Access, bypass browser interstitials 
 
 OAuth 2.1 + PKCE (`S256`) and audience-bound JWT / scoped PAT verification run directly in Distral Docs.
 
+### Distral Connect (mcp.distral.app)
+
+People can reach a public Distral server through Distral's shared address, `https://mcp.distral.app/mcp`, which is the one listed in the Claude and ChatGPT directories. They type your server's address on its sign-in page, then sign in on your server as usual. The service passes their MCP requests through to your server without storing their content.
+
+It is on by default. To turn it off, set `CONNECT_RELAY=deny`, or use the switch in the web app under **MCP & API Keys → Distral Connect** (admins only; the switch overrides the variable). Turning it off refuses the service's sign-ins and tokens at once and revokes its refresh tokens, so every link through it ends; people can still add your server's own `/mcp` address to their AI client. `/health` reports the current setting as `connect_relay`, which is how the service checks it. The service is recognised by its redirect origin, `CONNECT_RELAY_ORIGINS` (default `https://mcp.distral.app`).
+
 ### Search engines
 
 Distral keeps itself out of search results: every response carries `X-Robots-Tag: noindex, nofollow`, and `/robots.txt` keeps crawlers off the API, MCP and OAuth endpoints. If Cloudflare's managed robots.txt is on for your domain, Cloudflare adds its own rules in front of Distral's file; that is fine, since the noindex header still applies to every page.

@@ -1,11 +1,11 @@
 # Distral gateway (the `mcp.distral.app` front door)
 
-One MCP URL, `https://mcp.distral.app/mcp`, for every Distral workspace. Claude, ChatGPT and other MCP clients connect to it once. The person names their workspace, signs in on that workspace's own Distral, and from then on the gateway relays their MCP requests to it. This is what lets Distral be listed by name in the Claude and ChatGPT directories. The design is in ATR-98.
+One MCP URL, `https://mcp.distral.app/mcp`, for every Distral workspace: Distral Cloud workspaces, and self-hosted servers whose admin allows it. Claude, ChatGPT and other MCP clients connect to it once. The person names their Cloud workspace or types their own server's address, signs in on that Distral's own page, and from then on the gateway relays their MCP requests to it. This is what lets Distral be listed by name in the Claude and ChatGPT directories. The design is in ATR-98.
 
 ## How it works
 
 1. The client registers with the gateway (dynamic client registration) and opens `/oauth/authorize`.
-2. The gateway asks for the workspace name and looks it up (`CLOUD_TENANTS` for now; the Cloud tenant registry later).
+2. The gateway asks for a Cloud workspace name and looks it up (`CLOUD_TENANTS` for now; the Cloud tenant registry later), or for the address of the person's own server, which it checks and asks them to confirm (see below).
 3. It signs the person in at that Distral as an OAuth client of its own, "Distral Connect" (registered once per server, PKCE, confidential). The person sees their Distral's own login and consent.
 4. It stores a **link**: the workspace, and that Distral's refresh and access tokens, envelope-encrypted (AES-256-GCM, a data key per secret, wrapped by `GATEWAY_ENCRYPTION_KEY`, bound to the row).
 5. It returns its own code to the client, then issues its own tokens: 1-hour access JWTs that carry only the link id, and 30-day refresh tokens that rotate with reuse detection.
@@ -34,7 +34,26 @@ npm run build --workspace=@distral/gateway && npm start --workspace=@distral/gat
 | `CLOUD_TENANTS` | JSON map of workspace name to that tenant's Distral origin. |
 | `CLOUD_TENANT_DOMAIN` | Parent domain shown on the sign-in page (default `cloud.distral.app`, so `acme.cloud.distral.app`). |
 | `GATEWAY_CLIENT_NAME` | Name shown on each Distral's consent page (default `Distral Connect`). |
+| `RELAY_SELF_HOSTED` | `off` hides the "your own server" option. On by default. |
+| `RELAY_BLOCKED_HOSTS` | Comma-separated hosts (their subdomains too) the gateway refuses to link to, such as reported phishing hosts. |
+| `RELAY_RATE_LIMIT_PER_SECOND` | Requests per second per link, with bursts of twice that (default `10`). Counted per instance. |
+| `RELAY_ALLOW_INSECURE_TARGETS` | `true` lets self-hosted addresses be http, any port and private addresses. Tests and local development only: refused unless `GATEWAY_BASE_URL` is http on localhost. |
 | `PORT`, `HOST` | Listen address (default `0.0.0.0:8787`). |
+
+## Self-hosted servers
+
+People with their own Distral server can use the same URL: on the sign-in page they type their server's address instead of a workspace name. Before the gateway sends anyone anywhere:
+
+1. **Address.** It must be a domain name (no IP addresses, `localhost`, `.local` or `.internal`), on https and port 443. What the person typed is reduced to its origin, so `docs.example.com/mcp` works.
+2. **Not Distral's own.** Cloud addresses (`*.cloud.distral.app`, `CLOUD_TENANTS`) and the gateway itself are refused, as are hosts on `RELAY_BLOCKED_HOSTS`.
+3. **It's a Distral that allows the relay.** `/health` must say `"service": "distral-docs"` and `"connect_relay": "allow"`, and the server's OAuth metadata must list endpoints on that same origin. Servers older than this release don't report `connect_relay` and are refused with a message asking the admin to update.
+4. **The person confirms the host.** A second page shows the host name in large type and asks them to continue only if it is their organization's server. This guards against links that try to send people to a look-alike server.
+
+**Private networks are fenced off.** Every request to a self-hosted server (checks, registration, tokens, and `/mcp`) goes through a fetch that resolves the host itself, refuses the connection if any address is private, loopback, link-local (including cloud metadata at 169.254.169.254), carrier-grade NAT, multicast or otherwise reserved, for IPv4 and IPv6 (mapped and NAT64 forms included), and then connects to the address it checked, so DNS can't be re-pointed between the check and the connection. It never follows redirects. Cloud tenants are Distral's own servers and use the plain fetch.
+
+**Server admins decide.** Each Distral server has a `CONNECT_RELAY` setting (`allow` by default) and an admin switch under MCP & API Keys → Distral Connect. Turning it off refuses the gateway's registrations, sign-ins, token grants and access tokens at once, and revokes its refresh tokens, so existing links end on their next request. The server recognises the gateway by its redirect origin (`CONNECT_RELAY_ORIGINS`, default `https://mcp.distral.app`).
+
+**Limits.** Each link may send `RELAY_RATE_LIMIT_PER_SECOND` requests per second (429 beyond it), bodies are capped at 4 MB, and the server must start answering within 60 seconds.
 
 ## Deploying on Distral Cloud
 
@@ -46,11 +65,10 @@ The hosted front door follows the Managed Cloud GCP plan (ATR-98, ATR-63). The i
 - **Cloudflare rules:** no Access interstitials or bot challenges on `/.well-known/*`, `/oauth/*` or `/mcp`, since AI clients can't solve them. Add an edge rate limit on `/oauth/register`; the gateway's own per-IP limit is a second line.
 - **Storage:** set `GATEWAY_DATABASE_URL` to the Neon database's **pooled** connection string (the host with `-pooler`, plus `sslmode=require`), stored in Secret Manager. Pick the Neon region closest to the Cloud Run region. Tables are prefixed `gateway_`, so the gateway can share a database with the control plane. Neon's pooler runs in transaction mode, and the gateway only uses transaction-scoped locks, so that is safe. A sleeping Neon compute adds a few hundred ms to the first request after idle. Cloud SQL or AlloyDB stay an option for enterprise needs later: it's the same code with a different URL. Never run Cloud Run on SQLite: its disk is wiped on restart and instances can't share it.
 - **Many instances:** instances share everything through Postgres. Refreshing a link's Distral token takes a Postgres advisory lock, so two instances never spend the same refresh token, and the fresh Distral access token is stored sealed for the others to use. Codes, refresh-token rotation and sign-in callbacks are each decided in one statement, so only one instance can win.
-- **Rate limits:** the `/oauth/register` limit counts per instance, so the Cloudflare edge limit is the real one.
+- **Rate limits:** the `/oauth/register` and per-link limits count per instance, so the Cloudflare edge limit is the real one.
 
 ## Not built yet
 
 - **Tool allowlist**: answer `tools/list` from the reviewed release and forward only those tools.
-- **Self-hosted relay**: address entry, server checks, SSRF fencing, and the `CONNECT_RELAY` admin switch on Distral servers.
 - A Cloud KMS key wrapper.
 - Client ID Metadata Documents (CIMD) for clients that prefer them over registration.

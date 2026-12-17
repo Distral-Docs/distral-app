@@ -219,6 +219,14 @@ export interface OAuthEndpoints {
   scopes: string;
 }
 
+export interface ConnectRelaySetting {
+  mode: 'allow' | 'deny';
+  source: 'admin' | 'default';
+  default: 'allow' | 'deny';
+  updated_at: string | null;
+  origins: string[];
+}
+
 export interface PatMetadata {
   id: string;
   label: string;
@@ -656,6 +664,12 @@ export const api = {
   deleteOAuthClient: (clientId: string) =>
     apiFetch<{ deleted: boolean }>(`/api/admin/oauth-clients/${encodeURIComponent(clientId)}`, {
       method: 'DELETE',
+    }),
+  getConnectRelay: () => apiFetch<ConnectRelaySetting>('/api/admin/connect-relay'),
+  setConnectRelay: (mode: 'allow' | 'deny') =>
+    apiFetch<ConnectRelaySetting & { revoked_refresh_tokens: number }>('/api/admin/connect-relay', {
+      method: 'PUT',
+      body: JSON.stringify({ mode }),
     }),
   listUsers: () => apiFetch<{ users: DistralUser[] }>('/api/admin/users'),
   inviteUser: (body: { email: string; role: UserRole; display_name?: string; grants?: WorkspaceGrant[] }) =>

@@ -221,8 +221,10 @@ jobs:
   deploy-gateway:
     needs: promote-gateway
     if: vars.GATEWAY_AUTO_DEPLOY == 'true' && !contains(inputs.tag, '-')
+    # Must grant everything deploy-gateway.yml's job asks for, or the whole run fails to start.
     permissions:
       contents: read
+      packages: read
       id-token: write
     uses: ./.github/workflows/deploy-gateway.yml
     with:

@@ -8,7 +8,7 @@
 **Operator:** Distral Docs ("we")
 **Contact:** support@distral.app
 
-This policy covers the Distral Docs hosted service ("Distral Cloud") and the official connectors that let AI clients such as Claude and ChatGPT reach it. If you connect a client to a Distral Docs server that someone else runs (a self-hosted instance), that operator's policy applies instead, and we receive none of your data.
+This policy covers the Distral Docs hosted service ("Distral Cloud") and the official connectors that let AI clients such as Claude and ChatGPT reach it, including Distral Connect, the connection service at mcp.distral.app. If you connect a client directly to a Distral Docs server that someone else runs (a self-hosted instance), that operator's policy applies instead, and we receive none of your data. If you reach a self-hosted server through Distral Connect, the section below describes the little we handle; the server's content stays with its operator.
 
 ## What we collect
 
@@ -18,6 +18,15 @@ This policy covers the Distral Docs hosted service ("Distral Cloud") and the off
 - **Audit and operational logs:** which account or token read or changed what, when, and from which IP address; request IDs and error logs used to keep the service running.
 
 We do not collect the rest of your conversation with an AI client. A client sends us only the tool calls it makes, such as a search query or the text of a page it writes.
+
+## Distral Connect (mcp.distral.app)
+
+Distral Connect lets AI clients use one address for any Distral workspace, in Distral Cloud or on a self-hosted server whose admin allows it. It passes your client's requests to your Distral server and the answers back.
+
+- **What it keeps:** the AI client's registration; a link between that client and your Distral server (the server's address and when the link was made and last used); the tokens your Distral server issued to Distral Connect, encrypted; and hashes of the tokens it issues to your client.
+- **What it never keeps:** the content of requests and answers, such as search queries, page text, tool names or arguments. They pass through in memory and are not stored or logged.
+- **Logs:** for each request, a request ID, the link, your server's host name, the HTTP method and status, how long it took and the request size, used to keep the service running and to stop abuse.
+- **Ending it:** disconnecting the app in your AI client, or a server admin turning Distral Connect off, ends the link and stops Distral Connect from using the server's tokens.
 
 ## How we use it
 

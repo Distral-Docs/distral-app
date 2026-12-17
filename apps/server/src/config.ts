@@ -56,6 +56,8 @@ const EnvSchema = z.object({
   WEB_DIST_DIR: z.string().optional(),
   METRICS_ENABLED: z.enum(['true', 'false']).optional(),
   METRICS_TOKEN: z.string().min(16, 'METRICS_TOKEN must be at least 16 characters').optional(),
+  CONNECT_RELAY: z.enum(['allow', 'deny']).default('allow'),
+  CONNECT_RELAY_ORIGINS: z.string().default('https://mcp.distral.app'),
   OPENAI_APPS_CHALLENGE: z
     .string()
     .trim()
@@ -120,6 +122,11 @@ export interface ServerConfig {
    * GET /.well-known/openai-apps-challenge returns it as plain text.
    */
   openaiAppsChallenge?: string;
+  /**
+   * Distral Connect, the relay behind https://mcp.distral.app. `mode` is the default until an
+   * admin changes it in the web app. `origins` are where relay clients send people back to.
+   */
+  connectRelay: { mode: 'allow' | 'deny'; origins: string[] };
 }
 
 function loadOrCreateSecret(filePath: string, bytes = 32): { value: string; generated: boolean } {
@@ -222,5 +229,18 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       token: parsed.METRICS_TOKEN || undefined,
     },
     openaiAppsChallenge: parsed.OPENAI_APPS_CHALLENGE,
+    connectRelay: {
+      mode: parsed.CONNECT_RELAY,
+      origins: parsed.CONNECT_RELAY_ORIGINS.split(',')
+        .map((o) => o.trim())
+        .filter(Boolean)
+        .map((o) => {
+          try {
+            return new URL(o).origin;
+          } catch {
+            throw new Error(`CONNECT_RELAY_ORIGINS has an invalid URL: ${o}`);
+          }
+        }),
+    },
   };
 }
