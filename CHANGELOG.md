@@ -5,6 +5,22 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.7.0](https://github.com/Distral-Docs/distral-app/compare/v0.6.1...v0.7.0) (2026-12-17)
+
+
+### Features
+
+* **auth:** sign out of the OIDC provider too ([b407bd5](https://github.com/Distral-Docs/distral-app/commit/b407bd56fcfa0c7616f41747212246b4f3a729ea87c14a77e33eb17488311593))
+* **auth:** sign out of the OIDC provider too ([3bb2926](https://github.com/Distral-Docs/distral-app/commit/3bb29267942fcc4f3eb83081f626f7abe7a929b2293935d5ddfdb46619d20a93))
+* **ui:** give the connector sign-in and consent pages the Distral look ([a7e0052](https://github.com/Distral-Docs/distral-app/commit/a7e0052b9b99ce79ea2b0ff9b84590fbf1e066d07d011773811ca799a2e9aa14))
+* **ui:** one Distral look for connector sign-in and consent pages ([ca6d05e](https://github.com/Distral-Docs/distral-app/commit/ca6d05eac95d9ada4c6f2eb8bbff7845791eee6b4dfe96ef9f090e9440a3b159))
+
+
+### Bug fixes
+
+* **brand:** transparent ribbon icons, and connector icons served by mcp.distral.app ([8a63ae2](https://github.com/Distral-Docs/distral-app/commit/8a63ae288de7e786fb75ecc45703843e93c9d08e7b283c7548dd816002eeba44))
+* **brand:** transparent ribbon icons, and connector icons served by mcp.distral.app ([45c6296](https://github.com/Distral-Docs/distral-app/commit/45c6296a3e2b336c6fb7ad810fc5a202b48a45a7ac3b6e75748af7b62a5cd253))
+
 ## [0.6.1](https://github.com/Distral-Docs/distral-app/compare/v0.6.0...v0.6.1) (2026-12-17)
 
 
