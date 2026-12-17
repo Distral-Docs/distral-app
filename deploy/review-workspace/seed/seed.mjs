@@ -1,9 +1,9 @@
 // Seeds the reviewer workspace with sample pages and one open proposal, so every
 // reviewer test case has data. Safe to run again: pages that exist are skipped.
-// Run on the VM: docker compose exec distral node /seed/seed.mjs
+// Run from your machine: SEED_BASE_URL=https://cloud.distral.app/w/review SEED_PAT=... node seed.mjs
 const base = process.env.SEED_BASE_URL ?? 'http://127.0.0.1:3333';
 const pat = process.env.DISTRAL_BOOTSTRAP_PAT ?? process.env.SEED_PAT;
-if (!pat) throw new Error('Set DISTRAL_BOOTSTRAP_PAT (the SEED_PAT from .env)');
+if (!pat) throw new Error('Set SEED_PAT (the DISTRAL_BOOTSTRAP_PAT in the workspace settings)');
 
 const who = { actor: 'distral-seed', client: 'review-seed', authorization_basis: { mode: 'user_directed', user_intent_summary: 'Seed the directory reviewer workspace with sample pages' } };
 let id = 0;

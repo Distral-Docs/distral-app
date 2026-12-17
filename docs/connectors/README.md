@@ -6,8 +6,8 @@ Tracking issue: ATR-60. Client test status lives in [client-compatibility.md](..
 
 | Client | How users connect | Status |
 | --- | --- | --- |
-| Claude (web, desktop, mobile) | Connectors Directory listing for `https://mcp.distral.app/mcp`, or a custom connector with your own `/mcp` URL | Ready to submit once the reviewer workspace is up (ATR-93). Custom connector verified live. |
-| ChatGPT | App directory listing for `https://mcp.distral.app/mcp` (package in [plugins/chatgpt](../../plugins/chatgpt/)), or a developer-mode connector with your own `/mcp` URL | Needs the demo video, the reviewer workspace and a live ChatGPT sign-in run first (ATR-93) |
+| Claude (web, desktop, mobile) | Connectors Directory listing for `https://mcp.distral.app/mcp`, or a custom connector with your own `/mcp` URL | Ready to submit once the reviewer workspace on Distral Cloud is set up (ATR-93). Custom connector verified live. |
+| ChatGPT | App directory listing for `https://mcp.distral.app/mcp` (package in [plugins/chatgpt](../../plugins/chatgpt/)), or a developer-mode connector with your own `/mcp` URL | Needs the demo video, the reviewer workspace on Distral Cloud and a live ChatGPT sign-in run first (ATR-93) |
 | Claude Code | Official plugin (ATR-91) or `claude mcp add` | Ready to submit to the Claude plugin directory ([steps](#claude-plugin-directory-claude-code-plugin)) |
 | Cursor, VS Code | One-click install links (ATR-92) | — |
 | Gemini Enterprise | Admin creates an OAuth client in Distral, then adds a Custom MCP Server data store. See [gemini-enterprise.md](./gemini-enterprise.md) | — |
@@ -29,7 +29,7 @@ What the Claude and ChatGPT directories ask for, and where it lives in this repo
 | Terms of service | https://distral.app/terms, from [terms-of-service.md](./terms-of-service.md) (**draft, needs legal review**) |
 | Support contact and docs | https://distral.app/support, from [support.md](./support.md) (support@distral.app) |
 | Example prompts and reviewer test cases | [Listing copy](#listing-copy) below; the ChatGPT package carries them in `plugins/chatgpt/plugin.json` |
-| Reviewer test account without MFA | The seeded reviewer workspace, [deploy/review-workspace](../../deploy/review-workspace/README.md) (reviewers type `review.distral.app` on the sign-in page) |
+| Reviewer test account without MFA | A seeded `review` workspace on Distral Cloud, [deploy/review-workspace](../../deploy/review-workspace/README.md) (reviewers pick **Continue with Distral Cloud** and sign in with an email and password) |
 
 The policy pages cover only Distral's hosted service (Distral Cloud and the directory-listed connectors), not self-hosted instances, whose operators publish their own. They live in the repo only; the app never serves them. Publish them at stable `https://` URLs on the hosted service's site before submitting. A legal review is needed before Cloud or Enterprise launches or any directory submission, not before.
 
@@ -39,8 +39,9 @@ Checked against each directory's official pages on 2026-12-17. Submitting, accep
 
 | Item | Claude connector | Claude plugin | ChatGPT app | Where it stands |
 | --- | --- | --- | --- | --- |
-| Reviewer workspace `review.distral.app` running and seeded | Required | — | Required | Not reachable on 2026-12-17; deploy it with [deploy/review-workspace](../../deploy/review-workspace/README.md) |
-| Live sign-in through `mcp.distral.app` from the client | Confirm in the portal's **Test & launch** step | — | Required by the reviewer test cases | Claude custom connector verified against a self-hosted server; repeat through `mcp.distral.app`. ChatGPT not yet run live |
+| Reviewer workspace `review` on Distral Cloud, seeded, with a reviewer account | Required | — | Required | Not set up yet; steps in [deploy/review-workspace](../../deploy/review-workspace/README.md) |
+| **Continue with Distral Cloud** showing on the `mcp.distral.app` sign-in page | Required | Required for the default URL | Required | Shown only when the gateway's `CLOUD_URL` is set; check it before submitting |
+| Live sign-in through `mcp.distral.app` to a Cloud workspace | Confirm in the portal's **Test & launch** step | — | Required by the reviewer test cases | Claude custom connector verified against a self-hosted server; repeat through `mcp.distral.app` with the reviewer account. ChatGPT not yet run live |
 | Demo video URL | — | — | Required | `demo_recording_url` in `plugins/chatgpt/plugin.json` is still a placeholder |
 | ChatGPT domain verification | — | — | Required | Set `OPENAI_APPS_CHALLENGE` in the `gateway-production` environment, then redeploy |
 | OpenAI organization verification | — | — | Required to publish under a name | Done by the organization owner in OpenAI's settings |
@@ -64,7 +65,7 @@ The portal at [claude.ai/directory/manage](https://claude.ai/directory/manage) �
 | Support contact | support@distral.app, https://distral.app/support |
 | Icon | `brand/connectors/icon-128.png` |
 | Slug | `distral-docs` (permanent once published) |
-| Use cases / prerequisites | A Distral Cloud workspace or a Distral server (0.5.0 or later) whose admin allows Distral Connect. Reads and writes. |
+| Use cases / prerequisites | A Distral Cloud workspace, or a Distral server (0.5.0 or later) whose admin allows Distral Connect. Reads and writes. |
 | Company | Distral Docs, https://distral.app |
 | Authentication | Required. OAuth with dynamic client registration and client metadata documents; no client ID to enter |
 | Data handling | Own API (the gateway relays to the Distral the user signs in to). No health data, no sponsored content |
