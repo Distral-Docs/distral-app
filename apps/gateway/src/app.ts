@@ -46,6 +46,12 @@ export async function createGatewayApp(
   });
 
   app.get('/health', (c) => c.json({ status: 'ok', service: 'distral-gateway' }));
+  // ChatGPT app submission checks that we control this host.
+  app.get('/.well-known/openai-apps-challenge', (c) => {
+    if (!config.openaiAppsChallenge) return c.text('Not Found', 404);
+    c.header('cache-control', 'no-store');
+    return c.text(config.openaiAppsChallenge);
+  });
   app.route(
     '/',
     createOAuthRoutes({

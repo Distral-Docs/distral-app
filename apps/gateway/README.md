@@ -38,6 +38,7 @@ npm run build --workspace=@distral/gateway && npm start --workspace=@distral/gat
 | `RELAY_BLOCKED_HOSTS` | Comma-separated hosts (their subdomains too) the gateway refuses to link to, such as reported phishing hosts. |
 | `RELAY_RATE_LIMIT_PER_SECOND` | Requests per second per link, with bursts of twice that (default `10`). Counted per instance. |
 | `RELAY_ALLOW_INSECURE_TARGETS` | `true` lets self-hosted addresses be http, any port and private addresses. Tests and local development only: refused unless `GATEWAY_BASE_URL` is http on localhost. |
+| `OPENAI_APPS_CHALLENGE` | ChatGPT app submission domain-verification token, served as plain text at `/.well-known/openai-apps-challenge`. |
 | `PORT`, `HOST` | Listen address (default `0.0.0.0:8787`). |
 
 ## Self-hosted servers

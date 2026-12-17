@@ -122,6 +122,7 @@ In the repository's **Settings → Environments**, create `gateway-production`. 
 | `CLOUD_TENANTS` | JSON map of Cloud workspaces, e.g. `{"acme":"https://acme.cloud.distral.app"}`. `{}` until the first tenant exists. |
 | `GATEWAY_SERVICE` | Optional, default `mcp-frontdoor` |
 | `GATEWAY_MAX_INSTANCES` | Optional, default `10` |
+| `OPENAI_APPS_CHALLENGE` | Optional. The ChatGPT app submission's domain-verification token |
 
 ## 7. First deploy
 

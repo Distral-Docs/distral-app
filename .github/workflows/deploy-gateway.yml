@@ -56,6 +56,7 @@ jobs:
       CLOUD_TENANTS: ${{ vars.CLOUD_TENANTS || '{}' }}
       CLOUD_TENANT_DOMAIN: ${{ vars.CLOUD_TENANT_DOMAIN || 'cloud.distral.app' }}
       MAX_INSTANCES: ${{ vars.GATEWAY_MAX_INSTANCES || '10' }}
+      OPENAI_APPS_CHALLENGE: ${{ vars.OPENAI_APPS_CHALLENGE }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -155,7 +156,7 @@ jobs:
             --cpu-boost \
             --min-instances 0 \
             --max-instances "$MAX_INSTANCES" \
-            --set-env-vars "^|^GATEWAY_BASE_URL=$BASE_URL|CLOUD_TENANT_DOMAIN=$CLOUD_TENANT_DOMAIN|CLOUD_TENANTS=$CLOUD_TENANTS" \
+            --set-env-vars "^|^GATEWAY_BASE_URL=$BASE_URL|CLOUD_TENANT_DOMAIN=$CLOUD_TENANT_DOMAIN|CLOUD_TENANTS=$CLOUD_TENANTS|OPENAI_APPS_CHALLENGE=$OPENAI_APPS_CHALLENGE" \
             --set-secrets "GATEWAY_JWT_SECRET=gateway-jwt-secret:latest,GATEWAY_ENCRYPTION_KEY=gateway-encryption-key:latest,GATEWAY_DATABASE_URL=gateway-database-url:latest" \
             --quiet
 

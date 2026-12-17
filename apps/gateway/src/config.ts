@@ -33,6 +33,8 @@ export interface GatewayConfig {
   };
   /** Requests per second each link may send through the relay. */
   linkRateLimitPerSecond: number;
+  /** ChatGPT app submission domain-verification token, served at /.well-known/openai-apps-challenge. */
+  openaiAppsChallenge: string | null;
 }
 
 const HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -102,6 +104,11 @@ export function loadGatewayConfig(env: Record<string, string | undefined> = proc
   const rate = Number(env.RELAY_RATE_LIMIT_PER_SECOND ?? 10);
   if (!Number.isFinite(rate) || rate <= 0) throw new Error('RELAY_RATE_LIMIT_PER_SECOND must be a positive number');
 
+  const challenge = env.OPENAI_APPS_CHALLENGE?.trim() || null;
+  if (challenge && !/^[\x21-\x7e]{1,512}$/.test(challenge)) {
+    throw new Error('OPENAI_APPS_CHALLENGE must be the token alone, with no spaces');
+  }
+
   return {
     port,
     host: env.HOST ?? '0.0.0.0',
@@ -122,6 +129,7 @@ export function loadGatewayConfig(env: Record<string, string | undefined> = proc
       allowInsecureTargets,
     },
     linkRateLimitPerSecond: rate,
+    openaiAppsChallenge: challenge,
   };
 }
 

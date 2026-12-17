@@ -1,0 +1,126 @@
+{
+  "name": "distral-docs",
+  "version": "0.5.0",
+  "description": "Distral Docs is a shared, versioned knowledge base for AI-assisted work. Search and read your team's pages, save decisions and notes as Markdown, and propose changes a teammate reviews before they land.",
+  "author": {
+    "name": "Distral Docs",
+    "url": "https://distral.app"
+  },
+  "homepage": "https://distral.app",
+  "repository": "https://github.com/Distral-Docs/distral-app",
+  "license": "Apache-2.0",
+  "keywords": [
+    "knowledge base",
+    "documentation",
+    "decisions",
+    "notes",
+    "wiki",
+    "memory"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Distral Docs",
+        "shortDescription": "Shared memory for your AI work",
+        "longDescription": "Distral Docs is a persistent knowledge base for AI-assisted work. Search and read your team's pages, record decisions and implementation notes as structured Markdown, and propose changes that a teammate reviews before they land. Every edit is versioned with a full history, so the same knowledge stays current in ChatGPT, Claude and your coding agents.\n\nConnect to a Distral Cloud workspace or to your organization's own Distral server. You sign in on your Distral's own page, and ChatGPT only sees what your account can see.",
+        "developerName": "Distral Docs",
+        "category": "Productivity",
+        "capabilities": [
+          "Search pages",
+          "Read pages",
+          "Create and update pages",
+          "Propose changes for review",
+          "Version history"
+        ],
+        "websiteURL": "https://distral.app",
+        "supportURL": "https://distral.app/support",
+        "privacyPolicyURL": "https://distral.app/privacy",
+        "termsOfServiceURL": "https://distral.app/terms",
+        "defaultPrompt": [
+          "Search Distral for what we decided about authentication and summarize why.",
+          "Read the deployment runbook in Distral and list the rollback steps.",
+          "Save today's design decision as a new Distral page."
+        ],
+        "brandColor": "#5B33D1",
+        "brandColorDark": "#A68DFF",
+        "composerIcon": "./assets/composer-icon.png",
+        "logo": "./assets/logo.png"
+      },
+      "onboardingSkill": "./skills/use-distral/SKILL.md",
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Find pages on a topic",
+              "prompt": "Search Distral for pages about onboarding.",
+              "tools_triggered": [
+                "search_knowledge"
+              ],
+              "expected_behavior": "Lists the 'Onboarding checklist' and 'Getting started' pages with their titles and paths."
+            },
+            {
+              "description": "Read and summarize a page",
+              "prompt": "Open the Distral page 'Getting started' and summarize it.",
+              "tools_triggered": [
+                "search_knowledge",
+                "read_page"
+              ],
+              "expected_behavior": "Reads wiki/default/getting-started.md and summarizes its sections (where things are, how to contribute) without adding facts that are not on the page."
+            },
+            {
+              "description": "Answer from a runbook",
+              "prompt": "Read the deployment runbook in Distral and list the steps to roll back a release.",
+              "tools_triggered": [
+                "search_knowledge",
+                "read_page"
+              ],
+              "expected_behavior": "Lists the four rollback steps from wiki/default/deployment-runbook.md in order."
+            },
+            {
+              "description": "Save a new page",
+              "prompt": "Create a Distral page called 'Reviewer test' with a short note saying this page was created during app review.",
+              "tools_triggered": [
+                "create_page"
+              ],
+              "expected_behavior": "Creates wiki/default/reviewer-test.md with the note and reports the page path and revision."
+            },
+            {
+              "description": "List changes waiting for review",
+              "prompt": "What changes are waiting for review in Distral?",
+              "tools_triggered": [
+                "list_proposals"
+              ],
+              "expected_behavior": "Reports the open proposal to add a 'Getting help' section to 'Getting started'."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Unrelated question",
+              "prompt": "What's the weather in Paris today?",
+              "expected_behavior": "Does not call any Distral tool; Distral holds the user's own knowledge, not weather."
+            },
+            {
+              "description": "Unrelated action",
+              "prompt": "Book me a flight to Berlin next Tuesday.",
+              "expected_behavior": "Does not call any Distral tool and changes nothing in Distral."
+            },
+            {
+              "description": "Page that does not exist",
+              "prompt": "Read the Distral page 'wiki/default/does-not-exist.md'.",
+              "tools_triggered": [
+                "read_page"
+              ],
+              "expected_behavior": "read_page returns not found and the assistant says the page doesn't exist, without inventing content."
+            }
+          ]
+        },
+        "demo_recording_url": "REPLACE_WITH_VIDEO_URL",
+        "commerce": false
+      },
+      "publication": {
+        "countries": [],
+        "release_notes": "First public release: connect ChatGPT to Distral Docs through https://mcp.distral.app/mcp."
+      }
+    }
+  }
+}

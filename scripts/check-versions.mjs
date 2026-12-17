@@ -17,6 +17,8 @@ const found = [
   ...workspaces.map((w) => [`package-lock.json (${w})`, lock.packages?.[w]?.version]),
   // Claude Code pins plugin users to this version, so it must move with releases.
   ['plugins/distral-docs/.claude-plugin/plugin.json', read('plugins/distral-docs/.claude-plugin/plugin.json').version],
+  // The ChatGPT directory package shows this version in its release notes.
+  ['plugins/chatgpt/plugin.json', read('plugins/chatgpt/plugin.json').version],
   // The MCP Registry entry is published from this file on each release.
   ['server.json', read('server.json').version],
 ];

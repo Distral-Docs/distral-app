@@ -137,7 +137,7 @@ export function createDistralMcpServer(deps: {
           .optional()
           .describe('Include opt-in /raw/ source captures if any exist (default false)'),
       },
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async (args) => runTool(() => knowledge.searchKnowledge(principal, args)),
   );
@@ -162,7 +162,7 @@ export function createDistralMcpServer(deps: {
           .optional()
           .describe('Include recent Git revisions for this page (default false)'),
       },
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async (args) => runTool(() => knowledge.readPage(principal, args)),
   );
@@ -179,7 +179,7 @@ export function createDistralMcpServer(deps: {
         workspace: z.string().optional().describe('Optional workspace slug filter'),
         max_depth: z.number().int().min(1).max(10).optional().describe('Tree depth (default 5)'),
       },
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async (args) => runTool(() => knowledge.listPages(principal, args)),
   );
@@ -200,7 +200,7 @@ export function createDistralMcpServer(deps: {
           .describe('List recent revisions touching this wiki page'),
         limit: z.number().int().min(1).max(50).optional().describe('Max revisions when listing'),
       },
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async (args) => runTool(() => knowledge.getRevision(principal, args)),
   );
@@ -294,7 +294,7 @@ export function createDistralMcpServer(deps: {
         authorization_basis: AuthorizationBasisSchema,
         change_summary: z.string().min(1).optional(),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     },
     async (args) => runTool(() => knowledge.updatePage(principal, args)),
   );
@@ -369,7 +369,7 @@ export function createDistralMcpServer(deps: {
         workspace: z.string().min(1).optional(),
         limit: z.number().int().min(1).max(10).optional(),
       },
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async (args) => runTool(() => proposals.suggestRoute(principal, args)),
   );
@@ -391,7 +391,7 @@ export function createDistralMcpServer(deps: {
           .describe('Optional opt-in server LLM reconciliation if enabled on server (default false)'),
         include_mermaid_suggestion: z.boolean().optional(),
       },
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async (args) => runTool(() => proposals.reconcileConflict(principal, args)),
   );
@@ -446,7 +446,7 @@ export function createDistralMcpServer(deps: {
         workspace: z.string().optional(),
         limit: z.number().int().min(1).max(100).optional(),
       },
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async (args) => runTool(async () => ({ proposals: proposals.listProposals(principal, args) })),
   );
@@ -466,7 +466,7 @@ export function createDistralMcpServer(deps: {
         actor: z.string().min(1),
         client: z.string().min(1),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     },
     async (args) => runTool(() => proposals.resolveProposal(principal, args)),
   );
@@ -479,7 +479,7 @@ export function createDistralMcpServer(deps: {
       description:
         'Return the page types, typed properties, relation types, workspaces and tags this wiki accepts. Read it before writing typed data.',
       inputSchema: {},
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async () => runTool(() => knowledge.getSchema(principal)),
   );
@@ -494,7 +494,7 @@ export function createDistralMcpServer(deps: {
       inputSchema: {
         workspace: z.string().min(1).optional().describe('Only this workspace'),
       },
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async (args) => runTool(() => knowledge.listFreshness(principal, { workspace: args.workspace })),
   );
@@ -552,7 +552,7 @@ export function createDistralMcpServer(deps: {
       inputSchema: {
         workspace: z.string().min(1).optional().describe('Only this workspace'),
       },
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async (args) => runTool(() => knowledge.listTrash(principal, args)),
   );
