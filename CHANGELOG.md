@@ -5,6 +5,29 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.6.0](https://github.com/Distral-Docs/distral-app/compare/v0.5.0...v0.6.0) (2026-12-17)
+
+
+### Features
+
+* **connectors:** get mcp.distral.app ready for the Claude and ChatGPT directories ([d4cf08a](https://github.com/Distral-Docs/distral-app/commit/d4cf08aadd1a16df36309329ae0ce1b4934db956e5a6ac771b5cb127850c7b0c))
+* **connectors:** get mcp.distral.app ready for the Claude and ChatGPT directories ([e0e9f9e](https://github.com/Distral-Docs/distral-app/commit/e0e9f9e68f6b559ca543a3eab5d6840c217a9a2a9dd2c68808d4562c97e00884))
+* **gateway:** one Distral Cloud sign-in at cloud.distral.app ([d9e6159](https://github.com/Distral-Docs/distral-app/commit/d9e6159193815f2ef30771cdf370e8ac0fe67b08818bafc2ad7af798ba59c19e))
+* **gateway:** one Distral Cloud sign-in at cloud.distral.app ([4ea8e18](https://github.com/Distral-Docs/distral-app/commit/4ea8e1867b8721f1940637289c40c0a1d625dc4ca14857619bc290852b44a6cf))
+* run a Distral server under a path prefix (BASE_URL with a path) ([cdae660](https://github.com/Distral-Docs/distral-app/commit/cdae660b62e4d602828c8c8c78a73a98759f355a3d317d493b14b2f801cfdfee))
+* run a Distral server under a path prefix for Cloud workspaces ([48fc486](https://github.com/Distral-Docs/distral-app/commit/48fc48637788f13a227cc3aa620695e5d1ef3ad2a72dde346e082a3eaecae247))
+
+
+### Bug fixes
+
+* give Distral an icon where AI clients look for one ([3725719](https://github.com/Distral-Docs/distral-app/commit/3725719bfdd1cb072beecd403a0af9c77ec3873c5f4557e4a4232c0beebecdf7))
+* give Distral an icon where AI clients look for one ([51fc112](https://github.com/Distral-Docs/distral-app/commit/51fc112e63b86e292164ce5493017c72d16e5f4aa05b32f89f694a15cd511829))
+
+
+### Documentation
+
+* **connectors:** name the hosted service's sub-processors ([4ba09ad](https://github.com/Distral-Docs/distral-app/commit/4ba09adb4a7c87ede6b115a3d9aa927a1641fc772481b18566ee9b57d8e25d06))
+
 ## [0.5.0](https://github.com/Distral-Docs/distral-app/compare/v0.4.0...v0.5.0) (2026-12-17)
 
 
