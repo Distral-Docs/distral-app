@@ -1,5 +1,3 @@
-import { z } from 'zod';
-
 /**
  * Settings for the Distral front door (the gateway behind https://mcp.distral.app/mcp).
  * Every value comes from the environment so the same image runs in tests, staging and production.
@@ -17,12 +15,15 @@ export interface GatewayConfig {
   jwtSecret: string;
   /** 32-byte key (base64) that wraps the per-row keys protecting each link's Distral refresh token. */
   encryptionKey: Buffer;
-  /** Cloud workspace name → that tenant's Distral base URL. Replaced by the Cloud tenant registry later. */
-  cloudTenants: Record<string, string>;
+  /**
+   * Origin of Distral Cloud (https://cloud.distral.app), or null while Cloud isn't offered. People sign in
+   * there once; the control plane tells the gateway their workspace, served at `<cloudUrl>/w/<workspace>`.
+   */
+  cloudUrl: string | null;
   /** Name the gateway registers under at each Distral server. Admins see it on consent and in logs. */
   clientName: string;
-  /** Parent domain of Cloud workspaces (`<workspace>.cloud.distral.app`), shown on the sign-in page. */
-  cloudTenantDomain: string;
+  /** Distral Cloud's host. It and its subdomains are never accepted as a self-hosted server. */
+  cloudHost: string;
   /** Self-hosted servers: whether people can connect one by address, and the fences around that. */
   selfHosted: {
     enabled: boolean;
@@ -37,17 +38,7 @@ export interface GatewayConfig {
   openaiAppsChallenge: string | null;
 }
 
-const HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-
 const WORKSPACE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-
-const TenantMap = z.record(
-  z.string().regex(WORKSPACE_NAME, 'workspace names are lowercase letters, digits and hyphens'),
-  z
-    .string()
-    .url()
-    .transform((u) => u.replace(/\/+$/, '')),
-);
 
 function originOf(raw: string, name: string): string {
   let u: URL;
@@ -83,19 +74,8 @@ export function loadGatewayConfig(env: Record<string, string | undefined> = proc
     throw new Error('GATEWAY_ENCRYPTION_KEY must be 32 random bytes, base64-encoded (openssl rand -base64 32)');
   }
 
-  let cloudTenants: Record<string, string> = {};
-  if (env.CLOUD_TENANTS) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(env.CLOUD_TENANTS);
-    } catch {
-      throw new Error('CLOUD_TENANTS must be JSON, such as {"acme":"https://acme.cloud.distral.app"}');
-    }
-    cloudTenants = TenantMap.parse(parsed);
-  }
-
-  const cloudTenantDomain = (env.CLOUD_TENANT_DOMAIN ?? 'cloud.distral.app').trim().toLowerCase().replace(/^\.+/, '');
-  if (!HOSTNAME.test(cloudTenantDomain)) throw new Error('CLOUD_TENANT_DOMAIN must be a domain name, such as cloud.distral.app');
+  const cloudUrl = env.CLOUD_URL?.trim() ? originOf(env.CLOUD_URL.trim(), 'CLOUD_URL') : null;
+  const cloudHost = cloudUrl ? new URL(cloudUrl).hostname : 'cloud.distral.app';
 
   const allowInsecureTargets = env.RELAY_ALLOW_INSECURE_TARGETS === 'true';
   if (allowInsecureTargets && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(baseUrl)) {
@@ -117,9 +97,9 @@ export function loadGatewayConfig(env: Record<string, string | undefined> = proc
     databaseUrl: databaseUrl(env.GATEWAY_DATABASE_URL),
     jwtSecret,
     encryptionKey,
-    cloudTenants,
+    cloudUrl,
     clientName: env.GATEWAY_CLIENT_NAME ?? 'Distral Connect',
-    cloudTenantDomain,
+    cloudHost,
     selfHosted: {
       enabled: env.RELAY_SELF_HOSTED !== 'off',
       blockedHosts: (env.RELAY_BLOCKED_HOSTS ?? '')

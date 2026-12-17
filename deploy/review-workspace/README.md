@@ -1,10 +1,10 @@
 # Reviewer workspace (`review.distral.app`)
 
-A small Distral server for the people who review Distral's listings in the Claude and ChatGPT directories. Reviewers add `https://mcp.distral.app/mcp`, enter the workspace name **review**, and sign in with a plain username and password (no MFA, as both directories require). The workspace is seeded with sample pages and one open proposal, so every test case in [docs/connectors/README.md](../../docs/connectors/README.md#listing-copy) has data.
+A small Distral server for the people who review Distral's listings in the Claude and ChatGPT directories. Reviewers add `https://mcp.distral.app/mcp`, type **review.distral.app** under "Your Distral server", confirm the host, and sign in with a plain username and password (no MFA, as both directories require). The workspace is seeded with sample pages and one open proposal, so every test case in [docs/connectors/README.md](../../docs/connectors/README.md#listing-copy) has data.
 
-It runs on one `e2-small` VM in the `distral-cloud` project with Docker Compose: Distral, plus a Cloudflare Tunnel so the VM needs no open ports. It's also a first, hand-built version of the Cloud tenant layout (one container and one disk per tenant, behind the tunnel).
+It runs on one `e2-small` VM in the `distral-cloud` project with Docker Compose: Distral, plus a Cloudflare Tunnel so the VM needs no open ports. The gateway reaches it the way it reaches any self-hosted server (the relay), so nothing on the gateway needs changing for it.
 
-> Use `review.distral.app`, not `review.cloud.distral.app`. Cloudflare's free certificate covers one level of subdomain (`*.distral.app`). Two levels need Advanced Certificate Manager, which Cloud tenants will need later anyway.
+> Use `review.distral.app`, not `review.cloud.distral.app`: the gateway refuses `cloud.distral.app` and its subdomains as self-hosted addresses, and Cloudflare's free certificate covers only one level of subdomain.
 
 ## 1. Cloudflare Tunnel
 
@@ -41,15 +41,9 @@ sudo docker compose exec distral node /seed/seed.mjs
 
 `/health` should show `"connect_relay":"allow"`. The seed script prints one `added` line per page and one for the proposal; running it again skips what's there.
 
-## 3. Add it to the gateway
+## 3. Check it through the gateway
 
-In GitHub → **Settings → Environments → gateway-production → Variables**, set `CLOUD_TENANTS` to:
-
-```json
-{"review":"https://review.distral.app"}
-```
-
-Then run **Actions → Deploy gateway** with tag `edge` (or merge any gateway change). Check it from your own ChatGPT or Claude: add `https://mcp.distral.app/mcp`, type `review`, sign in as the reviewer, and ask "Search Distral for pages about onboarding."
+Nothing to configure on the gateway. From your own ChatGPT or Claude: add `https://mcp.distral.app/mcp`, type `review.distral.app` on the sign-in page, confirm the host, sign in as the reviewer, and ask "Search Distral for pages about onboarding."
 
 ## Upkeep
 

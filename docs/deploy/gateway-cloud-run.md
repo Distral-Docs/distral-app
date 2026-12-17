@@ -119,7 +119,7 @@ In the repository's **Settings → Environments**, create `gateway-production`. 
 | `GCP_RUNTIME_SERVICE_ACCOUNT` | `gateway-runtime@<project-id>.iam.gserviceaccount.com` |
 | `GCP_ARTIFACT_REPOSITORY` | `distral` |
 | `GATEWAY_BASE_URL` | `https://mcp.distral.app` |
-| `CLOUD_TENANTS` | JSON map of Cloud workspaces, e.g. `{"acme":"https://acme.cloud.distral.app"}`. `{}` until the first tenant exists. |
+| `CLOUD_URL` | Optional. Leave unset until Distral Cloud is live, then `https://cloud.distral.app`. It shows **Continue with Distral Cloud** on the sign-in page. |
 | `GATEWAY_SERVICE` | Optional, default `mcp-frontdoor` |
 | `GATEWAY_MAX_INSTANCES` | Optional, default `10` |
 | `OPENAI_APPS_CHALLENGE` | Optional. The ChatGPT app submission's domain-verification token |

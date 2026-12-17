@@ -72,8 +72,10 @@ async function listen(fetchFn: (req: Request) => Response | Promise<Response>) {
 }
 
 interface StartOptions {
-  /** Serve the Distral as the "acme" Cloud tenant (default) or leave it out of the tenant map, as a self-hosted server. */
+  /** Serve the Distral as the "acme" workspace of a stand-in Distral Cloud (default), or as someone's own server. */
   tenant?: boolean;
+  /** The workspace the stand-in Cloud names after sign-in ("acme" by default), or 'cancel'. */
+  cloudAnswer?: string;
   backendEnv?: Record<string, string>;
   gatewayEnv?: Record<string, string>;
 }
@@ -84,7 +86,34 @@ async function start(kind: StoreKind = 'sqlite', instances = 1, opts: StartOptio
   const g = await listen((req) => gateways[0]!.app.fetch(req));
   cleanups.push(() => new Promise<void>((r) => g.server.close(() => r())));
 
-  // A real Distral server: the "acme" Cloud tenant, or someone's own server.
+  // A stand-in for cloud.distral.app: its control plane names the person's workspace, and its
+  // router serves each workspace under /w/<name>. Here "acme" is the real Distral below.
+  const cloudTenant = opts.tenant !== false;
+  let backendBase = '';
+  const cloud = await listen(async (req) => {
+    const u = new URL(req.url);
+    if (u.pathname === '/connect/workspace') {
+      const back = new URL(u.searchParams.get('redirect_uri')!);
+      if (back.origin + back.pathname !== `${g.base}/oauth/cloud/callback`) return new Response('bad redirect_uri', { status: 400 });
+      back.searchParams.set('state', u.searchParams.get('state')!);
+      if (opts.cloudAnswer === 'cancel') back.searchParams.set('error', 'access_denied');
+      else back.searchParams.set('workspace', opts.cloudAnswer ?? 'acme');
+      return Response.redirect(back.toString(), 302);
+    }
+    let path: string | null = null;
+    if (u.pathname === '/.well-known/oauth-authorization-server/w/acme') path = '/.well-known/oauth-authorization-server';
+    else if (u.pathname.startsWith('/w/acme/')) path = u.pathname.slice('/w/acme'.length);
+    if (path === null) return new Response('not found', { status: 404 });
+    const init: RequestInit & { duplex?: string } = { method: req.method, headers: req.headers, redirect: 'manual' };
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      init.body = req.body;
+      init.duplex = 'half';
+    }
+    return fetch(backendBase + path + u.search, init);
+  });
+  cleanups.push(() => new Promise<void>((r) => cloud.server.close(() => r())));
+
+  // A real Distral server: the "acme" Cloud workspace, or someone's own server.
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'distral-gw-backend-'));
   cleanups.push(() => fs.rm(dataDir, { recursive: true, force: true }));
   let distral: DistralAppInstance | null = null;
@@ -93,7 +122,7 @@ async function start(kind: StoreKind = 'sqlite', instances = 1, opts: StartOptio
     loadServerConfig({
       PORT: String(b.port),
       HOST: '127.0.0.1',
-      BASE_URL: b.base,
+      BASE_URL: cloudTenant ? `${cloud.base}/w/acme` : b.base,
       DATA_DIR: dataDir,
       LOCAL_ADMIN_USERNAME: 'admin',
       LOCAL_ADMIN_PASSWORD: ADMIN_PASSWORD,
@@ -102,6 +131,7 @@ async function start(kind: StoreKind = 'sqlite', instances = 1, opts: StartOptio
       ...opts.backendEnv,
     }),
   );
+  backendBase = b.base;
   const backendInstance = distral;
   cleanups.push(() => new Promise<void>((r) => b.server.close(() => (backendInstance.close(), r()))));
 
@@ -110,7 +140,7 @@ async function start(kind: StoreKind = 'sqlite', instances = 1, opts: StartOptio
   const env = {
     GATEWAY_JWT_SECRET: 'gateway-e2e-jwt-secret-at-least-32-characters',
     GATEWAY_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
-    CLOUD_TENANTS: JSON.stringify(opts.tenant === false ? {} : { acme: b.base }),
+    ...(cloudTenant ? { CLOUD_URL: cloud.base } : {}),
     ...opts.gatewayEnv,
   };
   // All instances sit behind one public origin, so they must agree on it.
@@ -126,7 +156,7 @@ async function start(kind: StoreKind = 'sqlite', instances = 1, opts: StartOptio
     cleanups.push(() => new Promise<void>((r) => extra.server.close(() => r())));
   }
 
-  return { backendBase: b.base, gatewayBase: g.base, instanceBases: bases, distral: backendInstance, gateway: gateways[0]!, gateways, db };
+  return { backendBase: b.base, cloudBase: cloud.base, gatewayBase: g.base, instanceBases: bases, distral: backendInstance, gateway: gateways[0]!, gateways, db };
 }
 
 /** Serves an instance on another port as if requests came to the shared public origin. */
@@ -138,7 +168,7 @@ function rewriteTo(instance: GatewayInstance, origin: string) {
 }
 
 /** Runs the whole connect flow the way Claude or ChatGPT would, signing in at the backend as admin. */
-async function connect(gatewayBase: string, opts: { workspace?: string; server?: string } = {}) {
+async function register(gatewayBase: string) {
   const reg = await fetch(`${gatewayBase}/oauth/register`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -146,8 +176,10 @@ async function connect(gatewayBase: string, opts: { workspace?: string; server?:
   });
   expect(reg.status).toBe(201);
   const { client_id: clientId } = (await reg.json()) as { client_id: string };
+  return clientId;
+}
 
-  const verifier = randomBytes(32).toString('base64url');
+function authorizeUrl(gatewayBase: string, clientId: string, verifier: string) {
   const authorize = new URL(`${gatewayBase}/oauth/authorize`);
   authorize.search = new URLSearchParams({
     response_type: 'code',
@@ -158,7 +190,19 @@ async function connect(gatewayBase: string, opts: { workspace?: string; server?:
     state: 'client-state',
     resource: `${gatewayBase}/mcp`,
   }).toString();
-  const page = await fetch(authorize);
+  return authorize;
+}
+
+/** The gateway's Cloud cookie from a response, as "name=value". */
+function cloudCookie(res: Response): string | null {
+  const raw = res.headers.get('set-cookie');
+  return raw ? raw.split(';')[0]! : null;
+}
+
+async function connect(gatewayBase: string, opts: { server?: string } = {}) {
+  const clientId = await register(gatewayBase);
+  const verifier = randomBytes(32).toString('base64url');
+  const page = await fetch(authorizeUrl(gatewayBase, clientId, verifier));
   expect(page.status).toBe(200);
   expect(page.headers.get('content-security-policy')).toContain("default-src 'none'");
   const html = await page.text();
@@ -173,15 +217,24 @@ async function connect(gatewayBase: string, opts: { workspace?: string; server?:
       body: new URLSearchParams({ request_id: requestId, ...fields }).toString(),
     });
   if (opts.server === undefined) {
-    return { clientId, verifier, cont: await post({ workspace: opts.workspace ?? 'ACME' }), requestId };
+    // Distral Cloud: the gateway sends the person to sign in at Cloud, which names their workspace.
+    const toCloud = await post({ cloud: 'yes' });
+    expect(toCloud.status).toBe(302);
+    const cookie = cloudCookie(toCloud);
+    expect(cookie).toBe(`dgw_cloud=${requestId}`);
+    const fromCloud = await fetch(toCloud.headers.get('location')!, { redirect: 'manual' });
+    expect(fromCloud.status).toBe(302);
+    const cloudCallback = fromCloud.headers.get('location')!;
+    const cont = await fetch(cloudCallback, { redirect: 'manual', headers: { cookie: cookie! } });
+    return { clientId, verifier, cont, requestId, html, toCloud: new URL(toCloud.headers.get('location')!), cloudCallback, cookie: cookie! };
   }
   // A self-hosted server: the gateway checks it and asks the person to confirm the host first.
   const check = await post({ server: opts.server });
-  if (check.status !== 200) return { clientId, verifier, cont: check, requestId };
+  if (check.status !== 200) return { clientId, verifier, cont: check, requestId, html };
   const confirmHtml = await check.text();
   expect(confirmHtml).toContain('name="confirmed" value="yes"');
   const server = confirmHtml.match(/name="server" value="([^"]+)"/)![1]!;
-  return { clientId, verifier, cont: await post({ server, confirmed: 'yes' }), requestId, confirmHtml };
+  return { clientId, verifier, cont: await post({ server, confirmed: 'yes' }), requestId, confirmHtml, html };
 }
 
 async function finishAtBackend(cont: Response) {
@@ -189,7 +242,7 @@ async function finishAtBackend(cont: Response) {
   const toBackend = new URL(cont.headers.get('location')!);
   // The person signs in on their Distral's own page and approves.
   const p = toBackend.searchParams;
-  const approve = await fetch(`${toBackend.origin}/oauth/authorize`, {
+  const approve = await fetch(`${toBackend.origin}${toBackend.pathname}`, {
     method: 'POST',
     redirect: 'manual',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -277,12 +330,12 @@ describe.each(STORE_KINDS)('Distral gateway (mcp.distral.app front door) on %s',
   });
 
   it('connects a client to its Cloud workspace and relays MCP calls to that Distral', async () => {
-    const { gatewayBase, backendBase, db } = await start(kind);
+    const { gatewayBase, cloudBase, db } = await start(kind);
     const { toBackend, toClient, tokens } = await fullyConnected(gatewayBase);
 
-    // The person was sent to their own Distral, as the gateway's registered client.
-    expect(toBackend.origin).toBe(backendBase);
-    expect(toBackend.searchParams.get('resource')).toBe(`${backendBase}/mcp`);
+    // The person was sent to their workspace on Distral Cloud, as the gateway's registered client.
+    expect(toBackend.origin + toBackend.pathname).toBe(`${cloudBase}/w/acme/oauth/authorize`);
+    expect(toBackend.searchParams.get('resource')).toBe(`${cloudBase}/w/acme/mcp`);
     expect(toBackend.searchParams.get('code_challenge_method')).toBe('S256');
     // And back to the AI client with the gateway as issuer.
     expect(toClient.origin + toClient.pathname).toBe(CLIENT_REDIRECT);
@@ -299,6 +352,8 @@ describe.each(STORE_KINDS)('Distral gateway (mcp.distral.app front door) on %s',
 
     // The Distral refresh token is stored encrypted, never in the clear.
     const [row] = await db.links();
+    expect(row!.workspace).toBe('acme');
+    expect(row!.backend_base).toBe(`${cloudBase}/w/acme`);
     expect(String(row!.refresh_token_enc).startsWith('v1.')).toBe(true);
     expect(String(row!.access_token_enc).startsWith('v1.')).toBe(true);
     expect(JSON.stringify(await db.links())).not.toContain(tokens.access_token!);
@@ -351,11 +406,45 @@ describe.each(STORE_KINDS)('Distral gateway (mcp.distral.app front door) on %s',
     expect(await db.links()).toHaveLength(0);
   });
 
-  it('shows an error for an unknown workspace and never redirects anywhere', async () => {
+  it('sends the person to Distral Cloud once, to learn their workspace', async () => {
+    const { gatewayBase, cloudBase } = await start(kind);
+    const { html, toCloud } = await connect(gatewayBase);
+    expect(html).toContain('Continue with Distral Cloud');
+    expect(html).not.toContain('name="workspace"');
+    expect(toCloud!.origin + toCloud!.pathname).toBe(`${cloudBase}/connect/workspace`);
+    expect(toCloud!.searchParams.get('redirect_uri')).toBe(`${gatewayBase}/oauth/cloud/callback`);
+  });
+
+  it('finishes the Cloud step only in the browser that started it', async () => {
     const { gatewayBase } = await start(kind);
-    const { cont } = await connect(gatewayBase, { workspace: 'nope' });
-    expect(cont.status).toBe(404);
-    expect(await cont.text()).toContain('No Distral workspace is called &quot;nope&quot;');
+    const { cloudCallback, cookie, requestId } = await connect(gatewayBase);
+    // Someone else's browser (no cookie, or a cookie for another sign-in) gets nowhere.
+    const noCookie = await fetch(cloudCallback!, { redirect: 'manual' });
+    expect(noCookie.status).toBe(400);
+    expect(noCookie.headers.get('location')).toBeNull();
+    const otherCookie = await fetch(cloudCallback!, { redirect: 'manual', headers: { cookie: 'dgw_cloud=someone-else' } });
+    expect(otherCookie.status).toBe(400);
+    // A forged workspace name can't leave the Cloud host.
+    const forged = new URL(cloudCallback!);
+    forged.searchParams.set('workspace', '../../evil.example');
+    const bad = await fetch(forged, { redirect: 'manual', headers: { cookie: cookie! } });
+    expect(bad.status).toBe(400);
+    expect(bad.headers.get('location')).toBeNull();
+    expect(requestId).toBeTruthy();
+  });
+
+  it('lets the person try again when they cancel at Distral Cloud', async () => {
+    const { gatewayBase } = await start(kind, 1, { cloudAnswer: 'cancel' });
+    const { cont } = await connect(gatewayBase);
+    expect(cont.status).toBe(400);
+    expect(await cont.text()).toContain('cancelled');
+  });
+
+  it('says so when Cloud names a workspace it cannot reach', async () => {
+    const { gatewayBase } = await start(kind, 1, { cloudAnswer: 'nope' });
+    const { cont } = await connect(gatewayBase);
+    expect(cont.status).toBe(502);
+    expect(await cont.text()).toContain('couldn&#39;t reach the &quot;nope&quot; workspace');
   });
 
   it('refuses codes with the wrong PKCE verifier, and codes used twice', async () => {
@@ -442,9 +531,10 @@ const mcpPing = (gatewayBase: string, accessToken: string) =>
 describe.each(STORE_KINDS)('Distral gateway with self-hosted servers on %s', (kind) => {
   it('connects to a server by address after the person confirms its host, and relays MCP calls', async () => {
     const { gatewayBase, backendBase, db } = await start(kind, 1, SELF_HOSTED);
-    // The sign-in page offers both: a Cloud workspace, or the person's own server.
-    expect(await (await connect(gatewayBase, { workspace: 'unknown' })).cont.text()).toContain('name="server"');
-    const { confirmHtml } = await connect(gatewayBase, { server: backendBase });
+    // Without CLOUD_URL the sign-in page offers only the person's own server.
+    const { confirmHtml, html } = await connect(gatewayBase, { server: backendBase });
+    expect(html).toContain('name="server"');
+    expect(html).not.toContain('Continue with Distral Cloud');
     expect(confirmHtml).toContain(`Connect to ${new URL(backendBase).host}?`);
 
     const { toBackend, tokens } = await fullyConnected(gatewayBase, { server: `${backendBase}/mcp` });
@@ -510,11 +600,20 @@ describe.each(STORE_KINDS)('Distral gateway with self-hosted servers on %s', (ki
     }
   });
 
-  it('offers only Cloud workspaces when self-hosted servers are turned off', async () => {
-    const { gatewayBase, backendBase } = await start(kind, 1, { tenant: false, gatewayEnv: { RELAY_SELF_HOSTED: 'off', RELAY_ALLOW_INSECURE_TARGETS: 'true' } });
-    const { cont } = await connect(gatewayBase, { server: backendBase });
-    expect(cont.status).toBe(404);
-    expect(await cont.text()).not.toContain('name="server"');
+  it('offers only Distral Cloud when self-hosted servers are turned off', async () => {
+    const { gatewayBase, backendBase } = await start(kind, 1, { gatewayEnv: { RELAY_SELF_HOSTED: 'off', RELAY_ALLOW_INSECURE_TARGETS: 'true' } });
+    const { cont, html } = await connect(gatewayBase, { server: backendBase });
+    expect(html).not.toContain('name="server"');
+    expect(cont.status).toBe(400);
+    expect(cont.headers.get('location')).toBeNull();
+  });
+
+  it('sends the app an error when neither Cloud nor self-hosted servers are offered', async () => {
+    const { gatewayBase } = await start(kind, 1, { tenant: false, gatewayEnv: { RELAY_SELF_HOSTED: 'off' } });
+    const clientId = await register(gatewayBase);
+    const res = await fetch(authorizeUrl(gatewayBase, clientId, 'v'.repeat(43)), { redirect: 'manual' });
+    expect(res.status).toBe(302);
+    expect(new URL(res.headers.get('location')!).searchParams.get('error')).toBe('temporarily_unavailable');
   });
 
   it('rate-limits each connection', async () => {
