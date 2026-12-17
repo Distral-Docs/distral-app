@@ -64,7 +64,11 @@ jobs:
       - name: Build Docker image
         run: docker build -t distral-docs:ci .
 
+      # Runs the image built above, not the published one, so CI tests this commit.
       - name: Install from a clean checkout with install.sh
+        env:
+          DISTRAL_IMAGE: distral-docs:ci
+          DISTRAL_PULL: "0"
         run: ./install.sh
 
       - name: Smoke test the running container

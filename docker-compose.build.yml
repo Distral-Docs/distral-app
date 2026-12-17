@@ -1,0 +1,9 @@
+# Builds the image from this checkout instead of pulling the published one.
+# Used by `./install.sh --build`, which also sets COMPOSE_FILE in .env so later
+# `docker compose` commands in this folder keep using it.
+services:
+  distral:
+    image: distral-docs:local
+    build:
+      context: .
+      dockerfile: Dockerfile

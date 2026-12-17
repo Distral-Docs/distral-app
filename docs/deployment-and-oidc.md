@@ -7,10 +7,12 @@ Distral Docs packages the HTTP MCP server, OAuth 2.1 Authorization Server, Git+M
 ## 1. Single-Command Docker Compose Quickstart
 
 ```bash
-cp .env.example .env
-# Or run the automated bootstrapper which generates random secrets:
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/Distral-Docs/distral-app/main/install.sh | bash
 ```
+
+The installer needs only Docker with the Compose plugin. It downloads `docker-compose.yml` into `~/distral-docs` (set `DISTRAL_DIR` to change it), writes `.env` with a random admin password and JWT secret, pulls `ghcr.io/distral-docs/distral-app:latest` and waits until `/health` answers. To set the public URL or port of a new install, pass them in: `curl -fsSL … | BASE_URL=https://docs.example.com PORT=8080 bash`.
+
+From a checkout of this repository, `./install.sh` does the same in the checkout. `./install.sh --build` builds the image from the checkout instead of pulling it, and records `COMPOSE_FILE` in `.env` so later `docker compose` commands there keep using the local build. To configure by hand, copy `.env.example` to `.env` and run `docker compose up -d`.
 
 Persistent state is stored inside the `distral_data` Docker volume mounted at `/data`:
 - `/data/repo`: Canonical Git repository (`_schema/`, `wiki/`, optional `raw/`)
@@ -143,19 +145,16 @@ If `/data/index.db` is deleted or missing on startup, Distral Docs automatically
 
 ## 5. Upgrades
 
-From a source checkout:
+Run the installer again (or `docker compose pull && docker compose up -d` in the install folder). It keeps `.env` and the data volume.
+
+`DISTRAL_IMAGE` in `.env` picks the image. Pin a minor line to get patches only, and read the release notes (the **Upgrading** section) before moving to a new minor:
 
 ```bash
-git pull
-docker compose up -d --build
+DISTRAL_IMAGE=ghcr.io/distral-docs/distral-app:0.4      # newest 0.4.x
+DISTRAL_IMAGE=ghcr.io/distral-docs/distral-app:0.4.0    # one exact release
 ```
 
-Or run a published image. Pin a minor line to get patches only, and read the release notes (the **Upgrading** section) before moving to a new minor:
-
-```bash
-docker pull ghcr.io/distral-docs/distral-app:0.2      # newest 0.2.x
-docker pull ghcr.io/distral-docs/distral-app:0.2.3    # one exact release
-```
+If you built from source with `./install.sh --build`, upgrade with `git pull && docker compose up -d --build`.
 
 `:latest` is the newest stable release and `:edge` is the latest commit on `main`. `/health` reports the running `version` and `commit`. See [releasing.md](releasing.md#channels) for every channel.
 

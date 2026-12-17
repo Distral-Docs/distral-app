@@ -1,8 +1,8 @@
 services:
   distral:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    # The published multi-arch image (amd64 and arm64). To build from this
+    # checkout instead, run ./install.sh --build (see docker-compose.build.yml).
+    image: ${DISTRAL_IMAGE:-ghcr.io/distral-docs/distral-app:latest}
     container_name: distral-docs
     restart: unless-stopped
     ports:
