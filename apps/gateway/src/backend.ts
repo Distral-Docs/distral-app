@@ -56,6 +56,17 @@ async function getJson(fetchFn: FetchLike, url: string, init?: RequestInit): Pro
   return { status: res.status, body };
 }
 
+/**
+ * Where a Distral's OAuth metadata lives (RFC 8414 §3.1). A self-hosted server is an origin; a Cloud
+ * workspace is a path on the Cloud host (`https://cloud.distral.app/w/acme`), whose metadata is at
+ * `/.well-known/oauth-authorization-server/w/acme`.
+ */
+export function metadataUrl(base: string): string {
+  const u = new URL(base);
+  const path = u.pathname.replace(/\/+$/, '');
+  return `${u.origin}/.well-known/oauth-authorization-server${path}`;
+}
+
 export class BackendClient {
   private readonly metadataCache = new Map<string, { value: BackendMetadata; until: number }>();
 
@@ -63,7 +74,7 @@ export class BackendClient {
     private readonly config: GatewayConfig,
     private readonly store: GatewayStore,
     private readonly box: SecretBox,
-    /** The fetch to use for a given Distral: fenced for self-hosted servers, plain for Cloud tenants. */
+    /** The fetch to use for a given Distral: fenced for self-hosted servers, plain for Distral Cloud. */
     readonly fetchFor: (base: string) => FetchLike = () => (url, init) => fetch(url, init),
   ) {}
 
@@ -78,7 +89,7 @@ export class BackendClient {
   async metadata(base: string): Promise<BackendMetadata> {
     const hit = this.metadataCache.get(base);
     if (hit && hit.until > Date.now()) return hit.value;
-    const { status, body } = await getJson(this.fetchFor(base), `${base}/.well-known/oauth-authorization-server`);
+    const { status, body } = await getJson(this.fetchFor(base), metadataUrl(base));
     if (status !== 200) throw new BackendError(`Distral at ${base} has no OAuth metadata (HTTP ${status})`);
     const need = ['issuer', 'authorization_endpoint', 'token_endpoint', 'registration_endpoint'] as const;
     for (const k of need) {
@@ -86,8 +97,9 @@ export class BackendClient {
     }
     const value = body as unknown as BackendMetadata;
     // The gateway only ever talks to the server it was pointed at.
+    const origin = new URL(base).origin;
     for (const k of need) {
-      if (new URL(String(body[k])).origin !== base) throw new BackendError(`Distral at ${base} lists ${k} on another host`);
+      if (new URL(String(body[k])).origin !== origin) throw new BackendError(`Distral at ${base} lists ${k} on another host`);
     }
     this.metadataCache.set(base, { value, until: Date.now() + 10 * 60 * 1000 });
     return value;

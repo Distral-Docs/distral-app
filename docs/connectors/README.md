@@ -29,7 +29,7 @@ What the Claude and ChatGPT directories ask for, and where it lives in this repo
 | Terms of service | https://distral.app/terms, from [terms-of-service.md](./terms-of-service.md) (**draft, needs legal review**) |
 | Support contact and docs | https://distral.app/support, from [support.md](./support.md) (support@distral.app) |
 | Example prompts and reviewer test cases | [Listing copy](#listing-copy) below; the ChatGPT package carries them in `plugins/chatgpt/plugin.json` |
-| Reviewer test account without MFA | The seeded reviewer workspace, [deploy/review-workspace](../../deploy/review-workspace/README.md) (workspace name `review`) |
+| Reviewer test account without MFA | The seeded reviewer workspace, [deploy/review-workspace](../../deploy/review-workspace/README.md) (reviewers type `review.distral.app` on the sign-in page) |
 
 The policy pages cover only Distral's hosted service (Distral Cloud and the directory-listed connectors), not self-hosted instances, whose operators publish their own. They live in the repo only; the app never serves them. Publish them at stable `https://` URLs on the hosted service's site before submitting. A legal review is needed before Cloud or Enterprise launches or any directory submission, not before.
 

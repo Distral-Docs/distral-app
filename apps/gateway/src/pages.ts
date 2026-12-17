@@ -1,4 +1,4 @@
-/** The gateway's small HTML pages: choose a workspace or server, confirm a server, and an error. No scripts, no external assets. */
+/** The gateway's small HTML pages: choose Distral Cloud or your own server, confirm a server, and an error. No scripts, no external assets. */
 
 const escape = (s: string) =>
   s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
@@ -30,41 +30,44 @@ function layout(title: string, body: string): string {
 <title>${escape(title)}</title><style>${STYLE}</style></head><body><main>${body}</main></body></html>`;
 }
 
-export function workspacePage(opts: {
+export function signInPage(opts: {
   requestId: string;
   clientName: string;
-  /** Parent domain shown after the name, such as cloud.distral.app. */
-  domain: string;
-  workspace?: string;
+  /** Offer "Continue with Distral Cloud". */
+  cloud: boolean;
+  /** Offer the "your own server" form. */
+  selfHosted: boolean;
   error?: string;
-  /** Offer the "your own server" form too. */
-  selfHosted?: boolean;
   server?: string;
   serverError?: string;
 }): string {
+  const cloud = opts.cloud
+    ? `<form method="post" action="/oauth/authorize/continue">
+  <input type="hidden" name="request_id" value="${escape(opts.requestId)}">
+  <input type="hidden" name="cloud" value="yes">
+  <button type="submit"${opts.serverError ? '' : ' autofocus'}>Continue with Distral Cloud</button>
+</form>
+${opts.error ? `<p class="error" role="alert">${escape(opts.error)}</p>` : ''}`
+    : '';
   const own = opts.selfHosted
-    ? `<hr>
+    ? `${opts.cloud ? '<hr>' : ''}
 <form method="post" action="/oauth/authorize/continue">
   <input type="hidden" name="request_id" value="${escape(opts.requestId)}">
-  <label for="server">Or your own Distral server</label>
+  <label for="server">${opts.cloud ? 'Or your own Distral server' : 'Your Distral server'}</label>
   <div class="field"><input id="server" name="server" type="text" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" required
-    placeholder="docs.example.com" value="${escape(opts.server ?? '')}"${opts.serverError ? ' autofocus' : ''}></div>
+    placeholder="docs.example.com" value="${escape(opts.server ?? '')}"${opts.serverError || !opts.cloud ? ' autofocus' : ''}></div>
   ${opts.serverError ? `<p class="error" role="alert">${escape(opts.serverError)}</p>` : ''}
-  <button type="submit" class="secondary">Continue with my server</button>
+  <button type="submit"${opts.cloud ? ' class="secondary"' : ''}>Continue with my server</button>
 </form>`
     : '';
+  const lead = opts.cloud
+    ? 'Sign in to Distral Cloud, or use your own Distral server. You’ll sign in on Distral’s own page next.'
+    : 'Enter your Distral server’s address. You’ll sign in on your server’s own page next.';
   return layout(
     'Connect to Distral',
     `<h1>Connect ${escape(opts.clientName)} to Distral</h1>
-<p>Enter your Distral workspace. You'll sign in on your workspace's own page next.</p>
-<form method="post" action="/oauth/authorize/continue">
-  <input type="hidden" name="request_id" value="${escape(opts.requestId)}">
-  <label for="workspace">Distral Cloud workspace</label>
-  <div class="field"><input id="workspace" name="workspace" autocomplete="organization" autocapitalize="none" spellcheck="false" required
-    pattern="[a-zA-Z0-9-]{1,63}" value="${escape(opts.workspace ?? '')}"${opts.serverError ? '' : ' autofocus'}><span>.${escape(opts.domain)}</span></div>
-  ${opts.error ? `<p class="error" role="alert">${escape(opts.error)}</p>` : ''}
-  <button type="submit">Continue</button>
-</form>
+<p>${lead}</p>
+${cloud}
 ${own}
 <p class="note">Requests from ${escape(opts.clientName)} pass through Distral's connection service on their way to your Distral. Their content is never stored.</p>`,
   );

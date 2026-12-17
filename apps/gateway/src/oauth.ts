@@ -6,9 +6,9 @@ import { BackendError, type BackendClient } from './backend.js';
 import type { GatewayConfig } from './config.js';
 import { pkceChallenge, randomToken, safeEqual, sha256, type SecretBox } from './crypto.js';
 import { EgressError, isBlockedHost, normalizeServerAddress } from './egress.js';
-import { confirmServerPage, errorPage, pageCsp, workspacePage } from './pages.js';
+import { confirmServerPage, errorPage, pageCsp, signInPage } from './pages.js';
 import type { GatewayStore } from './store.js';
-import type { TenantResolver } from './tenants.js';
+import { isWorkspaceName } from './config.js';
 
 export const ACCESS_TOKEN_TTL_S = 60 * 60;
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -36,12 +36,15 @@ function allowedRedirect(uri: string): boolean {
   return !['javascript:', 'data:', 'vbscript:', 'file:'].includes(u.protocol);
 }
 
-/** Hosts that belong to Distral Cloud: reached by workspace name, never typed as a self-hosted server. */
+/** Hosts that belong to Distral Cloud: reached through "Continue with Distral Cloud", never typed as a self-hosted server. */
 export function isCloudBase(base: string, config: GatewayConfig): boolean {
-  const u = new URL(base);
-  const h = u.hostname.toLowerCase();
-  if (h === config.cloudTenantDomain || h.endsWith(`.${config.cloudTenantDomain}`)) return true;
-  return Object.values(config.cloudTenants).some((t) => new URL(t).origin === u.origin);
+  const h = new URL(base).hostname.toLowerCase();
+  return h === config.cloudHost || h.endsWith(`.${config.cloudHost}`);
+}
+
+/** Ties the Cloud workspace step to the browser that started it, so a link can't finish someone else's sign-in. */
+function cloudCookieName(config: GatewayConfig): string {
+  return config.baseUrl.startsWith('https://') ? '__Host-dgw_cloud' : 'dgw_cloud';
 }
 
 export class GatewayTokens {
@@ -93,14 +96,27 @@ export function createOAuthRoutes(deps: {
   store: GatewayStore;
   box: SecretBox;
   backend: BackendClient;
-  tenants: TenantResolver;
   tokens: GatewayTokens;
   /** Hands a fresh Distral access token to the relay so the first MCP call needs no refresh. */
   primeAccessToken: (linkId: string, accessToken: string, expiresIn: number) => void;
 }) {
-  const { config, store, box, backend, tenants, tokens } = deps;
+  const { config, store, box, backend, tokens } = deps;
   const app = new Hono();
   const registrations = new Map<string, number[]>();
+
+  /** Starts the sign-in at the person's Distral and returns where to send them. */
+  const backendSignInUrl = async (requestId: string, base: string, label: string) => {
+    const verifier = randomToken(48);
+    const backendState = randomToken(24);
+    const url = await backend.authorizeUrl(base, backendState, pkceChallenge(verifier));
+    await store.setAuthRequestBackend(requestId, {
+      workspace: label,
+      backend_base: base,
+      backend_state: backendState,
+      backend_verifier_enc: box.encrypt(verifier, `auth:${requestId}`),
+    });
+    return url;
+  };
 
   const protectedResource = () => ({
     resource: tokens.resource,
@@ -194,6 +210,8 @@ export function createOAuthRoutes(deps: {
     if (!q.code_challenge || q.code_challenge_method !== 'S256') return back('invalid_request', 'PKCE with S256 is required');
     if (q.resource && q.resource.replace(/\/+$/, '') !== tokens.resource) return back('invalid_target', `resource must be ${tokens.resource}`);
 
+    if (!config.cloudUrl && !config.selfHosted.enabled) return back('temporarily_unavailable', 'Distral Connect is not available yet');
+
     const id = randomToken(24);
     await store.saveAuthRequest({
       id,
@@ -210,11 +228,11 @@ export function createOAuthRoutes(deps: {
     return htmlResponse(
       c,
       config,
-      workspacePage({ requestId: id, clientName: client.client_name, domain: config.cloudTenantDomain, selfHosted: config.selfHosted.enabled }),
+      signInPage({ requestId: id, clientName: client.client_name, cloud: config.cloudUrl !== null, selfHosted: config.selfHosted.enabled }),
     );
   });
 
-  // ---- step 2: the person names their Cloud workspace or their own server; send them to sign in there ----
+  // ---- step 2: the person picks Distral Cloud or names their own server ----
   app.post('/oauth/authorize/continue', async (c) => {
     const form = await c.req.parseBody();
     const requestId = typeof form.request_id === 'string' ? form.request_id : '';
@@ -222,21 +240,10 @@ export function createOAuthRoutes(deps: {
     if (!req) return htmlResponse(c, config, errorPage('Sign-in expired', 'Start connecting again from your app.'), 400);
     const client = await store.getClient(req.client_id);
     const clientName = client?.client_name ?? 'your app';
-    const page = (extra: { workspace?: string; error?: string; server?: string; serverError?: string }) =>
-      workspacePage({ requestId, clientName, domain: config.cloudTenantDomain, selfHosted: config.selfHosted.enabled, ...extra });
+    const page = (extra: { error?: string; server?: string; serverError?: string }) =>
+      signInPage({ requestId, clientName, cloud: config.cloudUrl !== null, selfHosted: config.selfHosted.enabled, ...extra });
 
-    const sendToBackend = async (base: string, label: string) => {
-      const verifier = randomToken(48);
-      const backendState = randomToken(24);
-      const url = await backend.authorizeUrl(base, backendState, pkceChallenge(verifier));
-      await store.setAuthRequestBackend(requestId, {
-        workspace: label,
-        backend_base: base,
-        backend_state: backendState,
-        backend_verifier_enc: box.encrypt(verifier, `auth:${requestId}`),
-      });
-      return c.redirect(url, 302);
-    };
+    const sendToBackend = async (base: string, label: string) => c.redirect(await backendSignInUrl(requestId, base, label), 302);
 
     if (typeof form.server === 'string' && config.selfHosted.enabled) {
       const typed = form.server;
@@ -252,7 +259,7 @@ export function createOAuthRoutes(deps: {
         return htmlResponse(c, config, page({ server: typed, serverError: 'Enter your own Distral server’s address, not this one.' }), 400);
       }
       if (isCloudBase(base, config)) {
-        return htmlResponse(c, config, page({ server: typed, serverError: 'That’s a Distral Cloud address. Enter the workspace name above instead.' }), 400);
+        return htmlResponse(c, config, page({ server: typed, serverError: 'That’s a Distral Cloud address. Choose Continue with Distral Cloud instead.' }), 400);
       }
       if (isBlockedHost(host, config.selfHosted.blockedHosts)) {
         return htmlResponse(c, config, page({ server: typed, serverError: `Distral Connect can’t be used with ${host}.` }), 403);
@@ -270,13 +277,40 @@ export function createOAuthRoutes(deps: {
       }
     }
 
-    const workspace = (typeof form.workspace === 'string' ? form.workspace : '').trim().toLowerCase();
-    const base = await tenants.resolve(workspace);
-    if (!base) {
-      return htmlResponse(c, config, page({ workspace, error: `No Distral workspace is called "${workspace}". Check the name and try again.` }), 404);
+    if (form.cloud === 'yes' && config.cloudUrl) {
+      // Distral Cloud signs the person in once and tells us which workspace is theirs.
+      const u = new URL(`${config.cloudUrl}/connect/workspace`);
+      u.search = new URLSearchParams({ state: requestId, redirect_uri: `${config.baseUrl}/oauth/cloud/callback` }).toString();
+      const secure = config.baseUrl.startsWith('https://') ? '; Secure' : '';
+      c.header('set-cookie', `${cloudCookieName(config)}=${requestId}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${AUTH_REQUEST_TTL_MS / 1000}${secure}`);
+      return c.redirect(u.toString(), 302);
     }
+    return htmlResponse(c, config, page({ error: 'Choose Distral Cloud or enter your own server’s address.' }), 400);
+  });
+
+  // ---- step 2b: Distral Cloud sends the person back with their workspace; send them to sign in there ----
+  app.get('/oauth/cloud/callback', async (c) => {
+    const q = c.req.query();
+    const requestId = q.state ?? '';
+    const cookie = (c.req.header('cookie') ?? '')
+      .split(';')
+      .map((p) => p.trim())
+      .find((p) => p.startsWith(`${cloudCookieName(config)}=`))
+      ?.slice(cloudCookieName(config).length + 1);
+    const req = config.cloudUrl && requestId ? await store.getAuthRequest(requestId) : null;
+    if (!req || !cookie || !safeEqual(cookie, requestId)) {
+      return htmlResponse(c, config, errorPage('Sign-in expired', 'Start connecting again from your app.'), 400);
+    }
+    c.header('set-cookie', `${cloudCookieName(config)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${config.baseUrl.startsWith('https://') ? '; Secure' : ''}`);
+    const client = await store.getClient(req.client_id);
+    const page = (error: string) =>
+      signInPage({ requestId, clientName: client?.client_name ?? 'your app', cloud: true, selfHosted: config.selfHosted.enabled, error });
+    if (q.error) return htmlResponse(c, config, page('Signing in to Distral Cloud was cancelled. Try again.'), 400);
+    const workspace = (q.workspace ?? '').trim().toLowerCase();
+    if (!isWorkspaceName(workspace)) return htmlResponse(c, config, page('Distral Cloud didn’t name a workspace. Try again.'), 400);
+    const base = `${config.cloudUrl}/w/${workspace}`;
     try {
-      return await sendToBackend(base, workspace);
+      return c.redirect(await backendSignInUrl(requestId, base, workspace), 302);
     } catch (err) {
       console.error(JSON.stringify({ level: 'error', msg: 'backend authorize failed', workspace, error: String(err) }));
       return htmlResponse(c, config, errorPage('Workspace unavailable', `We couldn't reach the "${workspace}" workspace. Try again in a minute.`), 502);
