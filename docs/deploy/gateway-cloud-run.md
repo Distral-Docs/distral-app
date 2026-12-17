@@ -13,51 +13,71 @@ What runs where:
 | Sign-in from GitHub | Workload Identity Federation (no service account keys) |
 | Edge | Cloudflare, proxied, SSL Full (strict) |
 
-Commands below use these placeholders. Set them in your shell first.
+Commands below use these shell variables. Set them first, using your own project ID.
+
+> **zsh users (the macOS default):** the commands below have no `#` comment lines, so they paste cleanly. If you add your own comments, run `setopt interactivecomments` first, or zsh treats `#` lines as commands.
 
 ```bash
-PROJECT=distral-cloud-prod
+PROJECT=distral-cloud
 REGION=us-central1
 PROJECT_NUMBER=$(gcloud projects describe $PROJECT --format='value(projectNumber)')
 ```
 
 ## 1. Database (Neon)
 
-1. Create a Neon project in the region closest to `$REGION`.
-2. Copy the **pooled** connection string: its host contains `-pooler`, and it ends in `sslmode=require`. The gateway creates its `gateway_*` tables on first start.
+1. Sign in at [console.neon.tech](https://console.neon.tech) (GitHub or Google sign-in works).
+2. Click **New project** and fill in:
+   - **Project name:** `distral-gateway`
+   - **Postgres version:** the default (latest)
+   - **Region:** the one closest to Cloud Run's `us-central1` (Iowa). If Neon offers a Google Cloud `us-central1` region, pick it. Otherwise pick **AWS US East 2 (Ohio)**.
+   - **Database name:** `gateway` (or keep the default `neondb`)
+3. Click **Create project**. Neon opens a **Connect** dialog. If you closed it, click **Connect** on the project dashboard.
+4. In that dialog, turn **Connection pooling** on. The host in the string changes to one with `-pooler` in it.
+5. Copy the connection string. It looks like `postgresql://neondb_owner:<password>@ep-xxxx-pooler.us-east-2.aws.neon.tech/gateway?sslmode=require`. Keep it for step 3. Don't paste it anywhere public: it holds the password.
+
+The gateway creates its `gateway_*` tables itself on first start, so there's nothing else to run.
+
+Prefer the terminal? With the [Neon CLI](https://neon.com/docs/reference/neon-cli): `npx neonctl auth`, then `npx neonctl projects create --name distral-gateway`, then `npx neonctl connection-string --pooled`.
 
 ## 2. Google Cloud project
 
 ```bash
 gcloud services enable run.googleapis.com artifactregistry.googleapis.com secretmanager.googleapis.com \
   iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com --project $PROJECT
-
-# Where Cloud Run pulls the image from.
 gcloud artifacts repositories create distral --repository-format=docker --location=$REGION --project $PROJECT
 ```
+
+The `distral` repository is where Cloud Run pulls the image from.
 
 ## 3. Secrets
 
 ```bash
 openssl rand -base64 48 | gcloud secrets create gateway-jwt-secret --data-file=- --project $PROJECT
 openssl rand -base64 32 | gcloud secrets create gateway-encryption-key --data-file=- --project $PROJECT
-printf '%s' 'postgresql://...-pooler.../neondb?sslmode=require' | gcloud secrets create gateway-database-url --data-file=- --project $PROJECT
+printf '%s' 'PASTE-THE-NEON-POOLED-CONNECTION-STRING-HERE' | gcloud secrets create gateway-database-url --data-file=- --project $PROJECT
 ```
 
 `gateway-encryption-key` protects every stored Distral token. Losing it ends every connection, and people have to connect again. Keep a copy somewhere offline.
 
+If you created `gateway-database-url` before you had the Neon string, add the real one as a new version: `printf '%s' '<string>' | gcloud secrets versions add gateway-database-url --data-file=- --project $PROJECT`.
+
 ## 4. Service accounts
 
+`gateway-runtime` runs the gateway and can only read its three secrets. `gateway-deployer` is what GitHub Actions uses to deploy.
+
 ```bash
-# Runs the gateway: reads its three secrets, nothing else.
 gcloud iam service-accounts create gateway-runtime --project $PROJECT
+gcloud iam service-accounts create gateway-deployer --project $PROJECT
+sleep 60
+```
+
+New service accounts take up to a minute to show up everywhere. If a binding below fails with "does not exist", wait a little and run it again.
+
+```bash
 for s in gateway-jwt-secret gateway-encryption-key gateway-database-url; do
   gcloud secrets add-iam-policy-binding $s --project $PROJECT \
     --member=serviceAccount:gateway-runtime@$PROJECT.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
 done
-
-# Deploys from GitHub Actions.
-gcloud iam service-accounts create gateway-deployer --project $PROJECT
 gcloud projects add-iam-policy-binding $PROJECT \
   --member=serviceAccount:gateway-deployer@$PROJECT.iam.gserviceaccount.com --role=roles/run.admin
 gcloud artifacts repositories add-iam-policy-binding distral --location=$REGION --project $PROJECT \
@@ -77,11 +97,12 @@ gcloud iam workload-identity-pools providers create-oidc distral-app --location=
   --issuer-uri=https://token.actions.githubusercontent.com \
   --attribute-mapping=google.subject=assertion.sub,attribute.repository=assertion.repository \
   --attribute-condition="assertion.repository == 'Distral-Docs/distral-app'"
-
 gcloud iam service-accounts add-iam-policy-binding gateway-deployer@$PROJECT.iam.gserviceaccount.com --project $PROJECT \
   --role=roles/iam.workloadIdentityUser \
   --member="principal://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/subject/repo:Distral-Docs/distral-app:environment:gateway-production"
 ```
+
+Print the provider name for step 6: `echo projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/distral-app`.
 
 ## 6. GitHub environment
 
@@ -89,11 +110,11 @@ In the repository's **Settings → Environments**, create `gateway-production`. 
 
 | Variable | Value |
 | --- | --- |
-| `GCP_PROJECT_ID` | `distral-cloud-prod` |
+| `GCP_PROJECT_ID` | your project ID, e.g. `distral-cloud` |
 | `GCP_REGION` | `us-central1` |
-| `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/<PROJECT_NUMBER>/locations/global/workloadIdentityPools/github/providers/distral-app` |
-| `GCP_DEPLOY_SERVICE_ACCOUNT` | `gateway-deployer@distral-cloud-prod.iam.gserviceaccount.com` |
-| `GCP_RUNTIME_SERVICE_ACCOUNT` | `gateway-runtime@distral-cloud-prod.iam.gserviceaccount.com` |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | the line printed at the end of step 5 |
+| `GCP_DEPLOY_SERVICE_ACCOUNT` | `gateway-deployer@<project-id>.iam.gserviceaccount.com` |
+| `GCP_RUNTIME_SERVICE_ACCOUNT` | `gateway-runtime@<project-id>.iam.gserviceaccount.com` |
 | `GCP_ARTIFACT_REPOSITORY` | `distral` |
 | `GATEWAY_BASE_URL` | `https://mcp.distral.app` |
 | `CLOUD_TENANTS` | JSON map of Cloud workspaces, e.g. `{"acme":"https://acme.cloud.distral.app"}`. `{}` until the first tenant exists. |
