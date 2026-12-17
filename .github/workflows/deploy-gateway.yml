@@ -1,0 +1,165 @@
+name: Deploy gateway
+
+# Ships the gateway image (the mcp.distral.app front door) to Cloud Run.
+#   - Called by the release workflow with the promoted digest, when the
+#     repository variable GATEWAY_AUTO_DEPLOY is "true".
+#   - Or run by hand from Actions with an image tag (a version, "latest" or "edge").
+#
+# Signs in to Google Cloud with this workflow's GitHub OIDC token through
+# Workload Identity Federation: no service account key is stored anywhere.
+# Settings live in the "gateway-production" environment; setup steps are in
+# docs/deploy/gateway-cloud-run.md.
+on:
+  workflow_call:
+    inputs:
+      digest:
+        description: Image digest (sha256:...) in ghcr.io/<owner>/distral-gateway
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Gateway image tag to deploy, e.g. 0.4.0, latest or edge
+        type: string
+        required: true
+        default: latest
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-gateway
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: gateway-production
+      url: ${{ vars.GATEWAY_BASE_URL }}
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      DEPLOY_SA: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      RUNTIME_SA: ${{ vars.GCP_RUNTIME_SERVICE_ACCOUNT }}
+      AR_REPO: ${{ vars.GCP_ARTIFACT_REPOSITORY }}
+      SERVICE: ${{ vars.GATEWAY_SERVICE || 'mcp-frontdoor' }}
+      BASE_URL: ${{ vars.GATEWAY_BASE_URL }}
+      CLOUD_TENANTS: ${{ vars.CLOUD_TENANTS || '{}' }}
+      CLOUD_TENANT_DOMAIN: ${{ vars.CLOUD_TENANT_DOMAIN || 'cloud.distral.app' }}
+      MAX_INSTANCES: ${{ vars.GATEWAY_MAX_INSTANCES || '10' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check settings
+        run: |
+          set -euo pipefail
+          missing=()
+          for v in PROJECT REGION PROVIDER DEPLOY_SA RUNTIME_SA AR_REPO BASE_URL; do
+            [ -n "${!v}" ] || missing+=("$v")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "The gateway-production environment is missing: ${missing[*]}. See docs/deploy/gateway-cloud-run.md." >&2
+            exit 1
+          fi
+          echo "$CLOUD_TENANTS" | jq -e 'type == "object"' >/dev/null || { echo "CLOUD_TENANTS must be a JSON object" >&2; exit 1; }
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve the image
+        id: image
+        env:
+          INPUT_DIGEST: ${{ inputs.digest }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          src="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/distral-gateway"
+          digest="${INPUT_DIGEST:-}"
+          if [ -z "$digest" ]; then
+            digest="$(docker buildx imagetools inspect "$src:$INPUT_TAG" --format '{{json .Manifest}}' | jq -r .digest)"
+          fi
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Not a digest: $digest" >&2; exit 1; }
+          echo "src=$src@$digest" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "dest=$REGION-docker.pkg.dev/$PROJECT/$AR_REPO/distral-gateway" >> "$GITHUB_OUTPUT"
+
+      # The same exchange google-github-actions/auth performs: gcloud trades the
+      # GitHub OIDC token for short-lived credentials of the deploy service account.
+      - name: Sign in to Google Cloud (Workload Identity Federation)
+        run: |
+          set -euo pipefail
+          cred="$RUNNER_TEMP/gcp-credentials.json"
+          jq -n \
+            --arg audience "//iam.googleapis.com/$PROVIDER" \
+            --arg sa_url "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/$DEPLOY_SA:generateAccessToken" \
+            --arg token_url "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://iam.googleapis.com/$PROVIDER" \
+            --arg bearer "Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            '{
+              type: "external_account",
+              audience: $audience,
+              subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
+              token_url: "https://sts.googleapis.com/v1/token",
+              service_account_impersonation_url: $sa_url,
+              credential_source: { url: $token_url, headers: { Authorization: $bearer }, format: { type: "json", subject_token_field_name: "value" } }
+            }' > "$cred"
+          chmod 600 "$cred"
+          gcloud auth login --cred-file="$cred" --quiet
+          gcloud config set project "$PROJECT" --quiet
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+
+      # Cloud Run pulls from Artifact Registry, so copy the exact digest there.
+      - name: Copy the image to Artifact Registry
+        env:
+          SRC: ${{ steps.image.outputs.src }}
+          DEST: ${{ steps.image.outputs.dest }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: docker buildx imagetools create -t "$DEST:${DIGEST/:/-}" "$SRC"
+
+      - name: Deploy to Cloud Run
+        env:
+          DEST: ${{ steps.image.outputs.dest }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          # "^|^" switches gcloud's list delimiter so the JSON in CLOUD_TENANTS can keep its commas.
+          gcloud run deploy "$SERVICE" \
+            --region "$REGION" \
+            --image "$DEST@$DIGEST" \
+            --service-account "$RUNTIME_SA" \
+            --allow-unauthenticated \
+            --ingress all \
+            --port 8080 \
+            --timeout 3600 \
+            --concurrency 80 \
+            --cpu-boost \
+            --min-instances 0 \
+            --max-instances "$MAX_INSTANCES" \
+            --set-env-vars "^|^GATEWAY_BASE_URL=$BASE_URL|CLOUD_TENANT_DOMAIN=$CLOUD_TENANT_DOMAIN|CLOUD_TENANTS=$CLOUD_TENANTS" \
+            --set-secrets "GATEWAY_JWT_SECRET=gateway-jwt-secret:latest,GATEWAY_ENCRYPTION_KEY=gateway-encryption-key:latest,GATEWAY_DATABASE_URL=gateway-database-url:latest" \
+            --quiet
+
+      - name: Check the new revision
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          url="$(gcloud run services describe "$SERVICE" --region "$REGION" --format 'value(status.url)')"
+          curl -sf --retry 10 --retry-delay 3 --retry-all-errors "$url/health" | grep -q '"distral-gateway"'
+          issuer="$(curl -sf "$url/.well-known/oauth-authorization-server" | jq -r .issuer)"
+          [ "$issuer" = "$BASE_URL" ] || { echo "Issuer is $issuer, expected $BASE_URL" >&2; exit 1; }
+          echo "Deployed $DIGEST to $SERVICE ($url), serving $BASE_URL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Sign out
+        if: always()
+        run: rm -f "$RUNNER_TEMP/gcp-credentials.json"

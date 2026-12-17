@@ -38,7 +38,7 @@ npm run build --workspace=@distral/gateway && npm start --workspace=@distral/gat
 
 ## Deploying on Distral Cloud
 
-The hosted front door follows the Managed Cloud GCP plan (ATR-98, ATR-63):
+The hosted front door follows the Managed Cloud GCP plan (ATR-98, ATR-63). The image is `ghcr.io/distral-docs/distral-gateway` (built from `apps/gateway/Dockerfile`), and the one-time setup and the deploy workflow are in [docs/deploy/gateway-cloud-run.md](../../docs/deploy/gateway-cloud-run.md).
 
 - **Runtime:** Cloud Run service `mcp-frontdoor` at `mcp.distral.app`, proxied by Cloudflare (orange cloud, SSL Full (strict)). Cloud Run sets `PORT`; `HOST` already defaults to `0.0.0.0`. Raise the request timeout (up to 60 minutes) so streamed MCP responses aren't cut at the default 5 minutes.
 - **Tenants:** each Cloud workspace is `<workspace>.cloud.distral.app`, reached through the Cloudflare Tunnel in front of the tenant hosts.
@@ -52,5 +52,5 @@ The hosted front door follows the Managed Cloud GCP plan (ATR-98, ATR-63):
 
 - **Tool allowlist**: answer `tools/list` from the reviewed release and forward only those tools.
 - **Self-hosted relay**: address entry, server checks, SSRF fencing, and the `CONNECT_RELAY` admin switch on Distral servers.
-- A Cloud KMS key wrapper, the Docker image and the deploy pipeline.
+- A Cloud KMS key wrapper.
 - Client ID Metadata Documents (CIMD) for clients that prefer them over registration.

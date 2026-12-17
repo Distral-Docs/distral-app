@@ -141,6 +141,94 @@ jobs:
             echo "No GitHub Release for $TAG; attestations stay on the image only." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+  # The gateway image (mcp.distral.app front door) is promoted the same way:
+  # the digest CI built for this commit gets the release tags and a signature.
+  promote-gateway:
+    needs: promote-image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # keyless cosign signing
+    outputs:
+      digest: ${{ steps.promote.outputs.digest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Resolve commit
+        id: ref
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          sha="${INPUT_SHA:-}"
+          if [ -z "$sha" ]; then
+            git fetch --tags --force
+            sha="$(git rev-list -n 1 "$INPUT_TAG")"
+          fi
+          version="${INPUT_TAG#v}"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then echo "stable=false" >> "$GITHUB_OUTPUT"; else echo "stable=true" >> "$GITHUB_OUTPUT"; fi
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/distral-gateway" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Promote the same digest
+        id: promote
+        env:
+          IMAGE: ${{ steps.ref.outputs.image }}
+          SHA: ${{ steps.ref.outputs.sha }}
+          VERSION: ${{ steps.ref.outputs.version }}
+          STABLE: ${{ steps.ref.outputs.stable }}
+        run: |
+          set -euo pipefail
+          if ! docker buildx imagetools inspect "$IMAGE:sha-$SHA" >/dev/null 2>&1; then
+            echo "No gateway image for this commit (built before the gateway image existed?)." >&2
+            exit 1
+          fi
+          tags=(-t "$IMAGE:$VERSION")
+          if [ "$STABLE" = "true" ]; then tags+=(-t "$IMAGE:latest"); fi
+          docker buildx imagetools create "${tags[@]}" "$IMAGE:sha-$SHA"
+          digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "### Promoted $IMAGE:sha-$SHA as $VERSION ($digest)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign the gateway image
+        env:
+          IMAGE: ${{ steps.ref.outputs.image }}
+          DIGEST: ${{ steps.promote.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
+
+  # Ships the released gateway to Cloud Run once the GCP project is set up
+  # (docs/deploy/gateway-cloud-run.md). Off until the repository variable
+  # GATEWAY_AUTO_DEPLOY is "true". Pre-releases never deploy.
+  deploy-gateway:
+    needs: promote-gateway
+    if: vars.GATEWAY_AUTO_DEPLOY == 'true' && !contains(inputs.tag, '-')
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-gateway.yml
+    with:
+      digest: ${{ needs.promote-gateway.outputs.digest }}
+    secrets: inherit
+
   # Each release adds a data-directory fixture so the upgrade test keeps
   # checking that later releases can open data written by this one.
   upgrade-fixture:

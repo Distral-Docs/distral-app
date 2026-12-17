@@ -117,11 +117,45 @@ jobs:
         if: always()
         run: docker compose down -v
 
+  # The mcp.distral.app front door ships as its own small image.
+  gateway-image:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build the gateway image
+        run: docker build -f apps/gateway/Dockerfile -t distral-gateway:ci .
+
+      - name: Smoke test the gateway container
+        run: |
+          set -euo pipefail
+          docker run -d --name gateway -p 8080:8080 \
+            -e GATEWAY_BASE_URL=http://localhost:8080 \
+            -e GATEWAY_JWT_SECRET="$(openssl rand -base64 48)" \
+            -e GATEWAY_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
+            distral-gateway:ci
+          scripts/gateway-smoke-test.sh http://127.0.0.1:8080
+
+      - name: Show gateway logs on failure
+        if: failure()
+        run: docker logs gateway
+
+      - name: Scan the gateway image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: distral-gateway:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          trivyignores: .trivyignore
+
   # Every commit on main is built once and published as :edge and :sha-<commit>.
   # Releases promote this exact image (same digest) instead of rebuilding it.
   publish-edge:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [test-and-build, docker-build]
+    needs: [test-and-build, docker-build, gateway-image]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -145,7 +179,9 @@ jobs:
 
       - name: Image name
         id: image
-        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "gateway=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/distral-gateway" >> "$GITHUB_OUTPUT"
 
       - name: Labels
         id: meta
@@ -170,3 +206,29 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Gateway labels
+        id: gateway-meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+        with:
+          images: ${{ steps.image.outputs.gateway }}
+          labels: |
+            org.opencontainers.image.title=distral-gateway
+            org.opencontainers.image.description=Distral front door (mcp.distral.app)
+
+      - name: Build and push edge gateway image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: apps/gateway/Dockerfile
+          # Cloud Run runs amd64 only.
+          platforms: linux/amd64
+          push: true
+          sbom: true
+          provenance: mode=max
+          tags: |
+            ${{ steps.image.outputs.gateway }}:edge
+            ${{ steps.image.outputs.gateway }}:sha-${{ github.sha }}
+          labels: ${{ steps.gateway-meta.outputs.labels }}
+          cache-from: type=gha,scope=gateway
+          cache-to: type=gha,mode=max,scope=gateway
