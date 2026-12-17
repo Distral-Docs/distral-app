@@ -127,3 +127,26 @@ describe('ChatGPT domain verification', () => {
     expect(() => loadGatewayConfig({ ...env, OPENAI_APPS_CHALLENGE: 'has space' })).toThrow();
   });
 });
+
+describe('initialize icon rewrite', async () => {
+  const { isInitializeRequest, rewriteInitializeIcons } = await import('../src/relay.js');
+  const icons = [{ src: 'https://mcp.example/icon-192.png', mimeType: 'image/png', sizes: ['192x192'] }];
+  const enc = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).buffer as ArrayBuffer;
+
+  it('spots a single initialize call only', () => {
+    expect(isInitializeRequest(enc({ jsonrpc: '2.0', id: 1, method: 'initialize' }))).toBe(true);
+    expect(isInitializeRequest(enc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }))).toBe(false);
+    expect(isInitializeRequest(enc([{ method: 'initialize' }]))).toBe(false);
+    expect(isInitializeRequest(new TextEncoder().encode('not json').buffer as ArrayBuffer)).toBe(false);
+  });
+
+  it('points serverInfo.icons here in JSON and SSE answers, and leaves other text alone', () => {
+    const answer = { jsonrpc: '2.0', id: 1, result: { serverInfo: { name: 'distral-docs', icons: [{ src: 'https://other/i.png' }] } } };
+    expect(JSON.parse(rewriteInitializeIcons(JSON.stringify(answer), icons)).result.serverInfo.icons).toEqual(icons);
+    const sse = `event: message\ndata: ${JSON.stringify(answer)}\n\n`;
+    const out = rewriteInitializeIcons(sse, icons);
+    expect(out.startsWith('event: message\ndata: ')).toBe(true);
+    expect(JSON.parse(out.split('\n')[1]!.slice(6)).result.serverInfo.icons).toEqual(icons);
+    expect(rewriteInitializeIcons('data: not-json\n\n', icons)).toBe('data: not-json\n\n');
+  });
+});

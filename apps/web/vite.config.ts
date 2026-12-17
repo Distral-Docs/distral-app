@@ -16,7 +16,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifestFilename: 'manifest.webmanifest',
-      includeAssets: ['favicon.png', 'apple-touch-icon.png', 'brand/*.png'],
+      includeAssets: ['favicon.svg', 'favicon.png', 'apple-touch-icon.png', 'brand/*.png'],
       manifest: {
         name: 'Distral Docs',
         short_name: 'Distral',

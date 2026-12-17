@@ -10,9 +10,12 @@ const ASSETS = new URL('../assets/', import.meta.url);
 const FILES: Record<string, string> = {
   '/favicon.ico': 'favicon.png',
   '/favicon.png': 'favicon.png',
+  '/favicon.svg': 'favicon.svg',
   '/apple-touch-icon.png': 'apple-touch-icon.png',
   '/icon-192.png': 'icon-192.png',
   '/icon-512.png': 'icon-512.png',
+  '/icon-dark-192.png': 'icon-dark-192.png',
+  '/icon-dark-512.png': 'icon-dark-512.png',
   // The sign-in pages' logo and font (see auth-page.ts). Geist is under the SIL Open Font License (fonts/OFL-geist.txt).
   '/brand/mark-light.png': 'brand/mark-light.png',
   '/brand/mark-dark.png': 'brand/mark-dark.png',
@@ -28,7 +31,7 @@ export function addIconRoutes(app: Hono): void {
         body = readFileSync(new URL(file, ASSETS));
         cache.set(file, body);
       }
-      c.header('content-type', file.endsWith('.woff2') ? 'font/woff2' : 'image/png');
+      c.header('content-type', file.endsWith('.woff2') ? 'font/woff2' : file.endsWith('.svg') ? 'image/svg+xml' : 'image/png');
       c.header('cache-control', 'public, max-age=86400');
       return c.body(new Uint8Array(body));
     });

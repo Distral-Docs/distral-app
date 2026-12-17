@@ -16,10 +16,46 @@ const EXPIRY_SKEW_MS = 60_000;
 const FORWARD_REQUEST_HEADERS = ['content-type', 'accept', 'mcp-session-id', 'mcp-protocol-version', 'last-event-id'];
 const FORWARD_RESPONSE_HEADERS = ['content-type', 'mcp-session-id', 'cache-control'];
 
+/** Largest initialize answer the relay reads to point its icons here. Larger ones pass through unchanged. */
+const MAX_INITIALIZE_BYTES = 256 * 1024;
+
+/** True when the request body is a single JSON-RPC `initialize` call. */
+export function isInitializeRequest(body: ArrayBuffer | undefined): boolean {
+  if (!body || body.byteLength === 0 || body.byteLength > 64 * 1024) return false;
+  try {
+    const msg = JSON.parse(new TextDecoder().decode(body)) as { method?: unknown };
+    return !Array.isArray(msg) && msg?.method === 'initialize';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Points `serverInfo.icons` in an initialize answer (JSON or a short SSE stream) at the gateway.
+ * MCP clients only show icons served from the server's own origin and fetch them without
+ * credentials, and the person's Distral is on another host (a Cloud workspace's icons also sit
+ * behind its sign-in). Anything that doesn't parse is returned as it came.
+ */
+export function rewriteInitializeIcons(text: string, icons: Array<{ src: string; mimeType: string; sizes: string[]; theme?: string }>): string {
+  const fix = (json: string): string => {
+    try {
+      const msg = JSON.parse(json) as { result?: { serverInfo?: Record<string, unknown> } };
+      if (!msg?.result?.serverInfo || typeof msg.result.serverInfo !== 'object') return json;
+      msg.result.serverInfo.icons = icons;
+      return JSON.stringify(msg);
+    } catch {
+      return json;
+    }
+  };
+  if (text.trimStart().startsWith('{')) return fix(text);
+  return text.replace(/^data: ?(.*)$/gm, (line, json: string) => (json.trimStart().startsWith('{') ? `data: ${fix(json)}` : line));
+}
+
 /**
  * The streaming relay behind /mcp. It swaps the client's gateway token for a Distral access
  * token, forwards the request to the person's Distral, and streams the answer back without
- * reading or keeping it. Only metadata is logged: never bodies, tool names or arguments.
+ * keeping it. The one answer it reads is `initialize`, to point the server's icons at this host.
+ * Only metadata is logged: never bodies, tool names or arguments.
  */
 export class Relay {
   /** Per-instance cache of decrypted access tokens. The sealed copy in the store is shared by all instances. */
@@ -213,8 +249,46 @@ export class Relay {
       const v = upstream.headers.get(h);
       if (v) out.set(h, v);
     }
+    if (upstream.ok && isInitializeRequest(body)) {
+      const declared = Number(upstream.headers.get('content-length') ?? 0);
+      if (declared <= MAX_INITIALIZE_BYTES) {
+        const text = await readCapped(upstream, MAX_INITIALIZE_BYTES);
+        if (text !== null) return new Response(rewriteInitializeIcons(text, this.icons()), { status: upstream.status, headers: out });
+        return c.json({ error: 'bad_gateway', error_description: 'Your Distral server sent an unexpectedly large answer' }, 502);
+      }
+    }
     return new Response(upstream.body, { status: upstream.status, headers: out });
   }
+
+  /** The same icons a Distral server names (apps/server/src/mcp/server.ts), served by the gateway. */
+  private icons() {
+    const base = this.config.baseUrl;
+    return [
+      { src: `${base}/icon-192.png`, mimeType: 'image/png', sizes: ['192x192'], theme: 'light' },
+      { src: `${base}/icon-512.png`, mimeType: 'image/png', sizes: ['512x512'], theme: 'light' },
+      { src: `${base}/icon-dark-192.png`, mimeType: 'image/png', sizes: ['192x192'], theme: 'dark' },
+      { src: `${base}/icon-dark-512.png`, mimeType: 'image/png', sizes: ['512x512'], theme: 'dark' },
+    ];
+  }
+}
+
+/** Reads a whole response as text, or null if it is longer than `max` bytes. */
+async function readCapped(res: Response, max: number): Promise<string | null> {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
 function hostOf(base: string): string {

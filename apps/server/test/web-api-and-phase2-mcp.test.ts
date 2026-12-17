@@ -84,6 +84,8 @@ describe('Phase 2 MCP Tools & Phase 3 Web/PWA REST API (ATR-58 + ATR-59)', () =>
     expect(ico.status).toBe(200);
     expect(ico.headers.get('content-type')).toBe('image/png');
     expect((await fetch(`${baseUrl}/icon-192.png`)).status).toBe(200);
+    expect((await fetch(`${baseUrl}/icon-dark-192.png`)).status).toBe(200);
+    expect((await fetch(`${baseUrl}/favicon.svg`)).headers.get('content-type')).toContain('image/svg+xml');
 
     // 2. Unauthenticated /api/tree returns 401
     expect((await fetch(`${baseUrl}/api/tree`)).status).toBe(401);
