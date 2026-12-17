@@ -37,6 +37,11 @@ export default defineConfig({
         skipWaiting: true,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
+        // vite-plugin-pwa otherwise adds a catch-all NavigationRoute that serves index.html for every
+        // navigation, ahead of the route below, so /oauth/web/start ("Continue with ...") and other
+        // server pages only reloaded the app once the worker was installed. Offline navigation is
+        // handled by the NetworkFirst route's precacheFallback instead.
+        navigateFallback: null,
         // index.html is precached so the installed app opens offline, on any page.
         globPatterns: ['**/*.{html,js,css,svg,png,woff2,webmanifest}'],
         // Large chunks that only some diagrams load (e.g. the 1.5 MB ELK layout engine) are not

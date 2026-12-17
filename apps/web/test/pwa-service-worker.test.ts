@@ -21,6 +21,8 @@ describe.skipIf(!built)('installed app service worker', () => {
     expect(sw).toContain('["api/","mcp","oauth/",".well-known/","health"]');
     // Compared below the worker's scope, so a workspace under /w/<name> is covered too.
     expect(sw).toContain('registration.scope).pathname+');
+    // No catch-all route that would answer server pages with the app shell before that rule runs.
+    expect(sw).not.toContain('NavigationRoute');
   });
 
   it('registers the worker relative to the base path, never at the host root', () => {
