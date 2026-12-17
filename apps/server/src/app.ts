@@ -102,7 +102,7 @@ export interface DistralAppOptions {
   /** Replaces the HTTPS fetch of client metadata documents (tests). */
   clientMetadataFetcher?: ClientMetadataFetcher;
   /** Replaces the upstream OIDC provider (tests). */
-  oidcBridge?: Pick<OidcBridge, 'buildAuthorizationUrl' | 'exchangeCode'>;
+  oidcBridge?: Pick<OidcBridge, 'buildAuthorizationUrl' | 'exchangeCode'> & Partial<Pick<OidcBridge, 'buildLogoutUrl'>>;
   /**
    * The edition and paid features to run with. Community builds leave this
    * out and get `COMMUNITY_FEATURES`; an Enterprise or Cloud build passes the
@@ -258,7 +258,7 @@ export async function createDistralApp(
   app.use('/mcp/*', bearerAuth);
   app.route('/mcp', createMcpHandler({ baseUrl: config.baseUrl, knowledge, proposals, metrics }));
 
-  app.route('/api', createWebApiRoutes({ config, authStore, knowledge, proposals, comments, assist, failedSignIns, features, relayPolicy }));
+  app.route('/api', createWebApiRoutes({ config, authStore, knowledge, proposals, comments, assist, failedSignIns, features, relayPolicy, oidcBridge }));
 
   // Static Web/PWA reader assets (when apps/web is built)
   const webDistDir = resolveWebDistDir(config.webDistDir);

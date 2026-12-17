@@ -14,14 +14,16 @@ afterEach(async () => {
 });
 
 /** A stand-in provider: whoever `next.identity` is signs in. */
-function fakeIdp(next: { identity: Identity }) {
+function fakeIdp(next: { identity: Identity; endSession?: boolean }) {
   return {
     buildAuthorizationUrl: async ({ state }: { state: string }) => `https://idp.example/authorize?state=${state}`,
     exchangeCode: async () => next.identity,
+    buildLogoutUrl: async (back: string) =>
+      next.endSession ? `https://idp.example/logout?post_logout_redirect_uri=${encodeURIComponent(back)}` : null,
   } as unknown as OidcBridge;
 }
 
-async function boot(next: { identity: Identity }, extraEnv: Record<string, string> = {}): Promise<DistralAppInstance> {
+async function boot(next: { identity: Identity; endSession?: boolean }, extraEnv: Record<string, string> = {}): Promise<DistralAppInstance> {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'distral-web-oidc-'));
   cleanups.push(() => fs.rm(dataDir, { recursive: true, force: true }));
   const app = await createDistralApp(
@@ -129,5 +131,23 @@ describe('signing in to the web app with OIDC', () => {
       body: JSON.stringify({ username: 'admin', password: 'anything' }),
     });
     expect(res.status).toBe(400);
+  });
+
+  it('signs out of the provider too when it supports RP-initiated logout', async () => {
+    const next = { identity: { subject: 'ana@example.org', email: 'ana@example.org', emailVerified: true }, endSession: true };
+    const app = await boot(next);
+    const { cookie } = await signIn(app);
+    const res = await app.app.request('/api/auth/logout', { method: 'POST', headers: { cookie } });
+    expect(await res.json()).toEqual({
+      ok: true,
+      logout_url: `https://idp.example/logout?post_logout_redirect_uri=${encodeURIComponent('http://127.0.0.1:3994/')}`,
+    });
+    expect((await me(app, cookie)).authenticated).toBe(false);
+
+    // A provider without it: the local session still ends, and the browser stays here.
+    next.endSession = false;
+    const again = await signIn(app);
+    expect(await (await app.app.request('/api/auth/logout', { method: 'POST', headers: { cookie: again.cookie } })).json()).toEqual({ ok: true });
+    expect((await me(app, again.cookie)).authenticated).toBe(false);
   });
 });
