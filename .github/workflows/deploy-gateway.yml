@@ -117,8 +117,15 @@ jobs:
               credential_source: { url: $token_url, headers: { Authorization: $bearer }, format: { type: "json", subject_token_field_name: "value" } }
             }' > "$cred"
           chmod 600 "$cred"
+          # The identity Google sees: the subject must match the deployer's workloadIdentityUser binding.
+          sub="$(curl -sf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://iam.googleapis.com/$PROVIDER" \
+            | jq -r '.value | split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | . + ("=" * ((4 - length % 4) % 4)) | @base64d | fromjson | .sub')"
+          echo "GitHub OIDC subject: $sub"
           gcloud auth login --cred-file="$cred" --quiet
-          gcloud config set project "$PROJECT" --quiet
+          if ! gcloud config set project "$PROJECT" --quiet; then
+            echo "::error::Google refused to let '$sub' act as $DEPLOY_SA. Check the provider's attribute.environment mapping and the principalSet binding for attribute.environment/gateway-production (docs/deploy/gateway-cloud-run.md, step 5)."
+            exit 1
+          fi
           gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
 
       # Cloud Run pulls from Artifact Registry, so copy the exact digest there.
