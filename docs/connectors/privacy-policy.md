@@ -34,7 +34,7 @@ To provide the service: authenticate you, store and serve your workspace, show h
 
 ## Sharing
 
-- **Sub-processors** that host and operate the service: `[HOSTING PROVIDER, EMAIL PROVIDER, PAYMENTS PROVIDER]`.
+- **Sub-processors** that host and operate the service: Google Cloud (servers and storage, United States), Cloudflare (network, DNS and email routing) and Neon (the database behind Distral Connect, United States). `[ADD AN EMAIL OR PAYMENTS PROVIDER IF ONE IS ADDED]`
 - **Optional AI assistance:** off by default. If a workspace admin turns it on, the text being routed or reconciled is sent to the model provider the admin chooses.
 - **Legal requirements:** when required by law, and then only what is required.
 

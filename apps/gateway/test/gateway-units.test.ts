@@ -114,3 +114,17 @@ describe('egress fence for self-hosted servers', () => {
     expect(() => loadGatewayConfig({ ...env, RELAY_RATE_LIMIT_PER_SECOND: '0' })).toThrow();
   });
 });
+
+describe('ChatGPT domain verification', () => {
+  it('serves the challenge token alone, and 404 when none is set', async () => {
+    const { createGatewayApp } = await import('../src/app.js');
+    const { SqliteGatewayStore } = await import('../src/store.js');
+    const withToken = await createGatewayApp(loadGatewayConfig({ ...env, OPENAI_APPS_CHALLENGE: ' tok_abc123 ' }), { store: new SqliteGatewayStore(':memory:') });
+    const res = await withToken.app.request('/.well-known/openai-apps-challenge');
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('tok_abc123');
+    const without = await createGatewayApp(loadGatewayConfig(env), { store: new SqliteGatewayStore(':memory:') });
+    expect((await without.app.request('/.well-known/openai-apps-challenge')).status).toBe(404);
+    expect(() => loadGatewayConfig({ ...env, OPENAI_APPS_CHALLENGE: 'has space' })).toThrow();
+  });
+});

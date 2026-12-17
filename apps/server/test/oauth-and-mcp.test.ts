@@ -283,6 +283,16 @@ describe('OAuth 2.1, OIDC Bridge, PATs & Streamable HTTP MCP Server (ATR-56)', (
       'suggest_route',
       'update_page',
     ]);
+    // Directory review (Claude and ChatGPT) needs a title and all three hints set explicitly on every tool.
+    for (const tool of tools.tools) {
+      expect(tool.title ?? tool.annotations?.title, tool.name).toBeTruthy();
+      for (const hint of ['readOnlyHint', 'destructiveHint', 'openWorldHint'] as const) {
+        expect(typeof tool.annotations?.[hint], `${tool.name}.${hint}`).toBe('boolean');
+      }
+      if (tool.annotations?.readOnlyHint) expect(tool.annotations.destructiveHint, tool.name).toBe(false);
+    }
+    const destructive = tools.tools.filter((t) => t.annotations?.destructiveHint).map((t) => t.name).sort();
+    expect(destructive).toEqual(['delete_page', 'resolve_proposal', 'update_page']);
 
     // Rotate refresh token
     const rotRes = await fetch(`${baseUrl}/oauth/token`, {

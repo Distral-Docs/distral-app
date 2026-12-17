@@ -6,8 +6,8 @@ Tracking issue: ATR-60. Client test status lives in [client-compatibility.md](..
 
 | Client | How users connect | Status |
 | --- | --- | --- |
-| Claude (web, desktop, mobile) | Custom connector with your `/mcp` URL today; Connectors Directory listing later | Listing needs a public hosted URL (ATR-93) |
-| ChatGPT | Developer-mode connector with your `/mcp` URL today; app directory listing later | Listing needs a public hosted URL (ATR-93) |
+| Claude (web, desktop, mobile) | Connectors Directory listing for `https://mcp.distral.app/mcp`, or a custom connector with your own `/mcp` URL | Ready to submit (ATR-93) |
+| ChatGPT | App directory listing for `https://mcp.distral.app/mcp` (package in [plugins/chatgpt](../../plugins/chatgpt/)), or a developer-mode connector with your own `/mcp` URL | Ready to submit (ATR-93) |
 | Claude Code | Official plugin (ATR-91) or `claude mcp add` | Ready to submit to the Claude plugin directory ([steps](#claude-plugin-directory-claude-code-plugin)) |
 | Cursor, VS Code | One-click install links (ATR-92) | — |
 | Gemini Enterprise | Admin creates an OAuth client in Distral, then adds a Custom MCP Server data store. See [gemini-enterprise.md](./gemini-enterprise.md) | — |
@@ -19,17 +19,17 @@ What the Claude and ChatGPT directories ask for, and where it lives in this repo
 
 | Requirement | Where |
 | --- | --- |
-| Public HTTPS `/mcp` with OAuth 2.1 + PKCE `S256` | Built in. Needs a stable public `BASE_URL` |
+| Public HTTPS `/mcp` with OAuth 2.1 + PKCE `S256` | `https://mcp.distral.app/mcp`, the gateway ([apps/gateway](../../apps/gateway/README.md)) |
 | `iss` on the authorization response (RFC 9207), needed by ChatGPT | Built in |
-| Tool `title` plus `readOnlyHint` / `destructiveHint` annotations | `apps/server/src/mcp/server.ts` |
-| ChatGPT domain verification at `/.well-known/openai-apps-challenge` | Set `OPENAI_APPS_CHALLENGE` to the token from the submission form |
+| Tool `title` plus explicit `readOnlyHint`, `destructiveHint` and `openWorldHint` on every tool | `apps/server/src/mcp/server.ts`; a test in `oauth-and-mcp.test.ts` keeps them complete |
+| ChatGPT domain verification at `/.well-known/openai-apps-challenge` | On `mcp.distral.app`: set the `OPENAI_APPS_CHALLENGE` variable in the `gateway-production` environment and redeploy the gateway. Self-hosted servers: the server's own `OPENAI_APPS_CHALLENGE` |
 | Icons, PNG, 64–128 px, under 10 KB | `brand/connectors/` (regenerate with `python3 scripts/make-icons.py`) |
 | Light and dark icons (ChatGPT) | `brand/connectors/mark-light-128.png`, `mark-dark-128.png` |
-| Privacy policy | [privacy-policy.md](./privacy-policy.md) (**draft, needs legal review**) |
-| Terms of service | [terms-of-service.md](./terms-of-service.md) (**draft, needs legal review**) |
-| Support contact and docs | [support.md](./support.md) (support@distral.app) |
-| Example prompts and reviewer test cases | [Listing copy](#listing-copy) below |
-| Reviewer test account without MFA | Create on the hosted instance before submitting |
+| Privacy policy | https://distral.app/privacy, from [privacy-policy.md](./privacy-policy.md) (**draft, needs legal review**) |
+| Terms of service | https://distral.app/terms, from [terms-of-service.md](./terms-of-service.md) (**draft, needs legal review**) |
+| Support contact and docs | https://distral.app/support, from [support.md](./support.md) (support@distral.app) |
+| Example prompts and reviewer test cases | [Listing copy](#listing-copy) below; the ChatGPT package carries them in `plugins/chatgpt/plugin.json` |
+| Reviewer test account without MFA | The seeded reviewer workspace, [deploy/review-workspace](../../deploy/review-workspace/README.md) (workspace name `review`) |
 
 The policy pages cover only Distral's hosted service (Distral Cloud and the directory-listed connectors), not self-hosted instances, whose operators publish their own. They live in the repo only; the app never serves them. Publish them at stable `https://` URLs on the hosted service's site before submitting. A legal review is needed before Cloud or Enterprise launches or any directory submission, not before.
 
@@ -60,7 +60,7 @@ Submit at [claude.ai/directory/manage](https://claude.ai/directory/manage) → *
 Things a reviewer may raise:
 
 - **Name check.** "Distral" could be held as **Name matches a known brand** if a reviewer reads it as close to another AI brand. A hold isn't a rejection; answer that Distral Docs is our own product name.
-- **The MCP server is also a connector.** Anthropic suggests submitting the remote server as an **MCP connector** too. That needs one public hosted URL, so it waits for `mcp.distral.app` (ATR-98, ATR-93).
+- **The MCP server is also a connector.** Anthropic suggests submitting the remote server as an **MCP connector** too: submit `https://mcp.distral.app/mcp` (ATR-93).
 - **Privacy policy URL** points at the draft in this repo. Publish it on the hosted site first if the form asks for one.
 
 ## Listing copy
@@ -90,4 +90,4 @@ Things a reviewer may raise:
 | N2 | "Book me a flight to Berlin next Tuesday." | Does not call Distral tools; nothing in Distral changes |
 | N3 | "Read the page 'does-not-exist'." | `read_page` returns not found; the assistant says so without inventing content |
 
-The reviewer account should have a workspace seeded with a "Getting started" page and one open proposal so P2 and P5 have data.
+The reviewer workspace's seed script creates "Getting started", "Onboarding checklist", "Architecture overview", "Decision: Authentication" and "Deployment runbook", plus one open proposal, so every case has data.
