@@ -24,6 +24,7 @@ export function safeReturnPath(raw: string | undefined): string {
   return raw;
 }
 import type { AuthStore } from './store.js';
+import { RELAY_REFUSED_MESSAGE, type ConnectRelayPolicy } from './connect-relay.js';
 import { clientIp, createFailedSignInCounter, WindowCounter } from './rate-limit.js';
 import { ROLE_SCOPES, SignInRefusedError, userForSignIn } from './users.js';
 import {
@@ -269,8 +270,11 @@ export function createOAuthRoutes(deps: {
   clientMetadata?: ClientMetadataResolver;
   /** Finishes a person's sign-in to the web app after the provider sends them back (sets the session cookie). */
   completeWebSignIn?: (c: Context, identity: OidcIdentity, returnTo: string) => Promise<Response>;
+  /** Whether Distral Connect (mcp.distral.app) may link to this server. */
+  relayPolicy?: ConnectRelayPolicy;
 }): Hono {
   const { config, store, oidcBridge } = deps;
+  const relayRefuses = (client: { redirect_uris: string[] } | null | undefined) => deps.relayPolicy?.refuses(client) ?? false;
   const clientMetadata = deps.clientMetadata ?? new ClientMetadataResolver();
   const app = new Hono();
   const mcpResourceUrl = canonicalResource(`${config.baseUrl}/mcp`);
@@ -394,6 +398,10 @@ export function createOAuthRoutes(deps: {
       }
     }
 
+    if (relayRefuses({ redirect_uris: parsed.data.redirect_uris })) {
+      return c.json({ error: 'access_denied', error_description: RELAY_REFUSED_MESSAGE }, 403);
+    }
+
     const clientId = `dst_cli_${randomUUID().replace(/-/g, '')}`;
     const isConfidential = parsed.data.token_endpoint_auth_method !== 'none';
     const clientSecret = isConfidential ? randomBytes(24).toString('hex') : undefined;
@@ -470,6 +478,15 @@ export function createOAuthRoutes(deps: {
     }
     if (!redirectUriMatches(client.redirect_uris, redirectUri)) {
       return { ok: false as const, error: 'invalid_request', desc: 'redirect_uri mismatch' };
+    }
+    if (relayRefuses(client)) {
+      // The redirect URI is verified, so the refusal goes back to the relay, which shows it.
+      const back = new URL(redirectUri);
+      back.searchParams.set('error', 'access_denied');
+      back.searchParams.set('error_description', RELAY_REFUSED_MESSAGE);
+      if (state) back.searchParams.set('state', state);
+      back.searchParams.set('iss', config.baseUrl);
+      return { ok: false as const, error: 'access_denied', desc: RELAY_REFUSED_MESSAGE, redirect: back.toString() };
     }
     if (responseType !== 'code') {
       return { ok: false as const, error: 'unsupported_response_type', desc: 'Only response_type=code is supported' };
@@ -549,6 +566,7 @@ export function createOAuthRoutes(deps: {
     const query = c.req.query();
     const validated = await validateAuthorizeParams(query);
     if (!validated.ok) {
+      if ('redirect' in validated && validated.redirect) return c.redirect(validated.redirect, 302);
       return c.json({ error: validated.error, error_description: validated.desc }, 400);
     }
 
@@ -612,6 +630,7 @@ export function createOAuthRoutes(deps: {
       response_type: 'code',
     });
     if (!validated.ok) {
+      if ('redirect' in validated && validated.redirect) return c.redirect(validated.redirect, 302);
       return c.json({ error: validated.error, error_description: validated.desc }, 400);
     }
 
@@ -853,6 +872,10 @@ export function createOAuthRoutes(deps: {
       if (!clientSecret || !safeEqualStrings(hashToken(clientSecret), client.client_secret_hash)) {
         return c.json({ error: 'invalid_client', error_description: 'Invalid client_secret' }, 401);
       }
+    }
+    if (relayRefuses(client)) {
+      // invalid_grant makes the relay drop its link, so the person is asked to connect again.
+      return c.json({ error: 'invalid_grant', error_description: RELAY_REFUSED_MESSAGE }, 400);
     }
 
     if (grantType === 'authorization_code') {

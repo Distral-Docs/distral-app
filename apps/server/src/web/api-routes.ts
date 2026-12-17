@@ -29,6 +29,7 @@ import {
 import { COMMUNITY_FEATURES, describeFeatures, type FeatureSet } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import { ADMIN_CLIENT_PREFIX, type AuthStore } from '../auth/store.js';
+import type { ConnectRelayPolicy } from '../auth/connect-relay.js';
 import { clientIp, createFailedSignInCounter, type WindowCounter } from '../auth/rate-limit.js';
 import { createPat, dropIfClientDeleted, hashToken, isPatActive, safeEqualStrings, verifyAccessToken, verifyPat } from '../auth/tokens.js';
 import { applyUserAccess, assertCanManage, ROLE_SCOPES, SignInRefusedError, UserAdminError, userForSignIn } from '../auth/users.js';
@@ -262,6 +263,8 @@ export function createWebApiRoutes(deps: {
   failedSignIns?: WindowCounter;
   /** The edition and paid features this server runs with. Community by default. */
   features?: FeatureSet;
+  /** Whether Distral Connect (mcp.distral.app) may link to this server. */
+  relayPolicy?: ConnectRelayPolicy;
 }): Hono {
   const { config, authStore, knowledge, proposals, comments, assist } = deps;
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
@@ -1204,6 +1207,30 @@ export function createWebApiRoutes(deps: {
       // Only admin-created clients can be removed here; dynamic and metadata clients are not managed.
       const deleted = id.startsWith(ADMIN_CLIENT_PREFIX) ? authStore.deleteClient(id) : false;
       return c.json({ deleted });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // Distral Connect: the admin switch for the relay behind mcp.distral.app.
+  app.get('/admin/connect-relay', (c) => {
+    try {
+      knowledge.policy.assertScope(getPrincipal(c), 'admin');
+      if (!deps.relayPolicy) return c.json({ error: 'NOT_AVAILABLE' }, 404);
+      return c.json(deps.relayPolicy.describe());
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.put('/admin/connect-relay', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'admin');
+      if (!deps.relayPolicy) return c.json({ error: 'NOT_AVAILABLE' }, 404);
+      const body = z.object({ mode: z.enum(['allow', 'deny']) }).parse(await c.req.json());
+      const result = deps.relayPolicy.set(body.mode, principal.subject);
+      return c.json({ ...deps.relayPolicy.describe(), ...result });
     } catch (err) {
       return handleApiError(c, err);
     }

@@ -30,6 +30,7 @@ import {
   webStaticSecurityHeaders,
 } from './web/security-headers.js';
 import { createBearerAuthMiddleware } from './auth/middleware.js';
+import { ConnectRelayPolicy } from './auth/connect-relay.js';
 import { createPat } from './auth/tokens.js';
 import { createMcpHandler } from './mcp/handler.js';
 import { createWebApiRoutes, createWebSignInCompleter } from './web/api-routes.js';
@@ -184,6 +185,7 @@ export async function createDistralApp(
     }
   });
   applyBodyLimits(app);
+  const relayPolicy = new ConnectRelayPolicy(config, authStore);
   // One failed sign-in counter for the OAuth sign-in page and the web login.
   const failedSignIns = createFailedSignInCounter();
 
@@ -196,6 +198,8 @@ export async function createDistralApp(
       edition: features.edition,
       auth_mode: config.authMode,
       mcp_endpoint: `${config.baseUrl}/mcp`,
+      // Read by Distral Connect (mcp.distral.app) before it links to this server.
+      connect_relay: relayPolicy.mode,
       llm_assist_enabled: assist.isEnabled(),
       data_dir: path.basename(config.dataDir),
     }),
@@ -229,15 +233,16 @@ export async function createDistralApp(
       failedPasswords: failedSignIns,
       clientMetadata: new ClientMetadataResolver(options.clientMetadataFetcher),
       completeWebSignIn: createWebSignInCompleter({ config, authStore }),
+      relayPolicy,
     }),
   );
 
-  const bearerAuth = createBearerAuthMiddleware({ config, store: authStore });
+  const bearerAuth = createBearerAuthMiddleware({ config, store: authStore, relayPolicy });
   app.use('/mcp', bearerAuth);
   app.use('/mcp/*', bearerAuth);
   app.route('/mcp', createMcpHandler({ knowledge, proposals, metrics }));
 
-  app.route('/api', createWebApiRoutes({ config, authStore, knowledge, proposals, comments, assist, failedSignIns, features }));
+  app.route('/api', createWebApiRoutes({ config, authStore, knowledge, proposals, comments, assist, failedSignIns, features, relayPolicy }));
 
   // Static Web/PWA reader assets (when apps/web is built)
   const webDistDir = resolveWebDistDir(config.webDistDir);

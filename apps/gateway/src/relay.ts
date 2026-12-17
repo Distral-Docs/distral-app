@@ -26,6 +26,8 @@ export class Relay {
   private readonly accessTokens = new Map<string, { token: string; until: number }>();
   /** Joins concurrent refreshes of one link inside this instance; the store lock covers other instances. */
   private readonly refreshing = new Map<string, Promise<string | null>>();
+  /** Per-link token buckets. Each instance keeps its own, so the hosted limit is per instance. */
+  private readonly buckets = new Map<string, { tokens: number; at: number }>();
 
   constructor(
     private readonly config: GatewayConfig,
@@ -101,6 +103,21 @@ export class Relay {
     }
   }
 
+  /** Token bucket: refills at the configured rate, holds up to two seconds' worth for bursts. */
+  private take(linkId: string): boolean {
+    const rate = this.config.linkRateLimitPerSecond;
+    const capacity = rate * 2;
+    const now = Date.now();
+    const b = this.buckets.get(linkId) ?? { tokens: capacity, at: now };
+    b.tokens = Math.min(capacity, b.tokens + ((now - b.at) / 1000) * rate);
+    b.at = now;
+    if (this.buckets.size > 50_000) this.buckets.clear(); // bound memory; a reset only grants a fresh burst
+    this.buckets.set(linkId, b);
+    if (b.tokens < 1) return false;
+    b.tokens -= 1;
+    return true;
+  }
+
   private unauthorized(c: Context, error?: 'invalid_token') {
     const meta = `${this.config.baseUrl}/.well-known/oauth-protected-resource/mcp`;
     c.header('WWW-Authenticate', `Bearer resource_metadata="${meta}", scope="knowledge:read knowledge:write"${error ? `, error="${error}"` : ''}`);
@@ -118,6 +135,11 @@ export class Relay {
     if (!principal) return this.unauthorized(c, 'invalid_token');
     const link = await this.store.getLink(principal.linkId);
     if (!link || link.client_id !== principal.clientId) return this.unauthorized(c, 'invalid_token');
+
+    if (!this.take(link.id)) {
+      c.header('retry-after', '1');
+      return c.json({ error: 'rate_limited', error_description: 'Too many requests for this connection. Slow down and retry.' }, 429);
+    }
 
     const method = c.req.method;
     let body: ArrayBuffer | undefined;
@@ -140,7 +162,7 @@ export class Relay {
       // Stop the upstream stream when the client goes away.
       c.req.raw.signal.addEventListener('abort', () => ac.abort(), { once: true });
       try {
-        return await fetch(this.backend.resourceFor(link.backend_base), {
+        return await this.backend.fetchFor(link.backend_base)(this.backend.resourceFor(link.backend_base), {
           method,
           headers,
           body: body && body.byteLength > 0 ? body : undefined,
@@ -166,7 +188,7 @@ export class Relay {
       }
     } catch (err) {
       log({ level: 'error', msg: 'relay failed', request_id: requestId, link: link.id, backend: hostOf(link.backend_base), error: String(err) });
-      return c.json({ error: 'bad_gateway', error_description: 'Could not reach your Distral workspace' }, 502);
+      return c.json({ error: 'bad_gateway', error_description: 'Could not reach your Distral server' }, 502);
     }
 
     this.store.touchLink(link.id).catch((err: unknown) => log({ level: 'error', msg: 'touch failed', link: link.id, error: String(err) }));

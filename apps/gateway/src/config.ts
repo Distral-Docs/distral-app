@@ -23,6 +23,16 @@ export interface GatewayConfig {
   clientName: string;
   /** Parent domain of Cloud workspaces (`<workspace>.cloud.distral.app`), shown on the sign-in page. */
   cloudTenantDomain: string;
+  /** Self-hosted servers: whether people can connect one by address, and the fences around that. */
+  selfHosted: {
+    enabled: boolean;
+    /** Hosts (and their subdomains) the gateway refuses to link to, such as reported phishing hosts. */
+    blockedHosts: string[];
+    /** Tests and local development only: allow http, any port and private addresses. */
+    allowInsecureTargets: boolean;
+  };
+  /** Requests per second each link may send through the relay. */
+  linkRateLimitPerSecond: number;
 }
 
 const HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -85,6 +95,13 @@ export function loadGatewayConfig(env: Record<string, string | undefined> = proc
   const cloudTenantDomain = (env.CLOUD_TENANT_DOMAIN ?? 'cloud.distral.app').trim().toLowerCase().replace(/^\.+/, '');
   if (!HOSTNAME.test(cloudTenantDomain)) throw new Error('CLOUD_TENANT_DOMAIN must be a domain name, such as cloud.distral.app');
 
+  const allowInsecureTargets = env.RELAY_ALLOW_INSECURE_TARGETS === 'true';
+  if (allowInsecureTargets && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(baseUrl)) {
+    throw new Error('RELAY_ALLOW_INSECURE_TARGETS is for local development only (GATEWAY_BASE_URL must be http on localhost)');
+  }
+  const rate = Number(env.RELAY_RATE_LIMIT_PER_SECOND ?? 10);
+  if (!Number.isFinite(rate) || rate <= 0) throw new Error('RELAY_RATE_LIMIT_PER_SECOND must be a positive number');
+
   return {
     port,
     host: env.HOST ?? '0.0.0.0',
@@ -96,6 +113,15 @@ export function loadGatewayConfig(env: Record<string, string | undefined> = proc
     cloudTenants,
     clientName: env.GATEWAY_CLIENT_NAME ?? 'Distral Connect',
     cloudTenantDomain,
+    selfHosted: {
+      enabled: env.RELAY_SELF_HOSTED !== 'off',
+      blockedHosts: (env.RELAY_BLOCKED_HOSTS ?? '')
+        .split(',')
+        .map((h) => h.trim().toLowerCase().replace(/^\.+/, ''))
+        .filter(Boolean),
+      allowInsecureTargets,
+    },
+    linkRateLimitPerSecond: rate,
   };
 }
 
