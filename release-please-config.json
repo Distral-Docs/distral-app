@@ -133,6 +133,16 @@
         },
         {
           "type": "json",
+          "path": "plugins/antigravity/plugin.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "plugins/gemini-cli/gemini-extension.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
           "path": "server.json",
           "jsonpath": "$.version"
         }
