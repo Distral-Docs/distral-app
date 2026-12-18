@@ -5,6 +5,16 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.9.0](https://github.com/Distral-Docs/distral-app/compare/v0.8.0...v0.9.0) (2026-12-18)
+
+
+### Features
+
+* add Gemini CLI extension ([b717484](https://github.com/Distral-Docs/distral-app/commit/b71748459ea597ed7a734fe9b09eed15babc465a3ad418339bc76b887b634a1d))
+* add Gemini CLI extension ([7a70c78](https://github.com/Distral-Docs/distral-app/commit/7a70c781a11f904bde59b12245d5e7368a2c168cf202593f31d1bdbff9d710d6))
+* add Google Antigravity plugin ([4d1b4cc](https://github.com/Distral-Docs/distral-app/commit/4d1b4cc5fe98293dbfcf54808f8b9f4dd62f197c1392ae66151d750117ae3d14))
+* add Google Antigravity plugin ([c65a654](https://github.com/Distral-Docs/distral-app/commit/c65a6545131ea8b9ff5c0e499ae55708194914b5e952780c11eae8e45f7701b5))
+
 ## [0.8.0](https://github.com/Distral-Docs/distral-app/compare/v0.7.0...v0.8.0) (2026-12-18)
 
 
