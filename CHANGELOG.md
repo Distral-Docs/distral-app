@@ -5,6 +5,22 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.8.0](https://github.com/Distral-Docs/distral-app/compare/v0.7.0...v0.8.0) (2026-12-18)
+
+
+### Features
+
+* **gateway:** logo_uri and optional Google-hosted connector icon for Gemini ([d7951eb](https://github.com/Distral-Docs/distral-app/commit/d7951ebd1635585e957e55d94e059fb4ed27bd756ef8a39139a6c1cb96084ae9))
+* **gateway:** logo_uri and optional Google-hosted connector icon for Gemini ([73fda32](https://github.com/Distral-Docs/distral-app/commit/73fda32cc51165110b2c03a80cbb7fad161db8af72ebc5c6ee8f616d15192c0e))
+
+
+### Documentation
+
+* Cloud workspaces connect at their own address until the gateway's Cloud sign-in is on ([0501a11](https://github.com/Distral-Docs/distral-app/commit/0501a117f0922d7089b5e48f81d9d582edd8f2845435788a4df27a5a742bc5f0))
+* point the plugin and reviewer account at Distral Cloud ([8342edd](https://github.com/Distral-Docs/distral-app/commit/8342edd319d762662fc7fe89c8549be3a81499f182ef6bcc4e0b6057c51c3779))
+* refresh README for 0.7.0, Distral Connect and Cloud ([9d5399f](https://github.com/Distral-Docs/distral-app/commit/9d5399f1b3829ddadada44575a70499d37ba9def388b4d917db036a86cdf8bd9))
+* refresh README for 0.7.0, Distral Connect and Cloud; prepare directory listings ([766f1e6](https://github.com/Distral-Docs/distral-app/commit/766f1e68e86ea2effa915708b8b4ad117d4297f0a2f6403dd7ada2e23ba98d84))
+
 ## [0.7.0](https://github.com/Distral-Docs/distral-app/compare/v0.6.1...v0.7.0) (2026-12-17)
 
 
