@@ -16,23 +16,26 @@ Claude also gets all of the server's MCP tools (`search_knowledge`, `read_page`,
 /plugin install distral-docs@distral
 ```
 
-When Claude Code asks for **Distral MCP URL**, keep the default, `https://mcp.distral.app/mcp`, to reach your own server through Distral Connect: type its address on the sign-in page. Distral Cloud sign-in will appear on that same page once it opens there; until then, a Distral Cloud workspace enters its own address, `https://cloud.distral.app/w/<workspace>/mcp`. To connect straight to a self-hosted server instead, enter its own MCP endpoint, such as `https://docs.example.com/mcp`, or `http://127.0.0.1:3333/mcp` for a local one. The first time Claude Code connects it opens your browser to sign in with OAuth; run `/mcp` if you need to sign in again.
+The plugin connects to `https://mcp.distral.app/mcp`, Distral Connect. The first time Claude Code connects, it opens your browser: type your Distral server's address on that page and sign in there with OAuth. Run `/mcp` if you need to sign in again. Your server's admin can turn Distral Connect off; it is on by default.
 
-From a shell you can set the URL at install time:
+Distral Cloud sign-in will appear on that same page once it opens there. Until then, and for any server you'd rather reach directly, use the steps below.
+
+## Connect straight to your own server
+
+To skip Distral Connect, add your server yourself, then turn off the plugin's own `distral` server in `/mcp` so you don't have two. The plugin's skills work with either.
 
 ```bash
-claude plugin marketplace add Distral-Docs/distral-plugin
-claude plugin install distral-docs@distral --config mcp_url=https://docs.example.com/mcp
+claude mcp add --transport http distral-direct https://docs.example.com/mcp
 ```
 
-To change the URL later, open `/config` and edit the plugin's option.
+For a Distral Cloud workspace, use `https://cloud.distral.app/w/<workspace>/mcp`. For a local server, use `http://127.0.0.1:3333/mcp`. Claude Code signs you in with OAuth the first time it connects.
 
 ## Use a Personal Access Token instead
 
 For headless or CI use, skip the plugin's sign-in and add the server with a PAT minted under **MCP Tokens & Setup** in the web app (or `npm run pat:create`):
 
 ```bash
-claude mcp add --transport http distral https://docs.example.com/mcp \
+claude mcp add --transport http distral-direct https://docs.example.com/mcp \
   --header "Authorization: Bearer dst_pat_REPLACE_WITH_TOKEN"
 ```
 
@@ -49,7 +52,7 @@ claude --plugin-dir ./plugins/distral-docs
 ## What the plugin runs and sends
 
 - **No local code.** The plugin has no hooks, scripts or local servers. It adds two skills and one remote MCP server.
-- **One remote server, the one you choose.** The MCP server is the URL in **Distral MCP URL**, and the plugin talks to no other service. The default is `https://mcp.distral.app/mcp`, Distral's hosted Distral Connect service, which relays your requests to the Distral you sign in to; it keeps encrypted sign-in tokens and link metadata, never request or response bodies ([how it works](https://github.com/Distral-Docs/distral-app/blob/main/apps/gateway/README.md)).
+- **One remote server.** The plugin's MCP server is `https://mcp.distral.app/mcp`, Distral's hosted Distral Connect service, and it talks to no other service. Distral Connect relays your requests to the Distral server you sign in to; it keeps encrypted sign-in tokens and link metadata, never request or response bodies ([how it works](https://github.com/Distral-Docs/distral-app/blob/main/apps/gateway/README.md)).
 - **What reaches that server.** Only the MCP tool calls Claude makes: search queries, the pages it reads, and the pages and proposals it writes. When you ask Claude to document your work, the page it writes summarizes that work, so that summary is stored on your Distral server. Claude does not send the server your session transcript.
 - **Sign-in.** OAuth 2.1 with PKCE against your server. Tokens are kept by Claude, not by the plugin.
 
