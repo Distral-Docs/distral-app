@@ -38,7 +38,11 @@ SEED_BASE_URL=https://cloud.distral.app/w/review SEED_PAT='<the DISTRAL_BOOTSTRA
 
 It prints one `added` line per page and one for the proposal; running it again skips what's there.
 
-## 4. Check it through the gateway
+## 4. Check it, then open Cloud sign-in on the gateway
+
+First check the workspace directly: in Claude, add `https://cloud.distral.app/w/review/mcp` as a custom connector, sign in as `reviewer@distral.app`, and ask "Search Distral for pages about onboarding."
+
+Then set the `CLOUD_URL` variable to `https://cloud.distral.app` in the distral-app `gateway-production` environment and redeploy the gateway ([deploy-gateway.yml](../../.github/workflows/deploy-gateway.yml)), as ATR-110 plans. Until it's set, **Continue with Distral Cloud** is hidden.
 
 From your own ChatGPT or Claude: add `https://mcp.distral.app/mcp`, pick **Continue with Distral Cloud**, sign in as `reviewer@distral.app`, and ask "Search Distral for pages about onboarding."
 

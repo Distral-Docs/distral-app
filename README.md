@@ -19,7 +19,7 @@ One memory for every assistant you think with. Brainstorm in Claude, ChatGPT or 
 | You want to | Do this |
 | --- | --- |
 | Run your own server | `curl -fsSL https://distral.app/install \| bash` ([Quickstart](#quickstart)) |
-| Add Distral to Claude or ChatGPT | Add the connector URL `https://mcp.distral.app/mcp`, then choose Distral Cloud or type your own server's address and sign in on its page ([Distral Connect](#distral-connect-mcpdistralapp)). Or add your server's own `https://<your-host>/mcp` as a custom connector. |
+| Add Distral to Claude or ChatGPT | Add the connector URL `https://mcp.distral.app/mcp`, type your own server's address and sign in on its page ([Distral Connect](#distral-connect-mcpdistralapp)). Or add your server's own `https://<your-host>/mcp` as a custom connector. A Distral Cloud workspace has its own address, `https://cloud.distral.app/w/<workspace>/mcp`. |
 | Use Claude Code | `/plugin marketplace add Distral-Docs/distral-app`, then `/plugin install distral-docs@distral` ([plugin](plugins/distral-docs/README.md)) |
 | Use Cursor, VS Code or another MCP client | Point it at `https://<your-host>/mcp`; the web app's **MCP & API Keys → Connect a client** panel gives ready-to-paste setup ([client guide](docs/client-compatibility.md#client-configuration-examples)) |
 
@@ -30,12 +30,12 @@ Which clients have been tested, and how, is tracked per client in [docs/client-c
 | | What it is | Status |
 | --- | --- | --- |
 | **Community** | Everything in this repository outside `ee/`: the wiki, MCP server, OAuth and OIDC sign-in, roles, search and the web app. Apache-2.0. | Available, free |
-| **Cloud** | Distral hosted for you at `cloud.distral.app`: one sign-in, and your workspace's MCP endpoint reached through `mcp.distral.app`. | Invite-only beta. Ask at support@distral.app |
+| **Cloud** | Distral hosted for you: one sign-in at `cloud.distral.app`, a private container per workspace with nightly backups, and your workspace's MCP endpoint at `https://cloud.distral.app/w/<workspace>/mcp`. | Invite-only beta. Ask at support@distral.app |
 | **Enterprise** | Paid features under [`ee/`](ee/README.md), such as SCIM provisioning, enforced single sign-on and audit log export, switched on by a license. | In development |
 
 ### Distral Connect (`mcp.distral.app`)
 
-[`apps/gateway`](apps/gateway/README.md) runs the hosted front door at `https://mcp.distral.app/mcp`. Claude, ChatGPT and other MCP clients connect to that one URL; the person picks Distral Cloud or types their own server's address, signs in on that Distral's own page, and the gateway relays their MCP requests from then on. It keeps encrypted tokens and link metadata, never request or response bodies. Self-hosted servers allow it by default and can turn it off with `CONNECT_RELAY=deny` or the admin switch under **MCP & API Keys → Distral Connect** ([details](docs/deployment-and-oidc.md#distral-connect-mcpdistralapp)).
+[`apps/gateway`](apps/gateway/README.md) runs the hosted front door at `https://mcp.distral.app/mcp`. Claude, ChatGPT and other MCP clients connect to that one URL; the person types their own server's address, signs in on that Distral's own page, and the gateway relays their MCP requests from then on. A **Continue with Distral Cloud** choice is built in and appears once the gateway's `CLOUD_URL` is set, which waits on the Cloud reviewer workspace (ATR-110); until then, Cloud workspaces connect at their own address. It keeps encrypted tokens and link metadata, never request or response bodies. Self-hosted servers allow it by default and can turn it off with `CONNECT_RELAY=deny` or the admin switch under **MCP & API Keys → Distral Connect** ([details](docs/deployment-and-oidc.md#distral-connect-mcpdistralapp)).
 
 ## Architecture Overview
 

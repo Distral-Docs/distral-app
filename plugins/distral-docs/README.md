@@ -16,7 +16,7 @@ Claude also gets all of the server's MCP tools (`search_knowledge`, `read_page`,
 /plugin install distral-docs@distral
 ```
 
-When Claude Code asks for **Distral MCP URL**, keep the default, `https://mcp.distral.app/mcp`, to sign in to Distral Cloud (or to reach your own server through Distral Connect: type its address on the sign-in page). To connect straight to a self-hosted server instead, enter its own MCP endpoint, such as `https://docs.example.com/mcp`, or `http://127.0.0.1:3333/mcp` for a local one. The first time Claude Code connects it opens your browser to sign in with OAuth; run `/mcp` if you need to sign in again.
+When Claude Code asks for **Distral MCP URL**, keep the default, `https://mcp.distral.app/mcp`, to reach your own server through Distral Connect: type its address on the sign-in page. Distral Cloud sign-in will appear on that same page once it opens there; until then, a Distral Cloud workspace enters its own address, `https://cloud.distral.app/w/<workspace>/mcp`. To connect straight to a self-hosted server instead, enter its own MCP endpoint, such as `https://docs.example.com/mcp`, or `http://127.0.0.1:3333/mcp` for a local one. The first time Claude Code connects it opens your browser to sign in with OAuth; run `/mcp` if you need to sign in again.
 
 From a shell you can set the URL at install time:
 

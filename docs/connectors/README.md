@@ -40,7 +40,7 @@ Checked against each directory's official pages on 2026-12-17. Submitting, accep
 | Item | Claude connector | Claude plugin | ChatGPT app | Where it stands |
 | --- | --- | --- | --- | --- |
 | Reviewer workspace `review` on Distral Cloud, seeded, with a reviewer account | Required | — | Required | Not set up yet; steps in [deploy/review-workspace](../../deploy/review-workspace/README.md) |
-| **Continue with Distral Cloud** showing on the `mcp.distral.app` sign-in page | Required | Required for the default URL | Required | Shown only when the gateway's `CLOUD_URL` is set; check it before submitting |
+| **Continue with Distral Cloud** showing on the `mcp.distral.app` sign-in page | Required | — | Required | Not on yet. It shows only when the `CLOUD_URL` variable is set in `gateway-production`, and ATR-110 sets it once the `review` workspace works end to end. Until then the gateway also refuses a typed `cloud.distral.app` address, so reviewers can't reach a Cloud workspace through `mcp.distral.app` |
 | Live sign-in through `mcp.distral.app` to a Cloud workspace | Confirm in the portal's **Test & launch** step | — | Required by the reviewer test cases | Claude custom connector verified against a self-hosted server; repeat through `mcp.distral.app` with the reviewer account. ChatGPT not yet run live |
 | Demo video URL | — | — | Required | `demo_recording_url` in `plugins/chatgpt/plugin.json` is still a placeholder |
 | ChatGPT domain verification | — | — | Required | Set `OPENAI_APPS_CHALLENGE` in the `gateway-production` environment, then redeploy |
