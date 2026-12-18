@@ -1,0 +1,18 @@
+{
+  "name": "distral-docs",
+  "displayName": "Distral Docs",
+  "description": "Connect Antigravity to your Distral Docs knowledge base: look up decisions, architecture and specs before you work, and record what you built and why after.",
+  "version": "0.8.0",
+  "author": {
+    "name": "Distral Docs",
+    "url": "https://github.com/Distral-Docs"
+  },
+  "homepage": "https://distral.app",
+  "repository": "https://github.com/Distral-Docs/distral-app",
+  "logo": "assets/logo.png",
+  "suggestedPrompts": [
+    "Search Distral for decisions and architecture about this feature before we plan",
+    "Document what we built and decided in Distral Docs",
+    "Check Distral for any open proposals or runbooks related to this service"
+  ]
+}

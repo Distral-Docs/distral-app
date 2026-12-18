@@ -19,6 +19,8 @@ const found = [
   ['plugins/distral-docs/.claude-plugin/plugin.json', read('plugins/distral-docs/.claude-plugin/plugin.json').version],
   // The ChatGPT directory package shows this version in its release notes.
   ['plugins/chatgpt/plugin.json', read('plugins/chatgpt/plugin.json').version],
+  // The Antigravity plugin shows this version in its manifest.
+  ['plugins/antigravity/plugin.json', read('plugins/antigravity/plugin.json').version],
   // The MCP Registry entry is published from this file on each release.
   ['server.json', read('server.json').version],
 ];
