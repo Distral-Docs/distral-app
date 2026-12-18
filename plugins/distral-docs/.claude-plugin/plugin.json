@@ -25,8 +25,9 @@
     "mcp_url": {
       "type": "string",
       "title": "Distral MCP URL",
-      "description": "Your Distral Docs server's MCP endpoint, ending in /mcp, such as https://docs.example.com/mcp. Claude Code signs you in with OAuth the first time it connects.",
-      "required": true
+      "description": "Your Distral Docs MCP endpoint, ending in /mcp. The default, https://mcp.distral.app/mcp, is Distral Connect: it signs you in to your own Distral server, and to Distral Cloud once Cloud sign-in opens there. For a Distral Cloud workspace today, enter https://cloud.distral.app/w/<workspace>/mcp. To connect straight to a self-hosted server, enter its own address, such as https://docs.example.com/mcp. Claude Code signs you in with OAuth the first time it connects.",
+      "required": true,
+      "default": "https://mcp.distral.app/mcp"
     }
   },
   "mcpServers": {
