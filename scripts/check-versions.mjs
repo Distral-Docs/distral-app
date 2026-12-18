@@ -21,6 +21,8 @@ const found = [
   ['plugins/chatgpt/plugin.json', read('plugins/chatgpt/plugin.json').version],
   // The Antigravity plugin shows this version in its manifest.
   ['plugins/antigravity/plugin.json', read('plugins/antigravity/plugin.json').version],
+  // The Gemini CLI extension shows this version in its manifest.
+  ['plugins/gemini-cli/gemini-extension.json', read('plugins/gemini-cli/gemini-extension.json').version],
   // The MCP Registry entry is published from this file on each release.
   ['server.json', read('server.json').version],
 ];
