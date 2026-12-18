@@ -28,7 +28,7 @@ The web app's **MCP & API Keys** dialog has a **Connect a client** panel that fi
 claude mcp add --transport http distral https://docs.example.com/mcp
 ```
 
-Or install the official plugin, which also adds Distral skills: `/plugin marketplace add Distral-Docs/distral-app`, then `/plugin install distral-docs@distral`. Add `--header "Authorization: Bearer dst_pat_..."` to the `claude mcp add` command to use a PAT instead of OAuth.
+Or install the official plugin, which also adds Distral skills: `/plugin marketplace add Distral-Docs/distral-plugin`, then `/plugin install distral-docs@distral`. Add `--header "Authorization: Bearer dst_pat_..."` to the `claude mcp add` command to use a PAT instead of OAuth.
 
 ### Cursor
 

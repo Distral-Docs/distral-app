@@ -75,7 +75,7 @@ export function clientSetups(mcpUrl: string, token?: string): ClientSetup[] {
       snippetLabel: 'Terminal',
       snippet: token
         ? claudeCommand
-        : `${claudeCommand}\n\n# Or install the official plugin, which adds Distral skills:\n# /plugin marketplace add Distral-Docs/distral-app\n# /plugin install distral-docs@distral`,
+        : `${claudeCommand}\n\n# Or install the official plugin, which adds Distral skills:\n# /plugin marketplace add Distral-Docs/distral-plugin\n# /plugin install distral-docs@distral`,
       note: authNote,
     },
     {

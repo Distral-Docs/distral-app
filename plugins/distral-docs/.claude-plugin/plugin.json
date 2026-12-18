@@ -7,8 +7,8 @@
     "name": "Distral Docs",
     "url": "https://github.com/Distral-Docs"
   },
-  "homepage": "https://github.com/Distral-Docs/distral-app/tree/main/plugins/distral-docs",
-  "repository": "https://github.com/Distral-Docs/distral-app",
+  "homepage": "https://distral.app",
+  "repository": "https://github.com/Distral-Docs/distral-plugin",
   "license": "Apache-2.0",
   "keywords": [
     "mcp",
@@ -18,9 +18,9 @@
     "decisions"
   ],
   "icon": "./icon.png",
-  "documentationUrl": "https://github.com/Distral-Docs/distral-app/tree/main/plugins/distral-docs#readme",
+  "documentationUrl": "https://github.com/Distral-Docs/distral-plugin/tree/main/plugins/distral-docs#readme",
   "supportUrl": "https://github.com/Distral-Docs/distral-app/issues",
-  "privacyPolicyUrl": "https://github.com/Distral-Docs/distral-app/blob/main/docs/connectors/privacy-policy.md",
+  "privacyPolicyUrl": "https://distral.app/privacy",
   "userConfig": {
     "mcp_url": {
       "type": "string",

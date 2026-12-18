@@ -20,7 +20,7 @@ One memory for every assistant you think with. Brainstorm in Claude, ChatGPT or 
 | --- | --- |
 | Run your own server | `curl -fsSL https://distral.app/install \| bash` ([Quickstart](#quickstart)) |
 | Add Distral to Claude or ChatGPT | Add the connector URL `https://mcp.distral.app/mcp`, type your own server's address and sign in on its page ([Distral Connect](#distral-connect-mcpdistralapp)). Or add your server's own `https://<your-host>/mcp` as a custom connector. A Distral Cloud workspace has its own address, `https://cloud.distral.app/w/<workspace>/mcp`. |
-| Use Claude Code | `/plugin marketplace add Distral-Docs/distral-app`, then `/plugin install distral-docs@distral` ([plugin](plugins/distral-docs/README.md)) |
+| Use Claude Code | `/plugin marketplace add Distral-Docs/distral-plugin`, then `/plugin install distral-docs@distral` ([plugin](plugins/distral-docs/README.md)) |
 | Use Cursor, VS Code or another MCP client | Point it at `https://<your-host>/mcp`; the web app's **MCP & API Keys → Connect a client** panel gives ready-to-paste setup ([client guide](docs/client-compatibility.md#client-configuration-examples)) |
 
 Which clients have been tested, and how, is tracked per client in [docs/client-compatibility.md](docs/client-compatibility.md).
@@ -89,7 +89,7 @@ DATA_DIR=./data PORT=3333 BASE_URL=http://127.0.0.1:3333 npm start
 ### Claude Code Plugin
 
 ```text
-/plugin marketplace add Distral-Docs/distral-app
+/plugin marketplace add Distral-Docs/distral-plugin
 /plugin install distral-docs@distral
 ```
 

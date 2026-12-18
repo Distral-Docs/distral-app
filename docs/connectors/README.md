@@ -85,13 +85,15 @@ Submit the Claude plugin too (portal values under [Claude plugin directory](#cla
 
 The plugin at `plugins/distral-docs` needs no hosted URL, so it can be submitted now. Checked on 2026-12-16 against Anthropic's [pre-submission checklist](https://claude.com/docs/plugins/pre-submission-checklist): `claude plugin validate --strict` passes, and the folder has only text files and one 6 KB PNG, a README of 300+ words, `license` in `plugin.json`, no hooks, scripts or launchers, and one remote server whose URL is the user's `${user_config.mcp_url}`.
 
+The directory reads the plugin from [Distral-Docs/distral-plugin](https://github.com/Distral-Docs/distral-plugin), not from this repo. distral-app and landing-page use Git's SHA-256 object format, and the directory's **Validate** can't resolve any branch or tag in them ("Branch or tag not found"), so the plugin lives in a separate repo in the usual SHA-1 format. `plugins/distral-docs` here stays the source; after each release, copy it to the same path in distral-plugin so the `version` there goes up too. distral-plugin must be public before the listing can go live.
+
 Submit at [claude.ai/directory/manage](https://claude.ai/directory/manage) → **Submit new** → **Plugin bundle** (any paid plan; the submitter's connected GitHub account must be able to push to the repo):
 
 | Portal field | Value |
 | --- | --- |
-| Repository | `Distral-Docs/distral-app` |
+| Repository | `Distral-Docs/distral-plugin` |
 | Plugin path | `plugins/distral-docs` |
-| Branch or tag | Leave empty (follows `main`). release-please bumps `version` on each release. |
+| Branch or tag | Leave empty (follows `main`). |
 | Reads or stores personal data? | No. The plugin stores nothing; pages Claude writes are stored on the user's own Distral server. |
 | Sends data to services other than its connectors? | No. Only the Distral server whose URL the user enters. |
 | Data retention | None in the plugin. The user's Distral server keeps pages under its own policy. |

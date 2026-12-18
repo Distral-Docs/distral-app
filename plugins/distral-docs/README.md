@@ -12,7 +12,7 @@ Claude also gets all of the server's MCP tools (`search_knowledge`, `read_page`,
 ## Install
 
 ```text
-/plugin marketplace add Distral-Docs/distral-app
+/plugin marketplace add Distral-Docs/distral-plugin
 /plugin install distral-docs@distral
 ```
 
@@ -21,7 +21,7 @@ When Claude Code asks for **Distral MCP URL**, keep the default, `https://mcp.di
 From a shell you can set the URL at install time:
 
 ```bash
-claude plugin marketplace add Distral-Docs/distral-app
+claude plugin marketplace add Distral-Docs/distral-plugin
 claude plugin install distral-docs@distral --config mcp_url=https://docs.example.com/mcp
 ```
 
@@ -55,7 +55,7 @@ claude --plugin-dir ./plugins/distral-docs
 
 ## Privacy
 
-For the hosted Distral service, see the [privacy policy](https://github.com/Distral-Docs/distral-app/blob/main/docs/connectors/privacy-policy.md). For a self-hosted server, its operator's policy applies.
+For the hosted Distral service, see the [privacy policy](https://distral.app/privacy). For a self-hosted server, its operator's policy applies.
 
 ## License
 
