@@ -1,0 +1,22 @@
+{
+  "name": "distral-docs",
+  "version": "0.8.0",
+  "description": "Connect Gemini CLI to your Distral Docs knowledge base: look up decisions, architecture and specs before you work, and record what you built and why after.",
+  "contextFileName": "GEMINI.md",
+  "settings": [
+    {
+      "name": "Distral MCP URL",
+      "description": "Your Distral Docs MCP endpoint ending in /mcp (defaults to Distral Connect at https://mcp.distral.app/mcp). For a Distral Cloud workspace, use https://cloud.distral.app/w/<workspace>/mcp.",
+      "envVar": "DISTRAL_MCP_URL",
+      "defaultValue": "https://mcp.distral.app/mcp"
+    }
+  ],
+  "mcpServers": {
+    "distral": {
+      "httpUrl": "${DISTRAL_MCP_URL}",
+      "oauth": {
+        "enabled": true
+      }
+    }
+  }
+}
