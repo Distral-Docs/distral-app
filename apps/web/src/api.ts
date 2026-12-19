@@ -482,6 +482,30 @@ async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   return json as T;
 }
 
+/** A read-only share link, as the owner sees it. The token itself is shown only when it's made. */
+export interface PageShare {
+  id: string;
+  page_id: string;
+  page_path: string;
+  workspace: string;
+  created_by: string;
+  created_at: string;
+  expires_at: string | null;
+  revoked_at: string | null;
+  revoked_by: string | null;
+  status: 'active' | 'expired' | 'revoked';
+}
+
+/** What a share link shows: one page. */
+export interface SharedPageResponse {
+  share_id: string;
+  title: string;
+  page_type: string;
+  updated_at: string;
+  content_markdown: string;
+  expires_at: string | null;
+}
+
 export const api = {
   me: () => apiFetch<AuthMeResponse>('/api/auth/me'),
   login: (body: { username?: string; password?: string; pat?: string }) =>
@@ -500,6 +524,18 @@ export const api = {
     if (opts?.include_raw) params.set('include_raw', 'true');
     return apiFetch<{ hits: SearchHit[]; total: number }>(`/api/search?${params.toString()}`);
   },
+  listShares: (pagePath: string) =>
+    apiFetch<{ shares: PageShare[] }>(`/api/shares?path=${encodeURIComponent(pagePath)}`),
+  createShare: (body: { page_path: string; expires_in_days?: number }) =>
+    apiFetch<{ share: PageShare; token: string; url: string }>('/api/shares', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  revokeShare: (id: string) =>
+    apiFetch<{ share: PageShare }>(`/api/shares/${encodeURIComponent(id)}/revoke`, { method: 'POST' }),
+  /** Public: no session is sent, the token in the address is the permission. */
+  readSharedPage: (token: string) =>
+    apiFetch<SharedPageResponse>(`/s/${encodeURIComponent(token)}/content`, { credentials: 'omit' }),
   readPage: (pagePath: string) =>
     apiFetch<PageReadResponse>(`/api/page?path=${encodeURIComponent(pagePath)}`),
   createPage: (body: {

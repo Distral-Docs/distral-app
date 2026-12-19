@@ -25,6 +25,7 @@ import {
   type CommentService,
   type KnowledgeService,
   type LlmAssistProvider,
+  type PageShareService,
   type ProposalService,
 } from '@distral/core';
 import { COMMUNITY_FEATURES, describeFeatures, type FeatureSet } from '@distral/shared';
@@ -268,6 +269,8 @@ export function createWebApiRoutes(deps: {
   relayPolicy?: ConnectRelayPolicy;
   /** With AUTH_MODE=oidc: signing out also ends the provider's session, where it supports that. */
   oidcBridge?: Partial<Pick<OidcBridge, 'buildLogoutUrl'>>;
+  /** Read-only share links; the public side is served under /s by share-routes.ts. */
+  shares?: PageShareService;
 }): Hono {
   const { config, authStore, knowledge, proposals, comments, assist } = deps;
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
@@ -615,6 +618,44 @@ export function createWebApiRoutes(deps: {
         },
       });
       return c.json(res);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // ---- Share links: make, list and revoke. Opening one is public, under /s/<token>. ----
+  app.get('/shares', async (c) => {
+    try {
+      if (!deps.shares) return c.json({ code: 'NOT_FOUND', message: 'Share links are not available' }, 404);
+      const pagePath = c.req.query('path') || '';
+      return c.json({ shares: await deps.shares.listShares(getPrincipal(c), pagePath) });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/shares', async (c) => {
+    try {
+      if (!deps.shares) return c.json({ code: 'NOT_FOUND', message: 'Share links are not available' }, 404);
+      const body = z
+        .object({
+          page_path: z.string().min(1),
+          expires_in_days: z.number().int().min(1).max(365).optional(),
+        })
+        .parse(await c.req.json());
+      const { share, token } = await deps.shares.createShare(getPrincipal(c), body);
+      c.header('cache-control', 'no-store');
+      // The token is shown this once; only its hash is kept.
+      return c.json({ share, token, url: `${config.baseUrl}/s/${token}` }, 201);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/shares/:id/revoke', (c) => {
+    try {
+      if (!deps.shares) return c.json({ code: 'NOT_FOUND', message: 'Share links are not available' }, 404);
+      return c.json({ share: deps.shares.revokeShare(getPrincipal(c), c.req.param('id')) });
     } catch (err) {
       return handleApiError(c, err);
     }

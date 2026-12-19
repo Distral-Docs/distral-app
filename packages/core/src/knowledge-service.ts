@@ -307,6 +307,11 @@ export class KnowledgeService {
     return this.publicBaseUrl ? { origins: [this.publicBaseUrl] } : undefined;
   }
 
+  /** Which image URLs count as this server's own, for code that reads or rewrites page images. */
+  assetOptions(): AssetUrlOptions | undefined {
+    return this.assetUrlOptions();
+  }
+
   /**
    * Finds images that a page's Markdown uses which were uploaded but not yet committed,
    * so the page save can commit them in the same Git commit.

@@ -13,6 +13,7 @@ import {
   PanelRight,
   Pencil,
   Printer,
+  Share2,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
@@ -49,6 +50,7 @@ import {
 } from './components/StatePanels';
 import { Toast } from './components/Toast';
 import { TokensModal } from './components/TokensModal';
+import { ShareDialog } from './components/ShareDialog';
 import { UsersModal } from './components/UsersModal';
 import { TrashModal } from './components/TrashModal';
 import { PageActionsDialog, type PageAction } from './components/PageActionsDialog';
@@ -144,6 +146,7 @@ export function App() {
   const pageMenuRef = useRef<HTMLDivElement>(null);
   const [loadingPage, setLoadingPage] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
   const toastTimerRef = useRef<number | null>(null);
   const [bootError, setBootError] = useState<'offline' | 'failed' | null>(null);
   const [pageProblem, setPageProblem] = useState<PageProblem | null>(null);
@@ -770,6 +773,16 @@ export function App() {
 
               <button
                 type="button"
+                onClick={() => setShareOpen(true)}
+                title="Share a read-only link to this page"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Share</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => {
                   runViewTransition(() => {
                     setEditorMode('edit');
@@ -1344,6 +1357,16 @@ export function App() {
         onClose={() => setActiveSource(null)}
       />
       <TokensModal open={tokensOpen} onClose={() => setTokensOpen(false)} onNotify={notify} />
+      {page && (
+        <ShareDialog
+          open={shareOpen}
+          pagePath={page.page_path}
+          pageTitle={page.frontmatter.title}
+          canShare={canWrite}
+          onClose={() => setShareOpen(false)}
+          onNotify={notify}
+        />
+      )}
       <UsersModal
         open={membersOpen}
         onClose={() => setMembersOpen(false)}
