@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import {
+  Code2,
   ChevronDown,
   ChevronRight,
   Download,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { PageTreeNode } from '../api';
 import { formatPageSlug, formatSpaceName, useNativeDialog, type ThemeMode } from '../ui/platform';
+import { modeCopy } from '../ui/mode-copy';
 import { BrandWordmark } from './BrandMark';
 
 /** Drag data type for a page dragged in the sidebar. */
@@ -210,6 +212,8 @@ export function Sidebar({
   onOpenTrash,
   onMovePage,
   onToggleTheme,
+  developerMode = true,
+  onToggleDeveloperMode,
   onLogout,
   subject,
 }: {
@@ -238,6 +242,9 @@ export function Sidebar({
   /** Drag a page onto a folder to move it there. Left out for read-only users. */
   onMovePage?: (pagePath: string, dirPath: string) => void;
   onToggleTheme: () => void;
+  /** Developer mode shows Git, SLA and MCP details; Simple mode hides them. */
+  developerMode?: boolean;
+  onToggleDeveloperMode?: () => void;
   onLogout: () => void;
   subject: string;
 }) {
@@ -456,8 +463,37 @@ export function Sidebar({
           className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm transition-colors cursor-pointer"
         >
           <KeyRound className="w-3.5 h-3.5 text-[var(--ink-faint)]" aria-hidden="true" />
-          <span>MCP &amp; API Keys</span>
+          <span>{modeCopy(developerMode).connectAiLabel}</span>
         </button>
+        {onToggleDeveloperMode && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={developerMode}
+            onClick={onToggleDeveloperMode}
+            title={
+              developerMode
+                ? 'Developer mode is on: Git paths, commit SHAs, SLAs and MCP details are shown'
+                : 'Turn on to see Git paths, commit SHAs, SLAs and MCP details'
+            }
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm transition-colors cursor-pointer"
+          >
+            <Code2 className="w-3.5 h-3.5 text-[var(--ink-faint)]" aria-hidden="true" />
+            <span className="flex-1 text-left">Developer mode</span>
+            <span
+              aria-hidden="true"
+              className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                developerMode ? 'bg-[var(--accent)]' : 'bg-[var(--border-default)]'
+              }`}
+            >
+              <span
+                className={`inline-block h-3 w-3 rounded-full bg-[var(--bg-card)] shadow-[var(--shadow-xs)] transition-transform ${
+                  developerMode ? 'translate-x-3.5' : 'translate-x-0.5'
+                }`}
+              />
+            </span>
+          </button>
+        )}
 
         <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-sm">
           <div className="flex items-center gap-2 min-w-0">

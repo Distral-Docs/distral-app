@@ -20,6 +20,7 @@ import {
 import { formatSpaceName, type ThemeMode } from '../ui/platform';
 import { DiffViewer } from './DiffViewer';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { useModeCopy } from './DeveloperMode';
 
 type ActivityFilter = 'all' | 'freshness' | 'pending' | 'resolved' | 'audit';
 
@@ -40,6 +41,7 @@ export function ActivityInbox({
   onVerifyPage?: (pagePath: string, expectedRevision?: string) => Promise<void>;
   onRefresh: () => void;
 }) {
+  const copy = useModeCopy();
   const [filter, setFilter] = useState<ActivityFilter>('all');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [verifyingPath, setVerifyingPath] = useState<string | null>(null);
@@ -110,7 +112,7 @@ export function ActivityInbox({
             Review &amp; Activity
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            Approve agent-proposed edits, inspect conflict hunks, and trace canonical commits.
+            {copy.activitySubtitle}
           </p>
         </div>
 
@@ -119,10 +121,10 @@ export function ActivityInbox({
             {(
               [
                 ['all', 'All'],
-                ['freshness', `Freshness (${attentionPages.length})`],
-                ['pending', `Pending (${pending.length})`],
-                ['resolved', `Resolved (${resolved.length})`],
-                ['audit', `Timetable (${activity.length})`],
+                ['freshness', copy.filterFreshness(attentionPages.length)],
+                ['pending', copy.filterPending(pending.length)],
+                ['resolved', copy.filterResolved(resolved.length)],
+                ['audit', copy.filterAudit(activity.length)],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -168,18 +170,25 @@ export function ActivityInbox({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-secondary)]">
               <ShieldCheck className="w-4 h-4 text-[var(--status-green)]" aria-hidden="true" />
-              <span>Freshness SLAs · {freshness.default_review_interval_days}d default cycle</span>
+              <span>{copy.freshnessHeading(freshness.default_review_interval_days)}</span>
             </h2>
             <div className="flex flex-wrap items-center gap-1.5 text-2xs tabular">
-              <span className="px-2 py-0.5 rounded-full bg-[var(--status-green-bg)] text-[var(--status-green)] border border-[var(--status-green-border)]">
-                {freshness.summary.verified} verified
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border border-[var(--border-subtle)]">
-                {freshness.summary.active} unverified active
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-[var(--status-amber-bg)] text-[var(--status-amber)] border border-[var(--status-amber-border)]">
-                {freshness.summary.due_soon} due soon · {freshness.summary.stale} stale
-              </span>
+              {(() => {
+                const [verifiedChip, activeChip, attentionChip] = copy.freshnessChips(freshness.summary);
+                return (
+                  <>
+                    <span className="px-2 py-0.5 rounded-full bg-[var(--status-green-bg)] text-[var(--status-green)] border border-[var(--status-green-border)]">
+                      {verifiedChip}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border border-[var(--border-subtle)]">
+                      {activeChip}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-[var(--status-amber-bg)] text-[var(--status-amber)] border border-[var(--status-amber-border)]">
+                      {attentionChip}
+                    </span>
+                  </>
+                );
+              })()}
             </div>
           </div>
 
@@ -192,7 +201,9 @@ export function ActivityInbox({
                 <div className="text-xs text-[var(--ink-muted)] mt-0.5">
                   {unverifiedActive.length > 0
                     ? `${unverifiedActive.length} active page${unverifiedActive.length === 1 ? '' : 's'} have no initial verification stamp yet.`
-                    : 'Every active page is within its Freshness SLA.'}
+                    : copy.mode === 'simple'
+                      ? 'Every active page is up to date.'
+                      : 'Every active page is within its Freshness SLA.'}
                 </div>
               </div>
               {filter === 'freshness' && unverifiedActive.length > 0 && (
@@ -206,7 +217,9 @@ export function ActivityInbox({
               {attentionPages.map((item) => {
                 const isStale = item.freshness.state === 'stale';
                 const rem = item.freshness.days_remaining;
-                const badgeText = isStale
+                const badgeText = copy.mode === 'simple'
+                  ? 'Needs review'
+                  : isStale
                   ? rem !== null && rem < 0
                     ? `Stale · ${Math.abs(rem)}d overdue`
                     : 'Stale'
@@ -235,9 +248,13 @@ export function ActivityInbox({
                           <span>{badgeText}</span>
                         </span>
                       </div>
-                      <div className="text-2xs text-[var(--ink-muted)] font-mono">
-                        {item.page_path}
-                        {item.freshness.verified_by
+                      <div className={`text-2xs text-[var(--ink-muted)] ${copy.mode === 'developer' ? 'font-mono' : ''}`}>
+                        {copy.mode === 'developer' && item.page_path}
+                        {copy.mode === 'simple'
+                          ? item.freshness.verified_by
+                            ? `Last checked by ${item.freshness.verified_by}`
+                            : `Updated ${item.updated_at.slice(0, 10)}`
+                          : item.freshness.verified_by
                           ? ` · last verified by ${item.freshness.verified_by}`
                           : ` · updated ${item.updated_at.slice(0, 10)}`}
                       </div>
@@ -305,7 +322,7 @@ export function ActivityInbox({
         <section className="space-y-4">
           <h2 className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-secondary)]">
             <GitPullRequestDraft className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
-            <span>Pending proposals ({pending.length})</span>
+            <span>{copy.pendingHeading(pending.length)}</span>
           </h2>
 
           {pending.length === 0 ? (
@@ -412,7 +429,7 @@ export function ActivityInbox({
       {showResolved && resolved.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-xs font-semibold text-[var(--ink-secondary)]">
-            Resolved proposals ({resolved.length})
+            {copy.resolvedHeading(resolved.length)}
           </h2>
           <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg bg-[var(--bg-card)] overflow-hidden">
             {resolved.slice(0, 10).map((prop) => (
