@@ -8,17 +8,18 @@ import {
   type RefObject,
   type TextareaHTMLAttributes,
 } from 'react';
-import { FileText } from 'lucide-react';
+import { Bold, Code, FileText, Italic, Link2 } from 'lucide-react';
 import {
   applyWikilink,
   findWikilinkQuery,
   rankPages,
+  toggleWrap,
   type LinkablePage,
   type WikilinkQuery,
 } from '../ui/editor-logic';
 
 /** Pixel position of a caret inside a textarea, measured with an off-screen mirror. */
-function caretCoordinates(el: HTMLTextAreaElement, pos: number): { top: number; left: number } {
+export function caretCoordinates(el: HTMLTextAreaElement, pos: number): { top: number; left: number } {
   const mirror = document.createElement('div');
   const style = window.getComputedStyle(el);
   const props = [
@@ -44,6 +45,16 @@ function caretCoordinates(el: HTMLTextAreaElement, pos: number): { top: number; 
   const left = Math.min(marker.offsetLeft - el.scrollLeft, el.clientWidth - 280);
   document.body.removeChild(mirror);
   return { top, left: Math.max(0, left) };
+}
+
+/** True when the caret sits on the textarea's first visual line, wrapped lines included. */
+export function isCaretOnFirstLine(el: HTMLTextAreaElement, caret: number): boolean {
+  return caretCoordinates(el, caret).top <= caretCoordinates(el, 0).top + 1;
+}
+
+/** True when the caret sits on the textarea's last visual line, wrapped lines included. */
+export function isCaretOnLastLine(el: HTMLTextAreaElement, caret: number): boolean {
+  return caretCoordinates(el, caret).top >= caretCoordinates(el, el.value.length).top - 1;
 }
 
 /**
@@ -187,20 +198,119 @@ export function useWikilinkMenu({
   return { refresh, handleKeyDown, comboboxProps, menu, open };
 }
 
-/** A textarea that offers page links when `[[` is typed. Other props pass through. */
+const IS_APPLE =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
+const MOD = IS_APPLE ? '⌘' : 'Ctrl+';
+
+/**
+ * A textarea that offers page links when `[[` is typed. Other props pass through.
+ *
+ * With `richFormatting`, ⌘B / ⌘I / ⌘E wrap the selection in bold, italic or code, ⌘K with a
+ * selection starts a page link from it, and a small toolbar floats above selected text.
+ */
 export function LinkableTextarea({
   value,
   onValueChange,
   pages,
   onKeyDown,
+  richFormatting = false,
   ...rest
 }: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange' | 'role'> & {
   value: string;
   onValueChange: (next: string) => void;
   pages: LinkablePage[];
+  richFormatting?: boolean;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const menu = useWikilinkMenu({ pages, textareaRef: ref, value, onValueChange });
+  const [toolbarAt, setToolbarAt] = useState<{ top: number; left: number } | null>(null);
+
+  const updateToolbar = useCallback(() => {
+    const el = ref.current;
+    if (!richFormatting || !el || el.ownerDocument.activeElement !== el) {
+      setToolbarAt(null);
+      return;
+    }
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    if (start === end) {
+      setToolbarAt(null);
+      return;
+    }
+    const style = window.getComputedStyle(el);
+    const lineHeight = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.4;
+    const at = caretCoordinates(el, start);
+    setToolbarAt({ top: at.top - lineHeight - 38, left: at.left });
+  }, [richFormatting]);
+
+  const applyChange = useCallback(
+    (next: string, selStart: number, selEnd: number) => {
+      const el = ref.current;
+      onValueChange(next);
+      requestAnimationFrame(() => {
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(selStart, selEnd);
+        menu.refresh();
+        updateToolbar();
+      });
+    },
+    [menu, onValueChange, updateToolbar],
+  );
+
+  const wrap = useCallback(
+    (marker: string, placeholder: string) => {
+      const el = ref.current;
+      if (!el) return;
+      const r = toggleWrap(value, el.selectionStart ?? 0, el.selectionEnd ?? 0, marker, placeholder);
+      applyChange(r.text, r.selStart, r.selEnd);
+    },
+    [applyChange, value],
+  );
+
+  const startLink = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const start = el.selectionStart ?? value.length;
+    const end = el.selectionEnd ?? value.length;
+    const label = value.slice(start, end);
+    const caret = start + 2 + label.length;
+    applyChange(`${value.slice(0, start)}[[${label}${value.slice(end)}`, caret, caret);
+  }, [applyChange, value]);
+
+  const handleFormattingKey = (e: KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    if (!richFormatting || e.altKey || !(e.metaKey || e.ctrlKey) || e.shiftKey) return false;
+    const k = e.key.toLowerCase();
+    if (k === 'b') wrap('**', 'bold text');
+    else if (k === 'i') wrap('*', 'italic text');
+    else if (k === 'e') wrap('`', 'code');
+    else if (k === 'k') {
+      // Without a selection ⌘K falls through to the app and opens search, as in the Markdown view.
+      const el = e.currentTarget;
+      if (el.selectionStart === el.selectionEnd) return false;
+      e.stopPropagation();
+      startLink();
+    } else return false;
+    e.preventDefault();
+    return true;
+  };
+
+  const toolbarButton = (label: string, shortcut: string, onPress: () => void, Icon: typeof Bold) => (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label={`${label} (${shortcut})`}
+      title={`${label} · ${shortcut}`}
+      onMouseDown={(e) => {
+        e.preventDefault(); // keep the selection in the textarea
+        onPress();
+      }}
+      className="p-1.5 rounded-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+    >
+      <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+    </button>
+  );
+
   return (
     <div className="relative">
       <textarea
@@ -213,14 +323,33 @@ export function LinkableTextarea({
         }}
         onKeyDown={(e) => {
           if (menu.handleKeyDown(e)) return;
+          if (handleFormattingKey(e)) return;
           onKeyDown?.(e);
+        }}
+        onSelect={(e) => {
+          updateToolbar();
+          rest.onSelect?.(e);
         }}
         onBlur={(e) => {
           window.setTimeout(() => menu.refresh(), 0);
+          setToolbarAt(null);
           rest.onBlur?.(e);
         }}
         {...(pages.length > 0 ? menu.comboboxProps : {})}
       />
+      {toolbarAt && !menu.open && (
+        <div
+          role="toolbar"
+          aria-label="Format selection"
+          style={{ top: toolbarAt.top, left: toolbarAt.left }}
+          className="absolute z-30 inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)]"
+        >
+          {toolbarButton('Bold', `${MOD}B`, () => wrap('**', 'bold text'), Bold)}
+          {toolbarButton('Italic', `${MOD}I`, () => wrap('*', 'italic text'), Italic)}
+          {toolbarButton('Inline code', `${MOD}E`, () => wrap('`', 'code'), Code)}
+          {toolbarButton('Link to a page', `${MOD}K`, startLink, Link2)}
+        </div>
+      )}
       {menu.menu}
     </div>
   );
