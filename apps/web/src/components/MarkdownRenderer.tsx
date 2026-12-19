@@ -5,6 +5,7 @@ import { useNativeDialog, type ThemeMode } from '../ui/platform';
 import { linkifyWikilinks, renderMarkdownHtml } from '../ui/markdown-render';
 import { parseLocation } from '../ui/routes';
 import { BASE_PATH, withBase } from '../ui/base-path';
+import { useModeCopy } from './DeveloperMode';
 
 let lastMermaidTheme: ThemeMode | null = null;
 let renderSequence = 0;
@@ -377,6 +378,7 @@ export function MarkdownRenderer({
   onOpenSourceIndex?: (indexZeroBased: number) => void;
   onNotify?: (message: string) => void;
 }) {
+  const copy = useModeCopy();
   const segments = useMemo(() => {
     const body = stripLeadingMatchingH1(markdown, pageTitle);
     const linked = linkifyWikilinks(body, pageTitles);
@@ -447,7 +449,7 @@ export function MarkdownRenderer({
             <div key={i} className="human-lock-block">
               <div className="human-lock-pill">
                 <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Human-locked · Protected</span>
+                <span>{copy.lockPill}</span>
               </div>
               <div dangerouslySetInnerHTML={{ __html: html }} />
             </div>
