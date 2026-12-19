@@ -172,6 +172,7 @@ describe('Phase 4: Margin Comments & Confluence/Markdown Import Triage', () => {
   it('keeps escaped entities, script end tags and table backslashes intact on HTML import', () => {
     const converted = htmlToCanonicalMarkdown(`
       <p>Write &amp;lt;b&amp;gt; to get bold.</p>
+      <pre><code>if (a &lt; b) return &lt;div&gt;;</code></pre>
       <script>alert(1)</script >
       <style>p { color: red }</style >
       <scr<script>x</script>ipt>alert(2)</script\t\n bar>
@@ -181,6 +182,7 @@ describe('Phase 4: Margin Comments & Confluence/Markdown Import Triage', () => {
       </table>
     `);
     expect(converted).toContain('Write &lt;b&gt; to get bold.');
+    expect(converted).toContain('if (a < b) return <div>;');
     expect(converted).not.toContain('alert(1)');
     expect(converted).not.toContain('alert(2)');
     expect(converted).not.toContain('color: red');

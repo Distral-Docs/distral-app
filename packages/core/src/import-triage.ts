@@ -38,23 +38,30 @@ function decodeHtmlEntities(input: string): string {
 }
 
 function stripHtmlTags(input: string): string {
-  return decodeHtmlEntities(input.replace(/<[^>]+>/g, ' '))
+  return input
+    .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-function convertInlineHtml(html: string): string {
+/**
+ * Turns inline HTML into Markdown. Entities stay encoded until `decode` is set,
+ * which happens once, on the whole document: decoding at every step would turn
+ * `&amp;lt;` into `<`, and decoded code would then lose its `<tags>` to the
+ * next tag strip.
+ */
+function convertInlineHtml(html: string, decode = false): string {
   let out = html
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_m, _t, inner) => `**${stripHtmlTags(inner)}**`)
     .replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_m, _t, inner) => `*${stripHtmlTags(inner)}*`)
-    .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_m, inner) => `\`${decodeHtmlEntities(inner.replace(/<[^>]+>/g, '').trim())}\``)
+    .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_m, inner) => `\`${inner.replace(/<[^>]+>/g, '').trim()}\``)
     .replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href, text) => {
       const label = stripHtmlTags(text) || href;
       return `[${label}](${href})`;
     });
   out = out.replace(/<[^>]+>/g, '');
-  return decodeHtmlEntities(out).replace(/[ \t]+\n/g, '\n').trim();
+  return (decode ? decodeHtmlEntities(out) : out).replace(/[ \t]+\n/g, '\n').trim();
 }
 
 function convertHtmlTable(tableHtml: string): string {
@@ -97,7 +104,7 @@ export function htmlToCanonicalMarkdown(html: string): string {
 
   // Preformatted code blocks first
   out = out.replace(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (_m, inner) => {
-    const code = decodeHtmlEntities(inner.replace(/<[^>]+>/g, '')).trim();
+    const code = inner.replace(/<[^>]+>/g, '').trim();
     return `\n\n\`\`\`\n${code}\n\`\`\`\n\n`;
   });
 
@@ -152,7 +159,7 @@ export function htmlToCanonicalMarkdown(html: string): string {
   });
 
   // Clean remaining wrappers (`div`, `span`, `section`, etc.)
-  out = convertInlineHtml(out);
+  out = convertInlineHtml(out, true);
 
   return out
     .replace(/\n{3,}/g, '\n\n')
