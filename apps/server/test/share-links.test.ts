@@ -128,6 +128,11 @@ describe('read-only share links', () => {
     // Images point at the link's own image route; nothing in the answer names the token's hash or other pages.
     const sharedAsset = sharedImg.replace(/^\/api\//, '');
     expect(body.content_markdown).toContain(`/s/${token}/images/${sharedAsset}`);
+    // The image base is trimmed in one pass: a long run of slashes stays fast (it used a regex).
+    const started = performance.now();
+    const viaService = await app.shares.readSharedPage(token, `/s/${token}/images${'/'.repeat(200_000)}`);
+    expect(viaService.content_markdown).toContain(`/s/${token}/images/${sharedAsset}`);
+    expect(performance.now() - started).toBeLessThan(2000);
     expect(body.content_markdown).not.toContain('/api/assets/');
     expect(Object.keys(body).sort()).toEqual(['content_markdown', 'expires_at', 'page_type', 'share_id', 'title', 'updated_at']);
 

@@ -5,6 +5,7 @@ import {
   NotFoundError,
   ValidationError,
   normalizeAssetPath,
+  trimCharEnd,
   type AuthPrincipal,
 } from '@distral/shared';
 import { extractReferencedAssetPaths, mapAssetUrls } from './exporter.js';
@@ -223,9 +224,10 @@ export class PageShareService {
     const share = this.resolveToken(token);
     if (!share) throw linkUnavailable();
     const page = await this.readAsShare(share);
+    const base = trimCharEnd(imageBase, '/');
     const content = mapAssetUrls(
       page.content_markdown,
-      (assetPath) => `${imageBase.replace(/\/+$/, '')}/${assetPath}`,
+      (assetPath) => `${base}/${assetPath}`,
       this.knowledge.assetOptions(),
     );
     return {
