@@ -784,8 +784,9 @@ export function PageEditor({
                   if (e.key === 'Enter') {
                     e.preventDefault();
                     if (editorView === 'canvas') {
+                      // The first block may be showing its rendered preview; focusing that edits it.
                       const firstField = document.querySelector<HTMLElement>(
-                        '[data-block-id] textarea, [data-block-id] input[type="text"]',
+                        '[data-block-id] textarea, [data-block-id] input[type="text"], [data-block-id] .live-preview',
                       );
                       firstField?.focus();
                     } else {

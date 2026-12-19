@@ -423,6 +423,31 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   text-wrap: balance;
 }
 
+/*
+ * Visual editor Live Preview: an unfocused prose block shows rendered Markdown in the same
+ * place, size and rhythm as its textarea, so switching between them doesn't move the page.
+ */
+.live-preview .doc-prose {
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+
+.live-preview .doc-prose p {
+  margin-block: 0;
+  max-inline-size: none;
+  /* Line breaks typed with Shift+Enter stay where the textarea showed them. */
+  white-space: pre-line;
+}
+
+.live-preview .doc-prose p + p {
+  margin-block-start: 1lh;
+}
+
+.live-preview .doc-prose :is(ul, ol, blockquote, pre, table, h1, h2, h3) {
+  margin-block: 0;
+}
+
 /* Swiss-Modern editorial reading prose */
 .doc-prose {
   color: var(--ink-body);
