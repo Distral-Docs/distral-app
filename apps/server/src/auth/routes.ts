@@ -1,12 +1,12 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import { ScopeSchema, type Scope } from '@distral/shared';
+import { ScopeSchema, type Scope, type UserRole } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import { ClientMetadataResolver, isMetadataClientId } from './client-metadata.js';
 import type { OidcBridge } from './oidc.js';
 
-export type OidcIdentity = { subject: string; email?: string; emailVerified?: boolean; name?: string };
+export type OidcIdentity = { subject: string; email?: string; emailVerified?: boolean; name?: string; role?: UserRole };
 
 /** Marks a pending upstream sign-in as a person signing in to the web app, not a chatbot connecting. */
 export const WEB_SIGN_IN_CLIENT_ID = 'distral-web-ui';

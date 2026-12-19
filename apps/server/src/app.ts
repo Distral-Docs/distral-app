@@ -125,6 +125,8 @@ export interface DistralAppOptions {
    * set its license allows.
    */
   features?: FeatureSet;
+  /** Interval for SSE keepalive comments on listening GET /mcp streams (tests shorten it). */
+  mcpSseKeepaliveMs?: number;
 }
 
 export async function createDistralApp(
@@ -200,6 +202,7 @@ export async function createDistralApp(
         clientSecret: config.oidc.clientSecret,
         scopes: config.oidc.scopes,
         callbackUrl: `${config.baseUrl}/oauth/callback`,
+        ...(config.oidc.roleClaim ? { roleClaim: config.oidc.roleClaim } : {}),
       })
     : undefined);
 
@@ -272,7 +275,16 @@ export async function createDistralApp(
   const bearerAuth = createBearerAuthMiddleware({ config, store: authStore, relayPolicy });
   app.use('/mcp', bearerAuth);
   app.use('/mcp/*', bearerAuth);
-  app.route('/mcp', createMcpHandler({ baseUrl: config.baseUrl, knowledge, proposals, metrics }));
+  app.route(
+    '/mcp',
+    createMcpHandler({
+      baseUrl: config.baseUrl,
+      knowledge,
+      proposals,
+      metrics,
+      ...(options.mcpSseKeepaliveMs ? { sseKeepaliveMs: options.mcpSseKeepaliveMs } : {}),
+    }),
+  );
 
   app.route('/api', createWebApiRoutes({ config, authStore, knowledge, proposals, comments, assist, failedSignIns, features, relayPolicy, oidcBridge }));
 

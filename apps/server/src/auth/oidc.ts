@@ -1,5 +1,18 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { UserRoleSchema, type UserRole } from '@distral/shared';
 import { computePkceS256 } from './tokens.js';
+
+/**
+ * Reads a Distral role from a claim (`owner`, `admin`, `editor` or `viewer`, any case). Anything
+ * else, or a missing claim, gives undefined, and the server's own role rules apply.
+ */
+export function roleFromClaim(claims: Record<string, unknown>, claimName: string | undefined): UserRole | undefined {
+  if (!claimName) return undefined;
+  const raw = claims[claimName];
+  if (typeof raw !== 'string') return undefined;
+  const parsed = UserRoleSchema.safeParse(raw.trim().toLowerCase());
+  return parsed.success ? parsed.data : undefined;
+}
 
 export interface OidcDiscoveryDoc {
   issuer: string;
@@ -17,6 +30,8 @@ export interface OidcBridgeConfig {
   clientSecret?: string;
   scopes: string;
   callbackUrl: string;
+  /** Claim that carries the person's Distral role (OIDC_ROLE_CLAIM), e.g. `distral_role`. */
+  roleClaim?: string;
 }
 
 export class OidcBridge {
@@ -81,7 +96,7 @@ export class OidcBridge {
     code: string;
     codeVerifier: string;
     expectedNonce: string;
-  }): Promise<{ subject: string; email?: string; emailVerified?: boolean; name?: string }> {
+  }): Promise<{ subject: string; email?: string; emailVerified?: boolean; name?: string; role?: UserRole }> {
     const doc = await this.getDiscovery();
     const body = new URLSearchParams({
       grant_type: 'authorization_code',
@@ -126,6 +141,8 @@ export class OidcBridge {
         email: typeof payload.email === 'string' ? payload.email : undefined,
         emailVerified: typeof payload.email_verified === 'boolean' ? payload.email_verified : undefined,
         name: typeof payload.name === 'string' ? payload.name : undefined,
+        // Only from the verified ID token: its signature and audience are checked above.
+        role: roleFromClaim(payload, this.cfg.roleClaim),
       };
     }
 
@@ -136,7 +153,7 @@ export class OidcBridge {
       if (!uiRes.ok) {
         throw new Error(`Upstream OIDC userinfo failed (${uiRes.status})`);
       }
-      const ui = (await uiRes.json()) as { sub?: string; email?: string; email_verified?: boolean; name?: string };
+      const ui = (await uiRes.json()) as { sub?: string; email?: string; email_verified?: boolean; name?: string } & Record<string, unknown>;
       const subject = String(ui.email ?? ui.sub ?? '');
       if (!subject) {
         throw new Error('Upstream OIDC userinfo missing sub/email');
@@ -146,6 +163,8 @@ export class OidcBridge {
         email: ui.email,
         emailVerified: typeof ui.email_verified === 'boolean' ? ui.email_verified : undefined,
         name: typeof ui.name === 'string' ? ui.name : undefined,
+        // userinfo came over TLS from the provider's own endpoint with its access token.
+        role: roleFromClaim(ui, this.cfg.roleClaim),
       };
     }
 
