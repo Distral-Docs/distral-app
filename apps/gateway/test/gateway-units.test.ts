@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { loadGatewayConfig } from '../src/config.js';
 import { LocalKeyWrapper, SecretBox } from '../src/crypto.js';
-import { createGuardedFetch, isBlockedHost, isPublicAddress, normalizeServerAddress } from '../src/egress.js';
+import { createGuardedFetch, isBlockedHost, isPublicAddress, normalizeServerAddress, trimTrailingSlashes } from '../src/egress.js';
 import { metadataUrl } from '../src/backend.js';
 
 const env = {
@@ -70,6 +70,19 @@ describe('backend metadata location', () => {
   it('follows RFC 8414 for origins and for Cloud workspace paths', () => {
     expect(metadataUrl('https://docs.example.com')).toBe('https://docs.example.com/.well-known/oauth-authorization-server');
     expect(metadataUrl('https://cloud.distral.app/w/acme')).toBe('https://cloud.distral.app/.well-known/oauth-authorization-server/w/acme');
+  });
+});
+
+describe('trailing slashes', () => {
+  it('drops them like /\/+$/ did, in linear time', () => {
+    for (const s of ['', '/', '///', 'a', 'a/', 'a//', '/a/b//', 'https://x.example/mcp/']) {
+      expect(trimTrailingSlashes(s), s).toBe(s.replace(/\/+$/, ''));
+    }
+    const started = performance.now();
+    const long = `https://x.example/${'/'.repeat(200_000)}mcp`;
+    expect(trimTrailingSlashes(long)).toBe(long);
+    expect(metadataUrl(`https://cloud.example/w/acme${'/'.repeat(50_000)}`)).toBe('https://cloud.example/.well-known/oauth-authorization-server/w/acme');
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 });
 

@@ -1,4 +1,4 @@
-import { matchLeadingH1, type AuthPrincipal, type PageType } from '@distral/shared';
+import { matchLeadingH1, trimChar, type AuthPrincipal, type PageType } from '@distral/shared';
 import type { ProposalService } from './proposal-store.js';
 import { htmlToCanonicalMarkdown } from './html-to-markdown.js';
 
@@ -30,11 +30,7 @@ export interface AnalyzedImportItem {
 
 function slugifyTopic(input: string): string {
   return (
-    input
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 64) || 'imported-doc'
+    trimChar(input.toLowerCase().replace(/[^a-z0-9]+/g, '-'), '-').slice(0, 64) || 'imported-doc'
   );
 }
 

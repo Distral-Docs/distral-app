@@ -30,6 +30,7 @@ import {
   type SourceRef,
   type TypedRelation,
   type SupersededDecision,
+  trimCharEnd,
 } from '@distral/shared';
 import type { AuditRecord, AuditStore } from './audit-store.js';
 import path from 'node:path';
@@ -267,11 +268,7 @@ export interface CaptureRawSourceInput {
 
 function slugify(input: string): string {
   return (
-    input
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 60) || 'capture'
+    trimChar(input.toLowerCase().replace(/[^a-z0-9]+/g, '-'), '-').slice(0, 60) || 'capture'
   );
 }
 
@@ -300,7 +297,7 @@ export class KnowledgeService {
     this.staging = new AssetStaging(
       deps.assetStagingDir ?? path.join(path.dirname(deps.store.repoDir), 'asset-staging'),
     );
-    this.publicBaseUrl = deps.publicBaseUrl?.replace(/\/+$/, '') || undefined;
+    this.publicBaseUrl = (deps.publicBaseUrl && trimCharEnd(deps.publicBaseUrl, '/')) || undefined;
   }
 
   private assetUrlOptions(): AssetUrlOptions | undefined {

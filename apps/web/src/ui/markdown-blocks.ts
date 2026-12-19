@@ -156,9 +156,58 @@ export function createDefaultBlock(kind: DocBlockKind): DocBlock {
   }
 }
 
-function splitTableRow(line: string): string[] {
-  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
-  return trimmed.split('|').map((c) => c.trim());
+/**
+ * Splits a GFM table row into cell texts. A `|` after an odd number of backslashes is part of the
+ * cell (as in `marked`); one backslash of that escape is removed, so `escapeTableCell` and this
+ * round-trip a cell's text.
+ */
+export function splitTableRow(line: string): string[] {
+  let text = line.trim();
+  if (text.startsWith('|')) text = text.slice(1);
+  if (text.endsWith('|') && !isEscapedPipe(text, text.length - 1)) text = text.slice(0, -1);
+  const cells: string[] = [];
+  let cell = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (ch === '|') {
+      if (isEscapedPipe(text, i)) {
+        cell = cell.slice(0, -1) + '|';
+      } else {
+        cells.push(cell.trim());
+        cell = '';
+      }
+      continue;
+    }
+    cell += ch;
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+/** True when the `|` at `index` follows an odd number of backslashes. */
+function isEscapedPipe(text: string, index: number): boolean {
+  let backslashes = 0;
+  for (let j = index - 1; j >= 0 && text[j] === '\\'; j -= 1) backslashes += 1;
+  return backslashes % 2 === 1;
+}
+
+/**
+ * A cell's text, ready for a GFM table row: every `|` that would end the cell gets a backslash.
+ * Backslashes are counted, not doubled: a cell's other backslashes are Markdown escapes that
+ * must keep their meaning, and a `|` already after an odd number of them is already escaped.
+ */
+export function escapeTableCell(text: string): string {
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (ch === '|' && !isEscapedPipe(text, i)) out += '\\';
+    else if (ch === '\n' || ch === '\r') {
+      out += ' ';
+      continue;
+    }
+    out += ch;
+  }
+  return out;
 }
 
 function isTableSeparator(line: string): boolean {
@@ -461,11 +510,11 @@ export function serializeMarkdownBlocks(blocks: DocBlock[]): string {
         break;
       case 'table': {
         const headers = block.headers.length > 0 ? block.headers : ['Column'];
-        const headRow = `| ${headers.map((h) => h.replace(/\|/g, '\\|')).join(' | ')} |`;
+        const headRow = `| ${headers.map(escapeTableCell).join(' | ')} |`;
         const sepRow = `| ${headers.map(() => '---').join(' | ')} |`;
         const bodyRows = block.rows.map(
           (row) =>
-            `| ${headers.map((_, idx) => (row[idx] ?? '').replace(/\|/g, '\\|')).join(' | ')} |`,
+            `| ${headers.map((_, idx) => escapeTableCell(row[idx] ?? '')).join(' | ')} |`,
         );
         chunks.push([headRow, sepRow, ...bodyRows].join('\n'));
         break;

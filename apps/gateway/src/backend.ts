@@ -1,5 +1,5 @@
 import type { GatewayConfig } from './config.js';
-import type { FetchLike } from './egress.js';
+import { trimTrailingSlashes, type FetchLike } from './egress.js';
 import type { SecretBox } from './crypto.js';
 import type { GatewayStore } from './store.js';
 
@@ -63,7 +63,7 @@ async function getJson(fetchFn: FetchLike, url: string, init?: RequestInit): Pro
  */
 export function metadataUrl(base: string): string {
   const u = new URL(base);
-  const path = u.pathname.replace(/\/+$/, '');
+  const path = trimTrailingSlashes(u.pathname);
   return `${u.origin}/.well-known/oauth-authorization-server${path}`;
 }
 
