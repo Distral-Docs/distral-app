@@ -3,6 +3,7 @@ import DOMPurify from 'dompurify';
 import { Check, Copy, Lock, Maximize2, X } from 'lucide-react';
 import { useNativeDialog, type ThemeMode } from '../ui/platform';
 import { linkifyWikilinks, renderMarkdownHtml } from '../ui/markdown-render';
+import { diagramSvgPurifyConfig, htmlToPlainText, trimChar } from '../ui/html-text';
 import { parseLocation } from '../ui/routes';
 import { BASE_PATH, withBase } from '../ui/base-path';
 
@@ -58,11 +59,13 @@ export interface TocHeading {
 
 function slugifyHeading(text: string): string {
   return (
-    text
-      .toLowerCase()
-      .replace(/[`*_~[\]()]/g, '')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '') || 'section'
+    trimChar(
+      text
+        .toLowerCase()
+        .replace(/[`*_~[\]()]/g, '')
+        .replace(/[^a-z0-9]+/g, '-'),
+      '-',
+    ) || 'section'
   );
 }
 
@@ -180,7 +183,7 @@ function MermaidBlock({
         if (!target || cancelled) return;
         const { svg } = await mermaid.render(renderId, chart, target);
         if (!cancelled) {
-          setSvgMarkup(svg);
+          setSvgMarkup(DOMPurify.sanitize(svg, diagramSvgPurifyConfig()));
           setError(null);
         }
       } catch (err) {
@@ -334,7 +337,7 @@ function renderHtmlWithHeadingIds(md: string, headingCounts: Map<string, number>
   const withHeadings = clean.replace(
     /<(h[23])>([\s\S]*?)<\/\1>/gi,
     (_full, tag: string, innerHtml: string) => {
-      const plain = innerHtml.replace(/<[^>]+>/g, '').trim();
+      const plain = htmlToPlainText(innerHtml).trim();
       const base = slugifyHeading(plain);
       const n = (headingCounts.get(base) ?? 0) + 1;
       headingCounts.set(base, n);

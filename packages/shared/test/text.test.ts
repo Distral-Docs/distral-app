@@ -7,6 +7,7 @@ import {
   matchLeadingH1,
   rewriteWikilinks,
   trimChar,
+  trimCharEnd,
 } from '@distral/shared';
 
 // The regular expressions these helpers replace. They are kept here only to
@@ -103,6 +104,13 @@ describe('linear-time text helpers', () => {
     }
   });
 
+  it('trim a trailing character like /c+$/', () => {
+    for (const s of randomStrings(['/', 'a', '-'], 10, 20_000)) {
+      expect(trimCharEnd(s, '/')).toBe(s.replace(/\/+$/, ''));
+      expect(trimChar(s, '-')).toBe(s.replace(/^-+|-+$/g, ''));
+    }
+  });
+
   it('stay fast on input built to make the old expressions backtrack', () => {
     const n = 1_000_000;
     const started = performance.now();
@@ -113,6 +121,8 @@ describe('linear-time text helpers', () => {
     findWikilinks('[[a|'.repeat(n / 4));
     findHumanLockBlocks('<!--human:lock-->a'.repeat(n / 18));
     trimChar(`a${'/'.repeat(n)}a`, '/');
+    trimChar(`${'-'.repeat(n)}a`, '-');
+    trimCharEnd(`${'/'.repeat(n)}a`, '/');
     // Linear scans take tens of milliseconds here; the old expressions took minutes.
     expect(performance.now() - started).toBeLessThan(5000);
   });

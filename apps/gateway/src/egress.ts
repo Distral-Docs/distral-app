@@ -78,6 +78,16 @@ export function isPublicAddress(ip: string): boolean {
 export class EgressError extends Error {}
 
 /**
+ * Drops trailing slashes in one pass. `s.replace(/\/+$/, '')` backtracks on long runs of slashes
+ * that aren't at the end, and these strings come from requests.
+ */
+export function trimTrailingSlashes(input: string): string {
+  let end = input.length;
+  while (end > 0 && input[end - 1] === '/') end -= 1;
+  return input.slice(0, end);
+}
+
+/**
  * Turns what a person typed ("docs.example.com", "https://docs.example.com/mcp") into the
  * server's origin. Refuses anything that isn't a plain https hostname on port 443.
  */

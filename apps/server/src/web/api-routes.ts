@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono';
 import { internalError } from '../internal-error.js';
 import type { OidcBridge } from '../auth/oidc.js';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID, scrypt } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { z } from 'zod';
 import {
@@ -53,9 +53,26 @@ interface SessionGrant {
   notAfter?: number | null;
 }
 
-/** A keyed hash of the admin password, so a session can tell when the password changed without storing it. */
-function passwordFingerprint(config: ServerConfig, password: string): string {
-  return createHmac('sha256', config.jwtSecret).update(`distral-session-password:${password}`).digest('hex');
+const fingerprints = new WeakMap<ServerConfig, { password: string; value: Promise<string> }>();
+
+/**
+ * A slow, salted hash (scrypt) of the admin password, stored with each password session so the
+ * session ends when LOCAL_ADMIN_PASSWORD changes. The value lands in auth.db, so it gets the same
+ * treatment as a stored password hash. The password only changes with a restart, so it is worked
+ * out once per server and reused.
+ */
+export function passwordFingerprint(config: ServerConfig, password: string): Promise<string> {
+  const cached = fingerprints.get(config);
+  if (cached && cached.password === password) return cached.value;
+  // A per-server salt, derived from the JWT secret so it needs no storage of its own.
+  const salt = createHmac('sha256', config.jwtSecret).update('distral-session-password-salt').digest();
+  const value = new Promise<string>((resolve, reject) =>
+    scrypt(password, salt, 32, { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }, (err, key) =>
+      err ? reject(err) : resolve(`scrypt:${key.toString('hex')}`),
+    ),
+  );
+  fingerprints.set(config, { password, value });
+  return value;
 }
 
 /**
@@ -127,7 +144,7 @@ async function verifySessionCookie(
     if (!session || session.revoked_at !== null || session.expires_at < Date.now() || session.subject !== payload.sub) {
       return null;
     }
-    if (session.password_fp !== null && session.password_fp !== passwordFingerprint(config, config.localAdminPassword)) {
+    if (session.password_fp !== null && session.password_fp !== (await passwordFingerprint(config, config.localAdminPassword))) {
       return null;
     }
 
@@ -362,7 +379,8 @@ export function createWebApiRoutes(deps: {
     if (effective.userId) authStore.users.recordSignIn(effective.userId);
     const { jwt, maxAge } = await mintSessionCookie(config, authStore, {
       principal,
-      passwordFingerprint: passwordFingerprint(config, password),
+      // The password just matched LOCAL_ADMIN_PASSWORD, so this reuses the server's one fingerprint.
+      passwordFingerprint: await passwordFingerprint(config, config.localAdminPassword),
     });
     setCookie(c, SESSION_COOKIE_NAME, jwt, {
       httpOnly: true,
