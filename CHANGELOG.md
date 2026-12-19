@@ -5,6 +5,14 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.9.3](https://github.com/Distral-Docs/distral-app/compare/v0.9.2...v0.9.3) (2026-12-19)
+
+
+### Documentation
+
+* add the terms of service link to the Claude Code plugin ([c57df7d](https://github.com/Distral-Docs/distral-app/commit/c57df7d2273dd68e8ce508ed1b034e3749f095e8996aeea2b2ee695b0340c709))
+* add the terms of service link to the Claude Code plugin ([3018ea8](https://github.com/Distral-Docs/distral-app/commit/3018ea8482cb8757b21573903649d50f51b630cc318068975703e50f5688ea35))
+
 ## [0.9.2](https://github.com/Distral-Docs/distral-app/compare/v0.9.1...v0.9.2) (2026-12-19)
 
 
