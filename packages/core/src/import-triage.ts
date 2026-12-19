@@ -1,4 +1,4 @@
-import type { AuthPrincipal, PageType } from '@distral/shared';
+import { matchLeadingH1, type AuthPrincipal, type PageType } from '@distral/shared';
 import type { ProposalService } from './proposal-store.js';
 
 export type TriageBucket = 'active_canon' | 'synthesize' | 'zombie';
@@ -28,12 +28,13 @@ export interface AnalyzedImportItem {
 function decodeHtmlEntities(input: string): string {
   return input
     .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
     .replace(/&quot;/gi, '"')
     .replace(/&#39;/gi, "'")
-    .replace(/&#(\d+);/g, (_m, code) => String.fromCharCode(Number.parseInt(code, 10)));
+    .replace(/&#(\d+);/g, (_m, code) => String.fromCharCode(Number.parseInt(code, 10)))
+    // Last, so `&amp;lt;` becomes the text `&lt;` and not `<`.
+    .replace(/&amp;/gi, '&');
 }
 
 function stripHtmlTags(input: string): string {
@@ -62,7 +63,7 @@ function convertHtmlTable(tableHtml: string): string {
   for (const rm of rowMatches) {
     const cells: string[] = [];
     for (const cm of rm[1]!.matchAll(/<(th|td)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
-      cells.push(convertInlineHtml(cm[2]!).replace(/\|/g, '\\|').replace(/\s+/g, ' '));
+      cells.push(convertInlineHtml(cm[2]!).replace(/[\\|]/g, '\\$&').replace(/\s+/g, ' '));
     }
     if (cells.length > 0) rows.push(cells);
   }
@@ -82,8 +83,8 @@ function convertHtmlTable(tableHtml: string): string {
  */
 export function htmlToCanonicalMarkdown(html: string): string {
   let out = html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, '')
     .replace(/<(nav|header|footer|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
     .replace(/<!--[\s\S]*?-->/g, '');
 
@@ -196,9 +197,9 @@ function stripFrontmatterAndExtractTitle(
     }
   }
 
-  const h1Match = body.match(/^#\s+(.+?)\r?\n([\s\S]*)$/);
-  const headingTitle = h1Match?.[1]?.trim();
-  const cleanBody = h1Match ? h1Match[2]!.trim() : body;
+  const h1Match = matchLeadingH1(body, { manyNewlines: false });
+  const headingTitle = h1Match?.title.trim();
+  const cleanBody = h1Match ? body.slice(h1Match.end).trim() : body;
 
   const fallbackName = filename
     .replace(/\.(md|markdown|html|htm|txt)$/i, '')

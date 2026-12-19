@@ -1,4 +1,4 @@
-import type { Ontology, PageFrontmatter, PageType, PropertyDefinition, PropertyValue } from '@distral/shared';
+import { matchAtxHeadingText, type Ontology, type PageFrontmatter, type PageType, type PropertyDefinition, type PropertyValue } from '@distral/shared';
 
 /**
  * Checks a page against _schema/ontology.yaml before it is written.
@@ -75,8 +75,8 @@ export function markdownHeadings(body: string): Set<string> {
   for (const line of body.split(/\r?\n/)) {
     if (/^\s*(```|~~~)/.test(line)) inFence = !inFence;
     if (inFence) continue;
-    const m = line.match(/^#{1,6}\s+(.+?)\s*#*\s*$/);
-    if (m) out.add(m[1]!.trim().toLowerCase());
+    const text = matchAtxHeadingText(line);
+    if (text !== null) out.add(text.trim().toLowerCase());
   }
   return out;
 }

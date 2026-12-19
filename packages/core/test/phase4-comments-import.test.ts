@@ -168,4 +168,20 @@ describe('Phase 4: Margin Comments & Confluence/Markdown Import Triage', () => {
     expect(items[1]?.suggested_action).toBe('active_canon');
     expect(items[2]?.suggested_action).toBe('zombie');
   });
+
+  it('keeps escaped entities, script end tags and table backslashes intact on HTML import', () => {
+    const converted = htmlToCanonicalMarkdown(`
+      <p>Write &amp;lt;b&amp;gt; to get bold.</p>
+      <script>alert(1)</script >
+      <style>p { color: red }</style >
+      <table>
+        <tr><th>Path</th><th>Pattern</th></tr>
+        <tr><td>C:\\temp\\</td><td>a|b</td></tr>
+      </table>
+    `);
+    expect(converted).toContain('Write &lt;b&gt; to get bold.');
+    expect(converted).not.toContain('alert(1)');
+    expect(converted).not.toContain('color: red');
+    expect(converted).toContain('| C:\\\\temp\\\\ | a\\|b |');
+  });
 });

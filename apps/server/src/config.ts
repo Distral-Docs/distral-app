@@ -150,13 +150,17 @@ export function basePathFromBaseUrl(baseUrl: string): string {
 }
 
 function loadOrCreateSecret(filePath: string, bytes = 32): { value: string; generated: boolean } {
-  if (fs.existsSync(filePath)) {
-    return { value: fs.readFileSync(filePath, 'utf8').trim(), generated: false };
-  }
   const secret = randomBytes(bytes).toString('hex');
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, `${secret}\n`, { mode: 0o600 });
-  return { value: secret, generated: true };
+  try {
+    // 'wx' creates the file only if nothing is there (not even a symlink), so two
+    // servers starting at once can't both write a secret and end up with different ones.
+    fs.writeFileSync(filePath, `${secret}\n`, { mode: 0o600, flag: 'wx' });
+    return { value: secret, generated: true };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    return { value: fs.readFileSync(filePath, 'utf8').trim(), generated: false };
+  }
 }
 
 export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
