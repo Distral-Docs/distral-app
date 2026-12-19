@@ -5,6 +5,19 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.9.2](https://github.com/Distral-Docs/distral-app/compare/v0.9.1...v0.9.2) (2026-12-19)
+
+
+### Bug fixes
+
+* **import:** convert HTML with a single-pass parser instead of regexes ([6652bf8](https://github.com/Distral-Docs/distral-app/commit/6652bf8c56aaaa8d07dadf47b9e86b934bda9e264c9a0c517808a85c179357f9))
+* **import:** convert HTML with a single-pass parser instead of regexes ([a583daf](https://github.com/Distral-Docs/distral-app/commit/a583dafb4c29f34ed0eded1359c196c88ce743677e6859e7e61f14f8759f210b))
+* **import:** decode HTML entities once, at the end ([6c7b125](https://github.com/Distral-Docs/distral-app/commit/6c7b1253262ec269e10a74243e0578bd5c1d293e800e95ec299a23eb1fb5b908))
+* **import:** keep the HTML converter's block stripping as it was ([7262e09](https://github.com/Distral-Docs/distral-app/commit/7262e09e3c5cef47d5c93f0b4751c99d649f0ee62c688c1667b8c15d55b92356))
+* **import:** strip script, style and comment blocks until none are left ([b70673b](https://github.com/Distral-Docs/distral-app/commit/b70673b4b28cda60344c6083bdf049d94e694edd2967a0e6f3fdfdba8b19fe2b))
+* **security:** replace backtracking regexes and close file races found by CodeQL ([bdfb214](https://github.com/Distral-Docs/distral-app/commit/bdfb21477dea0f41c1cf65e7a8b83d138b9e3fef873b04c554586733abc222c2))
+* **security:** replace backtracking regexes and close file races found by CodeQL ([a865382](https://github.com/Distral-Docs/distral-app/commit/a8653827587c1f08e316c6f28baa9d58932118ddf8e7b05654cda782d3a2f249))
+
 ## [0.9.1](https://github.com/Distral-Docs/distral-app/compare/v0.9.0...v0.9.1) (2026-12-19)
 
 
