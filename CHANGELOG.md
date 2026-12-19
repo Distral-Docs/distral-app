@@ -5,6 +5,24 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.9.1](https://github.com/Distral-Docs/distral-app/compare/v0.9.0...v0.9.1) (2026-12-19)
+
+
+### Bug fixes
+
+* let release-please bump the Antigravity and Gemini CLI plugin versions ([3f95582](https://github.com/Distral-Docs/distral-app/commit/3f955821ecbea13fd40d5fdd731b13b71f697454219fde1fe99de91cd90603e4))
+
+
+### Documentation
+
+* ChatGPT app directory checklist and $schema for the ChatGPT package ([be76743](https://github.com/Distral-Docs/distral-app/commit/be76743ef0f1a996c95267dbb3c05a57ebfdfedec1b74af974d271b6a5b5aa2c))
+* ChatGPT app directory checklist and $schema for the ChatGPT package ([bc088be](https://github.com/Distral-Docs/distral-app/commit/bc088beba2e76afa1c72768a53383cdf6188ad9b0991a2877083a7e90635c49c))
+* install the Claude Code plugin from Distral-Docs/distral-plugin ([71a9787](https://github.com/Distral-Docs/distral-app/commit/71a9787063975e2148e8145bfd651fce5ea26e2a7a69714db48d806917dd1ef5))
+* install the Claude Code plugin from Distral-Docs/distral-plugin ([f3aeec3](https://github.com/Distral-Docs/distral-app/commit/f3aeec3f9cebea5fcebeac229ea93b71e5a1957e8e74c74f9f7049c3b25bf10f))
+* mirror the plugin's fixed MCP address and icon path from distral-plugin ([2da492d](https://github.com/Distral-Docs/distral-app/commit/2da492da6dd749d7f191bd62c91ce77c24667fe706cacd62ffbf042e2826f43d))
+* mirror the plugin's text changes from distral-plugin ([9ea72ee](https://github.com/Distral-Docs/distral-app/commit/9ea72ee6872510d35184298f7ad696022fd1945d41d5c8c8f405b64b3193c3e5))
+* mirror the plugin's text changes from distral-plugin ([e4d92a3](https://github.com/Distral-Docs/distral-app/commit/e4d92a3c22da3e77de1ebb2959e24de11f4e7a3cb38e2728514cf7b09f22bd24))
+
 ## [0.9.0](https://github.com/Distral-Docs/distral-app/compare/v0.8.0...v0.9.0) (2026-12-18)
 
 
