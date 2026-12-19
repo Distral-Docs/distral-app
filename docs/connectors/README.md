@@ -8,7 +8,7 @@ Tracking issue: ATR-60. Client test status lives in [client-compatibility.md](..
 | --- | --- | --- |
 | Claude (web, desktop, mobile) | Connectors Directory listing for `https://mcp.distral.app/mcp`, or a custom connector with your own `/mcp` URL | Ready to submit once the reviewer workspace on Distral Cloud is set up (ATR-93). Custom connector verified live. |
 | ChatGPT | App directory listing for `https://mcp.distral.app/mcp` (package in [plugins/chatgpt](../../plugins/chatgpt/)), or a developer-mode connector with your own `/mcp` URL | Needs the demo video, the reviewer workspace on Distral Cloud and a live ChatGPT sign-in run first (ATR-93) |
-| Claude Code | Official plugin (ATR-91) or `claude mcp add` | Ready to submit to the Claude plugin directory ([steps](#claude-plugin-directory-claude-code-plugin)) |
+| Claude Code | Official plugin in Claude's plugin directory, from [Distral-Docs/distral-plugin](https://github.com/Distral-Docs/distral-plugin) | Published (0.9.0, December 19, 2026) |
 | Cursor, VS Code | One-click install links (ATR-92) | — |
 | Gemini Enterprise | Admin creates an OAuth client in Distral, then adds a Custom MCP Server data store. See [gemini-enterprise.md](./gemini-enterprise.md) | — |
 | VS Code / GitHub MCP search | [MCP Registry](https://registry.modelcontextprotocol.io) entry `io.github.Distral-Docs/distral-docs` from `server.json`, published by CI on each release (ATR-94). Lists `https://mcp.distral.app/mcp` first, then `https://{host}/mcp` for people who enter their own host. | Published (0.7.0 is latest, checked 2026-12-17) |
@@ -80,6 +80,36 @@ Submit the Claude plugin too (portal values under [Claude plugin directory](#cla
 2. Set `OPENAI_APPS_CHALLENGE=<token>` on the server and restart it.
 3. Check `curl https://<your-host>/.well-known/openai-apps-challenge` prints the token and nothing else.
 4. Continue the submission. OpenAI only checks the hostname, not the path, so the MCP server must be served from that host or an eligible parent domain.
+
+### ChatGPT app directory
+
+Checked against OpenAI's own docs on December 19, 2026: [Upload and submit your plugin](https://developers.openai.com/plugins/deploy/submission), [Remote MCP server review requirements](https://developers.openai.com/plugins/deploy/app-review), [Plugin guidelines](https://developers.openai.com/apps-sdk/app-submission-guidelines) and [Authentication](https://developers.openai.com/plugins/build/auth). The dashboard's own checks win over this list.
+
+What OpenAI asks for, and where Distral stands:
+
+| Requirement | Where it stands |
+| --- | --- |
+| Organization owner, or a member with **Apps Management Write**, and individual or business verification in the OpenAI organization's settings | Yours to do in OpenAI's settings |
+| The OpenAI project doesn't use EU data residency (those projects can't submit MCP plugins) | Yours to check |
+| ZIP with `plugin.json`, `mcp.json`, `skills/` and `assets/` at its root | `scripts/package-chatgpt-plugin.sh` builds it from `plugins/chatgpt`; it stops while the video URL is a placeholder |
+| Listing fields: `displayName` and `shortDescription` ≤ 30 characters, `longDescription` ≤ 4,000, `developerName`, `category`, four HTTPS policy and support URLs, up to three `defaultPrompt`s ≤ 128 characters, brand colors with 2:1 contrast, a square `logo` | All set in `plugins/chatgpt/plugin.json` |
+| Exactly one remote MCP server with OAuth (`dcr`, `cimd` or `provided` client), no API keys or fixed headers | `mcp.json`: `https://mcp.distral.app/mcp`, OAuth with dynamic client registration |
+| OAuth server: protected resource metadata, authorization server metadata with `S256`, `resource` honored, redirect to `https://chatgpt.com/...` allowed, RFC 9207 `iss` | Built into the gateway; it accepts any `https` redirect registered by dynamic client registration |
+| `readOnlyHint`, `destructiveHint` and `openWorldHint` set on every tool | Set on all 19 tools in `apps/server/src/mcp/server.ts`; the gateway relays them |
+| Domain verification: the token as plain text at `https://<host>/.well-known/openai-apps-challenge` on the MCP host or an eligible parent domain | Set `OPENAI_APPS_CHALLENGE` in `gateway-production` and redeploy (steps above) |
+| Reviewer credentials in the dashboard's **Review details**: a test account with sample data, a login URL and sign-in steps, no MFA, email or SMS codes, magic links or private network | The seeded `review` workspace on Distral Cloud. Not set up yet, and reviewers can only reach it through `mcp.distral.app` once the gateway's `CLOUD_URL` is set (ATR-110) |
+| Five positive and three negative test cases, run with the test account before submitting | In `plugin.json`; written against the seeded pages, not yet run live |
+| `review.demo_recording_url`: a video of the main use cases on the supported surfaces | Placeholder |
+| `publication.release_notes` | Set |
+| Skills pass OpenAI's safety and security scan | One skill, `skills/use-distral`; it has no commands or setup steps |
+
+Steps once those are in place:
+
+1. On the OpenAI dashboard's **Plugins** page, choose **Upload new or existing plugin**, pick the verified developer identity and upload the ZIP. Fix any validation or **Metadata & Skills** findings and upload again.
+2. Under **MCPs**, connect `https://mcp.distral.app/mcp`, complete domain verification, sign in with the reviewer account, and wait for the tool scan. Use **Rescan** after server fixes.
+3. Fill in **Review details**: the reviewer account's email and password, the login steps (add the connector, choose **Continue with Distral Cloud**, sign in), and anything reviewers should know. Distral Connect is Distral's own hosted front door to Distral servers, not a third-party relay; say so if reviewers ask, since OpenAI's guidelines refuse unofficial pass-through layers.
+4. **Submit for review** and complete the policy attestations. Feedback arrives by email; to appeal, reply to that email.
+5. After approval, **Publish plugin**. A new package (text, assets or skills) needs a new ZIP and review. Tool changes are rescanned daily. The MCP server's origin can't change later without a new plugin.
 
 ### Claude plugin directory (Claude Code plugin)
 

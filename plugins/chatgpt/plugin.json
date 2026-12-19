@@ -1,4 +1,5 @@
 {
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "distral-docs",
   "version": "0.9.0",
   "description": "Distral Docs is a shared, versioned knowledge base for AI-assisted work. Search and read your team's pages, save decisions and notes as Markdown, and propose changes a teammate reviews before they land.",
