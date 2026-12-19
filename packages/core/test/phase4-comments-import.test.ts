@@ -178,4 +178,43 @@ describe('Phase 4: Margin Comments & Confluence/Markdown Import Triage', () => {
     `);
     expect(converted).toContain('| C:\\\\temp\\\\ | a\\|b |');
   });
+
+  it('decodes entities once and keeps code as written on HTML import', () => {
+    const converted = htmlToCanonicalMarkdown(`
+      <p>Write &amp;lt;b&amp;gt; for bold, and a &lt; b &amp; c.</p>
+      <pre><code>if (a &lt; b) return &lt;div&gt;;
+  done();</code></pre>
+      <p>Inline <code>x &lt; y</code></p>
+    `);
+    // `&amp;lt;` is the text "&lt;", which Markdown has to see escaped to show it.
+    expect(converted).toContain('Write &amp;lt;b&amp;gt; for bold, and a &lt; b & c.');
+    expect(converted).toContain('```\nif (a < b) return <div>;\n  done();\n```');
+    expect(converted).toContain('Inline `x < y`');
+  });
+
+  it('drops scripts, styles, comments and page chrome on HTML import', () => {
+    const converted = htmlToCanonicalMarkdown(`
+      <html><head><title>Export</title><style>p { color: red }</style></head>
+      <body><nav>Menu</nav><!-- note -->
+      <h2>Setup</h2><script>alert(1)</script ><p>Line one<br>line two</p>
+      <script>alert(2)</script\t\n bar>
+      <ul class="task-list"><li data-task-state="complete">Done</li><li>Open<ul><li>Sub</li></ul></li></ul>
+      <ol><li>First<li>Second</ol>
+      <blockquote><p>Quoted <em>text</em></p></blockquote>
+      </body></html>
+    `);
+    expect(converted).toBe(
+      ['## Setup', 'Line one\nline two', '- [x] Done\n- [ ] Open\n  - Sub', '1. First\n2. Second', '> Quoted *text*'].join('\n\n'),
+    );
+  });
+
+  it('converts HTML in time proportional to its size, even with unclosed tags', () => {
+    const started = performance.now();
+    htmlToCanonicalMarkdown('<p>'.repeat(300_000));
+    htmlToCanonicalMarkdown('<div>'.repeat(200_000));
+    htmlToCanonicalMarkdown(`<script>${'<!--'.repeat(200_000)}`);
+    htmlToCanonicalMarkdown('&amp'.repeat(250_000));
+    // The old regex converter took minutes on the first of these.
+    expect(performance.now() - started).toBeLessThan(10_000);
+  });
 });

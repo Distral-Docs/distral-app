@@ -1,5 +1,8 @@
 import { matchLeadingH1, type AuthPrincipal, type PageType } from '@distral/shared';
 import type { ProposalService } from './proposal-store.js';
+import { htmlToCanonicalMarkdown } from './html-to-markdown.js';
+
+export { htmlToCanonicalMarkdown };
 
 export type TriageBucket = 'active_canon' | 'synthesize' | 'zombie';
 
@@ -23,133 +26,6 @@ export interface AnalyzedImportItem {
   overlap_target_title: string | null;
   overlap_score: number;
   markdown: string;
-}
-
-function decodeHtmlEntities(input: string): string {
-  return input
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/&#(\d+);/g, (_m, code) => String.fromCharCode(Number.parseInt(code, 10)))
-    // Last, so `&amp;lt;` becomes the text `&lt;` and not `<`.
-    .replace(/&amp;/gi, '&');
-}
-
-function stripHtmlTags(input: string): string {
-  return decodeHtmlEntities(input.replace(/<[^>]+>/g, ' '))
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function convertInlineHtml(html: string): string {
-  let out = html
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_m, _t, inner) => `**${stripHtmlTags(inner)}**`)
-    .replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_m, _t, inner) => `*${stripHtmlTags(inner)}*`)
-    .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_m, inner) => `\`${decodeHtmlEntities(inner.replace(/<[^>]+>/g, '').trim())}\``)
-    .replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href, text) => {
-      const label = stripHtmlTags(text) || href;
-      return `[${label}](${href})`;
-    });
-  out = out.replace(/<[^>]+>/g, '');
-  return decodeHtmlEntities(out).replace(/[ \t]+\n/g, '\n').trim();
-}
-
-function convertHtmlTable(tableHtml: string): string {
-  const rows: string[][] = [];
-  const rowMatches = tableHtml.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi);
-  for (const rm of rowMatches) {
-    const cells: string[] = [];
-    for (const cm of rm[1]!.matchAll(/<(th|td)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
-      cells.push(convertInlineHtml(cm[2]!).replace(/[\\|]/g, '\\$&').replace(/\s+/g, ' '));
-    }
-    if (cells.length > 0) rows.push(cells);
-  }
-  if (rows.length === 0) return '';
-  const colCount = Math.max(...rows.map((r) => r.length));
-  const normalizeRow = (r: string[]) =>
-    `| ${Array.from({ length: colCount }, (_, i) => r[i] ?? '').join(' | ')} |`;
-
-  const header = normalizeRow(rows[0]!);
-  const sep = `| ${Array.from({ length: colCount }, () => '---').join(' | ')} |`;
-  const body = rows.slice(1).map(normalizeRow);
-  return `\n\n${[header, sep, ...body].join('\n')}\n\n`;
-}
-
-/**
- * Deterministic Confluence / Notion HTML export to clean GFM Markdown converter.
- */
-export function htmlToCanonicalMarkdown(html: string): string {
-  let out = html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
-    .replace(/<(nav|header|footer|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<!--[\s\S]*?-->/g, '');
-
-  // Preformatted code blocks first
-  out = out.replace(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (_m, inner) => {
-    const code = decodeHtmlEntities(inner.replace(/<[^>]+>/g, '')).trim();
-    return `\n\n\`\`\`\n${code}\n\`\`\`\n\n`;
-  });
-
-  // Tables
-  out = out.replace(/<table\b[^>]*>([\s\S]*?)<\/table>/gi, (m) => convertHtmlTable(m));
-
-  // Headings
-  out = out.replace(/<h([1-4])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, lvl, inner) => {
-    const hashes = '#'.repeat(Number.parseInt(lvl, 10));
-    return `\n\n${hashes} ${convertInlineHtml(inner)}\n\n`;
-  });
-
-  // Blockquotes
-  out = out.replace(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/gi, (_m, inner) => {
-    const text = convertInlineHtml(inner)
-      .split(/\r?\n/)
-      .map((l) => `> ${l}`)
-      .join('\n');
-    return `\n\n${text}\n\n`;
-  });
-
-  // Ordered lists
-  out = out.replace(/<ol\b[^>]*>([\s\S]*?)<\/ol>/gi, (_m, inner) => {
-    const items: string[] = [];
-    let idx = 1;
-    for (const li of inner.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)) {
-      items.push(`${idx}. ${convertInlineHtml(li[1]!)}`);
-      idx += 1;
-    }
-    return items.length > 0 ? `\n\n${items.join('\n')}\n\n` : '';
-  });
-
-  // Unordered lists (and Confluence task lists)
-  out = out.replace(/<ul\b[^>]*>([\s\S]*?)<\/ul>/gi, (_m, inner) => {
-    const items: string[] = [];
-    for (const li of inner.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)) {
-      const checked = /data-task-state=["']complete["']|checked/i.test(li[0]!)
-        ? '[x] '
-        : /task-list/i.test(inner)
-          ? '[ ] '
-          : '';
-      items.push(`- ${checked}${convertInlineHtml(li[1]!)}`);
-    }
-    return items.length > 0 ? `\n\n${items.join('\n')}\n\n` : '';
-  });
-
-  // Paragraphs and horizontal rules
-  out = out.replace(/<hr\s*\/?>/gi, '\n\n---\n\n');
-  out = out.replace(/<p\b[^>]*>([\s\S]*?)<\/p>/gi, (_m, inner) => {
-    const txt = convertInlineHtml(inner);
-    return txt ? `\n\n${txt}\n\n` : '\n';
-  });
-
-  // Clean remaining wrappers (`div`, `span`, `section`, etc.)
-  out = convertInlineHtml(out);
-
-  return out
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
 }
 
 function slugifyTopic(input: string): string {
