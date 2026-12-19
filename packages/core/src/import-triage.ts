@@ -95,11 +95,10 @@ export function htmlToCanonicalMarkdown(html: string): string {
   let previous: string;
   do {
     previous = out;
-    out = out
-      .replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, '')
-      .replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, '')
-      .replace(/<(nav|header|footer|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-      .replace(/<!--[\s\S]*?-->/g, '');
+    out = out.replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, '');
+    out = out.replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, '');
+    out = out.replace(/<(nav|header|footer|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+    out = out.replace(/<!--[\s\S]*?-->/g, '');
   } while (out !== previous);
 
   // Preformatted code blocks first
