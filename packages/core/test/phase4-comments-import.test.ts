@@ -174,6 +174,7 @@ describe('Phase 4: Margin Comments & Confluence/Markdown Import Triage', () => {
       <p>Write &amp;lt;b&amp;gt; to get bold.</p>
       <script>alert(1)</script >
       <style>p { color: red }</style >
+      <scr<script>x</script>ipt>alert(2)</script\t\n bar>
       <table>
         <tr><th>Path</th><th>Pattern</th></tr>
         <tr><td>C:\\temp\\</td><td>a|b</td></tr>
@@ -181,6 +182,7 @@ describe('Phase 4: Margin Comments & Confluence/Markdown Import Triage', () => {
     `);
     expect(converted).toContain('Write &lt;b&gt; to get bold.');
     expect(converted).not.toContain('alert(1)');
+    expect(converted).not.toContain('alert(2)');
     expect(converted).not.toContain('color: red');
     expect(converted).toContain('| C:\\\\temp\\\\ | a\\|b |');
   });

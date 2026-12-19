@@ -82,11 +82,18 @@ function convertHtmlTable(tableHtml: string): string {
  * Deterministic Confluence / Notion HTML export to clean GFM Markdown converter.
  */
 export function htmlToCanonicalMarkdown(html: string): string {
-  let out = html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, '')
-    .replace(/<(nav|header|footer|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<!--[\s\S]*?-->/g, '');
+  // Repeated until nothing changes, so removing one block can't join the text
+  // around it into a new `<script>` or comment.
+  let out = html;
+  let previous: string;
+  do {
+    previous = out;
+    out = out
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, '')
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, '')
+      .replace(/<(nav|header|footer|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+      .replace(/<!--[\s\S]*?-->/g, '');
+  } while (out !== previous);
 
   // Preformatted code blocks first
   out = out.replace(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (_m, inner) => {
