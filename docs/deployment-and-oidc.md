@@ -51,11 +51,14 @@ To delegate user login to an upstream OIDC Identity Provider instead of local cr
    # Optional: who is an owner, and what role everyone else gets the first time they sign in.
    DISTRAL_OWNER_EMAILS=you@example.com
    DISTRAL_DEFAULT_ROLE=editor
+   # Optional: an ID token claim that carries each person's role (owner, admin, editor or viewer).
+   # When set and present, it decides the role at every sign-in. Distral Cloud sends distral_role.
+   OIDC_ROLE_CLAIM=distral_role
    ```
    `OIDC_ALLOW_ANY_USER=true` turns the allowlist off. Use it only when the provider itself limits who can sign in (a company Authentik or ZITADEL tenant, say). Accounts whose provider reports `email_verified: false` are always refused.
 3. Restart with `docker compose up -d`.
 
-**People** sign in to the web app with **Continue with <provider>** on the sign-in screen. The same callback URL serves both people and chatbots. The first time someone signs in, Distral creates their user: the first person (or anyone in `DISTRAL_OWNER_EMAILS`) becomes an owner, people with a pending invite get the invited role, and everyone else gets `DISTRAL_DEFAULT_ROLE`. Owners and admins manage members under **Members** in the sidebar. Signing in with an access token is still offered as a fallback, and a session opened that way has only that token's rights.
+**People** sign in to the web app with **Continue with <provider>** on the sign-in screen. The same callback URL serves both people and chatbots. The first time someone signs in, Distral creates their user: the first person (or anyone in `DISTRAL_OWNER_EMAILS`) becomes an owner, people with a pending invite get the invited role, and everyone else gets `DISTRAL_DEFAULT_ROLE`. With `OIDC_ROLE_CLAIM` set, a valid role in that claim of the verified ID token wins over all of these, and it is applied again at every sign-in, so roles changed at the provider (Distral Cloud's members page, say) don't drift from Distral's; a missing or unknown value leaves the role alone. Owners and admins manage members under **Members** in the sidebar. Signing in with an access token is still offered as a fallback, and a session opened that way has only that token's rights.
 
 **Chatbots** (Claude, ChatGPT) go through the same provider. After the provider signs someone in, Distral shows its own consent page naming the app that asked and the site the approval will be sent to, and issues nothing until they press **Allow**. Signing in to the provider proves who someone is; the consent page is where they say they meant to connect that app.
 
@@ -74,6 +77,8 @@ If exposing Distral Docs behind Cloudflare Access, bypass browser interstitials 
 - `/mcp`
 
 OAuth 2.1 + PKCE (`S256`) and audience-bound JWT / scoped PAT verification run directly in Distral Docs.
+
+A client that keeps a `GET /mcp` stream open to listen gets an SSE comment (`: keepalive`) every 35 seconds, so Cloudflare (which drops a response after 100 idle seconds) and other proxies keep the stream alive. The stream and its server close when the client disconnects.
 
 ### Distral Connect (mcp.distral.app)
 

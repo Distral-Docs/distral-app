@@ -70,6 +70,12 @@ export interface SignInIdentity {
   subject: string;
   email?: string;
   displayName?: string;
+  /**
+   * The role the identity provider says this person has here (OIDC_ROLE_CLAIM, e.g. Distral
+   * Cloud's `distral_role`). When present it decides the role on every sign-in, so the server's
+   * roles follow the provider's instead of drifting from them.
+   */
+  role?: UserRole;
 }
 
 export class SignInRefusedError extends Error {
@@ -82,7 +88,8 @@ export class SignInRefusedError extends Error {
 /**
  * Finds or creates the user for someone who just signed in. Accepts a pending
  * invite for their email. The first person ever to sign in, and anyone listed
- * in `ownerEmails`, becomes an owner; everyone else gets `defaultRole`.
+ * in `ownerEmails`, becomes an owner; everyone else gets `defaultRole`. A role from the identity
+ * provider (`identity.role`) overrides all of that, for new and existing users alike.
  * Throws SignInRefusedError for a deactivated user.
  */
 export function userForSignIn(
@@ -108,12 +115,15 @@ export function userForSignIn(
       subject: identity.subject,
       email: email ?? null,
       display_name: identity.displayName ?? null,
-      role: isOwner ? 'owner' : options.defaultRole,
+      role: identity.role ?? (isOwner ? 'owner' : options.defaultRole),
       status: 'active',
     });
   }
   if (user.status === 'deactivated') {
     throw new SignInRefusedError('This account has been deactivated. Ask an admin of this Distral server to restore it.');
+  }
+  if (identity.role && identity.role !== user.role) {
+    user = store.users.update(user.id, { role: identity.role });
   }
   store.users.recordSignIn(user.id);
   return user;
