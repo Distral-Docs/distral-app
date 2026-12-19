@@ -13,6 +13,7 @@ import {
   parseCanonicalMarkdown,
   serializeCanonicalMarkdown,
   sha256,
+  trimChar,
   type PageFrontmatter,
   type SourceRef,
 } from '@distral/shared';
@@ -498,7 +499,7 @@ export class GitKnowledgeStore {
   }
 
   async listWikiFiles(rootPath = 'wiki'): Promise<string[]> {
-    const normalizedRoot = rootPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '') || 'wiki';
+    const normalizedRoot = trimChar(rootPath.replace(/\\/g, '/'), '/') || 'wiki';
     if (normalizedRoot !== 'wiki' && !normalizedRoot.startsWith('wiki/')) {
       throw new ValidationError(`Root path "${rootPath}" must be inside wiki/`);
     }

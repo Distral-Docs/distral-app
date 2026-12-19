@@ -168,4 +168,14 @@ describe('Phase 4: Margin Comments & Confluence/Markdown Import Triage', () => {
     expect(items[1]?.suggested_action).toBe('active_canon');
     expect(items[2]?.suggested_action).toBe('zombie');
   });
+
+  it('escapes backslashes in table cells on HTML import', () => {
+    const converted = htmlToCanonicalMarkdown(`
+      <table>
+        <tr><th>Path</th><th>Pattern</th></tr>
+        <tr><td>C:\\temp\\</td><td>a|b</td></tr>
+      </table>
+    `);
+    expect(converted).toContain('| C:\\\\temp\\\\ | a\\|b |');
+  });
 });

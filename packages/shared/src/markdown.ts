@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import YAML from 'yaml';
 import { PageFrontmatterSchema, type PageFrontmatter } from './schemas.js';
 import { ValidationError } from './errors.js';
+import { findHumanLockBlocks, findWikilinks, matchAtxHeading, trimChar } from './text.js';
 
 export interface ParsedMarkdown {
   frontmatter: PageFrontmatter;
@@ -15,8 +16,6 @@ export interface MarkdownChunk {
 }
 
 const FRONTMATTER_REGEX = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
-const WIKILINK_REGEX = /\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g;
-const HUMAN_LOCK_REGEX = /<!--\s*human:lock\s*-->([\s\S]*?)<!--\s*\/human:lock\s*-->/g;
 
 export function sha256(content: string): string {
   return createHash('sha256').update(content, 'utf8').digest('hex');
@@ -151,9 +150,8 @@ export function derivePageIdFromPath(wikiPath: string): string {
     .replace(/^wiki\//, '')
     .replace(/\.md$/, '')
     .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-  const id = `dst_${stem || 'page'}`;
+    .replace(/[^a-z0-9_-]+/g, '_');
+  const id = `dst_${trimChar(stem, '_') || 'page'}`;
   return id.slice(0, 84);
 }
 
@@ -235,8 +233,8 @@ export function serializeCanonicalMarkdown(frontmatter: PageFrontmatter, body: s
 
 export function extractWikilinks(markdown: string): string[] {
   const links = new Set<string>();
-  for (const match of markdown.matchAll(WIKILINK_REGEX)) {
-    const target = match[1]?.trim();
+  for (const match of findWikilinks(markdown)) {
+    const target = match.target.trim();
     if (target) {
       links.add(target);
     }
@@ -265,27 +263,27 @@ export function rewriteWikilinks(
   titles?: { from: string; to: string },
 ): { markdown: string; count: number } {
   let count = 0;
-  const out = markdown.replace(
-    /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
-    (full, rawTarget: string, label?: string) => {
-      if (!wikiTargetIs(rawTarget, fromPath)) return full;
-      count += 1;
-      const target = rawTarget.trim();
-      let next = toPath;
-      if (!target.startsWith('wiki/')) next = next.replace(/^wiki\//, '');
-      if (!target.endsWith('.md')) next = next.replace(/\.md$/, '');
-      let nextLabel = label;
-      if (label !== undefined && titles && label.trim() === titles.from) nextLabel = titles.to;
-      return nextLabel !== undefined ? `[[${next}|${nextLabel}]]` : `[[${next}]]`;
-    },
-  );
-  return { markdown: out, count };
+  let out = '';
+  let pos = 0;
+  for (const { index, end, target: rawTarget, label } of findWikilinks(markdown)) {
+    if (!wikiTargetIs(rawTarget, fromPath)) continue;
+    count += 1;
+    const target = rawTarget.trim();
+    let next = toPath;
+    if (!target.startsWith('wiki/')) next = next.replace(/^wiki\//, '');
+    if (!target.endsWith('.md')) next = next.replace(/\.md$/, '');
+    let nextLabel = label;
+    if (label !== undefined && titles && label.trim() === titles.from) nextLabel = titles.to;
+    out += markdown.slice(pos, index) + (nextLabel !== undefined ? `[[${next}|${nextLabel}]]` : `[[${next}]]`);
+    pos = end;
+  }
+  return { markdown: out + markdown.slice(pos), count };
 }
 
 export function extractHumanLocks(markdown: string): string[] {
   const blocks: string[] = [];
-  for (const match of markdown.matchAll(HUMAN_LOCK_REGEX)) {
-    blocks.push(match[0]);
+  for (const block of findHumanLockBlocks(markdown)) {
+    blocks.push(block.text);
   }
   return blocks;
 }
@@ -353,11 +351,11 @@ export function chunkMarkdownByHeadings(
     }
 
     if (!inFence) {
-      const headingMatch = line.match(/^(#{1,6})\s+(.+?)\s*$/);
+      const headingMatch = matchAtxHeading(line);
       if (headingMatch) {
         flush();
-        const level = headingMatch[1]!.length;
-        const text = headingMatch[2]!.trim();
+        const level = headingMatch.level;
+        const text = headingMatch.text.trim();
         while (headingStack.length > 0 && headingStack[headingStack.length - 1]!.level >= level) {
           headingStack.pop();
         }

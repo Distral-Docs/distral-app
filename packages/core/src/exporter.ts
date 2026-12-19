@@ -1,6 +1,6 @@
 import { deflateRaw } from 'node:zlib';
 import { promisify } from 'node:util';
-import { normalizeAssetPath, ValidationError, type PageFrontmatter } from '@distral/shared';
+import { matchLeadingH1, normalizeAssetPath, ValidationError, type PageFrontmatter } from '@distral/shared';
 
 const deflateRawAsync = promisify(deflateRaw);
 
@@ -298,7 +298,8 @@ export function buildMarkdownBundle(pages: ExportablePageRecord[], bundleTitle: 
       `> **Path:** \`${p.pagePath}\` · **Workspace:** \`${p.frontmatter.workspace}\` · **Type:** \`${p.frontmatter.page_type}\` · **Status:** \`${p.frontmatter.status}\` · **${verifiedNote}**`,
       '',
     );
-    const cleanedBody = p.body.replace(/^#\s+.+?\r?\n+/, '').trim();
+    const h1 = matchLeadingH1(p.body, { manyNewlines: true });
+    const cleanedBody = (h1 ? p.body.slice(h1.end) : p.body).trim();
     if (cleanedBody) {
       lines.push(cleanedBody, '');
     }

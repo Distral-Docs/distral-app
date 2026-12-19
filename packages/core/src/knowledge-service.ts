@@ -18,6 +18,7 @@ import {
   extractHumanLocks,
   normalizeWikiPath,
   serializeCanonicalMarkdown,
+  trimChar,
   validateHumanLocksPreserved,
   type AuthPrincipal,
   type AuthorizationBasis,
@@ -463,7 +464,7 @@ export class KnowledgeService {
     }
 
     const rootPrefix = input.root_path
-      ? input.root_path.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+      ? trimChar(input.root_path.replace(/\\/g, '/'), '/')
       : 'wiki';
     if (rootPrefix !== 'wiki' && !rootPrefix.startsWith('wiki/')) {
       throw new ValidationError(`root_path "${input.root_path}" must be under wiki/`);

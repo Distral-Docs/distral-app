@@ -312,7 +312,7 @@ describe('chatbot sign-in conformance', () => {
     );
     expect(wrongResource.status).toBe(400);
     // Same resource written with an upper-case host and a trailing slash is accepted.
-    const sameResource = resource.replace('127.0.0.1', '127.0.0.1').toUpperCase().replace('/MCP', '/mcp/');
+    const sameResource = resource.toUpperCase().replace('/MCP', '/mcp/');
     const ok = await fetch(`${baseUrl}/oauth/authorize?${new URLSearchParams({ ...base, redirect_uri: CLAUDE_CALLBACK, resource: sameResource })}`);
     expect(ok.status).toBe(200);
   });

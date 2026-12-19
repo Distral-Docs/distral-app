@@ -81,6 +81,22 @@ export function prepareIndexHtml(html: string, basePath: string): string {
   return html.replace(/<head>/i, `<head>\n    ${tags}`);
 }
 
+/** A file's bytes, or null when the path is missing or is not a regular file. */
+function readStaticFile(filePath: string): Buffer | null {
+  let fd: number;
+  try {
+    fd = fs.openSync(filePath, 'r');
+  } catch {
+    return null;
+  }
+  try {
+    // Checked on the opened file itself, so it is the same file that gets read.
+    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd) : null;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function resolveWebDistDir(configured?: string): string | null {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
@@ -294,10 +310,11 @@ export async function createDistralApp(
       const candidate = path.resolve(webDistDir, rel);
       const isInside = candidate === webDistDir || candidate.startsWith(`${webDistDir}${path.sep}`);
 
-      if (isInside && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      // Read straight away instead of checking first, so the file can't change between the check and the read.
+      const data = isInside ? readStaticFile(candidate) : null;
+      if (data) {
         const ext = path.extname(candidate).toLowerCase();
         const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
-        const data = fs.readFileSync(candidate);
         return new Response(data, {
           status: 200,
           headers: {
