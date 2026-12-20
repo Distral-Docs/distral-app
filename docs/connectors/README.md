@@ -63,7 +63,7 @@ The portal at [claude.ai/directory/manage](https://claude.ai/directory/manage) �
 | Documentation URL | https://github.com/Distral-Docs/distral-app/blob/main/docs/client-compatibility.md (or a docs page on distral.app once there is one) |
 | Privacy policy URL | https://distral.app/privacy |
 | Support contact | support@distral.app, https://distral.app/support |
-| Icon | `brand/connectors/icon-128.png` |
+| Icon | `https://distral.app/icon-512.png` (512×512 PNG, transparent background) |
 | Slug | `distral-docs` (permanent once published) |
 | Use cases / prerequisites | A Distral Cloud workspace, or a Distral server (0.5.0 or later) whose admin allows Distral Connect. Reads and writes. |
 | Company | Distral Docs, https://distral.app |
@@ -113,7 +113,7 @@ Steps once those are in place:
 
 ### Claude plugin directory (Claude Code plugin)
 
-The plugin's one MCP server is the fixed address `https://mcp.distral.app/mcp`. The directory accepts a plugin from an organization it hasn't verified only when each MCP server has a fixed public `url`, so the plugin can't take the address as a `${user_config...}` option. People who want their own server directly add it with `claude mcp add` (see the plugin README). Until the gateway's `CLOUD_URL` is set (ATR-110), that is also how Distral Cloud workspaces connect from Claude Code. The icon is at `.claude-plugin/icon.png`, where the directory looks for it. `claude plugin validate` passes, and the folder has only text files and one 6 KB PNG, a README of 300+ words, `license` in `plugin.json`, and no hooks, scripts or launchers.
+The plugin's one MCP server is the fixed address `https://mcp.distral.app/mcp`. The directory accepts a plugin from an organization it hasn't verified only when each MCP server has a fixed public `url`, so the plugin can't take the address as a `${user_config...}` option. People who want their own server directly add it with `claude mcp add` (see the plugin README). Until the gateway's `CLOUD_URL` is set (ATR-110), that is also how Distral Cloud workspaces connect from Claude Code. The icon URL in `plugin.json` is `https://distral.app/icon-512.png` (512×512 PNG). `claude plugin validate` passes, and the folder has only text files and one 6 KB PNG, a README of 300+ words, `license` in `plugin.json`, and no hooks, scripts or launchers.
 
 The directory reads the plugin from [Distral-Docs/distral-plugin](https://github.com/Distral-Docs/distral-plugin), not from this repo. distral-app and landing-page use Git's SHA-256 object format, and the directory's **Validate** can't resolve any branch or tag in them ("Branch or tag not found"), so the plugin lives in a separate repo in the usual SHA-1 format. `plugins/distral-docs` here stays the source; after each release, copy it to the same path in distral-plugin so the `version` there goes up too. distral-plugin must be public before the listing can go live.
 
@@ -142,7 +142,7 @@ Things a reviewer may raise:
 **Short description (≤ 30 chars):** Shared memory for your AI work
 **Long description:**
 
-> Distral Docs is a persistent, model-agnostic knowledge base for AI-assisted work. Search and read your team's canonical pages, record decisions and implementation notes as structured Markdown, and propose changes that a human reviews before they land. Every edit is versioned in Git with a full audit trail, so the same knowledge stays current across Claude, ChatGPT and your coding agents.
+> Distral Docs is a persistent, model-agnostic knowledge base for AI-assisted work. Search and read your team's canonical pages, record decisions and implementation notes as structured Markdown, and propose changes that a human reviews before they land. MCP tools can create, edit, move, link, supersede, delete (move to trash, restorable from Git/trash) and restore pages, as well as approve or reject pending change proposals. Conflict reconciliation is deterministic by default; if a workspace administrator enables opt-in server-side LLM assistance (`use_llm_assist`, disabled by default), requests are sent to the workspace-configured model provider (`ollama`, `openai_compatible`, `anthropic` or `gemini`). Every edit is versioned in Git with a full audit trail, so the same knowledge stays current across Claude, ChatGPT and your coding agents.
 
 **Example prompts (Claude directory, ChatGPT `defaultPrompt`, each ≤ 128 chars):**
 

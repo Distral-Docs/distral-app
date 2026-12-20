@@ -10,7 +10,7 @@
     {
       "name": "distral-docs",
       "source": "./plugins/distral-docs",
-      "description": "Connect Claude Code to a Distral Docs server (hosted or self-hosted) and record decisions and implementation notes as you work.",
+      "description": "Connect Claude Code to a Distral Docs server (hosted or self-hosted) to record decisions and implementation notes. MCP tools can create, edit, move, link, supersede, delete (to trash, restorable from Git/trash) and restore pages, and approve or reject pending change proposals. Conflict reconciliation is deterministic by default; opt-in server-side LLM assistance (use_llm_assist, off by default) sends requests to the admin-configured provider (ollama, openai_compatible, anthropic or gemini).",
       "category": "productivity",
       "tags": ["mcp", "knowledge-base", "documentation", "memory"]
     }
