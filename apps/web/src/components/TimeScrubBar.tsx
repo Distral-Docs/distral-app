@@ -3,6 +3,7 @@ import { GitCommitHorizontal, X } from 'lucide-react';
 import { api, type RevisionDetail, type RevisionSummary } from '../api';
 import { formatShortDate } from '../ui/platform';
 import { DiffViewer } from './DiffViewer';
+import { useModeCopy } from './DeveloperMode';
 
 /**
  * Whisper-quiet inline route strip (`○──○──○──● 4 passes`) placed in the metadata bar.
@@ -88,6 +89,7 @@ export function TimeScrubBar({
   initialSelectedSha?: string | null;
   onClose: () => void;
 }) {
+  const copy = useModeCopy();
   const [selected, setSelected] = useState<RevisionDetail | null>(null);
   const [loadingSha, setLoadingSha] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -143,7 +145,7 @@ export function TimeScrubBar({
         <div className="flex items-center gap-2 text-xs font-medium text-[var(--ink-secondary)]">
           <GitCommitHorizontal className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
           <span>
-            History · {chronological.length} {chronological.length === 1 ? 'version' : 'versions'}
+            {copy.historyButton} · {chronological.length} {chronological.length === 1 ? 'version' : 'versions'}
           </span>
         </div>
         <button
@@ -174,7 +176,7 @@ export function TimeScrubBar({
                 type="button"
                 onClick={() => inspectRevision(rev.commitSha)}
                 aria-pressed={isOpen}
-                title={`${rev.commitSha.slice(0, 7)} · ${rev.subject} (${formatShortDate(rev.committedAt)})`}
+                title={copy.revisionTitle(rev.commitSha, rev.subject, formatShortDate(rev.committedAt))}
                 className={`group inline-flex items-center gap-2 px-2.5 py-1 text-xs rounded-full border transition cursor-pointer ${
                   isOpen
                     ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)] font-medium'
@@ -215,7 +217,7 @@ export function TimeScrubBar({
           <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
             <div className="font-medium text-[var(--ink-primary)]">{selected.subject}</div>
             <div className="font-mono text-2xs text-[var(--ink-muted)] tabular">
-              {selected.commitSha.slice(0, 7)} · {new Date(selected.committedAt).toLocaleString()}
+              {copy.revisionHeading(selected.commitSha, new Date(selected.committedAt).toLocaleString())}
             </div>
           </div>
           <DiffViewer diff={selected.diff} />

@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ThemeMode } from '../ui/platform';
+import { useModeCopy } from './DeveloperMode';
 import {
   clampIndent,
   createDefaultBlock,
@@ -77,7 +78,7 @@ const SLASH_OPTIONS: SlashOption[] = [
   { kind: 'code', label: 'Code Block', description: 'Syntax container with language', keywords: 'code snippet pre fence' },
   { kind: 'mermaid', label: 'Mermaid Diagram', description: 'Live architecture flowchart', keywords: 'mermaid diagram chart flow' },
   { kind: 'image', label: 'Image Upload', description: 'PNG, JPEG, WebP or GIF committed to Git', keywords: 'image img photo screenshot diagram upload' },
-  { kind: 'human_lock', label: 'Human Lock Block', description: 'Protected from AI overwrites', keywords: 'lock protected human' },
+  { kind: 'human_lock', label: 'Lock section', description: "AI assistants can't change it (human:lock)", keywords: 'lock protected human' },
   { kind: 'divider', label: 'Divider', description: 'Subtle horizontal section rule', keywords: 'hr rule divider separator' },
 ];
 
@@ -140,6 +141,7 @@ export function LivingCanvas({
   pages?: LinkablePage[];
   onUploadImage?: (file: File) => Promise<{ url: string; alt: string } | null>;
 }) {
+  const lockCopy = useModeCopy();
   const [blocks, setBlocks] = useState<DocBlock[]>(() => parseMarkdownBlocks(markdown));
   const lastEmittedRef = useRef<string>(markdown);
   const historyRef = useRef<History<CanvasSnapshot>>(createHistory({ blocks, focus: null }));
@@ -699,7 +701,7 @@ export function LivingCanvas({
             ['blockquote', 'Quote', Quote],
             ['code', 'Code', Code2],
             ['mermaid', 'Diagram', GitBranch],
-            ['human_lock', 'Lock', Lock],
+            ['human_lock', lockCopy.mode === 'simple' ? lockCopy.lockLabel : 'Lock', Lock],
           ] as const
         ).map(([kind, label, Icon]) => (
           <button
@@ -1365,7 +1367,7 @@ export function LivingCanvas({
             <div className="human-lock-block !my-1">
               <div className="human-lock-pill !opacity-100">
                 <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Human-locked · Protected</span>
+                <span>{lockCopy.lockPill}</span>
               </div>
               {showsPreview(block, block.text) ? (
                 <div className="text-base text-[var(--ink-body)]">
