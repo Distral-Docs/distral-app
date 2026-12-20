@@ -225,7 +225,7 @@ export function createWebSignInCompleter(deps: { config: ServerConfig; authStore
     try {
       user = userForSignIn(
         authStore,
-        { subject: identity.subject, email: identity.email, displayName: identity.name },
+        { subject: identity.subject, email: identity.email, displayName: identity.name, role: identity.role },
         { defaultRole: config.defaultRole, ownerEmails: config.ownerEmails },
       );
     } catch (err) {
