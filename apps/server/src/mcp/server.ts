@@ -237,7 +237,12 @@ export function createDistralMcpServer(deps: {
         status: PageStatusSchema.optional().describe('Page status (default active)'),
         tags: z.array(z.string().min(1)).optional().describe('Classification tags'),
         content_markdown: z.string().min(1).describe('Concise, human-readable Markdown body'),
-        sources: z.array(SourceRefSchema).optional().describe('Source references (Linear issue, PR, URL, etc.)'),
+        sources: z
+          .array(SourceRefSchema)
+          .optional()
+          .describe(
+            'Structured source references (Linear issues, PRs, commits, URLs). Any issue IDs, PR numbers, commit SHAs, or external URLs cited in content_markdown MUST also be passed here as structured entries, not only written inline in Markdown.',
+          ),
         related: z.array(z.string().min(1)).optional().describe('Related wiki page paths'),
         properties: z
           .record(z.string(), PropertyValueSchema)
@@ -282,7 +287,12 @@ export function createDistralMcpServer(deps: {
         status: PageStatusSchema.optional(),
         tags: z.array(z.string().min(1)).optional(),
         content_markdown: z.string().min(1).describe('Updated Markdown body preserving any <!-- human:lock --> blocks'),
-        sources: z.array(SourceRefSchema).optional().describe('Source references to attach'),
+        sources: z
+          .array(SourceRefSchema)
+          .optional()
+          .describe(
+            'Structured source references to attach (Linear issues, PRs, commits, URLs). Any new issue IDs, PR numbers, commit SHAs, or external URLs cited in content_markdown MUST also be passed here as structured entries, not only written inline in Markdown.',
+          ),
         append_sources: z.boolean().optional().describe('Append to existing sources (default true)'),
         related: z.array(z.string().min(1)).optional(),
         properties: z
@@ -321,23 +331,37 @@ export function createDistralMcpServer(deps: {
     {
       title: 'Link or Supersede Pages',
       description:
-        'Atomically link, unlink, or record supersession between canonical pages with optimistic concurrency.',
+        'Atomically link, unlink, or record supersession between canonical pages with optimistic concurrency. For action="supersede", source_path is the NEWER replacement page and target_path is the OLDER deprecated page being replaced.',
       inputSchema: {
         action: z.enum(['link', 'unlink', 'supersede']),
-        source_path: z.string().min(1).describe('Source or superseding page path'),
-        target_path: z.string().min(1).describe('Target or superseded page path'),
-        expected_revision: z.string().min(7).optional().describe('Expected revision of source_path'),
-        expected_content_hash: z.string().min(16).optional().describe('Expected content hash of source_path'),
+        source_path: z
+          .string()
+          .min(1)
+          .describe('Source page path. For supersede: the NEWER replacement page path (the winner that replaces target_path).'),
+        target_path: z
+          .string()
+          .min(1)
+          .describe('Target page path. For supersede: the OLDER deprecated page path being replaced by source_path.'),
+        expected_revision: z
+          .string()
+          .min(7)
+          .optional()
+          .describe('Expected current revision SHA of source_path (for supersede: the NEWER replacement page).'),
+        expected_content_hash: z
+          .string()
+          .min(16)
+          .optional()
+          .describe('Expected current content hash of source_path (for supersede: the NEWER replacement page).'),
         target_expected_revision: z
           .string()
           .min(7)
           .optional()
-          .describe('Required for supersede: expected revision of target_path'),
+          .describe('Required for supersede: expected current revision SHA of target_path (the OLDER deprecated page being replaced).'),
         target_expected_content_hash: z
           .string()
           .min(16)
           .optional()
-          .describe('Required for supersede: expected content hash of target_path'),
+          .describe('Required for supersede: expected current content hash of target_path (the OLDER deprecated page being replaced).'),
         decision_summary: z.string().optional().describe('Summary of what replaced the superseded page'),
         rationale: z.string().optional(),
         sources: z.array(SourceRefSchema).optional(),
@@ -428,15 +452,36 @@ export function createDistralMcpServer(deps: {
         page_type: PageTypeSchema.optional(),
         tags: z.array(z.string().min(1)).optional(),
         content_markdown: z.string().min(1).optional(),
-        expected_revision: z.string().min(7).optional(),
+        expected_revision: z
+          .string()
+          .min(7)
+          .optional()
+          .describe('Expected current revision SHA of page_path, or of source_path for link/supersede (for supersede: the NEWER replacement page).'),
         expected_content_hash: z.string().min(16).optional(),
         action: z.enum(['link', 'unlink']).optional(),
-        source_path: z.string().min(1).optional(),
-        target_path: z.string().min(1).optional(),
-        target_expected_revision: z.string().min(7).optional(),
+        source_path: z
+          .string()
+          .min(1)
+          .optional()
+          .describe('Source page path. For supersede: the NEWER replacement page path (the winner that replaces target_path).'),
+        target_path: z
+          .string()
+          .min(1)
+          .optional()
+          .describe('Target page path. For supersede: the OLDER deprecated page path being replaced by source_path.'),
+        target_expected_revision: z
+          .string()
+          .min(7)
+          .optional()
+          .describe('Required for supersede: expected current revision SHA of target_path (the OLDER deprecated page being replaced).'),
         decision_summary: z.string().optional(),
         rationale: z.string().optional(),
-        sources: z.array(SourceRefSchema).optional(),
+        sources: z
+          .array(SourceRefSchema)
+          .optional()
+          .describe(
+            'Structured source references (Linear issues, PRs, commits, URLs). Any issue IDs, PR numbers, commit SHAs, or external URLs cited in content_markdown MUST also be passed here as structured entries, not only written inline in Markdown.',
+          ),
         related: z.array(z.string().min(1)).optional(),
         superseded_decisions: z.array(SupersededDecisionSchema).optional(),
         actor: z.string().min(1),

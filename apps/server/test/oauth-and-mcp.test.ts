@@ -306,6 +306,21 @@ describe('OAuth 2.1, OIDC Bridge, PATs & Streamable HTTP MCP Server (ATR-56)', (
     const destructive = tools.tools.filter((t) => t.annotations?.destructiveHint).map((t) => t.name).sort();
     expect(destructive).toEqual(['delete_page', 'resolve_proposal', 'update_page']);
 
+    // Verify unambiguous supersession direction and structured sources instructions in MCP schemas
+    const toolByName = new Map(tools.tools.map((t) => [t.name, t]));
+    const propDesc = (toolName: string, propName: string): string => {
+      const schema = toolByName.get(toolName)?.inputSchema as {
+        properties?: Record<string, { description?: string }>;
+      };
+      return schema.properties?.[propName]?.description ?? '';
+    };
+    expect(propDesc('link_pages', 'source_path')).toContain('NEWER');
+    expect(propDesc('link_pages', 'target_path')).toContain('OLDER');
+    expect(propDesc('link_pages', 'expected_revision')).toContain('NEWER');
+    expect(propDesc('link_pages', 'target_expected_revision')).toContain('OLDER');
+    expect(propDesc('create_page', 'sources')).toMatch(/MUST also be passed here/i);
+    expect(propDesc('update_page', 'sources')).toMatch(/MUST also be passed here/i);
+
     // Rotate refresh token
     const rotRes = await fetch(`${baseUrl}/oauth/token`, {
       method: 'POST',
@@ -586,6 +601,28 @@ describe('OAuth 2.1, OIDC Bridge, PATs & Streamable HTTP MCP Server (ATR-56)', (
     );
     expect(created.isError).toBe(false);
     expect(created.data.page_id).toBe('dst_heimdall_mcp');
+
+    // Non-blocking warning when inline citations appear without structured sources
+    const inlineWarn = parseToolJson(
+      (await clientA.callTool({
+        name: 'create_page',
+        arguments: {
+          page_path: 'wiki/heimdall/inline-citations.md',
+          title: 'Inline Citation Warning Check',
+          content_markdown: '# Notes\n\nSee [DST-99](linear://DST-99) for rationale.\n',
+          actor: 'claude-code',
+          client: 'claude-code',
+          authorization_basis: {
+            mode: 'scoped_task_policy',
+            policy_id: 'coding-agent-docs',
+            task_ref: 'ATR-56',
+          },
+        },
+      })) as never,
+    );
+    expect(inlineWarn.isError).toBe(false);
+    expect(Array.isArray(inlineWarn.data.warnings)).toBe(true);
+    expect((inlineWarn.data.warnings as string[])[0]).toContain('DST-99');
 
     // Immediate read-after-commit search by Agent B
     const searched = parseToolJson(

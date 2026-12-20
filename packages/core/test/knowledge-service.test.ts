@@ -494,4 +494,55 @@ describe('KnowledgeService & Git/SQLite Storage Engine (ATR-57)', () => {
       index.close();
     }
   });
+
+  it('emits non-blocking warnings when inline citations are present while sources is empty', async () => {
+    const { index, service } = await setupService();
+    try {
+      const bareCreate = await service.createPage(adminPrincipal, {
+        page_path: 'wiki/default/inline-bare.md',
+        title: 'Inline Citations Bare',
+        content_markdown: '# Decision\n\nAdopted per DST-99 and PR #214.\n',
+        actor: 'antigravity',
+        client: 'antigravity',
+        authorization_basis: { mode: 'user_directed', user_intent_summary: 'Save decision' },
+      });
+      expect(bareCreate.warnings).toHaveLength(1);
+      expect(bareCreate.warnings?.[0]).toContain('DST-99');
+      expect(bareCreate.warnings?.[0]).toContain('#214');
+
+      const withSources = await service.createPage(adminPrincipal, {
+        page_path: 'wiki/default/inline-sourced.md',
+        title: 'Inline Citations Sourced',
+        content_markdown: '# Decision\n\nAdopted per DST-99 and PR #214.\n',
+        sources: [{ type: 'linear_issue', ref: 'DST-99' }],
+        actor: 'antigravity',
+        client: 'antigravity',
+        authorization_basis: { mode: 'user_directed', user_intent_summary: 'Save decision' },
+      });
+      expect(withSources.warnings).toBeUndefined();
+
+      const updateBare = await service.updatePage(adminPrincipal, {
+        page_path: 'wiki/default/inline-bare.md',
+        expected_revision: bareCreate.revision,
+        content_markdown: '# Decision\n\nUpdated with DST-99.\n',
+        actor: 'antigravity',
+        client: 'antigravity',
+        authorization_basis: { mode: 'user_directed', user_intent_summary: 'Update decision' },
+      });
+      expect(updateBare.warnings).toHaveLength(1);
+      expect(updateBare.warnings?.[0]).toContain('DST-99');
+
+      const updateSourced = await service.updatePage(adminPrincipal, {
+        page_path: 'wiki/default/inline-sourced.md',
+        expected_revision: withSources.revision,
+        content_markdown: '# Decision\n\nUpdated with DST-99 and #214.\n',
+        actor: 'antigravity',
+        client: 'antigravity',
+        authorization_basis: { mode: 'user_directed', user_intent_summary: 'Update decision' },
+      });
+      expect(updateSourced.warnings).toBeUndefined();
+    } finally {
+      index.close();
+    }
+  });
 });

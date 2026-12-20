@@ -76,3 +76,7 @@ Point the client to your public HTTPS `/mcp` URL (`https://docs.example.com/mcp`
 5. `POST /oauth/token`
 
 The authorization server metadata advertises `client_id_metadata_document_supported: true` and `authorization_response_iss_parameter_supported: true`. See [Deployment & OIDC](./deployment-and-oidc.md#sign-in-protections) for redirect rules and rate limits.
+
+### Local / Self-Hosted Models (Ollama)
+
+When connecting a local model served by Ollama as an MCP client against Distral's 19-tool surface, raise Ollama's context window from its default `4096` tokens. The default window silently truncates the leading system prompt and MCP tool schemas on longer transcripts, causing the model to answer in plain text without calling tools. Set `OLLAMA_CONTEXT_LENGTH=16384` (minimum) or `OLLAMA_CONTEXT_LENGTH=32768` (recommended) in the Ollama server environment (for example `OLLAMA_CONTEXT_LENGTH=32768 ollama serve` or in your Ollama systemd/Docker environment).

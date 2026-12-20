@@ -15,4 +15,5 @@ export * from './exporter.js';
 export * from './state-db.js';
 export * from './migrations.js';
 export * from './page-references.js';
+export * from './source-warnings.js';
 export * from './share-store.js';

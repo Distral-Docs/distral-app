@@ -112,6 +112,8 @@ LLM_ASSIST_MAX_INPUT_CHARS=24000
 
 Assisted outputs are returned only as `pending_review` proposals or conflict suggestions—never silently committed to Git.
 
+**Ollama context length (`OLLAMA_CONTEXT_LENGTH`).** Ollama defaults to a `4096`-token context window, which silently truncates the leading system prompt and Distral's MCP tool schemas on longer chat-to-wiki transcripts (causing models to reply in plain text instead of calling tools) and can also clip `LLM_ASSIST_MAX_INPUT_CHARS` reconciliation prompts. Set `OLLAMA_CONTEXT_LENGTH=16384` (minimum) or `OLLAMA_CONTEXT_LENGTH=32768` (recommended) in the Ollama server environment—for example `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`, or in your Ollama systemd/Docker service configuration.
+
 ---
 
 ## 4. Backups & Restores
