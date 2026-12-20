@@ -53,6 +53,7 @@ import {
   type RevisionSummary,
 } from './git-store.js';
 import { newTrashId, rewritePageReferences } from './page-references.js';
+import { checkUncapturedSourcesWarning } from './source-warnings.js';
 import { describeOntology, validateAgainstOntology, type OntologyIssue } from './ontology.js';
 import { PolicyEngine } from './policy.js';
 import type { LinkRecord, SearchHit, SearchIndex } from './search-index.js';
@@ -767,6 +768,7 @@ export class KnowledgeService {
     changed_files: string[];
     change_summary: string;
     ontology_warnings?: OntologyIssue[];
+    warnings?: string[];
   }> {
     this.policy.assertScope(principal, 'knowledge:write');
     const normalizedPath = assertNewPagePath(input.page_path);
@@ -889,6 +891,8 @@ export class KnowledgeService {
         summary,
       });
 
+      const warnings = checkUncapturedSourcesWarning(input.content_markdown, frontmatter.sources);
+
       return {
         page_id: pageId,
         page_path: normalizedPath,
@@ -897,6 +901,7 @@ export class KnowledgeService {
         changed_files: committed.changedFiles,
         change_summary: summary,
         ...(ontologyWarnings.length > 0 ? { ontology_warnings: ontologyWarnings } : {}),
+        ...(warnings.length > 0 ? { warnings } : {}),
       };
     });
   }
@@ -912,6 +917,7 @@ export class KnowledgeService {
     changed_files: string[];
     change_summary: string;
     ontology_warnings?: OntologyIssue[];
+    warnings?: string[];
   }> {
     this.policy.assertScope(principal, 'knowledge:write');
     const normalizedPath = normalizeWikiPath(input.page_path);
@@ -1098,6 +1104,8 @@ export class KnowledgeService {
         summary,
       });
 
+      const warnings = checkUncapturedSourcesWarning(input.content_markdown, mergedSources);
+
       return {
         page_id: saved.frontmatter.id,
         page_path: normalizedPath,
@@ -1106,6 +1114,7 @@ export class KnowledgeService {
         changed_files: committed.changedFiles,
         change_summary: summary,
         ...(ontologyWarnings.length > 0 ? { ontology_warnings: ontologyWarnings } : {}),
+        ...(warnings.length > 0 ? { warnings } : {}),
       };
     });
   }
