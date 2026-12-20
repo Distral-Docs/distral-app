@@ -9,6 +9,7 @@ import {
   GitKnowledgeStore,
   KnowledgeService,
   LlmAssistProvider,
+  PageShareService,
   ProposalService,
   SqliteSearchIndex,
   importLegacyStateFromIndex,
@@ -34,6 +35,7 @@ import { ConnectRelayPolicy } from './auth/connect-relay.js';
 import { createPat } from './auth/tokens.js';
 import { createMcpHandler } from './mcp/handler.js';
 import { createWebApiRoutes, createWebSignInCompleter } from './web/api-routes.js';
+import { createShareRoutes } from './web/share-routes.js';
 import { applyBodyLimits } from './limits.js';
 import { createFailedSignInCounter } from './auth/rate-limit.js';
 import { DistralMetrics } from './observability/metrics.js';
@@ -47,6 +49,7 @@ export interface DistralAppInstance {
   knowledge: KnowledgeService;
   proposals: ProposalService;
   comments: CommentService;
+  shares: PageShareService;
   assist: LlmAssistProvider;
   authStore: AuthStore;
   searchIndex: SqliteSearchIndex;
@@ -172,6 +175,9 @@ export async function createDistralApp(
   });
   comments.init();
 
+  const shares = new PageShareService({ db: stateDb, knowledge });
+  shares.init();
+
   const legacy = importLegacyStateFromIndex(stateDb, config.indexDbPath);
   if (legacy.imported) {
     logger.info("moved audit log, proposals and comments from index.db to state.db", { rows: legacy.rows });
@@ -274,24 +280,32 @@ export async function createDistralApp(
   app.use('/mcp/*', bearerAuth);
   app.route('/mcp', createMcpHandler({ baseUrl: config.baseUrl, knowledge, proposals, metrics }));
 
-  app.route('/api', createWebApiRoutes({ config, authStore, knowledge, proposals, comments, assist, failedSignIns, features, relayPolicy, oidcBridge }));
+  app.route('/api', createWebApiRoutes({ config, authStore, knowledge, proposals, comments, assist, failedSignIns, features, relayPolicy, oidcBridge, shares }));
 
   // Static Web/PWA reader assets (when apps/web is built)
   const webDistDir = resolveWebDistDir(config.webDistDir);
-  if (webDistDir) {
-    const staticSecurityHeaders = webStaticSecurityHeaders(
-      buildWebCsp(inlineScriptHashes(fs.readFileSync(path.join(webDistDir, 'index.html'), 'utf8'))),
-    );
-    const indexHtml = prepareIndexHtml(fs.readFileSync(path.join(webDistDir, 'index.html'), 'utf8'), basePath);
-    const htmlResponse = () =>
-      new Response(indexHtml, {
-        status: 200,
-        headers: {
-          ...staticSecurityHeaders,
-          'content-type': 'text/html; charset=utf-8',
-          'cache-control': 'no-cache',
-        },
-      });
+  const staticSecurityHeaders = webDistDir
+    ? webStaticSecurityHeaders(
+        buildWebCsp(inlineScriptHashes(fs.readFileSync(path.join(webDistDir, 'index.html'), 'utf8'))),
+      )
+    : null;
+  const indexHtml = webDistDir
+    ? prepareIndexHtml(fs.readFileSync(path.join(webDistDir, 'index.html'), 'utf8'), basePath)
+    : null;
+  const htmlResponse = (status: 200 | 404 = 200) =>
+    new Response(indexHtml ?? '', {
+      status,
+      headers: {
+        ...staticSecurityHeaders,
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-cache',
+      },
+    });
+
+  // Public, read-only share links: one page each, no sign-in. Before the web app's catch-all.
+  app.route('/s', createShareRoutes({ shares, ...(indexHtml ? { appHtml: htmlResponse } : {}) }));
+
+  if (webDistDir && staticSecurityHeaders) {
     app.get('*', (c) => {
       const reqPath = c.req.path.slice(basePath.length) || '/';
       if (
@@ -358,6 +372,7 @@ export async function createDistralApp(
     knowledge,
     proposals,
     comments,
+    shares,
     assist,
     authStore,
     searchIndex,
