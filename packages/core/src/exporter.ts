@@ -1,6 +1,6 @@
 import { deflateRaw } from 'node:zlib';
 import { promisify } from 'node:util';
-import { matchLeadingH1, normalizeAssetPath, ValidationError, type PageFrontmatter } from '@distral/shared';
+import { matchLeadingH1, normalizeAssetPath, ValidationError, type PageFrontmatter, trimChar, trimCharEnd } from '@distral/shared';
 
 const deflateRawAsync = promisify(deflateRaw);
 
@@ -180,7 +180,7 @@ const ASSET_URL_REGEX =
 function serverBaseOf(url: string): string | null {
   try {
     const parsed = new URL(url);
-    return `${parsed.origin.toLowerCase()}${parsed.pathname.replace(/\/+$/, '')}`;
+    return `${parsed.origin.toLowerCase()}${trimCharEnd(parsed.pathname, '/')}`;
   } catch {
     return null;
   }
@@ -256,7 +256,7 @@ export function absolutizeAssetUrls(
   baseUrl: string,
   options?: AssetUrlOptions,
 ): string {
-  const base = baseUrl.replace(/\/+$/, '');
+  const base = trimCharEnd(baseUrl, '/');
   return mapAssetUrls(markdown, (assetPath) => `${base}/api/${assetPath}`, options);
 }
 
@@ -279,10 +279,7 @@ export function buildMarkdownBundle(pages: ExportablePageRecord[], bundleTitle: 
   ];
 
   pages.forEach((p, idx) => {
-    const slugAnchor = p.frontmatter.title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '');
+    const slugAnchor = trimChar(p.frontmatter.title.toLowerCase().replace(/[^a-z0-9]+/g, '-'), '-');
     lines.push(`${idx + 1}. [${p.frontmatter.title}](#${slugAnchor || `page-${idx + 1}`}) — \`${p.pagePath}\` (${p.frontmatter.status})`);
   });
 

@@ -4,14 +4,18 @@ import type { KnowledgeService, ProposalService } from '@distral/core';
 import type { AuthVariables } from '../auth/middleware.js';
 import { createDistralMcpServer } from './server.js';
 import type { DistralMetrics } from '../observability/metrics.js';
+import { SSE_KEEPALIVE_INTERVAL_MS, withSseKeepalive } from './sse-keepalive.js';
 
 export function createMcpHandler(deps: {
   baseUrl?: string;
   knowledge: KnowledgeService;
   proposals: ProposalService;
   metrics?: DistralMetrics;
+  /** How often a listening GET /mcp stream gets an SSE comment (tests shorten it). */
+  sseKeepaliveMs?: number;
 }): Hono<{ Variables: AuthVariables }> {
   const { baseUrl, knowledge, proposals, metrics } = deps;
+  const keepaliveMs = deps.sseKeepaliveMs ?? SSE_KEEPALIVE_INTERVAL_MS;
   const app = new Hono<{ Variables: AuthVariables }>();
 
   app.all('/', async (c) => {
@@ -34,8 +38,15 @@ export function createMcpHandler(deps: {
     });
 
     await server.connect(transport);
+    const closeAll = async () => {
+      await transport.close().catch(() => {});
+      await server.close().catch(() => {});
+    };
+    // A GET opens a stream the client keeps listening on. It stays open, with a comment every 35
+    // seconds so proxies don't drop it, and the server closes when the client goes away.
+    const listening = c.req.method === 'GET';
     try {
-      return await transport.handleRequest(c.req.raw, {
+      const res = await transport.handleRequest(c.req.raw, {
         authInfo: {
           token: principal.authType,
           clientId: principal.clientId,
@@ -46,9 +57,14 @@ export function createMcpHandler(deps: {
           },
         },
       });
-    } finally {
-      await transport.close().catch(() => {});
-      await server.close().catch(() => {});
+      if (listening) {
+        return withSseKeepalive(res, { signal: c.req.raw.signal, intervalMs: keepaliveMs, onClose: () => void closeAll() });
+      }
+      await closeAll();
+      return res;
+    } catch (err) {
+      await closeAll();
+      throw err;
     }
   });
 

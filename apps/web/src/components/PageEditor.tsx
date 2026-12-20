@@ -28,6 +28,7 @@ import type { ThemeMode } from '../ui/platform';
 import { LivingCanvas } from './LivingCanvas';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { useWikilinkMenu } from './WikilinkMenu';
+import { useDeveloperMode } from './DeveloperMode';
 import {
   checkPagePath,
   clearDraft,
@@ -98,6 +99,9 @@ export function PageEditor({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // Simple mode keeps the editor to the title, the Visual canvas, tags and Save; Developer
+  // mode adds the Git path, SLA, commit note, and the Markdown and Split views.
+  const developerMode = useDeveloperMode();
   // The title field stands in for the body's leading `# H1`, so the editor
   // matches the reader; saving writes the H1 back from the title.
   const loadedBody = useRef(splitTitleHeading(initialPage?.content_markdown ?? '')).current;
@@ -128,14 +132,15 @@ export function PageEditor({
   const [properties, setProperties] = useState(initialFields.properties);
   const [relations, setRelations] = useState(initialFields.relations);
   const [reviewIntervalDays, setReviewIntervalDays] = useState(initialFields.reviewIntervalDays ?? '');
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [inspectorOpen, setInspectorOpen] = useState(developerMode);
   const [uploadingImage, setUploadingImage] = useState(false);
   const markdownFileInputRef = useRef<HTMLInputElement>(null);
   const [schema, setSchema] = useState<SchemaResponse | null>(null);
   const [issues, setIssues] = useState<OntologyIssue[]>([]);
   const [checking, setChecking] = useState(false);
   const [baseRevision, setBaseRevision] = useState<string | null>(initialPage?.revision ?? null);
-  const [editorView, setEditorView] = useState<EditorView>('canvas');
+  const [chosenView, setEditorView] = useState<EditorView>('canvas');
+  const editorView: EditorView = developerMode ? chosenView : 'canvas';
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [triedSave, setTriedSave] = useState(false);
@@ -604,15 +609,17 @@ export function PageEditor({
             )}
           </nav>
 
-          <div
-            role="group"
-            aria-label="Editor layout"
-            className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 shrink-0"
-          >
-            {viewButton('canvas', 'Visual', LayoutList)}
-            {viewButton('markdown', 'Markdown', PencilLine)}
-            {viewButton('split', 'Split', Columns2, 'hidden lg:inline-flex')}
-          </div>
+          {developerMode && (
+            <div
+              role="group"
+              aria-label="Editor layout"
+              className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 shrink-0"
+            >
+              {viewButton('canvas', 'Visual', LayoutList)}
+              {viewButton('markdown', 'Markdown', PencilLine)}
+              {viewButton('split', 'Split', Columns2, 'hidden lg:inline-flex')}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -784,8 +791,9 @@ export function PageEditor({
                   if (e.key === 'Enter') {
                     e.preventDefault();
                     if (editorView === 'canvas') {
+                      // The first block may be showing its rendered preview; focusing that edits it.
                       const firstField = document.querySelector<HTMLElement>(
-                        '[data-block-id] textarea, [data-block-id] input[type="text"]',
+                        '[data-block-id] textarea, [data-block-id] input[type="text"], [data-block-id] .live-preview',
                       );
                       firstField?.focus();
                     } else {
@@ -802,6 +810,12 @@ export function PageEditor({
               {showTitleError && (
                 <p id="editor-title-error" className="mt-1.5 text-xs text-[var(--status-red)]">
                   Add a title before saving.
+                </p>
+              )}
+              {!developerMode && triedSave && pathProblem && (
+                <p role="alert" className="mt-1.5 text-xs text-[var(--status-red)]">
+                  This title can’t be used as a page address yet: {pathProblem} Try a different title, or turn
+                  on Developer mode to set the address yourself.
                 </p>
               )}
             </div>
@@ -977,7 +991,7 @@ export function PageEditor({
               </span>
             </div>
 
-            {mode === 'create' && (
+            {mode === 'create' && developerMode && (
               <div className="space-y-1.5">
                 <label className="block text-2xs font-medium text-[var(--ink-secondary)]">
                   Git path
@@ -1052,6 +1066,8 @@ export function PageEditor({
                 ))}
               </select>
 
+              {developerMode && (
+              <>
               <label htmlFor="inspector-sla" className="text-2xs font-medium text-[var(--ink-muted)]">
                 SLA
               </label>
@@ -1069,6 +1085,8 @@ export function PageEditor({
                 <option value="180">180 days</option>
                 <option value="365">365 days</option>
               </select>
+              </>
+              )}
 
               <label htmlFor="inspector-tags" className="text-2xs font-medium text-[var(--ink-muted)]">
                 Tags
@@ -1088,17 +1106,21 @@ export function PageEditor({
                 </span>
               </div>
 
-              <label htmlFor="inspector-note" className="text-2xs font-medium text-[var(--ink-muted)]">
-                Note
-              </label>
-              <input
-                id="inspector-note"
-                type="text"
-                value={changeSummary}
-                onChange={(e) => setChangeSummary(e.target.value)}
-                placeholder="Optional commit note…"
-                className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none focus:border-[var(--accent)]"
-              />
+              {developerMode && (
+                <>
+                  <label htmlFor="inspector-note" className="text-2xs font-medium text-[var(--ink-muted)]">
+                    Note
+                  </label>
+                  <input
+                    id="inspector-note"
+                    type="text"
+                    value={changeSummary}
+                    onChange={(e) => setChangeSummary(e.target.value)}
+                    placeholder="Optional commit note…"
+                    className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none focus:border-[var(--accent)]"
+                  />
+                </>
+              )}
             </div>
 
             {schema && (

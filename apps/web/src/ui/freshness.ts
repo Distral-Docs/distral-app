@@ -17,6 +17,9 @@ export interface Freshness {
   detail: string;
 }
 
+/** Developer mode names the server's freshness states; Simple mode says Verified or Needs review. */
+export type FreshnessWording = 'developer' | 'simple';
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function ageInDays(iso: string, now: Date = new Date()): number | null {
@@ -43,7 +46,9 @@ export function describeFreshness(
   },
   evaluation: FreshnessEvaluation | null | undefined,
   now: Date = new Date(),
+  wording: FreshnessWording = 'developer',
 ): Freshness {
+  const simple = wording === 'simple';
   switch (fm.status) {
     case 'superseded':
       return {
@@ -75,6 +80,13 @@ export function describeFreshness(
     const verifiedAge = ageInDays(evaluation.verified_at, now) ?? 0;
     if (evaluation.state === 'stale') {
       const overdue = Math.abs(remaining);
+      if (simple) {
+        return {
+          label: 'Needs review',
+          tone: 'amber',
+          detail: `Last checked ${verifier} ${describeAge(verifiedAge)}; its review date passed ${overdue} day${overdue === 1 ? '' : 's'} ago.`,
+        };
+      }
       return {
         label: `Stale · ${overdue}d overdue`,
         tone: 'amber',
@@ -82,10 +94,24 @@ export function describeFreshness(
       };
     }
     if (evaluation.state === 'due_soon') {
+      if (simple) {
+        return {
+          label: 'Needs review',
+          tone: 'amber',
+          detail: `Checked ${verifier} ${describeAge(verifiedAge)}. ${remaining === 0 ? 'Due for another look today.' : `Due for another look in ${remaining} day${remaining === 1 ? '' : 's'}.`}`,
+        };
+      }
       return {
         label: remaining === 0 ? 'Due today' : `Due soon · ${remaining}d`,
         tone: 'amber',
         detail: `Verified ${verifier} ${describeAge(verifiedAge)}. Next SLA review due in ${remaining} day${remaining === 1 ? '' : 's'}.`,
+      };
+    }
+    if (simple) {
+      return {
+        label: 'Verified',
+        tone: 'green',
+        detail: `Checked ${verifier} ${describeAge(verifiedAge)}. Next review in ${remaining} day${remaining === 1 ? '' : 's'}.`,
       };
     }
     return {
@@ -100,7 +126,7 @@ export function describeFreshness(
   }
   if (evaluation.state === 'stale') {
     return {
-      label: 'Stale',
+      label: simple ? 'Needs review' : 'Stale',
       tone: 'amber',
       detail: `Active page, but nobody has changed it in ${days} days (last update ${describeAge(days)}).`,
     };

@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono';
 import { internalError } from '../internal-error.js';
 import type { OidcBridge } from '../auth/oidc.js';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID, scrypt } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { z } from 'zod';
 import {
@@ -25,6 +25,7 @@ import {
   type CommentService,
   type KnowledgeService,
   type LlmAssistProvider,
+  type PageShareService,
   type ProposalService,
 } from '@distral/core';
 import { COMMUNITY_FEATURES, describeFeatures, type FeatureSet } from '@distral/shared';
@@ -53,9 +54,26 @@ interface SessionGrant {
   notAfter?: number | null;
 }
 
-/** A keyed hash of the admin password, so a session can tell when the password changed without storing it. */
-function passwordFingerprint(config: ServerConfig, password: string): string {
-  return createHmac('sha256', config.jwtSecret).update(`distral-session-password:${password}`).digest('hex');
+const fingerprints = new WeakMap<ServerConfig, { password: string; value: Promise<string> }>();
+
+/**
+ * A slow, salted hash (scrypt) of the admin password, stored with each password session so the
+ * session ends when LOCAL_ADMIN_PASSWORD changes. The value lands in auth.db, so it gets the same
+ * treatment as a stored password hash. The password only changes with a restart, so it is worked
+ * out once per server and reused.
+ */
+export function passwordFingerprint(config: ServerConfig, password: string): Promise<string> {
+  const cached = fingerprints.get(config);
+  if (cached && cached.password === password) return cached.value;
+  // A per-server salt, derived from the JWT secret so it needs no storage of its own.
+  const salt = createHmac('sha256', config.jwtSecret).update('distral-session-password-salt').digest();
+  const value = new Promise<string>((resolve, reject) =>
+    scrypt(password, salt, 32, { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }, (err, key) =>
+      err ? reject(err) : resolve(`scrypt:${key.toString('hex')}`),
+    ),
+  );
+  fingerprints.set(config, { password, value });
+  return value;
 }
 
 /**
@@ -127,7 +145,7 @@ async function verifySessionCookie(
     if (!session || session.revoked_at !== null || session.expires_at < Date.now() || session.subject !== payload.sub) {
       return null;
     }
-    if (session.password_fp !== null && session.password_fp !== passwordFingerprint(config, config.localAdminPassword)) {
+    if (session.password_fp !== null && session.password_fp !== (await passwordFingerprint(config, config.localAdminPassword))) {
       return null;
     }
 
@@ -224,7 +242,7 @@ export function createWebSignInCompleter(deps: { config: ServerConfig; authStore
     try {
       user = userForSignIn(
         authStore,
-        { subject: identity.subject, email: identity.email, displayName: identity.name },
+        { subject: identity.subject, email: identity.email, displayName: identity.name, role: identity.role },
         { defaultRole: config.defaultRole, ownerEmails: config.ownerEmails },
       );
     } catch (err) {
@@ -268,6 +286,8 @@ export function createWebApiRoutes(deps: {
   relayPolicy?: ConnectRelayPolicy;
   /** With AUTH_MODE=oidc: signing out also ends the provider's session, where it supports that. */
   oidcBridge?: Partial<Pick<OidcBridge, 'buildLogoutUrl'>>;
+  /** Read-only share links; the public side is served under /s by share-routes.ts. */
+  shares?: PageShareService;
 }): Hono {
   const { config, authStore, knowledge, proposals, comments, assist } = deps;
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
@@ -362,7 +382,8 @@ export function createWebApiRoutes(deps: {
     if (effective.userId) authStore.users.recordSignIn(effective.userId);
     const { jwt, maxAge } = await mintSessionCookie(config, authStore, {
       principal,
-      passwordFingerprint: passwordFingerprint(config, password),
+      // The password just matched LOCAL_ADMIN_PASSWORD, so this reuses the server's one fingerprint.
+      passwordFingerprint: await passwordFingerprint(config, config.localAdminPassword),
     });
     setCookie(c, SESSION_COOKIE_NAME, jwt, {
       httpOnly: true,
@@ -615,6 +636,44 @@ export function createWebApiRoutes(deps: {
         },
       });
       return c.json(res);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // ---- Share links: make, list and revoke. Opening one is public, under /s/<token>. ----
+  app.get('/shares', async (c) => {
+    try {
+      if (!deps.shares) return c.json({ code: 'NOT_FOUND', message: 'Share links are not available' }, 404);
+      const pagePath = c.req.query('path') || '';
+      return c.json({ shares: await deps.shares.listShares(getPrincipal(c), pagePath) });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/shares', async (c) => {
+    try {
+      if (!deps.shares) return c.json({ code: 'NOT_FOUND', message: 'Share links are not available' }, 404);
+      const body = z
+        .object({
+          page_path: z.string().min(1),
+          expires_in_days: z.number().int().min(1).max(365).optional(),
+        })
+        .parse(await c.req.json());
+      const { share, token } = await deps.shares.createShare(getPrincipal(c), body);
+      c.header('cache-control', 'no-store');
+      // The token is shown this once; only its hash is kept.
+      return c.json({ share, token, url: `${config.baseUrl}/s/${token}` }, 201);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/shares/:id/revoke', (c) => {
+    try {
+      if (!deps.shares) return c.json({ code: 'NOT_FOUND', message: 'Share links are not available' }, 404);
+      return c.json({ share: deps.shares.revokeShare(getPrincipal(c), c.req.param('id')) });
     } catch (err) {
       return handleApiError(c, err);
     }

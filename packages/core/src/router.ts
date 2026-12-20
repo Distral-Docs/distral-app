@@ -1,3 +1,4 @@
+import { trimChar } from '@distral/shared';
 import type { AuthPrincipal, RoutingCandidate, RoutingSuggestion } from '@distral/shared';
 import type { GitKnowledgeStore } from './git-store.js';
 import type { PolicyEngine } from './policy.js';
@@ -13,11 +14,7 @@ export interface RouteSuggestInput {
 
 function slugifyPathSegment(input: string): string {
   return (
-    input
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 64) || 'untitled-note'
+    trimChar(input.toLowerCase().replace(/[^a-z0-9]+/g, '-'), '-').slice(0, 64) || 'untitled-note'
   );
 }
 

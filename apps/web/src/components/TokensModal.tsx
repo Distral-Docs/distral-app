@@ -1,11 +1,34 @@
 import { BASE_PATH } from '../ui/base-path';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type React from 'react';
 import { Check, Copy, ExternalLink, KeyRound, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, ApiError, type PatMetadata } from '../api';
 import { clientSetups, type ClientId } from '../ui/connect-clients';
 import { useNativeDialog } from '../ui/platform';
 import { OAuthClientsSection } from './OAuthClientsSection';
 import { ConnectRelaySection } from './ConnectRelaySection';
+import { useModeCopy } from './DeveloperMode';
+
+/** Simple mode tucks tokens and OAuth apps behind one disclosure; Developer mode shows them open. */
+function AdvancedSection({
+  collapsed,
+  label,
+  children,
+}: {
+  collapsed: boolean;
+  label: string;
+  children: React.ReactNode;
+}) {
+  if (!collapsed) return <>{children}</>;
+  return (
+    <details className="group rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)]">
+      <summary className="px-4 py-3 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer select-none">
+        {label}
+      </summary>
+      <div className="px-4 pb-4 space-y-5">{children}</div>
+    </details>
+  );
+}
 
 export function TokensModal({
   open,
@@ -17,6 +40,7 @@ export function TokensModal({
   onNotify?: (message: string) => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const copy = useModeCopy();
   const [tokens, setTokens] = useState<PatMetadata[]>([]);
   const [label, setLabel] = useState('claude-code');
   const [workspaces, setWorkspaces] = useState('*');
@@ -116,11 +140,9 @@ export function TokensModal({
           </div>
           <div>
             <h2 id="tokens-dialog-title" className="font-semibold text-sm text-[var(--ink-primary)]">
-              MCP &amp; API Keys
+              {copy.connectAiLabel}
             </h2>
-            <p className="text-2xs text-[var(--ink-muted)]">
-              Connect coding assistants and manage scoped personal access tokens
-            </p>
+            <p className="text-2xs text-[var(--ink-muted)]">{copy.connectAiSubtitle}</p>
           </div>
         </div>
         <button
@@ -137,9 +159,7 @@ export function TokensModal({
         {/* MCP Endpoint */}
         <div className="p-3.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-2xs font-semibold text-[var(--ink-primary)]">
-              Streamable HTTP MCP Endpoint
-            </span>
+            <span className="text-2xs font-semibold text-[var(--ink-primary)]">{copy.endpointLabel}</span>
             <button
               type="button"
               onClick={async () => {
@@ -165,8 +185,14 @@ export function TokensModal({
           </div>
           <div className="font-mono text-xs text-[var(--accent)] break-all">{mcpEndpoint}</div>
           <div className="text-2xs text-[var(--ink-muted)]">
-            Supports OAuth 2.1 + PKCE + DCR (<code>/.well-known/oauth-protected-resource</code>) or
-            scoped Bearer tokens below.
+            {copy.mode === 'developer' ? (
+              <>
+                Supports OAuth 2.1 + PKCE + DCR (<code>/.well-known/oauth-protected-resource</code>) or
+                scoped Bearer tokens below.
+              </>
+            ) : (
+              'Paste this address into your AI assistant. It asks you to sign in to this wiki the first time.'
+            )}
           </div>
         </div>
 
@@ -234,9 +260,17 @@ export function TokensModal({
               {setup.snippet}
             </pre>
           </div>
-          <p className="text-2xs text-[var(--ink-muted)]">{setup.note}</p>
+          <p className="text-2xs text-[var(--ink-muted)]">
+            {copy.mode === 'simple'
+              ? setup.note.replace(
+                  'Create a token below instead for headless or CI use.',
+                  'Open Advanced below to create an access token for headless or CI use.',
+                )
+              : setup.note}
+          </p>
         </section>
 
+        <AdvancedSection collapsed={copy.mode === 'simple'} label={copy.advancedLabel}>
         {tokenError && (
           <div
             role="alert"
@@ -385,11 +419,15 @@ export function TokensModal({
         <OAuthClientsSection open={open} onNotify={onNotify} />
 
         <ConnectRelaySection open={open} onNotify={onNotify} />
+        </AdvancedSection>
 
         {/* Footer Index Utility */}
         <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
           <span className="text-[var(--ink-muted)]">
-            {rebuildInfo || 'Rebuild the SQLite FTS5 search index anytime from Git.'}
+            {rebuildInfo ||
+              (copy.mode === 'simple'
+                ? 'Rebuild the search index if recent pages are missing.'
+                : 'Rebuild the SQLite FTS5 search index anytime from Git.')}
           </span>
           <button
             type="button"

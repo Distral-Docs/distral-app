@@ -6,6 +6,7 @@ import {
   LlmAssistProviderNameSchema,
   ScopeSchema,
   UserRoleSchema,
+  trimCharEnd,
   type LlmAssistProviderName,
   type Scope,
   type UserRole,
@@ -42,6 +43,11 @@ const EnvSchema = z.object({
   OIDC_ALLOWED_EMAILS: z.string().optional(),
   OIDC_ALLOWED_DOMAINS: z.string().optional(),
   OIDC_ALLOW_ANY_USER: z.enum(['true', 'false']).default('false'),
+  /** ID token claim holding the person's Distral role; Distral Cloud sends `distral_role`. Unset: off. */
+  OIDC_ROLE_CLAIM: z
+    .string()
+    .regex(/^[A-Za-z_][A-Za-z0-9_.:\/-]{0,127}$/, 'OIDC_ROLE_CLAIM must be a claim name')
+    .optional(),
   DISTRAL_BOOTSTRAP_PAT: z.string().min(16).optional(),
   DISTRAL_DEFAULT_ROLE: UserRoleSchema.exclude(['owner']).default('editor'),
   DISTRAL_OWNER_EMAILS: z.string().optional(),
@@ -99,6 +105,8 @@ export interface ServerConfig {
     allowedDomains: string[];
     /** Let anyone the upstream provider authenticates in. Only for providers that already restrict users. */
     allowAnyUser: boolean;
+    /** ID token claim whose value (owner, admin, editor, viewer) sets the person's role at each sign-in. */
+    roleClaim?: string;
   };
   bootstrapPat?: string;
   /** Role given to people the first time they sign in, unless an invite says otherwise. */
@@ -142,7 +150,7 @@ export interface ServerConfig {
 export function basePathFromBaseUrl(baseUrl: string): string {
   const url = new URL(baseUrl);
   if (url.search || url.hash) throw new Error('BASE_URL must not have a query string or fragment');
-  const basePath = url.pathname.replace(/\/+$/, '');
+  const basePath = trimCharEnd(url.pathname, '/');
   if (basePath && !/^(\/[A-Za-z0-9_-][A-Za-z0-9._~-]*)+$/.test(basePath)) {
     throw new Error(`BASE_URL path "${url.pathname}" may only hold letters, digits and . _ ~ - between slashes`);
   }
@@ -172,7 +180,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
   const dataDir = path.resolve(parsed.DATA_DIR);
   fs.mkdirSync(dataDir, { recursive: true });
 
-  const baseUrl = (parsed.BASE_URL ?? `http://${parsed.HOST}:${parsed.PORT}`).replace(/\/+$/, '');
+  const baseUrl = trimCharEnd(parsed.BASE_URL ?? `http://${parsed.HOST}:${parsed.PORT}`, '/');
   const basePath = basePathFromBaseUrl(baseUrl);
   const jwtSecret =
     parsed.JWT_SECRET ?? loadOrCreateSecret(path.join(dataDir, '.jwt-secret'), 32).value;
@@ -213,6 +221,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       allowedEmails,
       allowedDomains,
       allowAnyUser,
+      ...(parsed.OIDC_ROLE_CLAIM ? { roleClaim: parsed.OIDC_ROLE_CLAIM } : {}),
     };
   }
 

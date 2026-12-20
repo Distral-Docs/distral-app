@@ -1,4 +1,4 @@
-import type { LlmAssistProviderName, ProviderMetadata } from '@distral/shared';
+import { trimCharEnd, type LlmAssistProviderName, type ProviderMetadata } from '@distral/shared';
 
 export interface LlmAssistConfig {
   enabled: boolean;
@@ -22,6 +22,12 @@ function stripJsonFences(text: string): string {
   return m ? m[1]!.trim() : trimmed;
 }
 
+/**
+ * Optional LLM assist. When an operator turns it on (LLM_ASSIST_* settings), the text of the page
+ * being drafted is sent to the one provider they configured, and nowhere else: that outbound
+ * request carrying page content is the feature, not a leak. It is off by default, the input is
+ * cut to `maxInputChars`, and `getDataFlowDisclosure()` tells every client where the text goes.
+ */
 export class LlmAssistProvider {
   readonly config: LlmAssistConfig;
 
@@ -138,7 +144,7 @@ export class LlmAssistProvider {
 
     try {
       if (this.config.provider === 'ollama') {
-        const base = (this.config.baseUrl ?? 'http://127.0.0.1:11434').replace(/\/+$/, '');
+        const base = trimCharEnd(this.config.baseUrl ?? 'http://127.0.0.1:11434', '/');
         const res = await fetch(`${base}/api/chat`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -158,7 +164,7 @@ export class LlmAssistProvider {
       }
 
       if (this.config.provider === 'openai_compatible') {
-        const base = (this.config.baseUrl ?? 'https://api.openai.com/v1').replace(/\/+$/, '');
+        const base = trimCharEnd(this.config.baseUrl ?? 'https://api.openai.com/v1', '/');
         const res = await fetch(`${base}/chat/completions`, {
           method: 'POST',
           headers: {
@@ -184,7 +190,7 @@ export class LlmAssistProvider {
       }
 
       if (this.config.provider === 'anthropic') {
-        const base = (this.config.baseUrl ?? 'https://api.anthropic.com').replace(/\/+$/, '');
+        const base = trimCharEnd(this.config.baseUrl ?? 'https://api.anthropic.com', '/');
         const res = await fetch(`${base}/v1/messages`, {
           method: 'POST',
           headers: {
@@ -209,9 +215,7 @@ export class LlmAssistProvider {
       }
 
       if (this.config.provider === 'gemini') {
-        const base = (
-          this.config.baseUrl ?? 'https://generativelanguage.googleapis.com/v1beta'
-        ).replace(/\/+$/, '');
+        const base = trimCharEnd(this.config.baseUrl ?? 'https://generativelanguage.googleapis.com/v1beta', '/');
         const res = await fetch(
           `${base}/models/${encodeURIComponent(this.config.model!)}:generateContent?key=${encodeURIComponent(this.config.apiKey ?? '')}`,
           {

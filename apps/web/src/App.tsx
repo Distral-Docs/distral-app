@@ -13,6 +13,7 @@ import {
   PanelRight,
   Pencil,
   Printer,
+  Share2,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
@@ -49,6 +50,7 @@ import {
 } from './components/StatePanels';
 import { Toast } from './components/Toast';
 import { TokensModal } from './components/TokensModal';
+import { ShareDialog } from './components/ShareDialog';
 import { UsersModal } from './components/UsersModal';
 import { TrashModal } from './components/TrashModal';
 import { PageActionsDialog, type PageAction } from './components/PageActionsDialog';
@@ -62,6 +64,8 @@ import {
   useTheme,
 } from './ui/platform';
 import { describeFreshness } from './ui/freshness';
+import { defaultDeveloperMode, loadDeveloperMode, modeCopy, saveDeveloperMode } from './ui/mode-copy';
+import { DeveloperModeContext } from './components/DeveloperMode';
 import { parseLocation, routeHref, type Route } from './ui/routes';
 
 type ErrorKind = 'not_found' | 'forbidden' | 'unauthorized' | 'offline' | 'failed';
@@ -113,6 +117,20 @@ function findFirstFilePath(nodes: PageTreeNode[]): string | null {
 export function App() {
   const { theme, toggleTheme } = useTheme();
   const [auth, setAuth] = useState<AuthMeResponse | null>(null);
+  // Simple mode by default in a Cloud workspace; each person can switch in the sidebar.
+  const [developerMode, setDeveloperMode] = useState(() => defaultDeveloperMode());
+  const authSubject = auth?.principal?.subject ?? null;
+  useEffect(() => {
+    if (authSubject) setDeveloperMode(loadDeveloperMode(authSubject));
+  }, [authSubject]);
+  const toggleDeveloperMode = useCallback(() => {
+    setDeveloperMode((prev) => {
+      const next = !prev;
+      if (authSubject) saveDeveloperMode(authSubject, next);
+      return next;
+    });
+  }, [authSubject]);
+  const copy = modeCopy(developerMode);
   const [tree, setTree] = useState<PageTreeNode[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
   const [page, setPage] = useState<PageReadResponse | null>(null);
@@ -144,6 +162,7 @@ export function App() {
   const pageMenuRef = useRef<HTMLDivElement>(null);
   const [loadingPage, setLoadingPage] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
   const toastTimerRef = useRef<number | null>(null);
   const [bootError, setBootError] = useState<'offline' | 'failed' | null>(null);
   const [pageProblem, setPageProblem] = useState<PageProblem | null>(null);
@@ -605,10 +624,13 @@ export function App() {
   const revisionCount = page?.recent_revisions?.length ?? 0;
   const authorActor = page?.frontmatter.last_modified_by?.actor ?? 'system';
   const authorInitial = authorActor.charAt(0).toUpperCase();
-  const freshness = page ? describeFreshness(page.frontmatter, page.freshness) : null;
+  const freshness = page
+    ? describeFreshness(page.frontmatter, page.freshness, new Date(), developerMode ? 'developer' : 'simple')
+    : null;
   const canWrite = auth.principal.role !== 'viewer' && auth.principal.scopes.includes('knowledge:write');
 
   return (
+    <DeveloperModeContext.Provider value={developerMode}>
     <div className="min-h-screen lg:h-screen lg:overflow-hidden flex bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
       <Sidebar
         tree={tree}
@@ -655,6 +677,8 @@ export function App() {
         }}
         onMovePage={canWrite ? (pagePath, dirPath) => void handleDropPage(pagePath, dirPath) : undefined}
         onToggleTheme={toggleTheme}
+        developerMode={developerMode}
+        onToggleDeveloperMode={toggleDeveloperMode}
         onLogout={handleLogout}
         subject={auth.principal.subject}
       />
@@ -674,7 +698,7 @@ export function App() {
               await refreshLists();
               // Replace the editor's address so Back doesn't reopen an empty editor.
               navigate({ kind: 'page', path: savedPath }, { replace: true, force: true });
-              notify('Document committed');
+              notify(developerMode ? 'Document committed' : 'Page saved');
             }}
             onCancel={() => {
               if (!confirmLeave()) return;
@@ -763,10 +787,20 @@ export function App() {
                   }`}
                 >
                   <History className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">History</span>
+                  <span className="hidden sm:inline">{copy.historyButton}</span>
                   <span className="tabular text-2xs opacity-80">({revisionCount})</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => setShareOpen(true)}
+                title="Share a read-only link to this page"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Share</span>
+              </button>
 
               <button
                 type="button"
@@ -1111,7 +1145,7 @@ export function App() {
                               type="button"
                               disabled={verifyingPage}
                               onClick={() => void handleVerifyPage(page.page_path, page.revision)}
-                              title="Stamp human verification for the Freshness SLA"
+                              title={copy.verifyButtonTitle}
                               className="no-print inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-medium border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:bg-[var(--bg-hover)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-50 transition cursor-pointer"
                             >
                               <ShieldCheck className="w-3 h-3 text-[var(--status-green)]" aria-hidden="true" />
@@ -1236,9 +1270,9 @@ export function App() {
                               setSelectedRevSha(null);
                               document.getElementById('reader-scroll-container')?.scrollTo({ top: 0, behavior: 'smooth' });
                             }}
-                            className="font-mono text-2xs tabular px-2 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer transition-colors"
+                            className={`${developerMode ? 'font-mono tabular' : 'font-medium'} text-2xs px-2 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer transition-colors`}
                           >
-                            rev {page.revision.slice(0, 7)}
+                            {copy.revisionChip(page.revision)}
                           </button>
                         )}
                       </div>
@@ -1344,6 +1378,16 @@ export function App() {
         onClose={() => setActiveSource(null)}
       />
       <TokensModal open={tokensOpen} onClose={() => setTokensOpen(false)} onNotify={notify} />
+      {page && (
+        <ShareDialog
+          open={shareOpen}
+          pagePath={page.page_path}
+          pageTitle={page.frontmatter.title}
+          canShare={canWrite}
+          onClose={() => setShareOpen(false)}
+          onNotify={notify}
+        />
+      )}
       <UsersModal
         open={membersOpen}
         onClose={() => setMembersOpen(false)}
@@ -1382,6 +1426,7 @@ export function App() {
       />
       <Toast message={toastMsg} />
     </div>
+    </DeveloperModeContext.Provider>
   );
 }
 

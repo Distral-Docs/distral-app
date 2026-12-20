@@ -1,6 +1,7 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, FileText, X } from 'lucide-react';
 import { rankPages } from '../ui/editor-logic';
+import { useDeveloperMode } from './DeveloperMode';
 
 export interface PickablePage {
   path: string;
@@ -36,6 +37,7 @@ export function PagePicker({
 }) {
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const developerMode = useDeveloperMode();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -169,7 +171,9 @@ export function PagePicker({
               >
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium text-[var(--ink-primary)] truncate">{p.title}</span>
-                  <span className="block text-2xs font-mono text-[var(--ink-muted)] truncate">{p.path}</span>
+                  {developerMode && (
+                    <span className="block text-2xs font-mono text-[var(--ink-muted)] truncate">{p.path}</span>
+                  )}
                 </span>
                 {p.page_type && (
                   <span className="shrink-0 mt-0.5 text-2xs px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-muted)]">

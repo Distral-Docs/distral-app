@@ -1,12 +1,12 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import { ScopeSchema, type Scope } from '@distral/shared';
+import { ScopeSchema, type Scope, type UserRole } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import { ClientMetadataResolver, isMetadataClientId } from './client-metadata.js';
 import type { OidcBridge } from './oidc.js';
 
-export type OidcIdentity = { subject: string; email?: string; emailVerified?: boolean; name?: string };
+export type OidcIdentity = { subject: string; email?: string; emailVerified?: boolean; name?: string; role?: UserRole };
 
 /** Marks a pending upstream sign-in as a person signing in to the web app, not a chatbot connecting. */
 export const WEB_SIGN_IN_CLIENT_ID = 'distral-web-ui';
@@ -37,6 +37,7 @@ export function safeReturnPath(raw: string | undefined, basePath = ''): string {
 import type { AuthStore } from './store.js';
 import { RELAY_REFUSED_MESSAGE, type ConnectRelayPolicy } from './connect-relay.js';
 import { clientIp, createFailedSignInCounter, WindowCounter } from './rate-limit.js';
+import { trimCharEnd } from '@distral/shared';
 import { ROLE_SCOPES, SignInRefusedError, userForSignIn } from './users.js';
 import { escapeHtml, ICONS, linkStrip, renderAuthPage, renderMessagePage } from './auth-page.js';
 import {
@@ -121,9 +122,9 @@ export function canonicalResource(uri: string): string {
   try {
     const u = new URL(uri);
     if (u.hash) return uri;
-    return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, '')}${u.search}`;
+    return `${u.protocol}//${u.host}${trimCharEnd(u.pathname, '/')}${u.search}`;
   } catch {
-    return uri.replace(/\/+$/, '');
+    return trimCharEnd(uri, '/');
   }
 }
 

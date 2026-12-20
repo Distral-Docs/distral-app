@@ -1,0 +1,164 @@
+/**
+ * Simple mode and Developer mode: the same features, worded for two audiences.
+ *
+ * Simple mode is for people who write docs and never think about Git: it says "Version
+ * history" for commits, "Needs review" for proposals and stale pages, "Lock section" for
+ * `<!-- human:lock -->`, and "Connect AI" for MCP, OAuth and tokens. Developer mode keeps
+ * the precise terms and shows the extra fields (Git path, review SLA, commit note, raw
+ * relation targets, the Markdown and Split views).
+ *
+ * The choice is per person and per browser, stored under `storageKey`, so two workspaces
+ * on one host (Distral Cloud's `/w/<name>`) keep their own. Cloud workspaces start in
+ * Simple mode; a self-hosted server starts in Developer mode, as it always looked.
+ */
+import { BASE_PATH, storageKey } from './base-path';
+
+export type UiMode = 'simple' | 'developer';
+
+type KeyValueStore = Pick<Storage, 'getItem' | 'setItem'>;
+
+function defaultStore(): KeyValueStore | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : null;
+  } catch {
+    return null; // Storage can be blocked (private mode, policies).
+  }
+}
+
+/** True for a Distral Cloud workspace, which the server serves under `/w/<name>`. */
+export function isCloudWorkspace(basePath: string = BASE_PATH): boolean {
+  return /^\/w\/[^/]+/.test(basePath);
+}
+
+/** Developer mode is on by default for self-hosted servers and off in Cloud workspaces. */
+export function defaultDeveloperMode(basePath: string = BASE_PATH): boolean {
+  return !isCloudWorkspace(basePath);
+}
+
+export function developerModeKey(subject: string, basePath: string = BASE_PATH): string {
+  return storageKey(`distral:developer-mode:${subject}`, basePath);
+}
+
+export function loadDeveloperMode(
+  subject: string,
+  basePath: string = BASE_PATH,
+  store: KeyValueStore | null = defaultStore(),
+): boolean {
+  try {
+    const raw = store?.getItem(developerModeKey(subject, basePath));
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+  } catch {
+    // Unreadable storage falls back to the default.
+  }
+  return defaultDeveloperMode(basePath);
+}
+
+export function saveDeveloperMode(
+  subject: string,
+  on: boolean,
+  basePath: string = BASE_PATH,
+  store: KeyValueStore | null = defaultStore(),
+): void {
+  try {
+    store?.setItem(developerModeKey(subject, basePath), on ? 'true' : 'false');
+  } catch {
+    // A full or blocked store only means the choice isn't remembered next time.
+  }
+}
+
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** Every label that differs between the two modes, in one place. */
+export interface ModeCopy {
+  mode: UiMode;
+  // Page history
+  historyButton: string;
+  revisionChip: (sha: string) => string;
+  revisionTitle: (sha: string, subject: string, date: string) => string;
+  revisionHeading: (sha: string, when: string) => string;
+  // Locked sections
+  lockLabel: string;
+  lockDescription: string;
+  lockPill: string;
+  // Review and activity
+  activitySubtitle: string;
+  filterFreshness: (n: number) => string;
+  filterPending: (n: number) => string;
+  filterResolved: (n: number) => string;
+  filterAudit: (n: number) => string;
+  pendingHeading: (n: number) => string;
+  resolvedHeading: (n: number) => string;
+  freshnessHeading: (days: number) => string;
+  freshnessChips: (s: { verified: number; active: number; due_soon: number; stale: number }) => string[];
+  verifyButtonTitle: string;
+  // AI connections
+  connectAiLabel: string;
+  connectAiSubtitle: string;
+  endpointLabel: string;
+  advancedLabel: string;
+}
+
+const SIMPLE: ModeCopy = {
+  mode: 'simple',
+  historyButton: 'Version history',
+  revisionChip: () => 'Version history',
+  revisionTitle: (_sha, subject, date) => `${subject} (${date})`,
+  revisionHeading: (_sha, when) => when,
+  lockLabel: 'Lock section',
+  lockDescription: "AI assistants can't change it",
+  lockPill: "Locked section · AI can't change it",
+  activitySubtitle: 'Review changes AI assistants suggest, and see what changed and when.',
+  filterFreshness: (n) => `Review dates (${n})`,
+  filterPending: (n) => `Needs review (${n})`,
+  filterResolved: (n) => `Reviewed (${n})`,
+  filterAudit: (n) => `Activity (${n})`,
+  pendingHeading: (n) => `Needs review (${n})`,
+  resolvedHeading: (n) => `Reviewed (${n})`,
+  freshnessHeading: (days) => `Page reviews · every ${days} days`,
+  freshnessChips: (s) => [
+    `${s.verified} verified`,
+    `${plural(s.active, 'page', 'pages')} not yet verified`,
+    `${s.due_soon + s.stale} need review`,
+  ],
+  verifyButtonTitle: 'Mark this page as checked and up to date',
+  connectAiLabel: 'Connect AI',
+  connectAiSubtitle: 'Add this wiki to Claude, ChatGPT and other AI assistants',
+  endpointLabel: 'Your wiki’s address for AI assistants',
+  advancedLabel: 'Advanced: access tokens and OAuth apps',
+};
+
+const DEVELOPER: ModeCopy = {
+  mode: 'developer',
+  historyButton: 'History',
+  revisionChip: (sha) => `rev ${sha.slice(0, 7)}`,
+  revisionTitle: (sha, subject, date) => `${sha.slice(0, 7)} · ${subject} (${date})`,
+  revisionHeading: (sha, when) => `${sha.slice(0, 7)} · ${when}`,
+  lockLabel: 'Human lock',
+  lockDescription: 'Wraps <!-- human:lock -->; assistant proposals cannot overwrite it',
+  lockPill: 'Human-locked · Protected',
+  activitySubtitle: 'Approve agent-proposed edits, inspect conflict hunks, and trace canonical commits.',
+  filterFreshness: (n) => `Freshness (${n})`,
+  filterPending: (n) => `Pending (${n})`,
+  filterResolved: (n) => `Resolved (${n})`,
+  filterAudit: (n) => `Timetable (${n})`,
+  pendingHeading: (n) => `Pending proposals (${n})`,
+  resolvedHeading: (n) => `Resolved proposals (${n})`,
+  freshnessHeading: (days) => `Freshness SLAs · ${days}d default cycle`,
+  freshnessChips: (s) => [
+    `${s.verified} verified`,
+    `${s.active} unverified active`,
+    `${s.due_soon} due soon · ${s.stale} stale`,
+  ],
+  verifyButtonTitle: 'Stamp human verification for the Freshness SLA',
+  connectAiLabel: 'MCP & API Keys',
+  connectAiSubtitle: 'Connect coding assistants and manage scoped personal access tokens',
+  endpointLabel: 'Streamable HTTP MCP Endpoint',
+  advancedLabel: 'Personal access tokens, OAuth clients and relay',
+};
+
+export function modeCopy(developerMode: boolean): ModeCopy {
+  return developerMode ? DEVELOPER : SIMPLE;
+}

@@ -5,6 +5,41 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.10.1](https://github.com/Distral-Docs/distral-app/compare/v0.10.0...v0.10.1) (2026-12-20)
+
+
+### Bug fixes
+
+* clear the remaining code scanning alerts ([053b729](https://github.com/Distral-Docs/distral-app/commit/053b729269fed75a4a14bdb27e0da53d76d6d167d274df506b01dcb8f0253d38))
+* **web:** polish Simple mode copy in Connect AI modal ([b05f05b](https://github.com/Distral-Docs/distral-app/commit/b05f05bf7f118602fae8dde2e6123a9845cffbc98f75d04eeb98c16114aa0d1e))
+* **web:** polish Simple mode copy in Connect AI modal ([3f30914](https://github.com/Distral-Docs/distral-app/commit/3f3091432e79f2808b1e234cd9ce2e7d41e5654918f2585f9ed7bc3df0798a6a))
+* **web:** preserve Mermaid foreignObject labels in DOMPurify and decode Outline headings ([db21e20](https://github.com/Distral-Docs/distral-app/commit/db21e20f0626b6c4612de8410191847cdc8263beabb3d79afebcb8a53608c223))
+
+## [0.10.0](https://github.com/Distral-Docs/distral-app/compare/v0.9.2...v0.10.0) (2026-12-20)
+
+
+### Features
+
+* **editor:** live preview, formatting toolbar, block keyboard flow, undo, nested lists and drag reorder ([7c64123](https://github.com/Distral-Docs/distral-app/commit/7c64123ec4018276ccb88f23295849dc30a1f2fc4f17af486ad7f98a8ec17990))
+* **editor:** live preview, keyboard block flow, undo, nested lists and drag reorder ([547f775](https://github.com/Distral-Docs/distral-app/commit/547f775b1b7c631513277a956c0b50d06ea4a803da645cc5e3fdf9ccf8587bfb))
+* read-only share links for single pages ([3fa36a4](https://github.com/Distral-Docs/distral-app/commit/3fa36a4aca125cda907317a74839ed99ff0b862faf847124426ec2f2dee4fb8c))
+* read-only share links for single pages ([826c3ba](https://github.com/Distral-Docs/distral-app/commit/826c3ba0be288514fe96f305d12c57d8907336a17b46083294e030f6a18ba6c3))
+* **server:** sync roles from the OIDC role claim and keep MCP SSE streams alive ([ff28a19](https://github.com/Distral-Docs/distral-app/commit/ff28a1902d642304f1012c154bcd264e2969ba15077f48af940a0dd014fd4751))
+* **server:** sync roles from the OIDC role claim, keep MCP SSE streams alive ([a470c18](https://github.com/Distral-Docs/distral-app/commit/a470c18010d3090a846f2a54a2cbbac9cc013de6e0f634cb26ccdb0d9b09c5ac))
+* **web:** Simple and Developer mode ([0d14e27](https://github.com/Distral-Docs/distral-app/commit/0d14e276d45ecfbcd0d68cb22374d4d8d9b9c4e63e0c42092f51cda0c8df1f03))
+* **web:** Simple and Developer mode ([9aa2f3b](https://github.com/Distral-Docs/distral-app/commit/9aa2f3bac7251f86d6de7589fa3c7423365e01a89ebc242969b111193de4709f))
+
+
+### Bug fixes
+
+* **core:** trim the share link's image base without a regex ([45f7814](https://github.com/Distral-Docs/distral-app/commit/45f781460c8792034a39967858eaa5b6497da29475a610b4886f0894f2dc86f7))
+
+
+### Documentation
+
+* add the terms of service link to the Claude Code plugin ([c57df7d](https://github.com/Distral-Docs/distral-app/commit/c57df7d2273dd68e8ce508ed1b034e3749f095e8996aeea2b2ee695b0340c709))
+* add the terms of service link to the Claude Code plugin ([3018ea8](https://github.com/Distral-Docs/distral-app/commit/3018ea8482cb8757b21573903649d50f51b630cc318068975703e50f5688ea35))
+
 ## [0.9.2](https://github.com/Distral-Docs/distral-app/compare/v0.9.1...v0.9.2) (2026-12-19)
 
 
