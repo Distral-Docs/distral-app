@@ -5,6 +5,20 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.10.2](https://github.com/Distral-Docs/distral-app/compare/v0.10.1...v0.10.2) (2026-12-20)
+
+
+### Bug fixes
+
+* **mcp:** clarify supersede direction, warn on uncaptured sources, document Ollama context length ([9f3e15a](https://github.com/Distral-Docs/distral-app/commit/9f3e15ad3a0e4fb15892951f405094cecc38c02c09664e0f20167be51ec0e314))
+* **mcp:** clarify supersede direction, warn on uncaptured sources, document Ollama context length ([89c49f0](https://github.com/Distral-Docs/distral-app/commit/89c49f087014c870e3446ec27116a94771a140e07910b0e95e9f184a7d6fa779))
+* **plugin:** remove the bundled icon so directory updates pass the image rule ([8e32ab1](https://github.com/Distral-Docs/distral-app/commit/8e32ab16fee68deacd72cf4a898bc893123d77dd8c0836da3638e93a2540e317))
+
+
+### Documentation
+
+* **gateway:** check the deployer's identity binding in the deploy guide ([458712e](https://github.com/Distral-Docs/distral-app/commit/458712e49cc67c5bcaf4f6c7c28e8623f8cd3625571c44cdcc9ea1608d8e38b5))
+
 ## [0.10.1](https://github.com/Distral-Docs/distral-app/compare/v0.10.0...v0.10.1) (2026-12-20)
 
 
