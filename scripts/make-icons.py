@@ -1,62 +1,93 @@
 #!/usr/bin/env python3
-"""Regenerates the web app's logo files and PNG app icons from brand/source/.
+"""Regenerates the web app's logo files, gateway icons, connector icons, and plugin icons.
 
-Sources (the master artwork, as supplied):
-  brand/source/mark.png            the mark alone, on white
-  brand/source/wordmark-dark.png   mark + a sample "distral docs", on near-black;
-                                   only its mark is used, for the dark variant
-  brand/source/wordmark-light.png  sample lockup on white, kept for reference
-  brand/source/app-icon.png        the old rounded app tile, on light grey (no longer used)
+Source (the master artwork, as supplied):
+  brand/source/mark.png            the mark alone, 2000x2000 RGBA PNG
+
+Legacy files kept for reference (no longer read by this script):
+  brand/source/wordmark-dark.png
+  brand/source/wordmark-light.png
+  brand/source/app-icon.png
 
 Outputs in apps/web/public/:
-  brand/mark-{light,dark}.png  (transparent; the app sets "Distral Docs" as live text beside it)
-  icon-192.png, icon-512.png, favicon.png   (the ribbon alone on transparent, no tile: Atreya,
-                                            2026-12-17, found the dark tile made the mark murky)
-  icon-dark-{192,512}.png      (the dark-theme ribbon, lifted to read on dark surfaces; MCP clients
+  brand/mark-{light,dark}.png  (192x192 transparent; the app sets "Distral Docs" as live text beside it)
+  icon-192.png, icon-512.png, favicon.png   (the ribbon alone on transparent, no tile)
+  icon-dark-{192,512}.png      (lifted dark-theme ribbon for dark surfaces; MCP clients
                                 pick it through serverInfo.icons theme "dark")
   favicon.svg                  (wraps a light- and a dark-theme PNG of the ribbon; browsers that
                                 read SVG favicons switch with the system theme)
   icon-maskable-512.png, apple-touch-icon.png  (full-bleed on near-white: iOS shows transparency
                                                 as black, and maskable icons must be opaque)
 
-Outputs in brand/connectors/ (connector directory listings and the Claude Code plugin):
+Outputs in apps/gateway/assets/:
+  brand/mark-{light,dark}.png  (96x96 transparent)
+  favicon.png, favicon.svg, apple-touch-icon.png, icon-{192,512}.png, icon-dark-{192,512}.png
+  (exact copies of apps/web/public/)
+
+Outputs in brand/connectors/ (connector directory listings and plugins):
   icon-128.png, icon-64.png      the ribbon on transparent, each under 10 KB
   mark-light-128.png             mark for light backgrounds (ChatGPT light icon)
   mark-dark-128.png              mark for dark backgrounds (ChatGPT dark icon)
 
-Backgrounds are removed with colour-to-alpha, which is exact when the result is
-drawn back over the original background and close to it over the app's own
-light and dark surfaces. Needs Pillow and NumPy. The outputs are committed, so
-builds don't need this script.
+Outputs in plugins/:
+  distral-docs/.claude-plugin/icon.png  (copy of brand/connectors/icon-128.png)
+  chatgpt/assets/composer-icon.png      (copy of brand/connectors/icon-128.png)
+  antigravity/assets/logo.png           (copy of brand/connectors/icon-128.png)
+  chatgpt/assets/logo.png               (copy of apps/web/public/icon-512.png)
+
+Needs Pillow and NumPy. The outputs are committed, so builds don't need this script.
 """
+import base64
+import io
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "brand" / "source"
 OUT = ROOT / "apps" / "web" / "public"
-LIGHT_BG = (255, 255, 255)
-DARK_BG = (11, 13, 16)  # background of wordmark-dark.png
-MARK_RIGHT_EDGE = 1080  # in wordmark-dark.png the mark ends before this x; the text starts at ~1120
+GATEWAY_OUT = ROOT / "apps" / "gateway" / "assets"
+CONNECTORS = ROOT / "brand" / "connectors"
+PAPER = (248, 248, 250)  # the web app's light sidebar, for icons that can't be transparent
+MAX_DIRECTORY_ICON_BYTES = 10 * 1024
 
 
-def load(name: str) -> np.ndarray:
-    return np.array(Image.open(SRC / name).convert("RGB"))
+def defringe_alpha_edges(arr: np.ndarray, alpha_floor: int = 12, opaque_thresh: int = 250, iters: int = 5) -> np.ndarray:
+    """Zeroes faint stray pixels and replaces white-matted edge RGB from nearby opaque pixels."""
+    out = arr.copy()
+    alpha = out[..., 3]
+    stray = alpha <= alpha_floor
+    out[stray] = 0
 
+    rgb = out[..., :3].astype(np.float64)
+    known = alpha >= opaque_thresh
+    need = (alpha > alpha_floor) & ~known
 
-def colour_to_alpha(arr: np.ndarray, bg: tuple[int, int, int]) -> Image.Image:
-    a = arr.astype(np.float64)
-    b = np.array(bg, dtype=np.float64)
-    # Paper noise on the far side of the background colour is not ink.
-    a = np.minimum(a, b) if b.mean() > 128 else np.maximum(a, b)
-    over = np.where(a > b, (a - b) / (255 - b + 1e-9), (b - a) / (b + 1e-9))
-    alpha = over.max(axis=2)
-    alpha = np.clip(np.where(alpha < 0.02, 0, alpha), 0, 1)
-    safe = np.where(alpha > 0, alpha, 1)
-    colour = np.clip((a - b) / safe[..., None] + b, 0, 255)
-    return Image.fromarray(np.dstack([colour, alpha * 255]).round().astype(np.uint8), "RGBA")
+    for _ in range(iters):
+        if not np.any(need):
+            break
+        k_pad = np.pad(known.astype(np.float64), 1, mode="constant", constant_values=0.0)
+        r_pad = np.pad(rgb * known[..., None], ((1, 1), (1, 1), (0, 0)), mode="constant", constant_values=0.0)
+        count = np.zeros(alpha.shape, dtype=np.float64)
+        acc = np.zeros_like(rgb)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dy == 0 and dx == 0:
+                    continue
+                ys = slice(1 + dy, 1 + dy + alpha.shape[0])
+                xs = slice(1 + dx, 1 + dx + alpha.shape[1])
+                count += k_pad[ys, xs]
+                acc += r_pad[ys, xs]
+        fill = need & (count > 0)
+        if not np.any(fill):
+            break
+        rgb[fill] = acc[fill] / count[fill, None]
+        known[fill] = True
+        need[fill] = False
+
+    out[..., :3] = np.clip(rgb, 0, 255).round().astype(np.uint8)
+    return out
 
 
 def trim(img: Image.Image, pad: int = 4) -> Image.Image:
@@ -64,6 +95,13 @@ def trim(img: Image.Image, pad: int = 4) -> Image.Image:
     rows = np.where(ink.sum(axis=1) > 3)[0]
     cols = np.where(ink.sum(axis=0) > 3)[0]
     return img.crop((cols.min() - pad, rows.min() - pad, cols.max() + 1 + pad, rows.max() + 1 + pad))
+
+
+def load_clean_mark(name: str = "mark.png") -> Image.Image:
+    """Loads the RGBA master mark, removes low-alpha specks and white matte fringes, and trims."""
+    raw = np.array(Image.open(SRC / name).convert("RGBA"))
+    cleaned = defringe_alpha_edges(raw)
+    return trim(Image.fromarray(cleaned, "RGBA"))
 
 
 def centred(img: Image.Image, size: int, fill: float = 1.0) -> Image.Image:
@@ -76,26 +114,27 @@ def centred(img: Image.Image, size: int, fill: float = 1.0) -> Image.Image:
     return out
 
 
-PAPER = (248, 248, 250)  # the web app's light sidebar, for icons that can't be transparent
-
-
 def full_bleed(mark: Image.Image, size: int, fill: float) -> Image.Image:
     canvas = Image.new("RGBA", (size, size), PAPER + (255,))
     canvas.alpha_composite(centred(mark, size, fill))
     return canvas.convert("RGB")
 
 
-def brightened(img: Image.Image, gamma: float = 0.45) -> Image.Image:
-    """Lifts the dark-theme ribbon's graphite so it reads on dark tab bars at favicon size."""
+def lift_for_dark(img: Image.Image, gamma: float) -> Image.Image:
+    """Saturation-preserving luminance lift so dark graphite reads on dark surfaces while neon stays vivid."""
     arr = np.array(img).astype(np.float64)
-    arr[..., :3] = 255 * (arr[..., :3] / 255) ** gamma
-    return Image.fromarray(arr.clip(0, 255).round().astype(np.uint8), "RGBA")
+    rgb = arr[..., :3]
+    y = (0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]) / 255.0
+    cmax = rgb.max(axis=2)
+    cmin = rgb.min(axis=2)
+    sat = (cmax - cmin) / (cmax + 1e-6)
+    g_eff = gamma + (1.0 - gamma) * 0.65 * sat
+    scale = np.where(y > 1e-6, (np.maximum(y, 0.0) ** g_eff) / np.maximum(y, 1e-6), 0.0)
+    arr[..., :3] = np.clip(rgb * scale[..., None], 0, 255)
+    return Image.fromarray(np.round(arr).astype(np.uint8), "RGBA")
 
 
 def svg_favicon(light: Image.Image, dark: Image.Image) -> str:
-    import base64
-    import io
-
     def data(img: Image.Image) -> str:
         buf = io.BytesIO()
         img.save(buf, format="PNG", optimize=True)
@@ -110,15 +149,11 @@ def svg_favicon(light: Image.Image, dark: Image.Image) -> str:
     )
 
 
-def save(img: Image.Image, rel: str) -> None:
-    path = OUT / rel
+def save(img: Image.Image, rel: str, base: Path = OUT) -> None:
+    path = base / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     img.save(path, optimize=True)
     print(f"wrote {path.relative_to(ROOT)} {img.size[0]}x{img.size[1]}")
-
-
-CONNECTORS = ROOT / "brand" / "connectors"
-MAX_DIRECTORY_ICON_BYTES = 10 * 1024
 
 
 def save_small(img: Image.Image, name: str) -> None:
@@ -137,35 +172,62 @@ def save_small(img: Image.Image, name: str) -> None:
 
 
 def main() -> None:
-    wordmark_dark_full = colour_to_alpha(load("wordmark-dark.png"), DARK_BG)
-    mark_light = trim(colour_to_alpha(load("mark.png"), LIGHT_BG))
-    mark_dark = trim(wordmark_dark_full.crop((0, 0, MARK_RIGHT_EDGE, wordmark_dark_full.height)))
+    mark_light = load_clean_mark("mark.png")
+    mark_dark = lift_for_dark(mark_light, 0.80)
+    mark_dark_bright = lift_for_dark(mark_light, 0.65)
+    print(f"cleaned mark size: {mark_light.size[0]}x{mark_light.size[1]}")
 
     save(centred(mark_light, 192), "brand/mark-light.png")
     save(centred(mark_dark, 192), "brand/mark-dark.png")
     favicon = centred(mark_light, 64)
     save(favicon, "favicon.png")
-    (OUT / "favicon.svg").write_text(svg_favicon(favicon, brightened(centred(mark_dark, 64))))
+    (OUT / "favicon.svg").write_text(svg_favicon(favicon, centred(mark_dark_bright, 64)))
     print("wrote apps/web/public/favicon.svg")
     save(centred(mark_light, 192, 0.92), "icon-192.png")
     save(centred(mark_light, 512, 0.92), "icon-512.png")
     # For MCP clients with dark surfaces (serverInfo.icons with theme "dark").
-    save(brightened(centred(mark_dark, 192, 0.92)), "icon-dark-192.png")
-    save(brightened(centred(mark_dark, 512, 0.92)), "icon-dark-512.png")
+    save(centred(mark_dark_bright, 192, 0.92), "icon-dark-192.png")
+    save(centred(mark_dark_bright, 512, 0.92), "icon-dark-512.png")
     # Maskable icons must keep their content inside the centre 80% circle.
     save(full_bleed(mark_light, 512, 0.62), "icon-maskable-512.png")
     # iOS rounds the corners itself and shows transparency as black.
     save(full_bleed(mark_light, 180, 0.74), "apple-touch-icon.png")
+
+    # Gateway assets (96x96 brand marks + exact copies of shared icons).
+    save(centred(mark_light, 96), "brand/mark-light.png", base=GATEWAY_OUT)
+    save(centred(mark_dark, 96), "brand/mark-dark.png", base=GATEWAY_OUT)
+    for rel in (
+        "favicon.png",
+        "favicon.svg",
+        "apple-touch-icon.png",
+        "icon-192.png",
+        "icon-512.png",
+        "icon-dark-192.png",
+        "icon-dark-512.png",
+    ):
+        dst = GATEWAY_OUT / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes((OUT / rel).read_bytes())
+        print(f"copied {dst.relative_to(ROOT)}")
 
     save_small(centred(mark_light, 128, 0.92), "icon-128.png")
     save_small(centred(mark_light, 64), "icon-64.png")
 
     # Plugin packages carry their own copies.
     plugins = ROOT / "plugins"
-    for rel in ("distral-docs/icon.png", "chatgpt/assets/composer-icon.png"):
-        (plugins / rel).write_bytes((CONNECTORS / "icon-128.png").read_bytes())
-    (plugins / "chatgpt/assets/logo.png").write_bytes((OUT / "icon-512.png").read_bytes())
+    for rel in (
+        "distral-docs/.claude-plugin/icon.png",
+        "chatgpt/assets/composer-icon.png",
+        "antigravity/assets/logo.png",
+    ):
+        dst = plugins / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes((CONNECTORS / "icon-128.png").read_bytes())
+    dst = plugins / "chatgpt/assets/logo.png"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_bytes((OUT / "icon-512.png").read_bytes())
     print("copied icons into plugins/")
+
     save_small(centred(mark_light, 128), "mark-light-128.png")
     save_small(centred(mark_dark, 128), "mark-dark-128.png")
 
