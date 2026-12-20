@@ -5,6 +5,16 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.10.1](https://github.com/Distral-Docs/distral-app/compare/v0.10.0...v0.10.1) (2026-12-20)
+
+
+### Bug fixes
+
+* clear the remaining code scanning alerts ([053b729](https://github.com/Distral-Docs/distral-app/commit/053b729269fed75a4a14bdb27e0da53d76d6d167d274df506b01dcb8f0253d38))
+* **web:** polish Simple mode copy in Connect AI modal ([b05f05b](https://github.com/Distral-Docs/distral-app/commit/b05f05bf7f118602fae8dde2e6123a9845cffbc98f75d04eeb98c16114aa0d1e))
+* **web:** polish Simple mode copy in Connect AI modal ([3f30914](https://github.com/Distral-Docs/distral-app/commit/3f3091432e79f2808b1e234cd9ce2e7d41e5654918f2585f9ed7bc3df0798a6a))
+* **web:** preserve Mermaid foreignObject labels in DOMPurify and decode Outline headings ([db21e20](https://github.com/Distral-Docs/distral-app/commit/db21e20f0626b6c4612de8410191847cdc8263beabb3d79afebcb8a53608c223))
+
 ## [0.10.0](https://github.com/Distral-Docs/distral-app/compare/v0.9.2...v0.10.0) (2026-12-20)
 
 
