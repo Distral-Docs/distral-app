@@ -1,0 +1,84 @@
+name: Sync Claude Plugin
+
+# Mirrors plugins/distral-docs/ and .claude-plugin/marketplace.json to
+# Distral-Docs/distral-plugin (SHA-1 repo required by Anthropic's plugin
+# directory validator). Pushes directly to main so no stale sync PRs pile up,
+# triggering Anthropic's GitHub push webhook automatically.
+# Runs after each stable release; run it by hand to backfill a released ref.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: true
+    secrets:
+      PLUGIN_SYNC_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Release tag or commit to sync, e.g. v0.10.1
+        type: string
+        required: true
+      tag:
+        description: Version label for the commit message, e.g. v0.10.1
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check sync token
+        env:
+          PLUGIN_SYNC_TOKEN: ${{ secrets.PLUGIN_SYNC_TOKEN }}
+        run: |
+          if [ -z "$PLUGIN_SYNC_TOKEN" ]; then
+            echo "PLUGIN_SYNC_TOKEN secret is required (fine-grained PAT or GitHub App token with contents: write on Distral-Docs/distral-plugin)." >&2
+            exit 1
+          fi
+
+      - name: Checkout distral-app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          path: distral-app
+
+      - name: Checkout distral-plugin
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Distral-Docs/distral-plugin
+          ref: main
+          token: ${{ secrets.PLUGIN_SYNC_TOKEN }}
+          path: distral-plugin
+
+      - name: Mirror plugin files
+        run: |
+          set -euo pipefail
+          mkdir -p distral-plugin/plugins/distral-docs distral-plugin/.claude-plugin
+          rsync -a --delete distral-app/plugins/distral-docs/ distral-plugin/plugins/distral-docs/
+          cp distral-app/.claude-plugin/marketplace.json distral-plugin/.claude-plugin/marketplace.json
+
+      - name: Commit and push if changed
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          cd distral-plugin
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A plugins/distral-docs .claude-plugin/marketplace.json
+          if git diff --cached --quiet; then
+            echo "distral-plugin is already in sync with ${INPUT_TAG:-$INPUT_REF}."
+            exit 0
+          fi
+          label="${INPUT_TAG:-$INPUT_REF}"
+          git commit -m "chore: sync plugin to ${label}"
+          git push origin main

@@ -59,3 +59,17 @@ jobs:
     uses: ./.github/workflows/publish-mcp-registry.yml
     with:
       ref: ${{ needs.release-please.outputs.sha }}
+
+  # Mirrors plugins/distral-docs/ and .claude-plugin/marketplace.json directly
+  # to Distral-Docs/distral-plugin main. Skipped for pre-releases.
+  sync-plugin:
+    needs: [release-please, promote]
+    if: needs.release-please.outputs.release_created == 'true' && !contains(needs.release-please.outputs.tag_name, '-')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/sync-plugin.yml
+    with:
+      ref: ${{ needs.release-please.outputs.sha }}
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    secrets:
+      PLUGIN_SYNC_TOKEN: ${{ secrets.PLUGIN_SYNC_TOKEN }}
