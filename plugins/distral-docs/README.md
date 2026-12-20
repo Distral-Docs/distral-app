@@ -7,7 +7,7 @@ Connects Claude to a [Distral Docs](https://distral.app) server, hosted or self-
 | recall-context | Searches Distral for decisions, architecture and specs that bear on the task before Claude plans a change. |
 | document-implementation | Records what was built: decision, rationale, implementation notes, tests, limitations and follow-ups, on the right page, with revision checks. |
 
-Claude also gets the server's own tools for searching, reading, writing and reviewing pages.
+Claude also gets the server's own MCP tools, which can search, read, create, edit, move, link, supersede, delete (move to trash, restorable from Git/trash) and restore pages, as well as list, approve or reject pending change proposals.
 
 ## Connecting
 
@@ -20,6 +20,7 @@ Distral Cloud sign-in will appear on that same page once it opens there. To reac
 - **No local code.** The plugin runs nothing on your computer. It adds two skills and one remote server.
 - **One remote server.** The plugin's server is https://mcp.distral.app/mcp, Distral's hosted Distral Connect service, and it talks to no other service. Distral Connect passes your requests on to the Distral server you sign in to. It keeps encrypted sign-in data and link details, never the content of your requests or of the answers ([how it works](https://github.com/Distral-Docs/distral-app/blob/main/apps/gateway/README.md)).
 - **What reaches that server.** Only what Claude asks Distral for: search queries, the pages it reads, and the pages and proposals it writes. When you ask Claude to document your work, the page it writes summarizes that work, so that summary is stored on your Distral server. Claude does not send the server your conversation.
+- **Conflict reconciliation and optional LLM assistance.** Conflict reconciliation is deterministic by default. If a workspace administrator explicitly enables opt-in server-side LLM assistance (`use_llm_assist`, disabled by default with `LLM_ASSIST_PROVIDER=none`), reconciliation requests are sent to the workspace-configured model provider (`ollama`, `openai_compatible`, `anthropic` or `gemini`).
 - **Sign-in.** OAuth 2.1 with PKCE, on your own Distral server's page. Claude keeps the sign-in, not the plugin.
 
 ## Privacy
