@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   CheckSquare,
   Code2,
   GitBranch,
+  GripVertical,
   Heading2,
   ImagePlus,
   List,
@@ -16,17 +17,47 @@ import {
   Table2,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import type { ThemeMode } from '../ui/platform';
 import {
+  clampIndent,
   createDefaultBlock,
+  listItemMarkers,
   parseMarkdownBlocks,
   serializeMarkdownBlocks,
   type DocBlock,
   type DocBlockKind,
 } from '../ui/markdown-blocks';
+import {
+  adjacentFocusTarget,
+  appendTableRow,
+  backspaceEmptyItem,
+  deleteTableColumn,
+  enterInItem,
+  indentItem,
+  mergeParagraphIntoPrevious,
+  moveBlockTo,
+  removeBlockFocusPrevious,
+  splitParagraph,
+  tableEnterTarget,
+  tableTabTarget,
+  type BlockOpResult,
+  type CellPos,
+  type FocusTarget,
+} from '../ui/block-ops';
+import {
+  canRedo,
+  canUndo,
+  createHistory,
+  historyActionForKey,
+  recordHistory,
+  redoHistory,
+  undoHistory,
+  type History,
+} from '../ui/editor-history';
 import { MarkdownRenderer } from './MarkdownRenderer';
-import { LinkableTextarea } from './WikilinkMenu';
+import { isCaretOnFirstLine, isCaretOnLastLine, LinkableTextarea } from './WikilinkMenu';
 import type { LinkablePage } from '../ui/editor-logic';
 
 interface SlashOption {
@@ -77,6 +108,24 @@ function SlashIcon({ kind }: { kind: DocBlockKind }) {
   }
 }
 
+/** Drag payload type for reordering blocks, kept apart from file drops. */
+const BLOCK_DRAG_TYPE = 'application/x-distral-block';
+
+interface CanvasSnapshot {
+  blocks: DocBlock[];
+  focus: FocusTarget | null;
+}
+
+type TextField = HTMLTextAreaElement | HTMLInputElement;
+
+function isComposing(e: KeyboardEvent<TextField>): boolean {
+  return e.nativeEvent.isComposing || e.keyCode === 229;
+}
+
+function noModifiers(e: KeyboardEvent<TextField>): boolean {
+  return !e.metaKey && !e.ctrlKey && !e.altKey;
+}
+
 export function LivingCanvas({
   markdown,
   theme,
@@ -93,6 +142,7 @@ export function LivingCanvas({
 }) {
   const [blocks, setBlocks] = useState<DocBlock[]>(() => parseMarkdownBlocks(markdown));
   const lastEmittedRef = useRef<string>(markdown);
+  const historyRef = useRef<History<CanvasSnapshot>>(createHistory({ blocks, focus: null }));
 
   // Slash menu state anchored to a specific block ID (`mode: 'replace' | 'insert_after'`)
   const [slashTarget, setSlashTarget] = useState<{
@@ -104,7 +154,14 @@ export function LivingCanvas({
   const [editingMermaidId, setEditingMermaidId] = useState<string | null>(null);
   const [uploadingBlockId, setUploadingBlockId] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
-  const pendingFocusIdRef = useRef<string | null>(null);
+  // Prose blocks show rendered Markdown until they're focused (Obsidian's Live Preview).
+  const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
+  const [focusTick, setFocusTick] = useState(0);
+  const pendingFocusRef = useRef<FocusTarget | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dropHint, setDropHint] = useState<{ id: string; position: 'before' | 'after' } | null>(null);
+
+  const pageTitles = useMemo(() => new Map(pages.map((p) => [p.path, p.title])), [pages]);
 
   const BLOCK_KIND_LABELS: Record<DocBlockKind, string> = {
     heading: 'Heading',
@@ -120,16 +177,44 @@ export function LivingCanvas({
     divider: 'Divider',
   };
 
+  const requestFocus = (target: FocusTarget | null) => {
+    if (!target) return;
+    pendingFocusRef.current = target;
+    setFocusedBlockId(target.blockId);
+    setFocusTick((n) => n + 1);
+  };
+
   useEffect(() => {
-    const id = pendingFocusIdRef.current;
-    if (!id) return;
-    pendingFocusIdRef.current = null;
+    const target = pendingFocusRef.current;
+    if (!target) return;
+    pendingFocusRef.current = null;
     requestAnimationFrame(() => {
-      const container = document.querySelector<HTMLElement>(`[data-block-id="${id}"]`);
-      const field = container?.querySelector<HTMLElement>('textarea, input[type="text"]');
-      field?.focus();
+      const container = document.querySelector<HTMLElement>(`[data-block-id="${target.blockId}"]`);
+      if (!container) return;
+      let field: TextField | null = null;
+      if (target.itemIndex !== undefined) {
+        field = container.querySelector<HTMLInputElement>(
+          `[data-item-index="${target.itemIndex}"] input[type="text"]`,
+        );
+      } else if (target.cell) {
+        field = container.querySelector<HTMLInputElement>(
+          `[data-cell="${target.cell.row}:${target.cell.col}"]`,
+        );
+      }
+      field ??=
+        container.querySelector<HTMLTextAreaElement>('textarea') ??
+        container.querySelector<HTMLInputElement>('input[type="text"]');
+      if (!field) return;
+      field.focus();
+      const len = field.value.length;
+      const at = target.offset === undefined || target.offset === 'end' ? len : Math.min(target.offset, len);
+      try {
+        field.setSelectionRange(at, at);
+      } catch {
+        // Some inputs don't take a selection; focus alone is enough there.
+      }
     });
-  }, [blocks]);
+  }, [blocks, focusTick]);
 
   const handleImageFileForBlock = async (blockId: string | null, file: File) => {
     if (!onUploadImage) return;
@@ -138,10 +223,10 @@ export function LivingCanvas({
       const uploaded = await onUploadImage(file);
       if (!uploaded) return;
       if (blockId) {
-        updateBlock(blockId, (b) =>
-          b.kind === 'image'
-            ? { ...b, src: uploaded.url, alt: b.alt || uploaded.alt }
-            : b,
+        updateBlock(
+          blockId,
+          (b) => (b.kind === 'image' ? { ...b, src: uploaded.url, alt: b.alt || uploaded.alt } : b),
+          false,
         );
       } else {
         const created = createDefaultBlock('image');
@@ -159,20 +244,72 @@ export function LivingCanvas({
   useEffect(() => {
     if (markdown !== lastEmittedRef.current) {
       lastEmittedRef.current = markdown;
-      setBlocks(parseMarkdownBlocks(markdown));
+      const parsed = parseMarkdownBlocks(markdown);
+      historyRef.current = createHistory({ blocks: parsed, focus: null });
+      setBlocks(parsed);
     }
   }, [markdown]);
 
-  const commitBlocks = (next: DocBlock[]) => {
+  /**
+   * Every change goes through here. `coalesceKey` folds a burst of typing in one field into a
+   * single undo step; structural changes leave it out and get a step of their own.
+   */
+  const commitBlocks = (
+    next: DocBlock[],
+    opts: { coalesceKey?: string; focus?: FocusTarget | null } = {},
+  ) => {
     const safe = next.length > 0 ? next : [createDefaultBlock('paragraph')];
     const serialized = serializeMarkdownBlocks(safe);
     lastEmittedRef.current = serialized;
+    const focus =
+      opts.focus ?? (focusedBlockId ? { blockId: focusedBlockId, offset: 'end' as const } : null);
+    historyRef.current = recordHistory(
+      historyRef.current,
+      { blocks: safe, focus },
+      opts.coalesceKey ? { coalesceKey: opts.coalesceKey } : {},
+    );
     setBlocks(safe);
+    if (opts.focus) requestFocus(opts.focus);
     onChange(serialized);
   };
 
-  const updateBlock = (id: string, patch: (b: DocBlock) => DocBlock) => {
-    commitBlocks(blocks.map((b) => (b.id === id ? { ...patch(b), dirty: true } : b)));
+  const applyResult = (result: BlockOpResult | null): boolean => {
+    if (!result) return false;
+    setSlashTarget(null);
+    commitBlocks(result.blocks, { focus: result.focus });
+    return true;
+  };
+
+  const restoreSnapshot = (snap: CanvasSnapshot) => {
+    const serialized = serializeMarkdownBlocks(snap.blocks);
+    lastEmittedRef.current = serialized;
+    setSlashTarget(null);
+    setBlocks(snap.blocks);
+    onChange(serialized);
+    const focusId = snap.focus?.blockId;
+    if (focusId && snap.blocks.some((b) => b.id === focusId)) requestFocus({ blockId: focusId, offset: 'end' });
+  };
+
+  const undo = () => {
+    const h = historyRef.current;
+    if (!canUndo(h)) return;
+    historyRef.current = undoHistory(h);
+    restoreSnapshot(historyRef.current.present);
+  };
+
+  const redo = () => {
+    const h = historyRef.current;
+    if (!canRedo(h)) return;
+    historyRef.current = redoHistory(h);
+    restoreSnapshot(historyRef.current.present);
+  };
+
+  /** Edits a block's fields. Typing (`coalesce`) shares one undo step per pause. */
+  const updateBlock = (id: string, patch: (b: DocBlock) => DocBlock, coalesce = true) => {
+    commitBlocks(
+      blocks.map((b) => (b.id === id ? { ...patch(b), dirty: true } : b)),
+      coalesce ? { coalesceKey: `edit:${id}` } : {},
+    );
   };
 
   const moveBlock = (id: string, delta: -1 | 1) => {
@@ -186,19 +323,17 @@ export function LivingCanvas({
   };
 
   const removeBlock = (id: string, focusPrevious = false) => {
-    const idx = blocks.findIndex((b) => b.id === id);
-    const next = blocks.filter((b) => b.id !== id);
-    if (focusPrevious && idx > 0 && next[idx - 1]) {
-      pendingFocusIdRef.current = next[idx - 1]!.id;
-    }
-    commitBlocks(next);
+    const result = removeBlockFocusPrevious(blocks, id);
+    commitBlocks(result.blocks, focusPrevious ? { focus: result.focus } : {});
   };
 
   const replaceBlockWith = (blockId: string, created: DocBlock) => {
-    pendingFocusIdRef.current = created.id;
     setSlashTarget(null);
     setSlashIndex(0);
-    commitBlocks(blocks.map((b) => (b.id === blockId ? created : b)));
+    commitBlocks(
+      blocks.map((b) => (b.id === blockId ? created : b)),
+      { focus: { blockId: created.id, offset: 'end' } },
+    );
   };
 
   const tryAutoConvertParagraph = (blockId: string, val: string): boolean => {
@@ -215,7 +350,11 @@ export function LivingCanvas({
     if (bulletMatch && !val.includes('\n')) {
       const base = createDefaultBlock('list');
       if (base.kind === 'list') {
-        replaceBlockWith(blockId, { ...base, ordered: false, items: [bulletMatch[1] ?? ''] });
+        replaceBlockWith(blockId, {
+          ...base,
+          ordered: false,
+          items: [{ text: bulletMatch[1] ?? '', indent: 0 }],
+        });
         return true;
       }
     }
@@ -223,7 +362,11 @@ export function LivingCanvas({
     if (orderedMatch && !val.includes('\n')) {
       const base = createDefaultBlock('list');
       if (base.kind === 'list') {
-        replaceBlockWith(blockId, { ...base, ordered: true, items: [orderedMatch[1] ?? ''] });
+        replaceBlockWith(blockId, {
+          ...base,
+          ordered: true,
+          items: [{ text: orderedMatch[1] ?? '', indent: 0 }],
+        });
         return true;
       }
     }
@@ -233,7 +376,7 @@ export function LivingCanvas({
       if (base.kind === 'checklist') {
         replaceBlockWith(blockId, {
           ...base,
-          items: [{ checked: false, text: checkMatch[1] ?? '' }],
+          items: [{ checked: false, text: checkMatch[1] ?? '', indent: 0 }],
         });
         return true;
       }
@@ -263,8 +406,7 @@ export function LivingCanvas({
       } else {
         next.push(divBlock, nextPara);
       }
-      pendingFocusIdRef.current = nextPara.id;
-      commitBlocks(next);
+      commitBlocks(next, { focus: { blockId: nextPara.id, offset: 0 } });
       return true;
     }
     return false;
@@ -281,11 +423,140 @@ export function LivingCanvas({
     } else {
       next.splice(idx + 1, 0, created);
     }
-    pendingFocusIdRef.current = created.id;
     setSlashTarget(null);
     setSlashIndex(0);
-    commitBlocks(next);
+    commitBlocks(next, { focus: { blockId: created.id, offset: 'end', ...(created.kind === 'list' || created.kind === 'checklist' ? { itemIndex: 0 } : {}) } });
   };
+
+  /**
+   * ArrowUp on a field's first line, or ArrowDown on its last, moves to the next block that
+   * takes text. Returns true when it moved.
+   */
+  const handleArrowNav = (e: KeyboardEvent<TextField>, blockId: string): boolean => {
+    if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.shiftKey || !noModifiers(e)) return false;
+    const el = e.currentTarget;
+    if (el.selectionStart !== el.selectionEnd) return false;
+    const dir = e.key === 'ArrowUp' ? -1 : 1;
+    if (el instanceof HTMLTextAreaElement) {
+      const caret = el.selectionStart ?? 0;
+      const atEdge = dir === -1 ? isCaretOnFirstLine(el, caret) : isCaretOnLastLine(el, caret);
+      if (!atEdge) return false;
+    }
+    const target = adjacentFocusTarget(blocks, blockId, dir);
+    if (!target) return false;
+    e.preventDefault();
+    requestFocus(target);
+    return true;
+  };
+
+  /** Arrow keys inside a list or checklist: item to item, then out to the blocks around it. */
+  const handleItemArrow = (e: KeyboardEvent<TextField>, blockId: string, itemIndex: number, count: number) => {
+    if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.shiftKey || !noModifiers(e)) return;
+    const dir = e.key === 'ArrowUp' ? -1 : 1;
+    const nextIndex = itemIndex + dir;
+    if (nextIndex >= 0 && nextIndex < count) {
+      e.preventDefault();
+      requestFocus({ blockId, itemIndex: nextIndex, offset: e.currentTarget.selectionStart ?? 'end' });
+      return;
+    }
+    handleArrowNav(e, blockId);
+  };
+
+  const handleItemKeyDown = (
+    e: KeyboardEvent<HTMLInputElement>,
+    block: Extract<DocBlock, { kind: 'list' } | { kind: 'checklist' }>,
+    itemIndex: number,
+  ) => {
+    if (isComposing(e)) return;
+    const el = e.currentTarget;
+    if (e.key === 'Enter' && noModifiers(e) && !e.shiftKey) {
+      e.preventDefault();
+      applyResult(enterInItem(blocks, block.id, itemIndex, el.selectionStart ?? el.value.length));
+      return;
+    }
+    if (e.key === 'Backspace' && block.items[itemIndex]?.text === '' && noModifiers(e)) {
+      e.preventDefault();
+      applyResult(backspaceEmptyItem(blocks, block.id, itemIndex));
+      return;
+    }
+    if (e.key === 'Tab' && noModifiers(e)) {
+      // Keep Tab inside the list, even when the item can't move further.
+      e.preventDefault();
+      const next = indentItem(blocks, block.id, itemIndex, e.shiftKey ? -1 : 1);
+      if (next) {
+        commitBlocks(next, {
+          focus: { blockId: block.id, itemIndex, offset: el.selectionStart ?? 'end' },
+        });
+      }
+      return;
+    }
+    handleItemArrow(e, block.id, itemIndex, block.items.length);
+  };
+
+  const handleCellKeyDown = (
+    e: KeyboardEvent<HTMLInputElement>,
+    block: Extract<DocBlock, { kind: 'table' }>,
+    pos: CellPos,
+  ) => {
+    if (isComposing(e) || !noModifiers(e)) return;
+    const rowCount = block.rows.length;
+    const goTo = (target: CellPos | 'append' | null) => {
+      if (!target) return false;
+      e.preventDefault();
+      if (target === 'append') {
+        const next = appendTableRow(blocks, block.id);
+        if (next) {
+          commitBlocks(next, {
+            focus: { blockId: block.id, cell: { row: rowCount, col: e.key === 'Enter' ? pos.col : 0 }, offset: 0 },
+          });
+        }
+      } else {
+        requestFocus({ blockId: block.id, cell: target, offset: 'end' });
+      }
+      return true;
+    };
+    if (e.key === 'Tab') {
+      goTo(tableTabTarget(rowCount, block.headers.length, pos, e.shiftKey ? 'prev' : 'next'));
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      goTo(tableEnterTarget(rowCount, pos));
+      return;
+    }
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey) {
+      const row = pos.row + (e.key === 'ArrowUp' ? -1 : 1);
+      if (row >= -1 && row < rowCount) {
+        goTo({ row, col: pos.col });
+      } else {
+        handleArrowNav(e, block.id);
+      }
+    }
+  };
+
+  const onProseFocus = (id: string) => setFocusedBlockId(id);
+  const onProseBlur = (id: string) => setFocusedBlockId((prev) => (prev === id ? null : prev));
+
+  /** Rendered Markdown that stands in for an unfocused prose block; a click or Tab edits it. */
+  const renderLivePreview = (block: DocBlock, text: string, label: string) => (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={`Edit ${label}`}
+      onFocus={() => requestFocus({ blockId: block.id, offset: 'end' })}
+      onClickCapture={(e) => {
+        const anchor = (e.target as HTMLElement).closest('a');
+        // A plain click edits; ⌘/Ctrl-click still opens a link in a new tab.
+        if (anchor && !(e.metaKey || e.ctrlKey)) e.preventDefault();
+        if (!(e.metaKey || e.ctrlKey)) requestFocus({ blockId: block.id, offset: 'end' });
+      }}
+      className="live-preview cursor-text focus:outline-none"
+    >
+      <MarkdownRenderer markdown={text} theme={theme} pageTitles={pageTitles} />
+    </div>
+  );
+
+  const showsPreview = (block: DocBlock, text: string) =>
+    focusedBlockId !== block.id && text.trim() !== '' && slashTarget?.blockId !== block.id;
 
   const filteredSlashOptions = useMemo(() => {
     if (!slashTarget) return [];
@@ -349,17 +620,22 @@ export function LivingCanvas({
     );
   };
 
+
   const appendBlock = (kind: DocBlockKind) => {
     const created = createDefaultBlock(kind);
-    pendingFocusIdRef.current = created.id;
-    commitBlocks([...blocks, created]);
+    commitBlocks([...blocks, created], {
+      focus: {
+        blockId: created.id,
+        offset: 'end',
+        ...(created.kind === 'list' || created.kind === 'checklist' ? { itemIndex: 0 } : {}),
+      },
+    });
   };
 
   const focusOrAppendParagraph = () => {
     const last = blocks[blocks.length - 1];
     if (last?.kind === 'paragraph' && last.text.trim() === '') {
-      const container = document.querySelector<HTMLElement>(`[data-block-id="${last.id}"]`);
-      container?.querySelector<HTMLElement>('textarea')?.focus();
+      requestFocus({ blockId: last.id, offset: 0 });
       return;
     }
     appendBlock('paragraph');
@@ -372,6 +648,13 @@ export function LivingCanvas({
           ? 'ring-2 ring-[var(--accent)] ring-dashed bg-[var(--accent-soft)]/40 p-2'
           : ''
       }`}
+      onKeyDown={(e) => {
+        const action = historyActionForKey(e);
+        if (!action) return;
+        e.preventDefault();
+        if (action === 'undo') undo();
+        else redo();
+      }}
       onDragOver={(e) => {
         if (onUploadImage && e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
@@ -464,14 +747,68 @@ export function LivingCanvas({
         )}
       </div>
 
+
       {blocks.map((block, idx) => (
         <div
           key={block.id}
           data-block-id={block.id}
-          className="group relative flex items-start gap-1 sm:-ml-7 sm:pr-2 py-1.5 rounded-lg border border-transparent hover:border-[var(--border-subtle)] focus-within:border-[var(--border-default)] focus-within:bg-[var(--bg-card)] focus-within:shadow-[var(--shadow-xs)] transition-all max-w-full"
+          onDragOver={(e) => {
+            if (!draggingId || !e.dataTransfer.types.includes(BLOCK_DRAG_TYPE)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            const rect = e.currentTarget.getBoundingClientRect();
+            const position = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+            if (dropHint?.id !== block.id || dropHint.position !== position) {
+              setDropHint({ id: block.id, position });
+            }
+          }}
+          onDrop={(e) => {
+            const dragged = e.dataTransfer.getData(BLOCK_DRAG_TYPE) || draggingId;
+            if (!dragged) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const rect = e.currentTarget.getBoundingClientRect();
+            const position = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+            const next = moveBlockTo(blocks, dragged, block.id, position);
+            setDraggingId(null);
+            setDropHint(null);
+            if (next) commitBlocks(next);
+          }}
+          className={`group relative flex items-start gap-1 sm:-ml-7 sm:pr-2 py-1.5 rounded-lg border border-transparent hover:border-[var(--border-subtle)] focus-within:border-[var(--border-default)] focus-within:bg-[var(--bg-card)] focus-within:shadow-[var(--shadow-xs)] transition-all max-w-full ${
+            draggingId === block.id ? 'opacity-40' : ''
+          }`}
         >
-          {/* Non-overlapping Left + Handle */}
-          <div className="w-6 shrink-0 pt-1 flex justify-center">
+          {dropHint?.id === block.id && draggingId && draggingId !== block.id && (
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute left-0 right-0 h-0.5 rounded-full bg-[var(--accent)] ${
+                dropHint.position === 'before' ? '-top-px' : '-bottom-px'
+              }`}
+            />
+          )}
+
+          {/* Left gutter: drag handle and + insert */}
+          <div className="w-6 shrink-0 pt-1 flex justify-center relative">
+            <button
+              type="button"
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.setData(BLOCK_DRAG_TYPE, block.id);
+                e.dataTransfer.effectAllowed = 'move';
+                const container = e.currentTarget.closest<HTMLElement>('[data-block-id]');
+                if (container) e.dataTransfer.setDragImage(container, 16, 16);
+                setDraggingId(block.id);
+              }}
+              onDragEnd={() => {
+                setDraggingId(null);
+                setDropHint(null);
+              }}
+              title="Drag to move (or use Move up / Move down)"
+              aria-label="Drag to move block"
+              className="hidden sm:block absolute -left-5 top-1 p-0.5 rounded-sm text-[var(--ink-faint)] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition cursor-grab active:cursor-grabbing"
+            >
+              <GripVertical className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -501,8 +838,10 @@ export function LivingCanvas({
                       type="button"
                       aria-pressed={block.level === lvl}
                       onClick={() =>
-                        updateBlock(block.id, (b) =>
-                          b.kind === 'heading' ? { ...b, level: lvl } : b,
+                        updateBlock(
+                          block.id,
+                          (b) => (b.kind === 'heading' ? { ...b, level: lvl } : b),
+                          false,
                         )
                       }
                       className={`px-1.5 py-0.5 text-2xs font-mono rounded-sm transition cursor-pointer ${
@@ -564,12 +903,15 @@ export function LivingCanvas({
                 )
               }
               onKeyDown={(e) => {
+                if (isComposing(e)) return;
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   insertBlockAt(block.id, 'paragraph', 'insert_after');
                 } else if (e.key === 'Backspace' && !block.text && blocks.length > 1) {
                   e.preventDefault();
                   removeBlock(block.id, true);
+                } else {
+                  handleArrowNav(e, block.id);
                 }
               }}
               className={`field-compact w-full bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] font-semibold focus:outline-none resize-none overflow-hidden ${
@@ -582,79 +924,116 @@ export function LivingCanvas({
             />
           )}
 
-          {block.kind === 'paragraph' && (
-            <div>
-              <LinkableTextarea
-                pages={pages}
-                aria-label="Paragraph"
-                value={block.text}
-                placeholder="Start writing, type '/' for blocks, or '[[' to link a page…"
-                onValueChange={(val) => {
-                  if (tryAutoConvertParagraph(block.id, val)) return;
-                  updateBlock(block.id, (b) =>
-                    b.kind === 'paragraph' ? { ...b, text: val } : b,
-                  );
-                  if (val.startsWith('/')) {
-                    setSlashIndex(0);
-                    setSlashTarget({
-                      blockId: block.id,
-                      mode: 'replace',
-                      filter: val.slice(1),
-                    });
-                  } else if (slashTarget?.blockId === block.id && slashTarget.mode === 'replace') {
-                    setSlashTarget(null);
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (slashTarget?.blockId === block.id && filteredSlashOptions.length > 0) {
-                    if (e.key === 'ArrowDown') {
-                      e.preventDefault();
-                      setSlashIndex((i) => (i + 1) % filteredSlashOptions.length);
-                      return;
-                    }
-                    if (e.key === 'ArrowUp') {
-                      e.preventDefault();
-                      setSlashIndex(
-                        (i) => (i - 1 + filteredSlashOptions.length) % filteredSlashOptions.length,
-                      );
-                      return;
-                    }
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      const chosen = filteredSlashOptions[slashIndex];
-                      if (chosen) insertBlockAt(block.id, chosen.kind, slashTarget.mode);
-                      return;
-                    }
-                    if (e.key === 'Escape') {
-                      e.preventDefault();
+          {block.kind === 'paragraph' &&
+            (showsPreview(block, block.text) ? (
+              <div className="text-base leading-[1.72] text-[var(--ink-body)]">
+                {renderLivePreview(block, block.text, 'paragraph')}
+              </div>
+            ) : (
+              <div>
+                <LinkableTextarea
+                  pages={pages}
+                  richFormatting
+                  aria-label="Paragraph"
+                  value={block.text}
+                  placeholder="Start writing, type '/' for blocks, or '[[' to link a page…"
+                  onFocus={() => onProseFocus(block.id)}
+                  onBlur={() => onProseBlur(block.id)}
+                  onValueChange={(val) => {
+                    if (tryAutoConvertParagraph(block.id, val)) return;
+                    updateBlock(block.id, (b) =>
+                      b.kind === 'paragraph' ? { ...b, text: val } : b,
+                    );
+                    if (val.startsWith('/')) {
+                      setSlashIndex(0);
+                      setSlashTarget({
+                        blockId: block.id,
+                        mode: 'replace',
+                        filter: val.slice(1),
+                      });
+                    } else if (slashTarget?.blockId === block.id && slashTarget.mode === 'replace') {
                       setSlashTarget(null);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (slashTarget?.blockId === block.id && filteredSlashOptions.length > 0) {
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        setSlashIndex((i) => (i + 1) % filteredSlashOptions.length);
+                        return;
+                      }
+                      if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setSlashIndex(
+                          (i) => (i - 1 + filteredSlashOptions.length) % filteredSlashOptions.length,
+                        );
+                        return;
+                      }
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const chosen = filteredSlashOptions[slashIndex];
+                        if (chosen) insertBlockAt(block.id, chosen.kind, slashTarget.mode);
+                        return;
+                      }
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setSlashTarget(null);
+                        return;
+                      }
+                    }
+                    if (isComposing(e)) return;
+                    const el = e.currentTarget;
+                    const start = el.selectionStart ?? 0;
+                    const end = el.selectionEnd ?? 0;
+                    if (e.key === 'Enter' && !e.shiftKey && noModifiers(e)) {
+                      // Enter starts a new paragraph at the caret; Shift+Enter keeps a line break.
+                      e.preventDefault();
+                      applyResult(splitParagraph(blocks, block.id, start, end));
                       return;
                     }
-                  } else if (e.key === 'Backspace' && !block.text && blocks.length > 1) {
-                    e.preventDefault();
-                    removeBlock(block.id, true);
-                  }
-                }}
-                className="field-compact app-scroll bg-transparent text-base leading-[1.72] text-[var(--ink-body)] placeholder:text-[var(--ink-faint)] focus:outline-none resize-none"
-              />
-            </div>
-          )}
+                    if (e.key === 'Backspace' && start === 0 && end === 0 && noModifiers(e)) {
+                      if (applyResult(mergeParagraphIntoPrevious(blocks, block.id))) {
+                        e.preventDefault();
+                        return;
+                      }
+                      if (!block.text && blocks.length > 1) {
+                        e.preventDefault();
+                        removeBlock(block.id, true);
+                      }
+                      return;
+                    }
+                    handleArrowNav(e, block.id);
+                  }}
+                  className="field-compact app-scroll bg-transparent text-base leading-[1.72] text-[var(--ink-body)] placeholder:text-[var(--ink-faint)] focus:outline-none resize-none"
+                />
+              </div>
+            ))}
 
           {block.kind === 'checklist' && (
             <div className="space-y-1.5">
               {block.items.map((item, itemIdx) => (
-                <div key={itemIdx} className="flex items-center gap-2.5">
+                <div
+                  key={itemIdx}
+                  data-item-index={itemIdx}
+                  className="flex items-center gap-2.5"
+                  style={{ paddingInlineStart: `${clampIndent(item.indent) * 1.5}rem` }}
+                >
                   <input
                     type="checkbox"
                     checked={item.checked}
+                    aria-label={item.text ? `Done: ${item.text}` : 'Done'}
                     onChange={(e) =>
-                      updateBlock(block.id, (b) => {
-                        if (b.kind !== 'checklist') return b;
-                        const items = b.items.map((it, i) =>
-                          i === itemIdx ? { ...it, checked: e.target.checked } : it,
-                        );
-                        return { ...b, items };
-                      })
+                      updateBlock(
+                        block.id,
+                        (b) => {
+                          if (b.kind !== 'checklist') return b;
+                          const items = b.items.map((it, i) =>
+                            i === itemIdx ? { ...it, checked: e.target.checked } : it,
+                          );
+                          return { ...b, items };
+                        },
+                        false,
+                      )
                     }
                     className="w-4 h-4 rounded-sm accent-[var(--accent)] cursor-pointer shrink-0"
                   />
@@ -662,6 +1041,7 @@ export function LivingCanvas({
                     type="text"
                     value={item.text}
                     placeholder="Task item…"
+                    aria-label={`Task ${itemIdx + 1}`}
                     onChange={(e) =>
                       updateBlock(block.id, (b) => {
                         if (b.kind !== 'checklist') return b;
@@ -671,23 +1051,7 @@ export function LivingCanvas({
                         return { ...b, items };
                       })
                     }
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        updateBlock(block.id, (b) => {
-                          if (b.kind !== 'checklist') return b;
-                          const items = [...b.items];
-                          items.splice(itemIdx + 1, 0, { checked: false, text: '' });
-                          return { ...b, items };
-                        });
-                      } else if (e.key === 'Backspace' && !item.text && block.items.length > 1) {
-                        e.preventDefault();
-                        updateBlock(block.id, (b) => {
-                          if (b.kind !== 'checklist') return b;
-                          return { ...b, items: b.items.filter((_, i) => i !== itemIdx) };
-                        });
-                      }
-                    }}
+                    onKeyDown={(e) => handleItemKeyDown(e, block, itemIdx)}
                     className={`w-full bg-transparent text-base focus:outline-none ${
                       item.checked ? 'line-through text-[var(--ink-muted)]' : 'text-[var(--ink-body)]'
                     }`}
@@ -697,10 +1061,17 @@ export function LivingCanvas({
               <button
                 type="button"
                 onClick={() =>
-                  updateBlock(block.id, (b) =>
-                    b.kind === 'checklist'
-                      ? { ...b, items: [...b.items, { checked: false, text: '' }] }
-                      : b,
+                  commitBlocks(
+                    blocks.map((b) =>
+                      b.id === block.id && b.kind === 'checklist'
+                        ? {
+                            ...b,
+                            items: [...b.items, { checked: false, text: '', indent: 0 }],
+                            dirty: true,
+                          }
+                        : b,
+                    ),
+                    { focus: { blockId: block.id, itemIndex: block.items.length, offset: 0 } },
                   )
                 }
                 className="text-2xs text-[var(--ink-muted)] hover:text-[var(--accent)] pl-6 cursor-pointer"
@@ -716,51 +1087,49 @@ export function LivingCanvas({
                 <button
                   type="button"
                   onClick={() =>
-                    updateBlock(block.id, (b) =>
-                      b.kind === 'list' ? { ...b, ordered: !b.ordered } : b,
+                    updateBlock(
+                      block.id,
+                      (b) => (b.kind === 'list' ? { ...b, ordered: !b.ordered } : b),
+                      false,
                     )
                   }
                   className="px-2 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] hover:text-[var(--ink-primary)] cursor-pointer"
                 >
                   {block.ordered ? '1. Ordered' : '• Bulleted'}
                 </button>
+                <span className="hidden sm:inline">Tab / Shift+Tab to nest</span>
               </div>
-              {block.items.map((item, itemIdx) => (
-                <div key={itemIdx} className="flex items-baseline gap-2.5">
-                  <span className="text-xs font-mono text-[var(--ink-faint)] w-4 text-right shrink-0">
-                    {block.ordered ? `${itemIdx + 1}.` : '•'}
-                  </span>
-                  <input
-                    type="text"
-                    value={item}
-                    onChange={(e) =>
-                      updateBlock(block.id, (b) => {
-                        if (b.kind !== 'list') return b;
-                        const items = b.items.map((it, i) => (i === itemIdx ? e.target.value : it));
-                        return { ...b, items };
-                      })
-                    }
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
+              {(() => {
+                const markers = listItemMarkers(block.items, block.ordered);
+                return block.items.map((item, itemIdx) => (
+                  <div
+                    key={itemIdx}
+                    data-item-index={itemIdx}
+                    className="flex items-baseline gap-2.5"
+                    style={{ paddingInlineStart: `${clampIndent(item.indent) * 1.5}rem` }}
+                  >
+                    <span className="text-xs font-mono text-[var(--ink-faint)] min-w-4 text-right shrink-0">
+                      {markers[itemIdx]}
+                    </span>
+                    <input
+                      type="text"
+                      value={item.text}
+                      aria-label={`List item ${itemIdx + 1}`}
+                      onChange={(e) =>
                         updateBlock(block.id, (b) => {
                           if (b.kind !== 'list') return b;
-                          const items = [...b.items];
-                          items.splice(itemIdx + 1, 0, '');
+                          const items = b.items.map((it, i) =>
+                            i === itemIdx ? { ...it, text: e.target.value } : it,
+                          );
                           return { ...b, items };
-                        });
-                      } else if (e.key === 'Backspace' && !item && block.items.length > 1) {
-                        e.preventDefault();
-                        updateBlock(block.id, (b) => {
-                          if (b.kind !== 'list') return b;
-                          return { ...b, items: b.items.filter((_, i) => i !== itemIdx) };
-                        });
+                        })
                       }
-                    }}
-                    className="w-full bg-transparent text-base text-[var(--ink-body)] focus:outline-none"
-                  />
-                </div>
-              ))}
+                      onKeyDown={(e) => handleItemKeyDown(e, block, itemIdx)}
+                      className="w-full bg-transparent text-base text-[var(--ink-body)] focus:outline-none"
+                    />
+                  </div>
+                ));
+              })()}
             </div>
           )}
 
@@ -772,21 +1141,39 @@ export function LivingCanvas({
                     <tr>
                       {block.headers.map((head, colIdx) => (
                         <th key={colIdx} className="min-w-[120px] p-2 border-b border-[var(--border-subtle)]">
-                          <input
-                            type="text"
-                            value={head}
-                            aria-label={`Table header ${colIdx + 1}`}
-                            onChange={(e) =>
-                              updateBlock(block.id, (b) => {
-                                if (b.kind !== 'table') return b;
-                                const headers = b.headers.map((h, i) =>
-                                  i === colIdx ? e.target.value : h,
-                                );
-                                return { ...b, headers };
-                              })
-                            }
-                            className="w-full bg-transparent font-semibold text-[var(--ink-secondary)] focus:outline-none"
-                          />
+                          <div className="group/col flex items-center gap-1">
+                            <input
+                              type="text"
+                              value={head}
+                              data-cell={`-1:${colIdx}`}
+                              aria-label={`Table header ${colIdx + 1}`}
+                              onChange={(e) =>
+                                updateBlock(block.id, (b) => {
+                                  if (b.kind !== 'table') return b;
+                                  const headers = b.headers.map((h, i) =>
+                                    i === colIdx ? e.target.value : h,
+                                  );
+                                  return { ...b, headers };
+                                })
+                              }
+                              onKeyDown={(e) => handleCellKeyDown(e, block, { row: -1, col: colIdx })}
+                              className="w-full bg-transparent font-semibold text-[var(--ink-secondary)] focus:outline-none"
+                            />
+                            {block.headers.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = deleteTableColumn(blocks, block.id, colIdx);
+                                  if (next) commitBlocks(next);
+                                }}
+                                title="Delete column"
+                                aria-label={`Delete column ${colIdx + 1}${head ? ` (${head})` : ''}`}
+                                className="p-0.5 rounded-sm text-[var(--ink-faint)] opacity-0 group-hover/col:opacity-100 focus:opacity-100 hover:text-[var(--status-red)] cursor-pointer"
+                              >
+                                <X className="w-3 h-3" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
                         </th>
                       ))}
                       <th className="w-8 border-b border-[var(--border-subtle)]" />
@@ -800,6 +1187,7 @@ export function LivingCanvas({
                             <input
                               type="text"
                               value={row[colIdx] ?? ''}
+                              data-cell={`${rowIdx}:${colIdx}`}
                               aria-label={`Row ${rowIdx + 1} Column ${colIdx + 1}`}
                               onChange={(e) =>
                                 updateBlock(block.id, (b) => {
@@ -812,6 +1200,7 @@ export function LivingCanvas({
                                   return { ...b, rows };
                                 })
                               }
+                              onKeyDown={(e) => handleCellKeyDown(e, block, { row: rowIdx, col: colIdx })}
                               className="w-full bg-transparent text-[var(--ink-body)] focus:outline-none"
                             />
                           </td>
@@ -821,13 +1210,17 @@ export function LivingCanvas({
                             <button
                               type="button"
                               onClick={() =>
-                                updateBlock(block.id, (b) =>
-                                  b.kind === 'table'
-                                    ? { ...b, rows: b.rows.filter((_, i) => i !== rowIdx) }
-                                    : b,
+                                updateBlock(
+                                  block.id,
+                                  (b) =>
+                                    b.kind === 'table'
+                                      ? { ...b, rows: b.rows.filter((_, i) => i !== rowIdx) }
+                                      : b,
+                                  false,
                                 )
                               }
                               title="Remove row"
+                              aria-label={`Remove row ${rowIdx + 1}`}
                               className="p-1 text-[var(--ink-faint)] hover:text-[var(--status-red)] cursor-pointer"
                             >
                               <Trash2 className="w-3 h-3" aria-hidden="true" />
@@ -842,13 +1235,10 @@ export function LivingCanvas({
               <div className="px-3 py-1.5 bg-[var(--bg-subtle)]/50 border-t border-[var(--border-subtle)] flex items-center gap-3 text-2xs text-[var(--ink-muted)]">
                 <button
                   type="button"
-                  onClick={() =>
-                    updateBlock(block.id, (b) =>
-                      b.kind === 'table'
-                        ? { ...b, rows: [...b.rows, b.headers.map(() => '')] }
-                        : b,
-                    )
-                  }
+                  onClick={() => {
+                    const next = appendTableRow(blocks, block.id);
+                    if (next) commitBlocks(next);
+                  }}
                   className="hover:text-[var(--accent)] cursor-pointer"
                 >
                   + Add row
@@ -856,37 +1246,53 @@ export function LivingCanvas({
                 <button
                   type="button"
                   onClick={() =>
-                    updateBlock(block.id, (b) =>
-                      b.kind === 'table'
-                        ? {
-                            ...b,
-                            headers: [...b.headers, `Column ${b.headers.length + 1}`],
-                            rows: b.rows.map((r) => [...r, '']),
-                          }
-                        : b,
+                    updateBlock(
+                      block.id,
+                      (b) =>
+                        b.kind === 'table'
+                          ? {
+                              ...b,
+                              headers: [...b.headers, `Column ${b.headers.length + 1}`],
+                              rows: b.rows.map((r) => [...r, '']),
+                            }
+                          : b,
+                      false,
                     )
                   }
                   className="hover:text-[var(--accent)] cursor-pointer"
                 >
                   + Add column
                 </button>
+                <span className="hidden sm:inline ml-auto">Tab next cell · Enter next row</span>
               </div>
             </div>
           )}
 
           {block.kind === 'blockquote' && (
             <div className="border-l-[3px] border-[var(--border-default)] bg-[var(--bg-subtle)] px-4 py-2.5 rounded-r-sm">
-              <LinkableTextarea
-                pages={pages}
-                aria-label="Callout quote"
-                value={block.text}
-                onValueChange={(val) =>
-                  updateBlock(block.id, (b) =>
-                    b.kind === 'blockquote' ? { ...b, text: val } : b,
-                  )
-                }
-                className="field-compact app-scroll bg-transparent text-base text-[var(--ink-secondary)] focus:outline-none resize-none"
-              />
+              {showsPreview(block, block.text) ? (
+                <div className="text-base text-[var(--ink-secondary)]">
+                  {renderLivePreview(block, block.text, 'quote')}
+                </div>
+              ) : (
+                <LinkableTextarea
+                  pages={pages}
+                  richFormatting
+                  aria-label="Callout quote"
+                  value={block.text}
+                  onFocus={() => onProseFocus(block.id)}
+                  onBlur={() => onProseBlur(block.id)}
+                  onValueChange={(val) =>
+                    updateBlock(block.id, (b) =>
+                      b.kind === 'blockquote' ? { ...b, text: val } : b,
+                    )
+                  }
+                  onKeyDown={(e) => {
+                    handleArrowNav(e, block.id);
+                  }}
+                  className="field-compact app-scroll bg-transparent text-base text-[var(--ink-secondary)] focus:outline-none resize-none"
+                />
+              )}
             </div>
           )}
 
@@ -907,12 +1313,16 @@ export function LivingCanvas({
                 />
               </div>
               <textarea
+                aria-label="Code"
                 value={block.code}
                 onChange={(e) =>
                   updateBlock(block.id, (b) =>
                     b.kind === 'code' ? { ...b, code: e.target.value } : b,
                   )
                 }
+                onKeyDown={(e) => {
+                  handleArrowNav(e, block.id);
+                }}
                 className="field-compact app-scroll p-3.5 text-sm font-mono bg-transparent text-[var(--code-ink)] focus:outline-none resize-none"
               />
             </div>
@@ -950,21 +1360,36 @@ export function LivingCanvas({
             </div>
           )}
 
+
           {block.kind === 'human_lock' && (
             <div className="human-lock-block !my-1">
               <div className="human-lock-pill !opacity-100">
                 <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Human-locked · Protected</span>
               </div>
-              <textarea
-                value={block.text}
-                onChange={(e) =>
-                  updateBlock(block.id, (b) =>
-                    b.kind === 'human_lock' ? { ...b, text: e.target.value } : b,
-                  )
-                }
-                className="field-compact app-scroll bg-transparent text-base text-[var(--ink-body)] focus:outline-none resize-none"
-              />
+              {showsPreview(block, block.text) ? (
+                <div className="text-base text-[var(--ink-body)]">
+                  {renderLivePreview(block, block.text, 'locked section')}
+                </div>
+              ) : (
+                <LinkableTextarea
+                  pages={pages}
+                  richFormatting
+                  aria-label="Locked section"
+                  value={block.text}
+                  onFocus={() => onProseFocus(block.id)}
+                  onBlur={() => onProseBlur(block.id)}
+                  onValueChange={(val) =>
+                    updateBlock(block.id, (b) =>
+                      b.kind === 'human_lock' ? { ...b, text: val } : b,
+                    )
+                  }
+                  onKeyDown={(e) => {
+                    handleArrowNav(e, block.id);
+                  }}
+                  className="field-compact app-scroll bg-transparent text-base text-[var(--ink-body)] focus:outline-none resize-none"
+                />
+              )}
             </div>
           )}
 
@@ -1055,6 +1480,7 @@ export function LivingCanvas({
               )}
             </div>
           )}
+
 
           {block.kind === 'divider' && <hr className="my-3 border-t border-[var(--border-subtle)]" />}
 
