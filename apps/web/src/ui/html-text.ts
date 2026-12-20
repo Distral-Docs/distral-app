@@ -88,11 +88,14 @@ export function trimChar(input: string, char: string): string {
 export function diagramSvgPurifyConfig(): {
   USE_PROFILES: { svg: boolean; svgFilters: boolean; html: boolean };
   ADD_TAGS: string[];
+  HTML_INTEGRATION_POINTS: Record<string, boolean>;
   FORBID_TAGS: string[];
 } {
   return {
     USE_PROFILES: { svg: true, svgFilters: true, html: true },
     ADD_TAGS: ['foreignObject'],
+    // Keep HTML node/edge labels inside Mermaid's SVG <foreignObject> elements.
+    HTML_INTEGRATION_POINTS: { foreignobject: true },
     FORBID_TAGS: ['script', 'iframe', 'object', 'embed'],
   };
 }

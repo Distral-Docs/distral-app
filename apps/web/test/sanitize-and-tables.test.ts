@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Marked } from 'marked';
+import { extractHeadings } from '../src/components/MarkdownRenderer';
 import { diagramSvgPurifyConfig, htmlToPlainText, trimChar } from '../src/ui/html-text';
 import { escapeTableCell, parseMarkdownBlocks, serializeMarkdownBlocks, splitTableRow } from '../src/ui/markdown-blocks';
 
@@ -41,6 +42,14 @@ describe('heading text from sanitized HTML', () => {
   it('trims like /^c+|c+$/g', () => {
     for (const s of ['', '-', '--a--', 'a', '-a-b-', 'ab--']) expect(trimChar(s, '-')).toBe(s.replace(/^-+|-+$/g, ''));
   });
+
+  it('decodes HTML entities and tags in outline headings', () => {
+    const md = '## Auth &amp; Token Lifecycle\n\n### Request <code>Pipeline</code>\n';
+    expect(extractHeadings(md)).toEqual([
+      { id: 'auth-token-lifecycle', level: 2, text: 'Auth & Token Lifecycle' },
+      { id: 'request-pipeline', level: 3, text: 'Request Pipeline' },
+    ]);
+  });
 });
 
 describe('diagram SVG sanitizing', () => {
@@ -48,6 +57,7 @@ describe('diagram SVG sanitizing', () => {
     const config = diagramSvgPurifyConfig();
     expect(config.USE_PROFILES).toEqual({ svg: true, svgFilters: true, html: true });
     expect(config.ADD_TAGS).toContain('foreignObject');
+    expect(config.HTML_INTEGRATION_POINTS).toEqual({ foreignobject: true });
     expect(config.FORBID_TAGS).toEqual(expect.arrayContaining(['script', 'iframe', 'object', 'embed']));
     // A fresh object each time, so a caller can't change the shared settings.
     expect(diagramSvgPurifyConfig()).not.toBe(config);

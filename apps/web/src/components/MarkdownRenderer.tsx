@@ -96,7 +96,7 @@ export function extractHeadings(markdown: string, pageTitle?: string): TocHeadin
     const m = line.match(/^(#{2,3})\s+(.+?)\s*$/);
     if (!m) continue;
     const level = m[1]!.length as 2 | 3;
-    const text = m[2]!.trim();
+    const text = htmlToPlainText(m[2]!.trim());
     const base = slugifyHeading(text);
     const n = (counts.get(base) ?? 0) + 1;
     counts.set(base, n);
