@@ -260,7 +260,14 @@ export function TokensModal({
               {setup.snippet}
             </pre>
           </div>
-          <p className="text-2xs text-[var(--ink-muted)]">{setup.note}</p>
+          <p className="text-2xs text-[var(--ink-muted)]">
+            {copy.mode === 'simple'
+              ? setup.note.replace(
+                  'Create a token below instead for headless or CI use.',
+                  'Open Advanced below to create an access token for headless or CI use.',
+                )
+              : setup.note}
+          </p>
         </section>
 
         <AdvancedSection collapsed={copy.mode === 'simple'} label={copy.advancedLabel}>
@@ -417,7 +424,10 @@ export function TokensModal({
         {/* Footer Index Utility */}
         <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
           <span className="text-[var(--ink-muted)]">
-            {rebuildInfo || 'Rebuild the SQLite FTS5 search index anytime from Git.'}
+            {rebuildInfo ||
+              (copy.mode === 'simple'
+                ? 'Rebuild the search index if recent pages are missing.'
+                : 'Rebuild the SQLite FTS5 search index anytime from Git.')}
           </span>
           <button
             type="button"
