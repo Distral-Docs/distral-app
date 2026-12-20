@@ -6,6 +6,7 @@ import {
   LlmAssistProviderNameSchema,
   ScopeSchema,
   UserRoleSchema,
+  trimCharEnd,
   type LlmAssistProviderName,
   type Scope,
   type UserRole,
@@ -149,7 +150,7 @@ export interface ServerConfig {
 export function basePathFromBaseUrl(baseUrl: string): string {
   const url = new URL(baseUrl);
   if (url.search || url.hash) throw new Error('BASE_URL must not have a query string or fragment');
-  const basePath = url.pathname.replace(/\/+$/, '');
+  const basePath = trimCharEnd(url.pathname, '/');
   if (basePath && !/^(\/[A-Za-z0-9_-][A-Za-z0-9._~-]*)+$/.test(basePath)) {
     throw new Error(`BASE_URL path "${url.pathname}" may only hold letters, digits and . _ ~ - between slashes`);
   }
@@ -179,7 +180,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
   const dataDir = path.resolve(parsed.DATA_DIR);
   fs.mkdirSync(dataDir, { recursive: true });
 
-  const baseUrl = (parsed.BASE_URL ?? `http://${parsed.HOST}:${parsed.PORT}`).replace(/\/+$/, '');
+  const baseUrl = trimCharEnd(parsed.BASE_URL ?? `http://${parsed.HOST}:${parsed.PORT}`, '/');
   const basePath = basePathFromBaseUrl(baseUrl);
   const jwtSecret =
     parsed.JWT_SECRET ?? loadOrCreateSecret(path.join(dataDir, '.jwt-secret'), 32).value;

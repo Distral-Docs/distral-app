@@ -447,6 +447,11 @@ describe('sign-in helpers', () => {
 
   it('canonicalises resource URIs', () => {
     expect(canonicalResource('HTTPS://Wiki.Example.COM/mcp/')).toBe('https://wiki.example.com/mcp');
+    // Long runs of slashes used to make the trailing-slash pattern take quadratic time.
+    const started = performance.now();
+    expect(canonicalResource(`https://wiki.example.com/${'/'.repeat(200_000)}mcp///`)).toBe(`https://wiki.example.com/${'/'.repeat(200_000)}mcp`);
+    expect(canonicalResource(`not a url${'/'.repeat(200_000)}x`)).toBe(`not a url${'/'.repeat(200_000)}x`);
+    expect(performance.now() - started).toBeLessThan(2000);
     expect(canonicalResource('https://wiki.example.com/mcp')).toBe('https://wiki.example.com/mcp');
   });
 

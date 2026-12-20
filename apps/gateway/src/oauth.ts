@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { BackendError, type BackendClient } from './backend.js';
 import type { GatewayConfig } from './config.js';
 import { pkceChallenge, randomToken, safeEqual, sha256, type SecretBox } from './crypto.js';
-import { EgressError, isBlockedHost, normalizeServerAddress } from './egress.js';
+import { EgressError, isBlockedHost, normalizeServerAddress, trimTrailingSlashes } from './egress.js';
 import { confirmServerPage, errorPage, pageCsp, signInPage } from './pages.js';
 import type { GatewayStore } from './store.js';
 import { isWorkspaceName } from './config.js';
@@ -212,7 +212,7 @@ export function createOAuthRoutes(deps: {
     };
     if (q.response_type !== 'code') return back('unsupported_response_type', 'Only response_type=code is supported');
     if (!q.code_challenge || q.code_challenge_method !== 'S256') return back('invalid_request', 'PKCE with S256 is required');
-    if (q.resource && q.resource.replace(/\/+$/, '') !== tokens.resource) return back('invalid_target', `resource must be ${tokens.resource}`);
+    if (q.resource && trimTrailingSlashes(q.resource) !== tokens.resource) return back('invalid_target', `resource must be ${tokens.resource}`);
 
     if (!config.cloudUrl && !config.selfHosted.enabled) return back('temporarily_unavailable', 'Distral Connect is not available yet');
 
@@ -400,7 +400,7 @@ export function createOAuthRoutes(deps: {
     if (client.client_secret_hash && (!clientSecret || !safeEqual(sha256(clientSecret), client.client_secret_hash))) {
       return c.json({ error: 'invalid_client' }, 401);
     }
-    if (p.resource && p.resource.replace(/\/+$/, '') !== tokens.resource) return c.json({ error: 'invalid_target' }, 400);
+    if (p.resource && trimTrailingSlashes(p.resource) !== tokens.resource) return c.json({ error: 'invalid_target' }, 400);
 
     const issue = async (linkId: string, familyId: string) => {
       const refresh = randomToken(32);

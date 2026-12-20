@@ -143,4 +143,17 @@ describe('revocable web sessions', () => {
     expect(await get(rotated, session.cookie)).toBe(401);
     expect((await login(rotated, { username: 'admin', password: 'second-password' })).status).toBe(200);
   });
+
+  it('stores a slow, salted hash of the password with password sessions, never the password', async () => {
+    const app = await boot(await tempDir(), 'first-password');
+    cleanups.push(() => app.close());
+    expect((await login(app, { username: 'admin', password: 'first-password' })).status).toBe(200);
+    expect((await login(app, { username: 'admin', password: 'first-password' })).status).toBe(200);
+    const rows = app.authStore.db.prepare('SELECT password_fp FROM web_sessions WHERE password_fp IS NOT NULL').all() as Array<{ password_fp: string }>;
+    const fps = rows.map((r) => r.password_fp);
+    expect(fps).toHaveLength(2);
+    expect(fps[0]).toMatch(/^scrypt:[0-9a-f]{64}$/);
+    expect(fps[1]).toBe(fps[0]);
+    expect(fps[0]).not.toContain('first-password');
+  });
 });
