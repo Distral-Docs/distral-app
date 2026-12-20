@@ -102,7 +102,17 @@ gcloud iam service-accounts add-iam-policy-binding gateway-deployer@$PROJECT.iam
   --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.environment/gateway-production"
 ```
 
-If you created the provider before this mapping was added, update it with `gcloud iam workload-identity-pools providers update-oidc distral-app` and the same `--location`, `--workload-identity-pool`, `--project` and `--attribute-mapping`, then add the binding above. Once a deploy works, remove any broader binding, such as `principalSet://.../attribute.repository/Distral-Docs/distral-app`. Check the bindings with `gcloud iam service-accounts get-iam-policy gateway-deployer@$PROJECT.iam.gserviceaccount.com --project $PROJECT`. A failed deploy prints the subject GitHub presented.
+If you created the provider before this mapping was added, update it with `gcloud iam workload-identity-pools providers update-oidc distral-app` and the same `--location`, `--workload-identity-pool`, `--project` and `--attribute-mapping`, then add the binding above.
+
+Check that the binding is there. The output must list `roles/iam.workloadIdentityUser` with the `principalSet://.../attribute.environment/gateway-production` member:
+
+```bash
+gcloud iam service-accounts get-iam-policy gateway-deployer@$PROJECT.iam.gserviceaccount.com --project $PROJECT
+```
+
+If it's missing, run the `add-iam-policy-binding` command again; it often fails right after the service account is created. New bindings can take a few minutes to apply. Until then, the deploy fails at "Sign in to Google Cloud" with `Permission 'iam.serviceAccounts.getAccessToken' denied`, and the log prints the subject GitHub presented.
+
+This binding only lets jobs in the `gateway-production` environment act as the deployer. A wider binding to `principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository/Distral-Docs/distral-app` also works, but then any workflow in the repository can deploy, including one on an unreviewed branch. Prefer the environment binding, and remove the wider one once deploys work.
 
 Print the provider name for step 6: `echo projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/distral-app`.
 
