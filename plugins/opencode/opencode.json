@@ -1,0 +1,10 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "distral": {
+      "type": "remote",
+      "url": "https://mcp.distral.app/mcp",
+      "enabled": true
+    }
+  }
+}

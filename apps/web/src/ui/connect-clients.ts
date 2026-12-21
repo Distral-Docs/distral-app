@@ -1,13 +1,34 @@
 /**
- * Install links and copy-paste config for connecting coding agents and
- * chatbots to this server's /mcp endpoint. Pure functions, so they are unit
+ * Install links and copy-paste config for connecting coding agents, IDEs, and
+ * AI assistants to this server's /mcp endpoint. Pure functions, so they are unit
  * tested and work for any hosted or self-hosted URL.
  */
 
-export type ClientId = 'claude-code' | 'cursor' | 'vscode' | 'gemini-cli' | 'chatbots';
+export type ClientCategory = 'coding' | 'assistant';
+
+export type ClientId =
+  | 'claude-code'
+  | 'codex'
+  | 'cursor'
+  | 'antigravity'
+  | 'vscode'
+  | 'gemini-cli'
+  | 'opencode'
+  | 'jetbrains'
+  | 'windsurf'
+  | 'warp'
+  | 'claude'
+  | 'chatgpt'
+  | 'gemini'
+  | 'microsoft-copilot'
+  | 'perplexity'
+  | 'grok'
+  | 'deepseek'
+  | 'meta-ai';
 
 export interface ClientSetup {
   id: ClientId;
+  category: ClientCategory;
   label: string;
   /** One-click link that opens the client's own install prompt. */
   installUrl?: string;
@@ -33,7 +54,7 @@ function authHeaders(token?: string): Record<string, string> | undefined {
 }
 
 /** Quotes a value for a POSIX shell. */
-function shellQuote(value: string): string {
+export function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
@@ -59,8 +80,18 @@ export function clientSetups(mcpUrl: string, token?: string): ClientSetup[] {
     ...(token ? [`--header ${shellQuote(`Authorization: Bearer ${token}`)}`] : []),
   ].join(' \\\n  ');
 
+  const codexSnippet = token
+    ? `# Add to ~/.codex/config.toml\n[mcp_servers.${SERVER_NAME}]\nurl = ${JSON.stringify(mcpUrl)}\nbearer_token_env_var = "DISTRAL_PAT"\n\n# Then export in your shell:\nexport DISTRAL_PAT=${shellQuote(token)}`
+    : `codex mcp add ${SERVER_NAME} --url ${shellQuote(mcpUrl)}\ncodex mcp login ${SERVER_NAME}\n\n# Or add to ~/.codex/config.toml:\n# [mcp_servers.${SERVER_NAME}]\n# url = ${JSON.stringify(mcpUrl)}`;
+
   const cursorJson = JSON.stringify(
     { mcpServers: { [SERVER_NAME]: headers ? { url: mcpUrl, headers } : { url: mcpUrl } } },
+    null,
+    2,
+  );
+
+  const antigravityJson = JSON.stringify(
+    { mcpServers: { [SERVER_NAME]: headers ? { serverUrl: mcpUrl, headers } : { serverUrl: mcpUrl } } },
     null,
     2,
   );
@@ -73,18 +104,68 @@ export function clientSetups(mcpUrl: string, token?: string): ClientSetup[] {
     ...(token ? [`--header ${shellQuote(`Authorization: Bearer ${token}`)}`] : []),
   ].join(' \\\n  ');
 
+  const opencodeJson = JSON.stringify(
+    {
+      $schema: 'https://opencode.ai/config.json',
+      mcp: {
+        [SERVER_NAME]: headers
+          ? { type: 'remote', url: mcpUrl, enabled: true, oauth: false, headers }
+          : { type: 'remote', url: mcpUrl, enabled: true },
+      },
+    },
+    null,
+    2,
+  );
+
+  const jetbrainsJson = JSON.stringify(
+    { mcpServers: { [SERVER_NAME]: headers ? { url: mcpUrl, headers } : { url: mcpUrl } } },
+    null,
+    2,
+  );
+
+  const windsurfJson = JSON.stringify(
+    { mcpServers: { [SERVER_NAME]: headers ? { serverUrl: mcpUrl, headers } : { serverUrl: mcpUrl } } },
+    null,
+    2,
+  );
+
+  const warpJson = JSON.stringify(
+    { mcpServers: { [SERVER_NAME]: headers ? { url: mcpUrl, headers } : { url: mcpUrl } } },
+    null,
+    2,
+  );
+
+  const httpMcpJson = JSON.stringify(
+    { mcpServers: { [SERVER_NAME]: headers ? { type: 'http', url: mcpUrl, headers } : { type: 'http', url: mcpUrl } } },
+    null,
+    2,
+  );
+
   return [
+    // Coding agents & IDEs
     {
       id: 'claude-code',
+      category: 'coding',
       label: 'Claude Code',
       snippetLabel: 'Terminal',
       snippet: token
         ? claudeCommand
-        : `${claudeCommand}\n\n# Or install the official plugin, which adds Distral skills:\n# /plugin marketplace add Distral-Docs/distral-plugin\n# /plugin install distral-docs@distral`,
+        : `${claudeCommand}\n\n# Or install the official plugin, which adds Distral skills:\n# /plugin install distral-docs --marketplace Distral-Docs/distral-plugin`,
       note: authNote,
     },
     {
+      id: 'codex',
+      category: 'coding',
+      label: 'Codex',
+      snippetLabel: token ? '~/.codex/config.toml' : 'Terminal',
+      snippet: codexSnippet,
+      note: token
+        ? `${authNote} Keep DISTRAL_PAT in your shell environment rather than committing it.`
+        : `${authNote} Run codex mcp list to verify or /mcp inside Codex.`,
+    },
+    {
       id: 'cursor',
+      category: 'coding',
       label: 'Cursor',
       installUrl: cursorInstallUrl(mcpUrl, token),
       installLabel: 'Add to Cursor',
@@ -93,14 +174,24 @@ export function clientSetups(mcpUrl: string, token?: string): ClientSetup[] {
       note: authNote,
     },
     {
+      id: 'antigravity',
+      category: 'coding',
+      label: 'Antigravity',
+      snippetLabel: '~/.gemini/antigravity/mcp_config.json',
+      snippet: antigravityJson,
+      note: authNote,
+    },
+    {
       id: 'vscode',
+      category: 'coding',
       label: 'VS Code',
       snippetLabel: 'Terminal',
       snippet: vscodeCommand,
-      note: `${authNote} Or run "MCP: Add Server", choose HTTP, and paste the URL.`,
+      note: `${authNote} Works with GitHub Copilot in VS Code. Or run "MCP: Add Server", choose HTTP, and paste the URL.`,
     },
     {
       id: 'gemini-cli',
+      category: 'coding',
       label: 'Gemini CLI',
       snippetLabel: 'Terminal',
       snippet: token
@@ -111,12 +202,111 @@ export function clientSetups(mcpUrl: string, token?: string): ClientSetup[] {
         : `${authNote} Run /mcp auth distral inside Gemini CLI to complete OAuth sign-in.`,
     },
     {
-      id: 'chatbots',
-      label: 'Claude & ChatGPT',
+      id: 'opencode',
+      category: 'coding',
+      label: 'OpenCode',
+      snippetLabel: 'opencode.json',
+      snippet: opencodeJson,
+      note: token
+        ? `${authNote} Setting "oauth": false enforces strict Bearer header authentication.`
+        : `${authNote} On OpenCode v2, nest under "mcp": { "servers": { ... } }. Run opencode mcp auth distral to sign in.`,
+    },
+    {
+      id: 'jetbrains',
+      category: 'coding',
+      label: 'JetBrains',
+      snippetLabel: '~/.junie/mcp/mcp.json',
+      snippet: jetbrainsJson,
+      note: `${authNote} Works in Junie (run /mcp authorize) and JetBrains AI Assistant (Settings → Tools → AI Assistant → MCP).`,
+    },
+    {
+      id: 'windsurf',
+      category: 'coding',
+      label: 'Windsurf',
+      snippetLabel: 'mcp_config.json',
+      snippet: windsurfJson,
+      note: `${authNote} Paste in Cascade → MCP servers → Configure (~/.config/devin/mcp_config.json or ~/.codeium/windsurf/mcp_config.json).`,
+    },
+    {
+      id: 'warp',
+      category: 'coding',
+      label: 'Warp',
+      snippetLabel: '~/.warp/.mcp.json',
+      snippet: warpJson,
+      note: `${authNote} Or add in Warp under Settings → Agents → MCP servers → + Add (Streamable HTTP).`,
+    },
+    // AI assistants & platforms
+    {
+      id: 'claude',
+      category: 'assistant',
+      label: 'Claude',
       snippetLabel: 'Connector URL',
       snippet: mcpUrl,
-      note:
-        'Add a custom connector and paste this URL; both sign in with OAuth. The server must be reachable on public HTTPS.',
+      note: 'Add a custom connector in Claude (web/desktop) and paste this URL. Signs in with OAuth 2.1. Requires public HTTPS.',
+    },
+    {
+      id: 'chatgpt',
+      category: 'assistant',
+      label: 'ChatGPT',
+      snippetLabel: 'Connector URL',
+      snippet: mcpUrl,
+      note: 'Add a custom MCP connector in ChatGPT and paste this URL. Signs in with OAuth 2.1 (PKCE S256 + RFC 9207 iss). Requires public HTTPS.',
+    },
+    {
+      id: 'gemini',
+      category: 'assistant',
+      label: 'Gemini',
+      snippetLabel: 'Connector URL',
+      snippet: mcpUrl,
+      note: 'For Gemini Enterprise, create an OAuth client using the Gemini Enterprise preset below, then add this URL as a Custom MCP Server data store. For terminal use, pick Gemini CLI.',
+    },
+    {
+      id: 'microsoft-copilot',
+      category: 'assistant',
+      label: 'Microsoft Copilot',
+      snippetLabel: 'Connector URL',
+      snippet: mcpUrl,
+      note: 'In Copilot Studio, open your agent → Tools → Add a tool → Model Context Protocol and paste this Streamable HTTP URL (OAuth 2.0 or API key). Power Platform OpenAPI schema: plugins/microsoft-copilot/connector.openapi.yaml.',
+    },
+    {
+      id: 'perplexity',
+      category: 'assistant',
+      label: 'Perplexity',
+      snippetLabel: token ? 'Connector JSON' : 'Connector URL',
+      snippet: token ? httpMcpJson : mcpUrl,
+      note: token
+        ? authNote
+        : 'Add as a custom remote Streamable HTTP MCP connector in Perplexity Settings. Signs in with OAuth 2.1 or a Bearer token.',
+    },
+    {
+      id: 'grok',
+      category: 'assistant',
+      label: 'Grok',
+      snippetLabel: token ? 'Connector JSON' : 'Connector URL',
+      snippet: token ? httpMcpJson : mcpUrl,
+      note: token
+        ? authNote
+        : 'Add as a custom remote Streamable HTTP MCP endpoint in Grok Build or web connector settings. Signs in with OAuth 2.1 or a Bearer token.',
+    },
+    {
+      id: 'deepseek',
+      category: 'assistant',
+      label: 'DeepSeek',
+      snippetLabel: 'mcp.json',
+      snippet: httpMcpJson,
+      note: token
+        ? `${authNote} Use with any MCP-capable host, coding agent, or Agent Studio running DeepSeek models.`
+        : 'DeepSeek connects through MCP-capable hosts, coding agents, or Agent Studios via Streamable HTTP. Create a scoped token below or use OAuth 2.1.',
+    },
+    {
+      id: 'meta-ai',
+      category: 'assistant',
+      label: 'Meta AI',
+      snippetLabel: token ? 'Connector JSON' : 'Connector URL',
+      snippet: token ? httpMcpJson : mcpUrl,
+      note: token
+        ? authNote
+        : 'Register this Streamable HTTP URL with Meta AI’s Muse Connector Platform or custom Llama MCP agent runners using OAuth 2.1 or a scoped Bearer token.',
     },
   ];
 }

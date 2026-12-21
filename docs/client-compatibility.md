@@ -17,6 +17,18 @@ For official connectors, directory listings and the submission kit, see [connect
 | Claude Code (OAuth) | Streamable HTTP + OAuth 2.1 with Client ID Metadata Document | **Flow simulated** | Simulated with Claude Code's metadata client ID and a loopback redirect on a random port. PATs remain the simplest setup for coding agents. |
 | Gemini Custom Apps | Remote HTTPS MCP (`/mcp`) + OAuth 2.1 DCR + PKCE (`S256`) | **Not Yet Validated** | Needs a live test. |
 | Gemini Enterprise | Custom MCP Server data store + OAuth 2.0 with an admin-created confidential client (PKCE on) | **Flow tested; live test pending** | `admin-oauth-clients.test.ts` runs the flow with the Gemini redirect and HTTP Basic client auth. Setup: [connectors/gemini-enterprise.md](./connectors/gemini-enterprise.md). |
+| OpenAI Codex (CLI / Desktop / IDE) | Streamable HTTP (`/mcp`) + OAuth 2.1 or `bearer_token_env_var` | **Ready (Package provided; live test pending)** | Config, skills, and marketplace manifest in [`plugins/codex`](../plugins/codex/README.md). |
+| Antigravity | Streamable HTTP (`/mcp`) + `serverUrl` | **Ready (Package provided; live test pending)** | Plugin package and skills in [`plugins/antigravity`](../plugins/antigravity/README.md). |
+| Cursor (Plugin) | Streamable HTTP (`/mcp`) + OAuth 2.1 or PAT + rules/skills | **Ready (Package provided; live test pending)** | One-click `cursor://` deeplink plus plugin bundle in [`plugins/cursor`](../plugins/cursor/README.md). |
+| OpenCode | Streamable HTTP (`/mcp`, `type: "remote"`) + OAuth 2.1 or `{env:DISTRAL_PAT}` | **Ready (Package provided; live test pending)** | Config and skills in [`plugins/opencode`](../plugins/opencode/README.md). |
+| JetBrains (AI Assistant / Junie) | Streamable HTTP (`/mcp`) + OAuth (`/mcp authorize`) or PAT | **Ready (Config provided; live test pending)** | Junie / AI Assistant JSON config in [`plugins/jetbrains`](../plugins/jetbrains/README.md). |
+| Windsurf (Cascade) | Streamable HTTP (`/mcp`, `serverUrl`) + OAuth 2.1 or `${env:DISTRAL_PAT}` | **Ready (Config provided; live test pending)** | Config and rule in [`plugins/windsurf`](../plugins/windsurf/README.md). |
+| Warp Terminal | Streamable HTTP (`/mcp`) + OAuth 2.1 or PAT | **Ready (Config provided; live test pending)** | Config in [`plugins/warp`](../plugins/warp/README.md). |
+| Microsoft Copilot (Copilot Studio / M365) | Streamable HTTP (`/mcp`) + OAuth 2.0 or API Key / OpenAPI custom connector | **Ready (Connector schema provided; live test pending)** | Wizard instructions + Power Platform `connector.openapi.yaml` in [`plugins/microsoft-copilot`](../plugins/microsoft-copilot/README.md). |
+| Perplexity | Remote HTTPS MCP (`/mcp`) + OAuth 2.1 or Bearer PAT | **Ready (Config provided; live test pending)** | Setup guide in [`plugins/perplexity`](../plugins/perplexity/README.md). |
+| Grok (xAI) | Remote HTTPS MCP (`/mcp`) + OAuth 2.1 or Bearer PAT | **Ready (Config provided; live test pending)** | Setup guide in [`plugins/grok`](../plugins/grok/README.md). |
+| DeepSeek | Streamable HTTP (`/mcp`) via MCP-capable hosts / Agent Studios + Bearer PAT | **Ready (Via MCP host / Studio)** | Model API wrapper guidance in [`plugins/deepseek`](../plugins/deepseek/README.md). |
+| Meta AI (Llama Agents) | Streamable HTTP (`/mcp`) via Muse Connector Platform / Llama MCP runners | **Ready (Config provided; live test pending)** | Setup guide in [`plugins/meta-ai`](../plugins/meta-ai/README.md). |
 
 ## Client Configuration Examples
 
@@ -42,13 +54,89 @@ One-click link: `cursor://anysphere.cursor-deeplink/mcp/install?name=distral&con
 }
 ```
 
-### VS Code
+### VS Code (and GitHub Copilot)
 
 ```bash
 code --add-mcp '{"name":"distral","type":"http","url":"https://docs.example.com/mcp"}'
 ```
 
 Or run **MCP: Add Server**, choose **HTTP**, and paste the URL. For a PAT, add `"headers":{"Authorization":"Bearer dst_pat_..."}` to the JSON.
+
+### OpenAI Codex
+
+```bash
+codex mcp add distral --url 'https://docs.example.com/mcp'
+codex mcp login distral
+```
+
+Or in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.distral]
+url = "https://docs.example.com/mcp"
+# bearer_token_env_var = "DISTRAL_PAT"
+```
+
+### Antigravity
+
+Add to `~/.gemini/antigravity/mcp_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "distral": { "serverUrl": "https://docs.example.com/mcp" }
+  }
+}
+```
+
+### OpenCode
+
+Add to `opencode.json` (on OpenCode v2, nest under `"mcp": { "servers": { ... } }`):
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "distral": { "type": "remote", "url": "https://docs.example.com/mcp", "enabled": true }
+  }
+}
+```
+
+### JetBrains (AI Assistant & Junie)
+
+Add to `~/.junie/mcp/mcp.json` (do not set `"type"`), then run `/mcp authorize`:
+
+```json
+{
+  "mcpServers": {
+    "distral": { "url": "https://docs.example.com/mcp" }
+  }
+}
+```
+
+### Windsurf (Cascade)
+
+Add to `~/.config/devin/mcp_config.json` (or `~/.codeium/windsurf/mcp_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "distral": { "serverUrl": "https://docs.example.com/mcp" }
+  }
+}
+```
+
+### Warp Terminal
+
+Add to `~/.warp/.mcp.json` (or via **Settings → Agents → MCP servers**):
+
+```json
+{
+  "mcpServers": {
+    "distral": { "url": "https://docs.example.com/mcp" }
+  }
+}
+```
 
 ### Scoped Bearer PAT (Headless Coding Agents)
 

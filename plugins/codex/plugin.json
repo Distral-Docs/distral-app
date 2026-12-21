@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "distral-docs",
+  "version": "0.12.0",
+  "description": "Connect OpenAI Codex to your Distral Docs knowledge base: look up decisions, architecture and specs before you work, and record what you built and why after.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "extensions": {
+    "com.openai": {
+      "presentation": {
+        "displayName": "Distral Docs",
+        "icon": "./assets/logo.png"
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "distral-plugins",
+  "owner": {
+    "name": "Distral Docs",
+    "url": "https://github.com/Distral-Docs"
+  },
+  "metadata": {
+    "description": "Official Cursor plugin marketplace for Distral Docs, the shared versioned knowledge base for AI-assisted work."
+  },
+  "plugins": [
+    {
+      "name": "distral-docs",
+      "source": "./plugins/cursor",
+      "description": "Connect Cursor to your Distral Docs knowledge base: MCP server, rules, and recall/document skills."
+    }
+  ]
+}

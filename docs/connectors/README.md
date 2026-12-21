@@ -9,12 +9,23 @@ Tracking issue: ATR-60. Client test status lives in [client-compatibility.md](..
 | Claude (web, desktop, mobile) | Connectors Directory listing for `https://mcp.distral.app/mcp`, or a custom connector with your own `/mcp` URL | Ready to submit once the reviewer workspace on Distral Cloud is set up (ATR-93). Custom connector verified live. |
 | ChatGPT | App directory listing for `https://mcp.distral.app/mcp` (package in [plugins/chatgpt](../../plugins/chatgpt/)), or a developer-mode connector with your own `/mcp` URL | Needs the demo video, the reviewer workspace on Distral Cloud and a live ChatGPT sign-in run first (ATR-93) |
 | Claude Code | Official plugin in Claude's plugin directory, from [Distral-Docs/distral-plugin](https://github.com/Distral-Docs/distral-plugin) | Published (0.9.0, December 19, 2026) |
-| Gemini CLI | Extension at the root of [Distral-Docs/distral-plugin](https://github.com/Distral-Docs/distral-plugin) (`gemini extensions install https://github.com/Distral-Docs/distral-plugin`); auto-listed on `geminicli.com` once the `gemini-cli-extension` GitHub topic is added after merge (ATR-96) | Ready to merge |
-| Cursor, VS Code | One-click install links (ATR-92) | — |
-| Gemini Enterprise | Admin creates an OAuth client in Distral, then adds a Custom MCP Server data store. See [gemini-enterprise.md](./gemini-enterprise.md) | — |
-| VS Code / GitHub MCP search | [MCP Registry](https://registry.modelcontextprotocol.io) entry `io.github.Distral-Docs/distral-docs` from `server.json`, published by CI on each release (ATR-94). Lists `https://mcp.distral.app/mcp` first, then `https://{host}/mcp` for people who enter their own host. | Published (0.7.0 is latest, checked 2026-12-17) |
+| OpenAI Codex | Plugin package & skills in [plugins/codex](../../plugins/codex/) + [`.agents/plugins/marketplace.json`](../../.agents/plugins/marketplace.json) (`codex mcp add distral --url ...`) | Ready (live test pending) |
+| Gemini CLI | Extension at the root of [Distral-Docs/distral-plugin](https://github.com/Distral-Docs/distral-plugin) (`gemini extensions install https://github.com/Distral-Docs/distral-plugin`) | Published |
+| Antigravity | Plugin package & skills in [plugins/antigravity](../../plugins/antigravity/) | Ready (live test pending) |
+| Cursor | Plugin package, rules & skills in [plugins/cursor](../../plugins/cursor/) + [`.cursor-plugin/marketplace.json`](../../.cursor-plugin/marketplace.json) + one-click `cursor://` link | Ready (live test pending) |
+| OpenCode | Config & skills in [plugins/opencode](../../plugins/opencode/) | Ready (live test pending) |
+| JetBrains (AI Assistant / Junie) | MCP config in [plugins/jetbrains](../../plugins/jetbrains/) | Ready (live test pending) |
+| Windsurf (Cascade) | MCP config & rule in [plugins/windsurf](../../plugins/windsurf/) | Ready (live test pending) |
+| Warp Terminal | MCP config in [plugins/warp](../../plugins/warp/) | Ready (live test pending) |
+| VS Code / GitHub MCP search | One-click `code --add-mcp` and [MCP Registry](https://registry.modelcontextprotocol.io) entry `io.github.Distral-Docs/distral-docs` from `server.json` | Published (0.7.0 is latest, checked 2026-12-17) |
+| Gemini Enterprise | Admin creates an OAuth client in Distral, then adds a Custom MCP Server data store. See [gemini-enterprise.md](./gemini-enterprise.md) | Flow tested; live test pending |
+| Microsoft Copilot (Studio / M365 / GitHub) | Streamable HTTP wizard + Power Platform OpenAPI schema in [plugins/microsoft-copilot](../../plugins/microsoft-copilot/) | Ready (live test pending) |
+| Perplexity | Custom remote Streamable HTTP MCP connector guide in [plugins/perplexity](../../plugins/perplexity/) | Ready (live test pending) |
+| Grok (xAI) | Custom remote Streamable HTTP MCP connector guide in [plugins/grok](../../plugins/grok/) | Ready (live test pending) |
+| DeepSeek | Streamable HTTP MCP config for DeepSeek-powered MCP hosts / Agent Studios in [plugins/deepseek](../../plugins/deepseek/) | Ready (via MCP host / Studio) |
+| Meta AI (Llama Agents) | Streamable HTTP MCP guide for Muse Connector Platform / Llama agents in [plugins/meta-ai](../../plugins/meta-ai/) | Ready (live test pending) |
 
-All official client plugin and extension packages (Claude Code, Gemini CLI, Antigravity, and ChatGPT) are developed in `plugins/` of this repository and mirrored automatically on each release into the unified public SHA-1 distribution repo [Distral-Docs/distral-plugin](https://github.com/Distral-Docs/distral-plugin) via `.github/workflows/sync-plugin.yml`.
+All official client plugin, extension, and connector packages live in `plugins/` of this repository and are mirrored automatically on each release into the unified public SHA-1 distribution repo [Distral-Docs/distral-plugin](https://github.com/Distral-Docs/distral-plugin) via `.github/workflows/sync-plugin.yml`.
 
 ## Directory submission kit
 
