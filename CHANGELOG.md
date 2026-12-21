@@ -5,6 +5,14 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.12.0](https://github.com/Distral-Docs/distral-app/compare/v0.11.0...v0.12.0) (2026-12-21)
+
+
+### Features
+
+* **auth:** add browser first-run setup and in-app password management ([88e7fe2](https://github.com/Distral-Docs/distral-app/commit/88e7fe2ba16cfb1fee71f7c109decfea8a135ca658fb263d4da5b54d8d2a9cb2))
+* **auth:** add browser first-run setup and in-app password management ([7a01668](https://github.com/Distral-Docs/distral-app/commit/7a016685230902a02e505cd852b387cb49b763caa52eddde54dedfbd506277c1))
+
 ## [0.11.0](https://github.com/Distral-Docs/distral-app/compare/v0.10.3...v0.11.0) (2026-12-21)
 
 
