@@ -16,6 +16,7 @@ import {
   TypedRelationSchema,
   SourceRefSchema,
   UserRoleSchema,
+  deriveVerificationStatus,
   normalizeWikiPath,
   type AuthPrincipal,
   type Scope,
@@ -693,7 +694,16 @@ export function createWebApiRoutes(deps: {
         include_raw,
         limit,
       });
-      return c.json(result);
+      const pendingCounts = proposals.getPendingProposalCountsByPath(result.hits.map((h) => h.page_path));
+      const hits = result.hits.map((hit) => {
+        const pendingCount = pendingCounts.get(hit.page_path) ?? 0;
+        return {
+          ...hit,
+          verification_status: pendingCount > 0 ? 'pending_proposal' : hit.verification_status,
+          ...(pendingCount > 0 ? { pending_proposal_count: pendingCount } : {}),
+        };
+      });
+      return c.json({ hits, total: result.total });
     } catch (err) {
       return handleApiError(c, err);
     }
@@ -709,7 +719,12 @@ export function createWebApiRoutes(deps: {
         include_backlinks: true,
         include_recent_revisions: true,
       });
-      return c.json(result);
+      const pendingCount = proposals.getPendingProposalCountsByPath([result.page_path]).get(result.page_path) ?? 0;
+      return c.json({
+        ...result,
+        verification_status: deriveVerificationStatus(result.freshness, pendingCount > 0),
+        ...(pendingCount > 0 ? { pending_proposal_count: pendingCount } : {}),
+      });
     } catch (err) {
       return handleApiError(c, err);
     }

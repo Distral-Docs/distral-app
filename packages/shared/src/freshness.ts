@@ -4,6 +4,8 @@ export const UNVERIFIED_STALE_DAYS = 90;
 
 export type FreshnessState = 'verified' | 'due_soon' | 'stale' | 'active' | 'inactive';
 
+export type VerificationStatus = 'verified' | 'expired' | 'unverified' | 'pending_proposal';
+
 export interface FreshnessEvaluation {
   state: FreshnessState;
   verified: boolean;
@@ -14,6 +16,18 @@ export interface FreshnessEvaluation {
   /** Positive or 0 days until due; negative when overdue. */
   days_remaining: number | null;
   days_since_update: number | null;
+}
+
+export function deriveVerificationStatus(
+  freshness: Pick<FreshnessEvaluation, 'verified' | 'state' | 'days_remaining'>,
+  hasPendingProposal = false,
+): VerificationStatus {
+  if (hasPendingProposal) return 'pending_proposal';
+  if (!freshness.verified) return 'unverified';
+  if (freshness.state === 'stale' || (freshness.days_remaining !== null && freshness.days_remaining < 0)) {
+    return 'expired';
+  }
+  return 'verified';
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

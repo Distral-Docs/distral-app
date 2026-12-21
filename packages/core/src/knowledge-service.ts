@@ -10,6 +10,7 @@ import {
   PolicyError,
   ValidationError,
   derivePageIdFromPath,
+  deriveVerificationStatus,
   evaluatePageFreshness,
   inferWorkspaceFromAssetPath,
   inferWorkspaceFromPath,
@@ -30,6 +31,7 @@ import {
   type SourceRef,
   type TypedRelation,
   type SupersededDecision,
+  type VerificationStatus,
   trimCharEnd,
 } from '@distral/shared';
 import type { AuditRecord, AuditStore } from './audit-store.js';
@@ -376,6 +378,7 @@ export class KnowledgeService {
       this.policy.assertWorkspaceAccess(principal, input.workspace);
     }
 
+    const policy = await this.policy.loadWorkspacePolicy();
     const hits = await this.index.search({
       query: input.query,
       limit: input.limit,
@@ -384,6 +387,7 @@ export class KnowledgeService {
       tags: input.tags,
       pageType: input.page_type,
       includeRaw: input.include_raw,
+      defaultReviewIntervalDays: policy.default_review_interval_days,
     });
 
     return {
@@ -407,6 +411,10 @@ export class KnowledgeService {
     recent_revisions?: RevisionSummary[];
     /** Freshness computed with the workspace policy's default interval, so every client shows the same stamp. */
     freshness: FreshnessEvaluation;
+    verification_status: VerificationStatus;
+    verified_at: string | null;
+    verified_by: string | null;
+    superseded_by: string | null;
   }> {
     this.policy.assertScope(principal, 'knowledge:read');
 
@@ -454,6 +462,10 @@ export class KnowledgeService {
       outgoing_links,
       ...(recent_revisions ? { recent_revisions } : {}),
       freshness,
+      verification_status: deriveVerificationStatus(freshness, false),
+      verified_at: freshness.verified_at,
+      verified_by: freshness.verified_by,
+      superseded_by: page.frontmatter.superseded_by ?? null,
     };
   }
 
