@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "distral": {
+      "type": "http",
+      "url": "https://mcp.distral.app/mcp"
+    }
+  }
+}

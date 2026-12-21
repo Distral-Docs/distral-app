@@ -61,11 +61,15 @@ jobs:
       - name: Mirror plugin files
         run: |
           set -euo pipefail
-          mkdir -p distral-plugin/plugins/distral-docs distral-plugin/plugins/antigravity distral-plugin/plugins/chatgpt distral-plugin/.claude-plugin
-          rsync -a --delete distral-app/plugins/distral-docs/ distral-plugin/plugins/distral-docs/
-          rsync -a --delete distral-app/plugins/antigravity/ distral-plugin/plugins/antigravity/
-          rsync -a --delete distral-app/plugins/chatgpt/ distral-plugin/plugins/chatgpt/
+          PLUGINS=(distral-docs antigravity chatgpt codex cursor opencode jetbrains windsurf warp microsoft-copilot perplexity grok deepseek meta-ai)
+          mkdir -p distral-plugin/.claude-plugin distral-plugin/.cursor-plugin distral-plugin/.agents/plugins
+          for p in "${PLUGINS[@]}"; do
+            mkdir -p "distral-plugin/plugins/${p}"
+            rsync -a --delete "distral-app/plugins/${p}/" "distral-plugin/plugins/${p}/"
+          done
           cp distral-app/.claude-plugin/marketplace.json distral-plugin/.claude-plugin/marketplace.json
+          cp distral-app/.cursor-plugin/marketplace.json distral-plugin/.cursor-plugin/marketplace.json
+          cp distral-app/.agents/plugins/marketplace.json distral-plugin/.agents/plugins/marketplace.json
           cp distral-app/plugins/gemini-cli/gemini-extension.json distral-plugin/gemini-extension.json
           cp distral-app/plugins/gemini-cli/GEMINI.md distral-plugin/GEMINI.md
 
@@ -78,7 +82,7 @@ jobs:
           cd distral-plugin
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A plugins/distral-docs plugins/antigravity plugins/chatgpt .claude-plugin/marketplace.json gemini-extension.json GEMINI.md
+          git add -A plugins/distral-docs plugins/antigravity plugins/chatgpt plugins/codex plugins/cursor plugins/opencode plugins/jetbrains plugins/windsurf plugins/warp plugins/microsoft-copilot plugins/perplexity plugins/grok plugins/deepseek plugins/meta-ai .claude-plugin/marketplace.json .cursor-plugin/marketplace.json .agents/plugins/marketplace.json gemini-extension.json GEMINI.md
           if git diff --cached --quiet; then
             echo "distral-plugin is already in sync with ${INPUT_TAG:-$INPUT_REF}."
             exit 0

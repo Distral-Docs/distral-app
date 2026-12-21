@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developers.openai.com/schemas/marketplace.json",
+  "name": "Distral Docs",
+  "plugins": [
+    {
+      "name": "distral-docs",
+      "version": "0.12.0",
+      "source": "./plugins/codex",
+      "description": "Connect Codex to your Distral Docs knowledge base to recall decisions, architecture, and specs before coding and record what was built afterward."
+    }
+  ]
+}

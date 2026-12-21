@@ -1,0 +1,8 @@
+[mcp_servers.distral]
+url = "https://mcp.distral.app/mcp"
+# For a self-hosted server or Distral Cloud workspace, replace the URL above:
+# url = "https://docs.example.com/mcp"
+# url = "https://cloud.distral.app/w/<workspace>/mcp"
+
+# Optional: authenticate with a Personal Access Token instead of OAuth
+# bearer_token_env_var = "DISTRAL_PAT"

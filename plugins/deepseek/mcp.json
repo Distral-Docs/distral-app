@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "distral": {
+      "type": "http",
+      "url": "https://mcp.distral.app/mcp",
+      "headers": {
+        "Authorization": "Bearer dst_pat_REPLACE_WITH_TOKEN"
+      }
+    }
+  }
+}

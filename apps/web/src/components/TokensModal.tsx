@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type React from 'react';
 import { Check, Copy, ExternalLink, KeyRound, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, ApiError, type PatMetadata } from '../api';
-import { clientSetups, type ClientId } from '../ui/connect-clients';
+import { clientSetups, type ClientCategory, type ClientId } from '../ui/connect-clients';
 import { useNativeDialog } from '../ui/platform';
 import { OAuthClientsSection } from './OAuthClientsSection';
 import { ConnectRelaySection } from './ConnectRelaySection';
@@ -52,6 +52,7 @@ export function TokensModal({
   const [newToken, setNewToken] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
   const [copiedEndpoint, setCopiedEndpoint] = useState(false);
+  const [clientCategory, setClientCategory] = useState<ClientCategory>('coding');
   const [client, setClient] = useState<ClientId>('claude-code');
   const [copiedSnippet, setCopiedSnippet] = useState(false);
   const [rebuildInfo, setRebuildInfo] = useState<string | null>(null);
@@ -127,7 +128,8 @@ export function TokensModal({
 
   const mcpEndpoint = typeof window !== 'undefined' ? `${window.location.origin}${BASE_PATH}/mcp` : '/mcp';
   const setups = clientSetups(mcpEndpoint, newToken ?? undefined);
-  const setup = setups.find((s) => s.id === client) ?? setups[0]!;
+  const categorySetups = setups.filter((s) => s.category === clientCategory);
+  const setup = categorySetups.find((s) => s.id === client) ?? categorySetups[0]!;
 
   return (
     <dialog
@@ -207,27 +209,54 @@ export function TokensModal({
             <h3 id="connect-client-title" className="text-xs font-semibold text-[var(--ink-secondary)]">
               Connect a client
             </h3>
-            <div role="tablist" aria-label="Client" className="flex flex-wrap gap-1">
-              {setups.map((s) => (
+            <div role="group" aria-label="Client type" className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
+              {(
+                [
+                  { id: 'coding', label: 'Coding agents & IDEs' },
+                  { id: 'assistant', label: 'AI assistants' },
+                ] as const
+              ).map((cat) => (
                 <button
-                  key={s.id}
+                  key={cat.id}
                   type="button"
-                  role="tab"
-                  aria-selected={s.id === setup.id}
+                  aria-pressed={clientCategory === cat.id}
                   onClick={() => {
-                    setClient(s.id);
+                    setClientCategory(cat.id);
+                    const first = setups.find((s) => s.category === cat.id);
+                    if (first) setClient(first.id);
                     setCopiedSnippet(false);
                   }}
-                  className={`px-2 py-1 rounded-sm text-2xs font-medium border cursor-pointer transition ${
-                    s.id === setup.id
-                      ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]'
-                      : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-default)]'
+                  className={`px-2 py-0.5 rounded-xs text-2xs font-medium cursor-pointer transition ${
+                    clientCategory === cat.id
+                      ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
-                  {s.label}
+                  {cat.label}
                 </button>
               ))}
             </div>
+          </div>
+          <div role="tablist" aria-label="Client" className="flex flex-wrap gap-1">
+            {categorySetups.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                role="tab"
+                aria-selected={s.id === setup.id}
+                onClick={() => {
+                  setClient(s.id);
+                  setCopiedSnippet(false);
+                }}
+                className={`px-2 py-1 rounded-sm text-2xs font-medium border cursor-pointer transition ${
+                  s.id === setup.id
+                    ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]'
+                    : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-default)]'
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
           </div>
           <div role="tabpanel" aria-label={setup.label} className="rounded-lg border border-[var(--border-subtle)] overflow-hidden">
             <div className="px-3 py-1.5 flex items-center justify-between gap-2 bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)]">
