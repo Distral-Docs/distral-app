@@ -31,10 +31,11 @@ import {
 import { COMMUNITY_FEATURES, describeFeatures, type FeatureSet } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import { ADMIN_CLIENT_PREFIX, type AuthStore } from '../auth/store.js';
+import type { LocalCredentials } from '../auth/local-credentials.js';
 import type { ConnectRelayPolicy } from '../auth/connect-relay.js';
 import { clientIp, createFailedSignInCounter, type WindowCounter } from '../auth/rate-limit.js';
 import { createPat, dropIfClientDeleted, hashToken, isPatActive, safeEqualStrings, verifyAccessToken, verifyPat } from '../auth/tokens.js';
-import { applyUserAccess, assertCanManage, ROLE_SCOPES, SignInRefusedError, UserAdminError, userForSignIn } from '../auth/users.js';
+import { applyUserAccess, assertCanManage, ensureLocalAdminUser, ROLE_SCOPES, SignInRefusedError, UserAdminError, userForSignIn } from '../auth/users.js';
 import { isAllowedRedirectUri, redirectWithSignInError, type OidcIdentity } from '../auth/routes.js';
 
 const DEMO_WEB_PRINCIPAL: AuthPrincipal = {
@@ -142,6 +143,7 @@ async function mintSessionCookie(
 async function verifySessionCookie(
   config: ServerConfig,
   authStore: AuthStore,
+  localCredentials: LocalCredentials,
   token: string,
 ): Promise<AuthPrincipal | null> {
   try {
@@ -160,8 +162,11 @@ async function verifySessionCookie(
     if (!session || session.revoked_at !== null || session.expires_at < Date.now() || session.subject !== payload.sub) {
       return null;
     }
-    if (session.password_fp !== null && session.password_fp !== (await passwordFingerprint(config, config.localAdminPassword))) {
-      return null;
+    if (session.password_fp !== null) {
+      const material = localCredentials.getPasswordMaterial();
+      if (!material || session.password_fp !== (await passwordFingerprint(config, material))) {
+        return null;
+      }
     }
 
     // A session opened with a PAT ends as soon as that PAT is revoked or expires.
@@ -206,18 +211,20 @@ async function resolveWebPrincipal(
   c: Context,
   config: ServerConfig,
   authStore: AuthStore,
+  localCredentials: LocalCredentials,
 ): Promise<AuthPrincipal | null> {
-  return applyUserAccess(await resolveCredential(c, config, authStore), authStore);
+  return applyUserAccess(await resolveCredential(c, config, authStore, localCredentials), authStore);
 }
 
 async function resolveCredential(
   c: Context,
   config: ServerConfig,
   authStore: AuthStore,
+  localCredentials: LocalCredentials,
 ): Promise<AuthPrincipal | null> {
   const cookieToken = getCookie(c, SESSION_COOKIE_NAME);
   if (cookieToken) {
-    const p = await verifySessionCookie(config, authStore, cookieToken);
+    const p = await verifySessionCookie(config, authStore, localCredentials, cookieToken);
     if (p) return p;
   }
 
@@ -289,6 +296,7 @@ export function createWebSignInCompleter(deps: { config: ServerConfig; authStore
 export function createWebApiRoutes(deps: {
   config: ServerConfig;
   authStore: AuthStore;
+  localCredentials: LocalCredentials;
   knowledge: KnowledgeService;
   proposals: ProposalService;
   comments: CommentService;
@@ -304,7 +312,7 @@ export function createWebApiRoutes(deps: {
   /** Read-only share links; the public side is served under /s by share-routes.ts. */
   shares?: PageShareService;
 }): Hono {
-  const { config, authStore, knowledge, proposals, comments, assist } = deps;
+  const { config, authStore, localCredentials, knowledge, proposals, comments, assist } = deps;
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
   const app = new Hono();
   const isSecure = config.baseUrl.startsWith('https://');
@@ -325,10 +333,14 @@ export function createWebApiRoutes(deps: {
         },
       });
     }
-    const principal = await resolveWebPrincipal(c, config, authStore);
+    const principal = await resolveWebPrincipal(c, config, authStore, localCredentials);
+    const setupRequired = localCredentials.isSetupRequired();
     return c.json({
       authenticated: Boolean(principal),
       auth_mode: config.authMode,
+      setup_required: setupRequired,
+      setup_token_required: localCredentials.isSetupTokenRequired(),
+      ...(principal && config.authMode === 'local' ? { local_password_managed_by: localCredentials.getManagedBy() } : {}),
       ...(config.oidc ? { oidc: { provider_name: config.oidc.providerName, start_url: `${config.basePath}/oauth/web/start` } } : {}),
       ...(principal ? { principal } : {}),
       llm_assist: {
@@ -358,6 +370,55 @@ export function createWebApiRoutes(deps: {
       await next();
     });
   }
+
+  app.post('/auth/setup', async (c) => {
+    const ip = clientIp(c);
+    if (failedSignIns.blocked(ip)) {
+      c.header('Retry-After', String(failedSignIns.retryAfterSeconds(ip)));
+      return c.json(
+        { code: 'RATE_LIMITED', message: 'Too many failed attempts. Try again in a few minutes.' },
+        429,
+      );
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      username?: string;
+      password?: string;
+      token?: string;
+    };
+
+    const result = localCredentials.completeSetup({
+      username: typeof body.username === 'string' ? body.username : '',
+      password: typeof body.password === 'string' ? body.password : '',
+      token: typeof body.token === 'string' ? body.token : undefined,
+    });
+    if (!result.ok) {
+      if (result.code === 'INVALID_SETUP_TOKEN') failedSignIns.add(ip);
+      return c.json({ code: result.code, message: result.message }, result.status);
+    }
+
+    ensureLocalAdminUser(authStore, result.username);
+    const principal = localAdminPrincipal(result.username);
+    const effective = applyUserAccess(principal, authStore);
+    if (!effective) {
+      return c.json({ code: 'FORBIDDEN', message: 'This account has been deactivated.' }, 403);
+    }
+    if (effective.userId) authStore.users.recordSignIn(effective.userId);
+    const material = localCredentials.getPasswordMaterial()!;
+    const { jwt, maxAge } = await mintSessionCookie(config, authStore, {
+      principal,
+      passwordFingerprint: await passwordFingerprint(config, material),
+    });
+    setCookie(c, SESSION_COOKIE_NAME, jwt, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure: isSecure,
+      path: config.basePath || '/',
+      maxAge,
+    });
+
+    return c.json({ authenticated: true, principal: effective }, 201);
+  });
 
   app.post('/auth/login', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as {
@@ -412,26 +473,31 @@ export function createWebApiRoutes(deps: {
       );
     }
 
+    if (localCredentials.isSetupRequired()) {
+      return c.json(
+        { code: 'SETUP_REQUIRED', message: 'Complete initial setup before signing in.' },
+        409,
+      );
+    }
+
     const username = body.username ?? '';
     const password = body.password ?? '';
-    if (
-      !safeEqualStrings(username, config.localAdminUsername) ||
-      !safeEqualStrings(password, config.localAdminPassword)
-    ) {
+    if (!localCredentials.verify(username, password)) {
       failedSignIns.add(ip);
       return c.json({ code: 'UNAUTHORIZED', message: 'Invalid username or password' }, 401);
     }
 
-    const principal = localAdminPrincipal(username);
+    const adminUsername = localCredentials.getUsername();
+    const principal = localAdminPrincipal(adminUsername);
     const effective = applyUserAccess(principal, authStore);
     if (!effective) {
       return c.json({ code: 'FORBIDDEN', message: 'This account has been deactivated.' }, 403);
     }
     if (effective.userId) authStore.users.recordSignIn(effective.userId);
+    const material = localCredentials.getPasswordMaterial()!;
     const { jwt, maxAge } = await mintSessionCookie(config, authStore, {
       principal,
-      // The password just matched LOCAL_ADMIN_PASSWORD, so this reuses the server's one fingerprint.
-      passwordFingerprint: await passwordFingerprint(config, config.localAdminPassword),
+      passwordFingerprint: await passwordFingerprint(config, material),
     });
     setCookie(c, SESSION_COOKIE_NAME, jwt, {
       httpOnly: true,
@@ -483,11 +549,16 @@ export function createWebApiRoutes(deps: {
       await next();
       return;
     }
-    if (c.req.path.endsWith('/auth/me') || c.req.path.endsWith('/auth/login') || c.req.path.endsWith('/auth/logout')) {
+    if (
+      c.req.path.endsWith('/auth/me') ||
+      c.req.path.endsWith('/auth/setup') ||
+      c.req.path.endsWith('/auth/login') ||
+      c.req.path.endsWith('/auth/logout')
+    ) {
       await next();
       return;
     }
-    const principal = await resolveWebPrincipal(c, config, authStore);
+    const principal = await resolveWebPrincipal(c, config, authStore, localCredentials);
     if (!principal) {
       return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
     }
@@ -503,6 +574,57 @@ export function createWebApiRoutes(deps: {
     const ended = authStore.revokeWebSessionsForSubject(getPrincipal(c).subject);
     deleteCookie(c, SESSION_COOKIE_NAME, { path: config.basePath || '/' });
     return c.json({ ok: true, sessions_ended: ended });
+  });
+
+  app.post('/auth/password', async (c) => {
+    if (config.authMode !== 'local') {
+      return c.json(
+        { code: 'VALIDATION_ERROR', message: 'Password changes are only available in local sign-in mode.' },
+        400,
+      );
+    }
+    const principal = getPrincipal(c);
+    if (!principal.scopes.includes('admin')) {
+      return c.json({ code: 'FORBIDDEN', message: 'Only admins can change the local admin password.' }, 403);
+    }
+    const ip = clientIp(c);
+    if (failedSignIns.blocked(ip)) {
+      c.header('Retry-After', String(failedSignIns.retryAfterSeconds(ip)));
+      return c.json(
+        { code: 'RATE_LIMITED', message: 'Too many failed attempts. Try again in a few minutes.' },
+        429,
+      );
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      current_password?: string;
+      new_password?: string;
+    };
+    const result = localCredentials.changePassword({
+      currentPassword: typeof body.current_password === 'string' ? body.current_password : '',
+      newPassword: typeof body.new_password === 'string' ? body.new_password : '',
+      actor: principal.subject,
+    });
+    if (!result.ok) {
+      if (result.code === 'INVALID_PASSWORD') failedSignIns.add(ip);
+      return c.json({ code: result.code, message: result.message }, result.status);
+    }
+
+    // Sign out every other session of this user, then issue a fresh cookie for this browser.
+    authStore.revokeWebSessionsForSubject(principal.subject);
+    const material = localCredentials.getPasswordMaterial()!;
+    const { jwt, maxAge } = await mintSessionCookie(config, authStore, {
+      principal: localAdminPrincipal(principal.subject),
+      passwordFingerprint: await passwordFingerprint(config, material),
+    });
+    setCookie(c, SESSION_COOKIE_NAME, jwt, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure: isSecure,
+      path: config.basePath || '/',
+      maxAge,
+    });
+    return c.json({ ok: true });
   });
 
   // Which edition this is and which paid features are on, so the web app can

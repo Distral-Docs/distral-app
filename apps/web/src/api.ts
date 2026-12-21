@@ -5,6 +5,12 @@ export interface AuthMeResponse {
   /** True on public read-only preview deployments (demo.distral.app). */
   read_only_demo?: boolean;
   auth_mode: 'local' | 'oidc';
+  /** True on a fresh self-hosted install before the admin account has been created. */
+  setup_required?: boolean;
+  /** True when /setup requires the one-time token printed in server logs (non-localhost BASE_URL). */
+  setup_token_required?: boolean;
+  /** Source of the active local admin password when signed in under local auth mode. */
+  local_password_managed_by?: 'env' | 'db' | 'legacy_file' | 'unclaimed';
   /** Present when people sign in through an OIDC provider. */
   oidc?: { provider_name: string; start_url: string };
   principal?: {
@@ -510,8 +516,18 @@ export interface SharedPageResponse {
 
 export const api = {
   me: () => apiFetch<AuthMeResponse>('/api/auth/me'),
+  setup: (body: { username: string; password: string; token?: string }) =>
+    apiFetch<{ authenticated: boolean }>('/api/auth/setup', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   login: (body: { username?: string; password?: string; pat?: string }) =>
     apiFetch<{ authenticated: boolean }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  changePassword: (body: { current_password: string; new_password: string }) =>
+    apiFetch<{ ok: boolean }>('/api/auth/password', {
       method: 'POST',
       body: JSON.stringify(body),
     }),

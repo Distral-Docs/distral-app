@@ -97,18 +97,16 @@ main() {
     fi
   fi
 
-  # 4. First run: write .env with random secrets.
-  local new_password=""
+  # 4. First run: write .env with random JWT secret (admin password is set in browser /setup).
+  local fresh_install=0
   if [ ! -f .env ]; then
+    fresh_install=1
     local jwt_secret
     jwt_secret="$(random_hex 32)"
-    new_password="$(random_hex 16)"
     cat > .env <<EOF
 BASE_URL=${BASE_URL:-http://127.0.0.1:3333}
 PORT=${PORT:-3333}
 AUTH_MODE=local
-LOCAL_ADMIN_USERNAME=admin
-LOCAL_ADMIN_PASSWORD=${new_password}
 JWT_SECRET=${jwt_secret}
 LLM_ASSIST_ENABLED=false
 LLM_ASSIST_PROVIDER=none
@@ -160,12 +158,26 @@ EOF
       echo "Distral Docs is running."
       echo "  Web reader:   http://127.0.0.1:${port}/"
       echo "  MCP endpoint: http://127.0.0.1:${port}/mcp"
-      if [ -n "$new_password" ]; then
-        echo "  Username:     admin"
-        echo "  Password:     ${new_password}"
-        echo "  (saved in $(pwd)/.env)"
+      if [ "$fresh_install" = 1 ]; then
+        local env_base_url
+        env_base_url="$(grep -E '^BASE_URL=' .env 2>/dev/null | cut -d= -f2- || true)"
+        env_base_url="${env_base_url:-http://127.0.0.1:${port}}"
+        case "$env_base_url" in
+          http://127.0.0.1*|http://localhost*|http://\[::1\]*|https://127.0.0.1*|https://localhost*|https://\[::1\]*)
+            echo "  Setup:        Open http://127.0.0.1:${port}/ to create your admin password."
+            ;;
+          *)
+            local setup_url=""
+            setup_url="$(docker compose logs --no-color 2>/dev/null | grep -oE 'https?://[^" ]+/setup\?token=[^" ]+' | tail -n 1 || true)"
+            if [ -n "$setup_url" ]; then
+              echo "  Setup:        Open ${setup_url} to create your admin password."
+            else
+              echo "  Setup:        Run 'docker compose logs' to get your one-time setup link."
+            fi
+            ;;
+        esac
       else
-        echo "  Sign in with the admin password in $(pwd)/.env"
+        echo "  Sign in with your admin password (or check $(pwd)/.env if set there)."
       fi
       echo ""
       echo "Run this installer again at any time to upgrade."
