@@ -679,11 +679,10 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   font-size: inherit;
 }
 
-/* Swiss Timetable Header Rule + Modern Rounded Card Table */
+/* Modern Rounded Card Table */
 .doc-table-wrap {
   margin-block: 1.5rem;
   border: 1px solid var(--border-subtle);
-  border-top: 2px solid var(--ink-primary);
   border-radius: var(--radius-lg);
   overflow-x: auto;
   background: var(--bg-card);
@@ -717,6 +716,10 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   border-bottom: 1px solid var(--border-subtle);
   color: var(--ink-body);
   vertical-align: top;
+}
+
+.doc-prose td code {
+  white-space: nowrap;
 }
 
 .doc-prose tbody tr:hover {
@@ -778,6 +781,14 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
 .human-lock-block:hover .human-lock-pill,
 .human-lock-block:focus-within .human-lock-pill {
   opacity: 1;
+}
+
+.human-lock-block > div > :first-child {
+  margin-block-start: 0.25rem;
+}
+
+.human-lock-block > div > :last-child {
+  margin-block-end: 0;
 }
 
 .human-lock-block p:first-child {

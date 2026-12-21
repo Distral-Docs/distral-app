@@ -81,6 +81,9 @@ export function GraphView({
   const layoutRef = useRef<ForceLayout | null>(null);
   const frameRef = useRef<number | null>(null);
   const fittedRef = useRef(false);
+  const userInteractedRef = useRef(false);
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
   const lastTapRef = useRef<{ path: string; time: number } | null>(null);
   const dragRef = useRef<
     | { kind: 'pan'; startX: number; startY: number; origin: Transform; moved: boolean }
@@ -121,13 +124,19 @@ export function GraphView({
     [model],
   );
 
-  // Measure the canvas.
+  // Measure the canvas and keep the graph framed on resize until the user pans/zooms manually.
   useEffect(() => {
     const el = wrapRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(([entry]) => {
       if (!entry) return;
-      setSize({ width: Math.max(320, entry.contentRect.width), height: Math.max(360, entry.contentRect.height) });
+      const nextW = Math.max(320, entry.contentRect.width);
+      const nextH = Math.max(360, entry.contentRect.height);
+      sizeRef.current = { width: nextW, height: nextH };
+      setSize({ width: nextW, height: nextH });
+      if (!userInteractedRef.current && layoutRef.current) {
+        setTransform(fitTransform(layoutRef.current.bounds(), nextW, Math.max(240, nextH - 32)));
+      }
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -136,8 +145,9 @@ export function GraphView({
   const fit = useCallback(() => {
     const layout = layoutRef.current;
     if (!layout) return;
-    setTransform(fitTransform(layout.bounds(), size.width, size.height));
-  }, [size]);
+    userInteractedRef.current = false;
+    setTransform(fitTransform(layout.bounds(), sizeRef.current.width, Math.max(240, sizeRef.current.height - 32)));
+  }, []);
 
   // (Re)build the layout when the visible graph changes, keeping known positions.
   useEffect(() => {
@@ -145,13 +155,18 @@ export function GraphView({
     if (!layoutRef.current) layoutRef.current = new ForceLayout(model.nodes, model.edges);
     else layoutRef.current.setGraph(model.nodes, model.edges);
     const layout = layoutRef.current;
-    if (!fittedRef.current) setTransform({ x: size.width / 2, y: size.height / 2, k: 1 });
+    const fitNow = () => {
+      const { width, height } = sizeRef.current;
+      setTransform(fitTransform(layout.bounds(), width, Math.max(240, height - 32)));
+    };
+    userInteractedRef.current = false;
+    if (!fittedRef.current) setTransform({ x: sizeRef.current.width / 2, y: sizeRef.current.height / 2, k: 1 });
     const reduceMotion =
       typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (reduceMotion || model.nodes.length > 600) {
       layout.settle(reduceMotion ? 400 : 250);
       setTick((t) => t + 1);
-      setTransform(fitTransform(layout.bounds(), size.width, size.height));
+      fitNow();
       fittedRef.current = true;
       return;
     }
@@ -160,14 +175,14 @@ export function GraphView({
       for (let i = 0; i < 3; i++) layout.step();
       frames++;
       setTick((t) => t + 1);
-      if (frames === 25 && !fittedRef.current) {
+      if (frames === 25 && !userInteractedRef.current) {
         fittedRef.current = true;
-        setTransform(fitTransform(layout.bounds(), size.width, size.height));
+        fitNow();
       }
       if (layout.alpha > 0.02) frameRef.current = requestAnimationFrame(run);
-      else if (!fittedRef.current) {
+      else if (!userInteractedRef.current) {
         fittedRef.current = true;
-        setTransform(fitTransform(layout.bounds(), size.width, size.height));
+        fitNow();
       }
     };
     frameRef.current = requestAnimationFrame(run);
@@ -195,7 +210,8 @@ export function GraphView({
     onFocusChange?.(path);
   }
 
-  function zoomBy(factor: number, cx = size.width / 2, cy = size.height / 2) {
+  function zoomBy(factor: number, cx = sizeRef.current.width / 2, cy = sizeRef.current.height / 2) {
+    userInteractedRef.current = true;
     setTransform((t) => {
       const k = Math.min(4, Math.max(0.1, t.k * factor));
       const ratio = k / t.k;
@@ -234,7 +250,10 @@ export function GraphView({
     if (drag.kind === 'pan') {
       const dx = e.clientX - drag.startX;
       const dy = e.clientY - drag.startY;
-      if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+      if (Math.abs(dx) + Math.abs(dy) > 3) {
+        drag.moved = true;
+        userInteractedRef.current = true;
+      }
       setTransform({ ...drag.origin, x: drag.origin.x + dx, y: drag.origin.y + dy });
     } else {
       const p = layoutRef.current?.points.get(drag.path);
@@ -245,6 +264,7 @@ export function GraphView({
       p.y = g.y;
       p.fixed = true;
       drag.moved = true;
+      userInteractedRef.current = true;
       setTick((t) => t + 1);
     }
   }

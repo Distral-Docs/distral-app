@@ -261,17 +261,19 @@ export function TokensModal({
                 </button>
               </div>
             </div>
-            <pre className="p-3 font-mono text-2xs text-[var(--ink-primary)] bg-[var(--bg-canvas)] overflow-x-auto app-scroll whitespace-pre">
+            <pre className="p-3 min-h-[96px] font-mono text-2xs text-[var(--ink-primary)] bg-[var(--bg-canvas)] overflow-x-auto app-scroll whitespace-pre">
               {setup.snippet}
             </pre>
           </div>
           <p className="text-2xs text-[var(--ink-muted)]">
-            {copy.mode === 'simple'
-              ? setup.note.replace(
-                  'Create a token below instead for headless or CI use.',
-                  'Open Advanced below to create an access token for headless or CI use.',
-                )
-              : setup.note}
+            {readOnlyDemo
+              ? 'No sign-in or access token needed — this live preview exposes 9 read-only MCP tools.'
+              : copy.mode === 'simple'
+                ? setup.note.replace(
+                    'Create a token below instead for headless or CI use.',
+                    'Open Advanced below to create an access token for headless or CI use.',
+                  )
+                : setup.note}
           </p>
         </section>
 

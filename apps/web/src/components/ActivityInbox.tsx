@@ -356,19 +356,39 @@ export function ActivityInbox({
                         </h3>
                       </div>
                       <div className="text-xs text-[var(--ink-muted)]">
-                        {prop.operation === 'create' ? (
-                          <span className="font-mono">{prop.target_path}</span>
+                        {copy.mode === 'simple' ? (
+                          <>
+                            Suggested by <span className="font-medium text-[var(--ink-secondary)]">{prop.created_by}</span>
+                            {prop.operation !== 'create' && (
+                              <>
+                                {' · '}
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenPage(prop.target_path)}
+                                  className="text-[var(--accent)] hover:underline cursor-pointer"
+                                >
+                                  Open current page
+                                </button>
+                              </>
+                            )}
+                          </>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => onOpenPage(prop.target_path)}
-                            title="Open the current page"
-                            className="font-mono text-[var(--accent)] hover:underline cursor-pointer"
-                          >
-                            {prop.target_path}
-                          </button>
-                        )}{' '}
-                        · {prop.created_by} · {prop.provider_metadata.data_flow_disclosure}
+                          <>
+                            {prop.operation === 'create' ? (
+                              <span className="font-mono">{prop.target_path}</span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => onOpenPage(prop.target_path)}
+                                title="Open the current page"
+                                className="font-mono text-[var(--accent)] hover:underline cursor-pointer"
+                              >
+                                {prop.target_path}
+                              </button>
+                            )}{' '}
+                            · {prop.created_by} · {prop.provider_metadata.data_flow_disclosure}
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -482,7 +502,9 @@ export function ActivityInbox({
       {showAudit && (
         <section className="space-y-3">
           <h2 className="text-xs font-semibold text-[var(--ink-secondary)]">
-            Mutation timetable ({activity.length})
+            {copy.mode === 'simple'
+              ? `Recent activity (${activity.length})`
+              : `Mutation timetable (${activity.length})`}
           </h2>
 
           {activity.length === 0 ? (
@@ -498,7 +520,7 @@ export function ActivityInbox({
                     <th className="py-2.5 px-3 font-medium">Status</th>
                     <th className="py-2.5 px-3 font-medium">Event</th>
                     <th className="py-2.5 px-3 font-medium">Actor</th>
-                    <th className="py-2.5 px-4 text-right font-medium">Rev</th>
+                    {copy.mode === 'developer' && <th className="py-2.5 px-4 text-right font-medium">Rev</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -543,9 +565,15 @@ export function ActivityInbox({
                               <button
                                 type="button"
                                 onClick={() => onOpenPage(entry.pagePaths[0]!)}
-                                className="font-mono text-[var(--accent)] hover:underline cursor-pointer"
+                                className={`text-[var(--accent)] hover:underline cursor-pointer ${
+                                  copy.mode === 'developer' ? 'font-mono' : ''
+                                }`}
                               >
-                                {entry.pagePaths[0]}
+                                {copy.mode === 'developer'
+                                  ? entry.pagePaths[0]
+                                  : formatSpaceName(
+                                      entry.pagePaths[0].split('/').pop()?.replace(/\.md$/, '') ?? entry.pagePaths[0],
+                                    )}
                               </button>
                             </>
                           )}
@@ -562,15 +590,17 @@ export function ActivityInbox({
                           )}
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        {entry.commitSha ? (
-                          <span className="font-mono text-2xs px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-muted)] tabular">
-                            {entry.commitSha.slice(0, 7)}
-                          </span>
-                        ) : (
-                          <span className="text-[var(--ink-faint)]">—</span>
-                        )}
-                      </td>
+                      {copy.mode === 'developer' && (
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          {entry.commitSha ? (
+                            <span className="font-mono text-2xs px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-muted)] tabular">
+                              {entry.commitSha.slice(0, 7)}
+                            </span>
+                          ) : (
+                            <span className="text-[var(--ink-faint)]">—</span>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

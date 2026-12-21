@@ -111,7 +111,7 @@ input::placeholder { color: var(--faint); }
 .note { display: flex; gap: 8px; align-items: flex-start; margin: 20px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 .note .icon { width: 14px; height: 14px; margin-top: 2px; color: var(--faint); }
 .center { text-align: center; }
-.note.centered { justify-content: center; text-align: center; }
+.note.centered { display: block; text-align: center; }
 .link { display: flex; align-items: center; gap: 8px; margin: 0 0 20px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--subtle); }
 .link .end { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .link .end:last-child { justify-content: flex-end; text-align: right; }

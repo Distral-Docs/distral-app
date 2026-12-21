@@ -1026,6 +1026,40 @@ export function App() {
           )}
         </header>
 
+        {isDemo && (
+          <div
+            role="status"
+            className="no-print px-4 lg:px-7 py-2 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-xs text-[var(--ink-secondary)] flex flex-wrap items-center justify-between gap-2 shrink-0"
+          >
+            <span className="min-w-0">
+              <strong className="font-semibold text-[var(--ink-primary)]">Read-only live preview</strong>
+              {' · '}
+              Browse pre-seeded pages or test read-only MCP at{' '}
+              <code className="font-mono text-2xs px-1 py-0.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)]">
+                {demoMcpOrigin}/mcp
+              </code>
+            </span>
+            <span className="flex items-center gap-3 shrink-0">
+              <a
+                href="https://distral.app"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-[var(--accent)] hover:underline"
+              >
+                Distral Cloud
+              </a>
+              <a
+                href="https://github.com/Distral-Docs/distral-app"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:underline"
+              >
+                GitHub
+              </a>
+            </span>
+          </div>
+        )}
+
         {/* Workspace Split */}
         <div className="flex-1 flex flex-col xl:flex-row min-w-0 lg:overflow-hidden">
           <main
@@ -1033,39 +1067,6 @@ export function App() {
             aria-busy={loadingPage}
             className="flex-1 min-w-0 lg:overflow-y-auto app-scroll"
           >
-            {isDemo && (
-              <div
-                role="status"
-                className="no-print px-4 lg:px-7 py-2 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-xs text-[var(--ink-secondary)] flex flex-wrap items-center justify-between gap-2"
-              >
-                <span className="min-w-0">
-                  <strong className="font-semibold text-[var(--ink-primary)]">Read-only live preview</strong>
-                  {' · '}
-                  Browse pre-seeded pages or test read-only MCP at{' '}
-                  <code className="font-mono text-2xs px-1 py-0.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)]">
-                    {demoMcpOrigin}/mcp
-                  </code>
-                </span>
-                <span className="flex items-center gap-3 shrink-0">
-                  <a
-                    href="https://distral.app"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-medium text-[var(--accent)] hover:underline"
-                  >
-                    Distral Cloud
-                  </a>
-                  <a
-                    href="https://github.com/Distral-Docs/distral-app"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:underline"
-                  >
-                    GitHub
-                  </a>
-                </span>
-              </div>
-            )}
             {!online && (
               <InlineBanner tone="amber">
                 You’re offline. Pages you open will load again when you reconnect.
@@ -1415,12 +1416,12 @@ export function App() {
         theme={theme}
         onClose={() => setSearchOpen(false)}
         onSelectPage={selectPage}
-        onOpenNewPage={() => navigate({ kind: 'new' })}
+        onOpenNewPage={isDemo ? undefined : () => navigate({ kind: 'new' })}
         onOpenActivity={() => {
           navigate({ kind: 'activity' });
           void refreshLists();
         }}
-        onOpenImport={() => navigate({ kind: 'import' })}
+        onOpenImport={isDemo ? undefined : () => navigate({ kind: 'import' })}
         onOpenTokens={() => setTokensOpen(true)}
         onToggleTheme={toggleTheme}
         onCopyMarkdown={view === 'reader' && page ? handleCopyMarkdown : undefined}
