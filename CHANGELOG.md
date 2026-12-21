@@ -5,6 +5,14 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.13.0](https://github.com/Distral-Docs/distral-app/compare/v0.12.0...v0.13.0) (2026-12-21)
+
+
+### Features
+
+* **plugins:** add plugin and connector packages for 15 AI clients ([acbba70](https://github.com/Distral-Docs/distral-app/commit/acbba703931753939138b1ada5f2da6cea4c4a7e2f1f12efe8003113f72689e6))
+* **plugins:** add plugin and connector packages for 15 AI clients ([9fa590d](https://github.com/Distral-Docs/distral-app/commit/9fa590d7745c2c611d6c0e2ccb898eeacdcb113a82c3441bf2e7688d2cc7ffa6))
+
 ## [0.12.0](https://github.com/Distral-Docs/distral-app/compare/v0.11.0...v0.12.0) (2026-12-21)
 
 
