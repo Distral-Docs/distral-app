@@ -30,9 +30,9 @@ export function isCloudWorkspace(basePath: string = BASE_PATH): boolean {
   return /^\/w\/[^/]+/.test(basePath);
 }
 
-/** Developer mode is on by default for self-hosted servers and off in Cloud workspaces. */
-export function defaultDeveloperMode(basePath: string = BASE_PATH): boolean {
-  return !isCloudWorkspace(basePath);
+/** Developer mode is on by default for self-hosted servers and off in Cloud workspaces and read-only demos. */
+export function defaultDeveloperMode(basePath: string = BASE_PATH, readOnlyDemo: boolean = false): boolean {
+  return !readOnlyDemo && !isCloudWorkspace(basePath);
 }
 
 export function developerModeKey(subject: string, basePath: string = BASE_PATH): string {
@@ -43,6 +43,7 @@ export function loadDeveloperMode(
   subject: string,
   basePath: string = BASE_PATH,
   store: KeyValueStore | null = defaultStore(),
+  readOnlyDemo: boolean = false,
 ): boolean {
   try {
     const raw = store?.getItem(developerModeKey(subject, basePath));
@@ -51,7 +52,7 @@ export function loadDeveloperMode(
   } catch {
     // Unreadable storage falls back to the default.
   }
-  return defaultDeveloperMode(basePath);
+  return defaultDeveloperMode(basePath, readOnlyDemo);
 }
 
 export function saveDeveloperMode(
@@ -99,6 +100,9 @@ export interface ModeCopy {
   connectAiSubtitle: string;
   endpointLabel: string;
   advancedLabel: string;
+  // Margin drawer
+  sourcesHeading: (n: number) => string;
+  detailsHeading: string;
 }
 
 const SIMPLE: ModeCopy = {
@@ -128,6 +132,8 @@ const SIMPLE: ModeCopy = {
   connectAiSubtitle: 'Add this wiki to Claude, ChatGPT and other AI assistants',
   endpointLabel: 'Your wiki’s address for AI assistants',
   advancedLabel: 'Advanced: access tokens and OAuth apps',
+  sourcesHeading: (n) => `Sources (${n})`,
+  detailsHeading: 'Page details',
 };
 
 const DEVELOPER: ModeCopy = {
@@ -157,6 +163,8 @@ const DEVELOPER: ModeCopy = {
   connectAiSubtitle: 'Connect coding assistants and manage scoped personal access tokens',
   endpointLabel: 'Streamable HTTP MCP Endpoint',
   advancedLabel: 'Personal access tokens, OAuth clients and relay',
+  sourcesHeading: (n) => `Provenance & citations (${n})`,
+  detailsHeading: 'Document details',
 };
 
 export function modeCopy(developerMode: boolean): ModeCopy {

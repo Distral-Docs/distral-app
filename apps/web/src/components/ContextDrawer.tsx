@@ -16,12 +16,14 @@ import {
 import { api, ApiError, type PageComment, type PageReadResponse, type SourceRef } from '../api';
 import { formatPageSlug, formatShortDate, formatSpaceName } from '../ui/platform';
 import { wikiTargetToPath } from '../ui/markdown-render';
+import { useDeveloperMode, useModeCopy } from './DeveloperMode';
 import type { TocHeading } from './MarkdownRenderer';
 
 export function ContextDrawer({
   page,
   headings,
   pageTitles,
+  canWrite = true,
   onSelectPage,
   onOpenSource,
   onCopyMarkdown,
@@ -31,12 +33,16 @@ export function ContextDrawer({
   page: PageReadResponse;
   headings: TocHeading[];
   pageTitles?: ReadonlyMap<string, string>;
+  /** False on read-only previews and for viewers: hides comment creation and resolution actions. */
+  canWrite?: boolean;
   onSelectPage: (path: string) => void;
   onOpenSource: (source: SourceRef, sectorCode: string) => void;
   onCopyMarkdown?: () => void;
   onCommentMerged: () => void;
   onNotify?: (msg: string) => void;
 }) {
+  const developerMode = useDeveloperMode();
+  const copy = useModeCopy();
   const { frontmatter, backlinks, outgoing_links } = page;
   const nonSourceLinks = outgoing_links.filter((l) => l.link_type !== 'source');
   const properties = Object.entries(frontmatter.properties ?? {});
@@ -271,8 +277,8 @@ export function ContextDrawer({
             </section>
           )}
 
-          {/* Typed relations from the ontology */}
-          {relations.length > 0 && (
+          {/* Typed relations from the ontology (Developer mode only; Simple mode shows them under Related pages) */}
+          {developerMode && relations.length > 0 && (
             <section>
               <h3 className="text-xs font-semibold text-[var(--ink-primary)] mb-2.5">
                 Relations ({relations.length})
@@ -301,7 +307,7 @@ export function ContextDrawer({
           {frontmatter.sources.length > 0 && (
             <section>
               <h3 className="text-xs font-semibold text-[var(--ink-primary)] mb-2.5">
-                Provenance &amp; citations ({frontmatter.sources.length})
+                {copy.sourcesHeading(frontmatter.sources.length)}
               </h3>
               <ul className="space-y-1.5">
                 {frontmatter.sources.map((src, i) => {
@@ -314,11 +320,17 @@ export function ContextDrawer({
                         className="w-full group flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-sm bg-[var(--bg-subtle)]/75 hover:bg-[var(--bg-active)] border border-[var(--border-subtle)] transition cursor-pointer text-left"
                       >
                         <div className="min-w-0 flex items-center gap-2">
-                          <span className="tabular font-mono text-2xs font-semibold px-1.5 py-0.5 rounded-sm bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
-                            {sectorCode}
-                          </span>
-                          <span className="font-mono text-2xs font-medium text-[var(--ink-primary)] truncate">
-                            {src.ref}
+                          {developerMode && (
+                            <span className="tabular font-mono text-2xs font-semibold px-1.5 py-0.5 rounded-sm bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
+                              {sectorCode}
+                            </span>
+                          )}
+                          <span
+                            className={`text-2xs font-medium text-[var(--ink-primary)] truncate ${
+                              developerMode ? 'font-mono' : ''
+                            }`}
+                          >
+                            {developerMode ? src.ref : src.title || src.ref}
                           </span>
                           <span className="text-2xs text-[var(--ink-muted)] shrink-0">
                             {src.type === 'linear_issue' ? 'Linear' : src.type}
@@ -352,7 +364,7 @@ export function ContextDrawer({
                     >
                       <ArrowLeft className="w-3 h-3 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
                       <span className="truncate">{titleFor(bl.source_path)}</span>
-                      {relationLabel(bl.link_type) && (
+                      {developerMode && relationLabel(bl.link_type) && (
                         <span className="ml-auto shrink-0 text-2xs text-[var(--ink-muted)]">
                           {relationLabel(bl.link_type)} this
                         </span>
@@ -377,7 +389,7 @@ export function ContextDrawer({
                             aria-hidden="true"
                           />
                           <span className="truncate">{titleFor(targetWiki)}</span>
-                          {relationLabel(l.link_type) && (
+                          {developerMode && relationLabel(l.link_type) && (
                             <span className="ml-auto shrink-0 text-2xs text-[var(--ink-muted)]">
                               {relationLabel(l.link_type)}
                             </span>
@@ -431,7 +443,7 @@ export function ContextDrawer({
           {/* Progressive Disclosure: Document Details */}
           <details className="pt-4 border-t border-[var(--border-subtle)] group">
             <summary className="list-none flex items-center justify-between cursor-pointer text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)]">
-              <span>Document details</span>
+              <span>{copy.detailsHeading}</span>
               <ChevronRight
                 className="w-3.5 h-3.5 transition-transform group-open:rotate-90"
                 aria-hidden="true"
@@ -445,27 +457,36 @@ export function ContextDrawer({
                   className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-sm text-2xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border border-[var(--border-subtle)] cursor-pointer transition-colors"
                 >
                   <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Copy raw Markdown</span>
+                  <span>{developerMode ? 'Copy raw Markdown' : 'Copy Markdown'}</span>
                 </button>
               )}
-              <dl className="space-y-2 text-2xs font-mono text-[var(--ink-secondary)] tabular">
-                <div>
-                  <dt className="font-sans text-2xs text-[var(--ink-muted)]">Canonical Path</dt>
-                  <dd className="break-all">{page.page_path}</dd>
-                </div>
-                <div>
-                  <dt className="font-sans text-2xs text-[var(--ink-muted)]">Page ID</dt>
-                  <dd className="break-all">{frontmatter.id}</dd>
-                </div>
-                <div>
-                  <dt className="font-sans text-2xs text-[var(--ink-muted)]">Head Commit</dt>
-                  <dd className="break-all">{page.revision.slice(0, 12)}</dd>
-                </div>
-                <div>
-                  <dt className="font-sans text-2xs text-[var(--ink-muted)]">Content SHA-256</dt>
-                  <dd className="break-all">{page.content_hash.slice(0, 16)}…</dd>
-                </div>
-              </dl>
+              {developerMode ? (
+                <dl className="space-y-2 text-2xs font-mono text-[var(--ink-secondary)] tabular">
+                  <div>
+                    <dt className="font-sans text-2xs text-[var(--ink-muted)]">Canonical Path</dt>
+                    <dd className="break-all">{page.page_path}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-sans text-2xs text-[var(--ink-muted)]">Page ID</dt>
+                    <dd className="break-all">{frontmatter.id}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-sans text-2xs text-[var(--ink-muted)]">Head Commit</dt>
+                    <dd className="break-all">{page.revision.slice(0, 12)}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-sans text-2xs text-[var(--ink-muted)]">Content SHA-256</dt>
+                    <dd className="break-all">{page.content_hash.slice(0, 16)}…</dd>
+                  </div>
+                </dl>
+              ) : (
+                <dl className="space-y-2 text-2xs text-[var(--ink-secondary)] tabular">
+                  <div>
+                    <dt className="text-[var(--ink-muted)]">Last updated</dt>
+                    <dd>{formatShortDate(frontmatter.updated_at)}</dd>
+                  </div>
+                </dl>
+              )}
             </div>
           </details>
         </div>
@@ -481,10 +502,11 @@ export function ContextDrawer({
           )}
 
           {/* Add Margin Comment Form */}
-          <form
-            onSubmit={handlePostComment}
-            className="p-3 rounded-lg bg-[var(--bg-subtle)]/70 border border-[var(--border-subtle)] space-y-2.5"
-          >
+          {canWrite && (
+            <form
+              onSubmit={handlePostComment}
+              className="p-3 rounded-lg bg-[var(--bg-subtle)]/70 border border-[var(--border-subtle)] space-y-2.5"
+            >
             {headings.length > 0 && (
               <select
                 aria-label="Target section"
@@ -537,6 +559,7 @@ export function ContextDrawer({
               </button>
             </div>
           </form>
+          )}
 
           {loadingComments && comments.length === 0 ? (
             <div className="text-center py-4 text-[var(--ink-muted)]">Loading comments…</div>
@@ -581,38 +604,40 @@ export function ContextDrawer({
                     </pre>
                   )}
 
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
-                    <button
-                      type="button"
-                      disabled={busyCommentId === cmt.id}
-                      onClick={() => handleResolveComment(cmt.id, 'merge')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-2xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
-                    >
-                      <GitMerge className="w-3 h-3" aria-hidden="true" />
-                      <span>Merge into Doc</span>
-                    </button>
+                  {canWrite && (
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        disabled={busyCommentId === cmt.id}
+                        onClick={() => handleResolveComment(cmt.id, 'merge')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-2xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+                      >
+                        <GitMerge className="w-3 h-3" aria-hidden="true" />
+                        <span>Merge into Doc</span>
+                      </button>
 
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={busyCommentId === cmt.id}
-                        onClick={() => handleResolveComment(cmt.id, 'resolve')}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-2xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] cursor-pointer"
-                      >
-                        <Check className="w-3 h-3" aria-hidden="true" />
-                        <span>Resolve</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyCommentId === cmt.id}
-                        onClick={() => handleDeleteComment(cmt.id)}
-                        aria-label="Delete comment"
-                        className="p-1 rounded-sm text-[var(--ink-faint)] hover:text-[var(--status-red)] cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3" aria-hidden="true" />
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={busyCommentId === cmt.id}
+                          onClick={() => handleResolveComment(cmt.id, 'resolve')}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-2xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] cursor-pointer"
+                        >
+                          <Check className="w-3 h-3" aria-hidden="true" />
+                          <span>Resolve</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyCommentId === cmt.id}
+                          onClick={() => handleDeleteComment(cmt.id)}
+                          aria-label="Delete comment"
+                          className="p-1 rounded-sm text-[var(--ink-faint)] hover:text-[var(--status-red)] cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </article>
               ))}
             </div>
@@ -641,18 +666,22 @@ export function ContextDrawer({
                             : 'bg-[var(--status-green-bg)] text-[var(--status-green)]'
                         }`}
                       >
-                        {cmt.status === 'merged' && cmt.merged_revision
-                          ? `Merged · ${cmt.merged_revision.slice(0, 7)}`
+                        {cmt.status === 'merged'
+                          ? developerMode && cmt.merged_revision
+                            ? `Merged · ${cmt.merged_revision.slice(0, 7)}`
+                            : 'Merged'
                           : 'Resolved'}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => handleResolveComment(cmt.id, 'reopen')}
-                        className="inline-flex items-center gap-1 text-2xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
-                      >
-                        <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                        <span>Reopen</span>
-                      </button>
+                      {canWrite && (
+                        <button
+                          type="button"
+                          onClick={() => handleResolveComment(cmt.id, 'reopen')}
+                          className="inline-flex items-center gap-1 text-2xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                          <span>Reopen</span>
+                        </button>
+                      )}
                     </div>
                     <div className="text-[var(--ink-secondary)] line-clamp-2">{cmt.body}</div>
                   </div>

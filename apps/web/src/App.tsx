@@ -117,19 +117,21 @@ function findFirstFilePath(nodes: PageTreeNode[]): string | null {
 export function App() {
   const { theme, toggleTheme } = useTheme();
   const [auth, setAuth] = useState<AuthMeResponse | null>(null);
-  // Simple mode by default in a Cloud workspace; each person can switch in the sidebar.
+  // Simple mode by default in Cloud workspaces and read-only demos; each person can switch in the sidebar.
+  const isDemo = Boolean(auth?.read_only_demo);
   const [developerMode, setDeveloperMode] = useState(() => defaultDeveloperMode());
   const authSubject = auth?.principal?.subject ?? null;
+  const modeSubject = authSubject ?? 'guest';
   useEffect(() => {
-    if (authSubject) setDeveloperMode(loadDeveloperMode(authSubject));
-  }, [authSubject]);
+    setDeveloperMode(loadDeveloperMode(modeSubject, undefined, undefined, isDemo));
+  }, [modeSubject, isDemo]);
   const toggleDeveloperMode = useCallback(() => {
     setDeveloperMode((prev) => {
       const next = !prev;
-      if (authSubject) saveDeveloperMode(authSubject, next);
+      saveDeveloperMode(modeSubject, next);
       return next;
     });
-  }, [authSubject]);
+  }, [modeSubject]);
   const copy = modeCopy(developerMode);
   const [tree, setTree] = useState<PageTreeNode[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
@@ -340,6 +342,9 @@ export function App() {
   /** Moves to a route and records it in browser history, so links, refresh and Back work. */
   const navigate = useCallback(
     (route: Route, opts: { replace?: boolean; force?: boolean } = {}) => {
+      if (isDemo && (route.kind === 'new' || route.kind === 'import')) {
+        return;
+      }
       if (!opts.force && !confirmLeave()) return;
       const url = routeHref(route);
       if (url !== currentLocation()) {
@@ -348,7 +353,7 @@ export function App() {
       }
       void applyRoute(route);
     },
-    [applyRoute, confirmLeave],
+    [applyRoute, confirmLeave, isDemo],
   );
 
   const selectPage = useCallback(
@@ -422,6 +427,9 @@ export function App() {
     document.title = title;
   }, [view, editorMode, page, pageProblem]);
 
+  const canWriteNow = Boolean(
+    !isDemo && auth?.principal && auth.principal.role !== 'viewer' && auth.principal.scopes.includes('knowledge:write'),
+  );
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -441,6 +449,7 @@ export function App() {
         tag === 'SELECT' ||
         (e.target as HTMLElement | null)?.isContentEditable;
       if (
+        canWriteNow &&
         !isEditable &&
         !searchOpen &&
         !tokensOpen &&
@@ -460,7 +469,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [view, page, searchOpen, tokensOpen, activeSource]);
+  }, [canWriteNow, view, page, searchOpen, tokensOpen, activeSource]);
 
   async function handleLogout() {
     if (!confirmLeave()) return;
@@ -627,7 +636,8 @@ export function App() {
   const freshness = page
     ? describeFreshness(page.frontmatter, page.freshness, new Date(), developerMode ? 'developer' : 'simple')
     : null;
-  const canWrite = auth.principal.role !== 'viewer' && auth.principal.scopes.includes('knowledge:write');
+  const canWrite = !isDemo && auth.principal.role !== 'viewer' && auth.principal.scopes.includes('knowledge:write');
+  const demoMcpOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://demo.distral.app';
 
   return (
     <DeveloperModeContext.Provider value={developerMode}>
@@ -648,13 +658,17 @@ export function App() {
           navigate({ kind: 'activity' });
           void refreshLists();
         }}
-        onOpenImport={() => navigate({ kind: 'import' })}
+        onOpenImport={isDemo ? undefined : () => navigate({ kind: 'import' })}
         onOpenGraph={() => navigate({ kind: 'graph' })}
-        onOpenNewPage={() => navigate({ kind: 'new' })}
-        onOpenNewPageInSpace={(dirPath) => {
-          const cleanDir = dirPath.endsWith('/') ? dirPath : `${dirPath}/`;
-          navigate({ kind: 'new', prefix: cleanDir });
-        }}
+        onOpenNewPage={isDemo ? undefined : () => navigate({ kind: 'new' })}
+        onOpenNewPageInSpace={
+          isDemo
+            ? undefined
+            : (dirPath) => {
+                const cleanDir = dirPath.endsWith('/') ? dirPath : `${dirPath}/`;
+                navigate({ kind: 'new', prefix: cleanDir });
+              }
+        }
         onExportSpace={(workspace) => {
           triggerDownload(api.exportBundleUrl({ workspace, format: 'zip' }));
           notify(`Exporting ${formatSpaceName(workspace)} (.zip)`);
@@ -664,22 +678,26 @@ export function App() {
           setTokensOpen(true);
         }}
         onOpenMembers={
-          auth.principal.role === 'owner' || auth.principal.role === 'admin'
+          !isDemo && (auth.principal.role === 'owner' || auth.principal.role === 'admin')
             ? () => {
                 setMobileNavOpen(false);
                 setMembersOpen(true);
               }
             : undefined
         }
-        onOpenTrash={() => {
-          setMobileNavOpen(false);
-          setTrashOpen(true);
-        }}
+        onOpenTrash={
+          isDemo
+            ? undefined
+            : () => {
+                setMobileNavOpen(false);
+                setTrashOpen(true);
+              }
+        }
         onMovePage={canWrite ? (pagePath, dirPath) => void handleDropPage(pagePath, dirPath) : undefined}
         onToggleTheme={toggleTheme}
         developerMode={developerMode}
         onToggleDeveloperMode={toggleDeveloperMode}
-        onLogout={handleLogout}
+        onLogout={isDemo ? undefined : handleLogout}
         subject={auth.principal.subject}
       />
 
@@ -792,29 +810,33 @@ export function App() {
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => setShareOpen(true)}
-                title="Share a read-only link to this page"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
-              >
-                <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Share</span>
-              </button>
+              {canWrite && (
+                <button
+                  type="button"
+                  onClick={() => setShareOpen(true)}
+                  title="Share a read-only link to this page"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
+                >
+                  <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Share</span>
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  runViewTransition(() => {
-                    setEditorMode('edit');
-                    setView('editor');
-                  });
-                }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] bg-[var(--bg-card)] hover:bg-[var(--bg-subtle)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] rounded-sm shadow-[var(--shadow-xs)] transition cursor-pointer"
-              >
-                <Pencil className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
-                <span>Edit</span>
-              </button>
+              {canWrite && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    runViewTransition(() => {
+                      setEditorMode('edit');
+                      setView('editor');
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] bg-[var(--bg-card)] hover:bg-[var(--bg-subtle)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] rounded-sm shadow-[var(--shadow-xs)] transition cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+                  <span>Edit</span>
+                </button>
+              )}
 
               <div ref={exportMenuRef} className="relative">
                 <button
@@ -1011,6 +1033,39 @@ export function App() {
             aria-busy={loadingPage}
             className="flex-1 min-w-0 lg:overflow-y-auto app-scroll"
           >
+            {isDemo && (
+              <div
+                role="status"
+                className="no-print px-4 lg:px-7 py-2 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-xs text-[var(--ink-secondary)] flex flex-wrap items-center justify-between gap-2"
+              >
+                <span className="min-w-0">
+                  <strong className="font-semibold text-[var(--ink-primary)]">Read-only live preview</strong>
+                  {' · '}
+                  Browse pre-seeded pages or test read-only MCP at{' '}
+                  <code className="font-mono text-2xs px-1 py-0.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)]">
+                    {demoMcpOrigin}/mcp
+                  </code>
+                </span>
+                <span className="flex items-center gap-3 shrink-0">
+                  <a
+                    href="https://distral.app"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-[var(--accent)] hover:underline"
+                  >
+                    Distral Cloud
+                  </a>
+                  <a
+                    href="https://github.com/Distral-Docs/distral-app"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:underline"
+                  >
+                    GitHub
+                  </a>
+                </span>
+              </div>
+            )}
             {!online && (
               <InlineBanner tone="amber">
                 You’re offline. Pages you open will load again when you reconnect.
@@ -1027,6 +1082,7 @@ export function App() {
                 activity={activity}
                 freshness={freshnessReport}
                 theme={theme}
+                canWrite={canWrite}
                 onOpenPage={selectPage}
                 onVerifyPage={(pagePath, revision) => handleVerifyPage(pagePath, revision)}
                 onRefresh={() => refreshLists()}
@@ -1140,7 +1196,7 @@ export function App() {
                             </span>
                           )}
 
-                          {page.frontmatter.status === 'active' && (
+                          {canWrite && page.frontmatter.status === 'active' && (
                             <button
                               type="button"
                               disabled={verifyingPage}
@@ -1248,19 +1304,23 @@ export function App() {
                     {/* Document footer + directional platform cards */}
                     <footer className="mt-14 pt-6 border-t border-[var(--border-subtle)] space-y-6">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            runViewTransition(() => {
-                              setEditorMode('edit');
-                              setView('editor');
-                            });
-                          }}
-                          className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer transition-colors"
-                        >
-                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Edit this page</span>
-                        </button>
+                        {canWrite ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              runViewTransition(() => {
+                                setEditorMode('edit');
+                                setView('editor');
+                              });
+                            }}
+                            className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer transition-colors"
+                          >
+                            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Edit this page</span>
+                          </button>
+                        ) : (
+                          <span />
+                        )}
 
                         {revisionCount > 0 && (
                           <button
@@ -1336,6 +1396,7 @@ export function App() {
               page={page}
               headings={tocHeadings}
               pageTitles={pageTitles}
+              canWrite={canWrite}
               onSelectPage={selectPage}
               onOpenSource={(source, sectorCode) => setActiveSource({ source, sectorCode })}
               onCopyMarkdown={handleCopyMarkdown}
@@ -1377,7 +1438,7 @@ export function App() {
         theme={theme}
         onClose={() => setActiveSource(null)}
       />
-      <TokensModal open={tokensOpen} onClose={() => setTokensOpen(false)} onNotify={notify} />
+      <TokensModal open={tokensOpen} readOnlyDemo={isDemo} onClose={() => setTokensOpen(false)} onNotify={notify} />
       {page && (
         <ShareDialog
           open={shareOpen}

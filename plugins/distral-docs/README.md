@@ -11,6 +11,12 @@ Claude also gets the server's own MCP tools, which can search, read, create, edi
 
 ## Connecting
 
+Install in one step in Claude Code 2.1.275 or later:
+
+```text
+/plugin install distral-docs --marketplace Distral-Docs/distral-plugin
+```
+
 The plugin connects to Distral Connect at https://mcp.distral.app/mcp. The first time Claude connects, your browser opens a Distral page: type your Distral server's address there and sign in on your server's own page. Your server's admin can turn Distral Connect off; it is on by default.
 
 Distral Cloud sign-in will appear on that same page once it opens there. To reach a Distral Cloud workspace before then, or to connect straight to your own server, follow the [setup guide](https://github.com/Distral-Docs/distral-plugin#readme). The skills work with either connection.

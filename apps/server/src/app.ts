@@ -238,6 +238,7 @@ export async function createDistralApp(
       commit: DISTRAL_COMMIT,
       edition: features.edition,
       auth_mode: config.authMode,
+      ...(config.readOnlyDemo ? { read_only_demo: true } : {}),
       mcp_endpoint: `${config.baseUrl}/mcp`,
       // Read by Distral Connect (mcp.distral.app) before it links to this server.
       connect_relay: relayPolicy.mode,
@@ -265,18 +266,30 @@ export async function createDistralApp(
     return c.text(config.openaiAppsChallenge);
   });
 
-  app.route(
-    '/',
-    createOAuthRoutes({
-      config,
-      store: authStore,
-      oidcBridge,
-      failedPasswords: failedSignIns,
-      clientMetadata: new ClientMetadataResolver(options.clientMetadataFetcher),
-      completeWebSignIn: createWebSignInCompleter({ config, authStore }),
-      relayPolicy,
-    }),
-  );
+  if (config.readOnlyDemo) {
+    app.all('/oauth/*', (c) =>
+      c.json(
+        {
+          code: 'READ_ONLY_DEMO',
+          message: 'OAuth sign-in is disabled on this read-only demo instance. Connect directly to /mcp with no authentication.',
+        },
+        403,
+      ),
+    );
+  } else {
+    app.route(
+      '/',
+      createOAuthRoutes({
+        config,
+        store: authStore,
+        oidcBridge,
+        failedPasswords: failedSignIns,
+        clientMetadata: new ClientMetadataResolver(options.clientMetadataFetcher),
+        completeWebSignIn: createWebSignInCompleter({ config, authStore }),
+        relayPolicy,
+      }),
+    );
+  }
 
   const bearerAuth = createBearerAuthMiddleware({ config, store: authStore, relayPolicy });
   app.use('/mcp', bearerAuth);
@@ -287,6 +300,7 @@ export async function createDistralApp(
       baseUrl: config.baseUrl,
       knowledge,
       proposals,
+      readOnlyDemo: config.readOnlyDemo,
       metrics,
       ...(options.mcpSseKeepaliveMs ? { sseKeepaliveMs: options.mcpSseKeepaliveMs } : {}),
     }),

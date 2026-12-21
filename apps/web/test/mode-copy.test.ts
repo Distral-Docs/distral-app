@@ -12,6 +12,7 @@ import {
 } from '../src/ui/mode-copy';
 import { describeFreshness } from '../src/ui/freshness';
 import { DeveloperModeContext } from '../src/components/DeveloperMode';
+import { ContextDrawer } from '../src/components/ContextDrawer';
 import { PageEditor } from '../src/components/PageEditor';
 import { Sidebar } from '../src/components/Sidebar';
 
@@ -34,6 +35,8 @@ describe('default mode', () => {
     expect(defaultDeveloperMode('/w/acme')).toBe(false);
     expect(defaultDeveloperMode('')).toBe(true);
     expect(defaultDeveloperMode('/internal/docs')).toBe(true);
+    expect(defaultDeveloperMode('', true)).toBe(false);
+    expect(defaultDeveloperMode('/internal/docs', true)).toBe(false);
   });
 
   it('remembers each person’s choice per workspace', () => {
@@ -47,6 +50,9 @@ describe('default mode', () => {
     saveDeveloperMode('carol', false, '', store);
     expect(loadDeveloperMode('carol', '', store)).toBe(false);
     expect(loadDeveloperMode('dave', '', store)).toBe(true);
+    expect(loadDeveloperMode('guest', '', store, true)).toBe(false);
+    saveDeveloperMode('guest', true, '', store);
+    expect(loadDeveloperMode('guest', '', store, true)).toBe(true);
   });
 
   it('namespaces the storage key with the workspace prefix', () => {
@@ -214,5 +220,74 @@ describe('the Developer mode switch', () => {
     const dev = render(true);
     expect(dev).toContain('role="switch" aria-checked="true"');
     expect(dev).toContain('MCP &amp; API Keys');
+  });
+});
+
+describe('ContextDrawer in each mode', () => {
+  const samplePage = {
+    page_path: 'wiki/engineering/arch.md',
+    revision: 'a1b2c3d4e5f67890abcdef',
+    content_hash: '0123456789abcdef0123456789abcdef',
+    content_markdown: '# Architecture',
+    frontmatter: {
+      id: 'dst_eng_arch',
+      title: 'Architecture',
+      workspace: 'engineering',
+      page_type: 'architecture',
+      status: 'active',
+      tags: ['arch'],
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-15T00:00:00Z',
+      sources: [{ type: 'linear_issue' as const, ref: 'ATR-112', title: 'Simple mode toggle' }],
+      related: [],
+      supersedes: [],
+      superseded_by: null,
+      superseded_decisions: [],
+      relations: [{ rel: 'implements', to: 'wiki/engineering/decision-auth.md' }],
+    },
+    backlinks: [{ source_path: 'wiki/index.md', target_path: 'wiki/engineering/arch.md', link_type: 'rel:references' }],
+    outgoing_links: [{ source_path: 'wiki/engineering/arch.md', target_path: 'wiki/engineering/decision-auth.md', link_type: 'rel:implements' }],
+  };
+
+  const render = (developerMode: boolean, canWrite = true) =>
+    renderToStaticMarkup(
+      createElement(
+        DeveloperModeContext.Provider,
+        { value: developerMode },
+        createElement(ContextDrawer, {
+          page: samplePage,
+          headings: [],
+          canWrite,
+          onSelectPage: () => {},
+          onOpenSource: () => {},
+          onCopyMarkdown: () => {},
+          onCommentMerged: () => {},
+        }),
+      ),
+    );
+
+  it('hides Git paths, SHAs, hashes, and ontology relation syntax in Simple mode', () => {
+    const html = render(false);
+    expect(html).toContain('Page details');
+    expect(html).toContain('Sources (1)');
+    expect(html).toContain('Simple mode toggle');
+    expect(html).not.toContain('Canonical Path');
+    expect(html).not.toContain('Head Commit');
+    expect(html).not.toContain('Content SHA-256');
+    expect(html).not.toContain('a1b2c3d4e5f6');
+    expect(html).not.toContain('wiki/engineering/decision-auth.md');
+    expect(html).not.toContain('S01');
+  });
+
+  it('shows full Git metadata and typed relations in Developer mode', () => {
+    const html = render(true);
+    expect(html).toContain('Document details');
+    expect(html).toContain('Provenance &amp; citations (1)');
+    expect(html).toContain('Canonical Path');
+    expect(html).toContain('Head Commit');
+    expect(html).toContain('Content SHA-256');
+    expect(html).toContain('a1b2c3d4e5f6');
+    expect(html).toContain('wiki/engineering/decision-auth.md');
+    expect(html).toContain('S01');
   });
 });

@@ -32,10 +32,13 @@ function AdvancedSection({
 
 export function TokensModal({
   open,
+  readOnlyDemo = false,
   onClose,
   onNotify,
 }: {
   open: boolean;
+  /** True on read-only live preview instances: hides PAT minter, OAuth clients, relay, and rebuild index. */
+  readOnlyDemo?: boolean;
   onClose: () => void;
   onNotify?: (message: string) => void;
 }) {
@@ -80,9 +83,9 @@ export function TokensModal({
       setCopiedEndpoint(false);
       setCopiedSnippet(false);
       setRebuildInfo(null);
-      refresh();
+      if (!readOnlyDemo) refresh();
     }
-  }, [open]);
+  }, [open, readOnlyDemo]);
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
@@ -185,7 +188,9 @@ export function TokensModal({
           </div>
           <div className="font-mono text-xs text-[var(--accent)] break-all">{mcpEndpoint}</div>
           <div className="text-2xs text-[var(--ink-muted)]">
-            {copy.mode === 'developer' ? (
+            {readOnlyDemo ? (
+              'This read-only preview exposes MCP tools with no authentication. Self-host Distral Docs or start a Distral Cloud workspace for OAuth 2.1, PAT tokens, and write access.'
+            ) : copy.mode === 'developer' ? (
               <>
                 Supports OAuth 2.1 + PKCE + DCR (<code>/.well-known/oauth-protected-resource</code>) or
                 scoped Bearer tokens below.
@@ -270,6 +275,7 @@ export function TokensModal({
           </p>
         </section>
 
+        {!readOnlyDemo && (
         <AdvancedSection collapsed={copy.mode === 'simple'} label={copy.advancedLabel}>
         {tokenError && (
           <div
@@ -420,8 +426,10 @@ export function TokensModal({
 
         <ConnectRelaySection open={open} onNotify={onNotify} />
         </AdvancedSection>
+        )}
 
         {/* Footer Index Utility */}
+        {!readOnlyDemo && (
         <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
           <span className="text-[var(--ink-muted)]">
             {rebuildInfo ||
@@ -438,6 +446,7 @@ export function TokensModal({
             <span>Rebuild Index</span>
           </button>
         </div>
+        )}
       </div>
     </dialog>
   );

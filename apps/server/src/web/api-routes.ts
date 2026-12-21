@@ -37,6 +37,21 @@ import { createPat, dropIfClientDeleted, hashToken, isPatActive, safeEqualString
 import { applyUserAccess, assertCanManage, ROLE_SCOPES, SignInRefusedError, UserAdminError, userForSignIn } from '../auth/users.js';
 import { isAllowedRedirectUri, redirectWithSignInError, type OidcIdentity } from '../auth/routes.js';
 
+const DEMO_WEB_PRINCIPAL: AuthPrincipal = {
+  subject: 'demo-visitor',
+  clientId: 'distral-demo',
+  scopes: ['knowledge:read'],
+  workspaces: ['*'],
+  authType: 'oauth',
+  actorType: 'human',
+  role: 'viewer',
+};
+
+const READ_ONLY_DEMO_BODY = {
+  code: 'READ_ONLY_DEMO',
+  message: 'This is a read-only demo instance. Self-host Distral Docs or start a Distral Cloud workspace to make changes.',
+};
+
 const SESSION_COOKIE_NAME = 'distral_session';
 const SESSION_AUDIENCE = 'distral-web-ui';
 
@@ -296,6 +311,20 @@ export function createWebApiRoutes(deps: {
 
   // Public auth status
   app.get('/auth/me', async (c) => {
+    if (config.readOnlyDemo) {
+      return c.json({
+        authenticated: true,
+        read_only_demo: true,
+        auth_mode: config.authMode,
+        principal: DEMO_WEB_PRINCIPAL,
+        llm_assist: {
+          enabled: false,
+          provider: 'none',
+          model: null,
+          data_flow_disclosure: assist.getDataFlowDisclosure(),
+        },
+      });
+    }
     const principal = await resolveWebPrincipal(c, config, authStore);
     return c.json({
       authenticated: Boolean(principal),
@@ -310,6 +339,25 @@ export function createWebApiRoutes(deps: {
       },
     });
   });
+
+  // In READ_ONLY_DEMO mode, reject every mutation and admin/share route server-side.
+  if (config.readOnlyDemo) {
+    app.use('*', async (c, next) => {
+      if (c.req.path.endsWith('/auth/me')) {
+        await next();
+        return;
+      }
+      if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
+        return c.json(READ_ONLY_DEMO_BODY, 403);
+      }
+      const relPath = c.req.path.slice(config.basePath.length);
+      if (relPath.startsWith('/api/admin/') || relPath === '/api/admin' || relPath.startsWith('/api/shares')) {
+        return c.json(READ_ONLY_DEMO_BODY, 403);
+      }
+      c.set('webPrincipal' as never, DEMO_WEB_PRINCIPAL as never);
+      await next();
+    });
+  }
 
   app.post('/auth/login', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as {
@@ -431,6 +479,10 @@ export function createWebApiRoutes(deps: {
 
   // Require authentication for all remaining /api routes
   app.use('*', async (c, next) => {
+    if (config.readOnlyDemo) {
+      await next();
+      return;
+    }
     if (c.req.path.endsWith('/auth/me') || c.req.path.endsWith('/auth/login') || c.req.path.endsWith('/auth/logout')) {
       await next();
       return;

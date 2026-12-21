@@ -75,16 +75,34 @@ async function runTool(fn: () => Promise<unknown>): Promise<CallToolResult> {
   }
 }
 
+const READ_ONLY_DEMO_TOOLS = new Set([
+  'search_knowledge',
+  'read_page',
+  'list_pages',
+  'get_revision',
+  'get_schema',
+  'list_freshness',
+  'list_proposals',
+  'list_trash',
+  'suggest_route',
+]);
+
 export function createDistralMcpServer(deps: {
   /** Public origin of this server; its icons are served from there. */
   baseUrl?: string;
   knowledge: KnowledgeService;
   proposals: ProposalService;
   principal: AuthPrincipal;
+  /** True on public read-only previews: registers only read-only tools. */
+  readOnlyDemo?: boolean;
   /** Called after every tool call with its outcome and duration. */
   onToolCall?: (tool: string, outcome: 'ok' | 'error', seconds: number) => void;
 }): McpServer {
-  const { knowledge, proposals, principal, onToolCall } = deps;
+  const { knowledge, proposals, principal, readOnlyDemo = false, onToolCall } = deps;
+
+  const instructions = readOnlyDemo
+    ? `${SERVER_INSTRUCTIONS}\nNOTE: This is a read-only live preview instance. Only read-only tools are available; mutations and authentication are disabled.`
+    : SERVER_INSTRUCTIONS;
 
   const server = new McpServer(
     {
@@ -106,7 +124,7 @@ export function createDistralMcpServer(deps: {
         : {}),
     },
     {
-      instructions: SERVER_INSTRUCTIONS,
+      instructions,
       capabilities: {
         tools: {},
         prompts: {},
@@ -115,11 +133,15 @@ export function createDistralMcpServer(deps: {
   );
 
   // Every tool call gets a span, a log line and metrics, whatever the tool.
+  // In READ_ONLY_DEMO mode, non-read-only tools are skipped so they are neither listed nor callable.
   type AnyHandler = (...args: unknown[]) => Promise<CallToolResult>;
   type RegisterTool = (name: string, config: unknown, handler: AnyHandler) => unknown;
   const registerTool = server.registerTool.bind(server) as unknown as RegisterTool;
-  (server as unknown as { registerTool: RegisterTool }).registerTool = (name, config, handler) =>
-    registerTool(name, config, async (...args: unknown[]) => {
+  (server as unknown as { registerTool: RegisterTool }).registerTool = (name, config, handler) => {
+    if (readOnlyDemo && !READ_ONLY_DEMO_TOOLS.has(name)) {
+      return undefined;
+    }
+    return registerTool(name, config, async (...args: unknown[]) => {
       const start = process.hrtime.bigint();
       const result = await withSpan('mcp.tool', { 'mcp.tool.name': name }, () => handler(...args));
       const seconds = Number(process.hrtime.bigint() - start) / 1e9;
@@ -134,6 +156,7 @@ export function createDistralMcpServer(deps: {
       });
       return result;
     });
+  };
 
   // 1. search_knowledge
   server.registerTool(

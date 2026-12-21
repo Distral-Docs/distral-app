@@ -1,0 +1,129 @@
+name: Deploy demo preview
+
+# Builds Dockerfile.demo (pre-seeded, READ_ONLY_DEMO=true) and deploys it to
+# Cloud Run service `demo-preview` (https://demo.distral.app).
+# Setup steps live in docs/deploy/demo-cloud-run.md.
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Public demo origin (e.g. https://demo.distral.app)
+        type: string
+        required: true
+        default: https://demo.distral.app
+  workflow_call:
+    inputs:
+      base_url:
+        type: string
+        required: false
+        default: https://demo.distral.app
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-demo
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: gateway-production
+      url: ${{ inputs.base_url }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      DEPLOY_SA: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      AR_REPO: ${{ vars.GCP_ARTIFACT_REPOSITORY }}
+      SERVICE: ${{ vars.DEMO_SERVICE || 'demo-preview' }}
+      BASE_URL: ${{ inputs.base_url || 'https://demo.distral.app' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check settings
+        run: |
+          set -euo pipefail
+          missing=()
+          for v in PROJECT REGION PROVIDER DEPLOY_SA AR_REPO; do
+            [ -n "${!v}" ] || missing+=("$v")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "The gateway-production environment is missing: ${missing[*]}. See docs/deploy/demo-cloud-run.md." >&2
+            exit 1
+          fi
+
+      - name: Sign in to Google Cloud (Workload Identity Federation)
+        run: |
+          set -euo pipefail
+          cred="$RUNNER_TEMP/gcp-credentials.json"
+          jq -n \
+            --arg audience "//iam.googleapis.com/$PROVIDER" \
+            --arg sa_url "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/$DEPLOY_SA:generateAccessToken" \
+            --arg token_url "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://iam.googleapis.com/$PROVIDER" \
+            --arg bearer "Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            '{
+              type: "external_account",
+              audience: $audience,
+              subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
+              token_url: "https://sts.googleapis.com/v1/token",
+              service_account_impersonation_url: $sa_url,
+              credential_source: { url: $token_url, headers: { Authorization: $bearer }, format: { type: "json", subject_token_field_name: "value" } }
+            }' > "$cred"
+          chmod 600 "$cred"
+          gcloud auth login --cred-file="$cred" --quiet
+          gcloud config set project "$PROJECT" --quiet
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+
+      - name: Build and push demo image
+        id: build
+        run: |
+          set -euo pipefail
+          image="$REGION-docker.pkg.dev/$PROJECT/$AR_REPO/distral-demo"
+          tag="sha-${GITHUB_SHA::12}"
+          docker build -f Dockerfile.demo --build-arg DISTRAL_COMMIT="$GITHUB_SHA" -t "$image:$tag" -t "$image:latest" .
+          docker push "$image:$tag"
+          docker push "$image:latest"
+          digest="$(docker buildx imagetools inspect "$image:$tag" --format '{{json .Manifest}}' | jq -r .digest)"
+          echo "ref=$image@$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to Cloud Run
+        env:
+          IMAGE_REF: ${{ steps.build.outputs.ref }}
+        run: |
+          set -euo pipefail
+          gcloud run deploy "$SERVICE" \
+            --region "$REGION" \
+            --image "$IMAGE_REF" \
+            --allow-unauthenticated \
+            --ingress all \
+            --port 8080 \
+            --cpu 1 \
+            --memory 512Mi \
+            --min-instances 0 \
+            --max-instances 2 \
+            --set-env-vars "READ_ONLY_DEMO=true,BASE_URL=$BASE_URL" \
+            --quiet
+
+      - name: Smoke check demo revision
+        run: |
+          set -euo pipefail
+          url="$(gcloud run services describe "$SERVICE" --region "$REGION" --format 'value(status.url)')"
+          curl -sf --retry 10 --retry-delay 3 --retry-all-errors "$url/health" | grep -q '"read_only_demo":true'
+          curl -sf "$url/api/tree" | grep -q 'engineering'
+          status="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' "$url/api/page")"
+          [ "$status" = "403" ] || { echo "Expected 403 on POST /api/page, got $status" >&2; exit 1; }
+          tools="$(curl -sf -X POST -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' "$url/mcp")"
+          echo "$tools" | grep -q 'search_knowledge'
+          ! echo "$tools" | grep -q '"create_page"' || { echo "create_page must not be exposed in demo" >&2; exit 1; }
+          echo "Deployed read-only demo to $SERVICE ($url), serving $BASE_URL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Sign out
+        if: always()
+        run: rm -f "$RUNNER_TEMP/gcp-credentials.json"

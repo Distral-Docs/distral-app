@@ -4,7 +4,7 @@
  * tested and work for any hosted or self-hosted URL.
  */
 
-export type ClientId = 'claude-code' | 'cursor' | 'vscode' | 'chatbots';
+export type ClientId = 'claude-code' | 'cursor' | 'vscode' | 'gemini-cli' | 'chatbots';
 
 export interface ClientSetup {
   id: ClientId;
@@ -68,6 +68,11 @@ export function clientSetups(mcpUrl: string, token?: string): ClientSetup[] {
   const vscodeServer = headers ? { type: 'http', url: mcpUrl, headers } : { type: 'http', url: mcpUrl };
   const vscodeCommand = `code --add-mcp ${shellQuote(JSON.stringify({ name: SERVER_NAME, ...vscodeServer }))}`;
 
+  const geminiCommand = [
+    `gemini mcp add --transport http ${SERVER_NAME} ${shellQuote(mcpUrl)}`,
+    ...(token ? [`--header ${shellQuote(`Authorization: Bearer ${token}`)}`] : []),
+  ].join(' \\\n  ');
+
   return [
     {
       id: 'claude-code',
@@ -93,6 +98,17 @@ export function clientSetups(mcpUrl: string, token?: string): ClientSetup[] {
       snippetLabel: 'Terminal',
       snippet: vscodeCommand,
       note: `${authNote} Or run "MCP: Add Server", choose HTTP, and paste the URL.`,
+    },
+    {
+      id: 'gemini-cli',
+      label: 'Gemini CLI',
+      snippetLabel: 'Terminal',
+      snippet: token
+        ? geminiCommand
+        : `${geminiCommand}\n\n# Or install the official extension (adds Distral skills and instructions):\n# gemini extensions install https://github.com/Distral-Docs/distral-plugin`,
+      note: token
+        ? authNote
+        : `${authNote} Run /mcp auth distral inside Gemini CLI to complete OAuth sign-in.`,
     },
     {
       id: 'chatbots',
