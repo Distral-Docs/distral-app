@@ -18,6 +18,7 @@ import {
 import type { ServerConfig } from './config.js';
 import { DISTRAL_COMMIT, DISTRAL_VERSION } from './version.js';
 import { AuthStore } from './auth/store.js';
+import { LocalCredentials } from './auth/local-credentials.js';
 import { OidcBridge } from './auth/oidc.js';
 import { ClientMetadataResolver, type ClientMetadataFetcher } from './auth/client-metadata.js';
 import { createOAuthRoutes } from './auth/routes.js';
@@ -52,6 +53,7 @@ export interface DistralAppInstance {
   shares: PageShareService;
   assist: LlmAssistProvider;
   authStore: AuthStore;
+  localCredentials: LocalCredentials;
   searchIndex: SqliteSearchIndex;
   metrics: DistralMetrics;
   features: FeatureSet;
@@ -187,13 +189,16 @@ export async function createDistralApp(
 
   const authStore = new AuthStore(config.authDbPath);
   authStore.init();
-  // In local mode the built-in admin account is the first owner.
-  if (config.authMode === 'local') ensureLocalAdminUser(authStore, config.localAdminUsername);
+  const localCredentials = new LocalCredentials({ config, authStore });
+  // In local mode the built-in admin account is the first owner (once claimed or configured).
+  if (config.authMode === 'local' && !localCredentials.isSetupRequired()) {
+    ensureLocalAdminUser(authStore, localCredentials.getUsername());
+  }
 
   if (config.bootstrapPat) {
     createPat(authStore, {
       label: 'bootstrap-env',
-      subject: config.localAdminUsername,
+      subject: localCredentials.getUsername(),
       scopes: ['knowledge:read', 'knowledge:write'],
       workspaces: ['*'],
       actorType: 'agent',
@@ -282,6 +287,7 @@ export async function createDistralApp(
       createOAuthRoutes({
         config,
         store: authStore,
+        localCredentials,
         oidcBridge,
         failedPasswords: failedSignIns,
         clientMetadata: new ClientMetadataResolver(options.clientMetadataFetcher),
@@ -306,7 +312,7 @@ export async function createDistralApp(
     }),
   );
 
-  app.route('/api', createWebApiRoutes({ config, authStore, knowledge, proposals, comments, assist, failedSignIns, features, relayPolicy, oidcBridge, shares }));
+  app.route('/api', createWebApiRoutes({ config, authStore, localCredentials, knowledge, proposals, comments, assist, failedSignIns, features, relayPolicy, oidcBridge, shares }));
 
   // Static Web/PWA reader assets (when apps/web is built)
   const webDistDir = resolveWebDistDir(config.webDistDir);
@@ -401,6 +407,7 @@ export async function createDistralApp(
     shares,
     assist,
     authStore,
+    localCredentials,
     searchIndex,
     metrics,
     features,

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { ScopeSchema, type Scope, type UserRole } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import { ClientMetadataResolver, isMetadataClientId } from './client-metadata.js';
+import type { LocalCredentials } from './local-credentials.js';
 import type { OidcBridge } from './oidc.js';
 
 export type OidcIdentity = { subject: string; email?: string; emailVerified?: boolean; name?: string; role?: UserRole };
@@ -278,6 +279,7 @@ ${redirectNotice(target)}`,
 export function createOAuthRoutes(deps: {
   config: ServerConfig;
   store: AuthStore;
+  localCredentials: LocalCredentials;
   oidcBridge?: OidcBridge;
   /** Shared with the web login so both count toward the same limit. */
   failedPasswords?: WindowCounter;
@@ -288,7 +290,7 @@ export function createOAuthRoutes(deps: {
   /** Whether Distral Connect (mcp.distral.app) may link to this server. */
   relayPolicy?: ConnectRelayPolicy;
 }): Hono {
-  const { config, store, oidcBridge } = deps;
+  const { config, store, localCredentials, oidcBridge } = deps;
   const relayRefuses = (client: { redirect_uris: string[] } | null | undefined) => deps.relayPolicy?.refuses(client) ?? false;
   const clientMetadata = deps.clientMetadata ?? new ClientMetadataResolver();
   const app = new Hono();
@@ -622,6 +624,15 @@ export function createOAuthRoutes(deps: {
       return c.redirect(upstreamUrl, 302);
     }
 
+    if (localCredentials.isSetupRequired()) {
+      return pageError(
+        c,
+        403,
+        'Finish setup first',
+        `Create your admin account at ${config.baseUrl}/setup before connecting an assistant.`,
+      );
+    }
+
     return c.html(
       renderLocalAuthorizePage({
         basePath: config.basePath,
@@ -643,6 +654,14 @@ export function createOAuthRoutes(deps: {
   app.post('/oauth/authorize', async (c) => {
     if (config.authMode !== 'local') {
       return c.json({ error: 'invalid_request', error_description: 'Local authorize disabled in OIDC mode' }, 400);
+    }
+    if (localCredentials.isSetupRequired()) {
+      return pageError(
+        c,
+        403,
+        'Finish setup first',
+        `Create your admin account at ${config.baseUrl}/setup before connecting an assistant.`,
+      );
     }
 
     const form = await c.req.parseBody();
@@ -667,9 +686,7 @@ export function createOAuthRoutes(deps: {
     }
     const username = asStrings.username ?? '';
     const password = asStrings.password ?? '';
-    const validUser =
-      safeEqualStrings(username, config.localAdminUsername) &&
-      safeEqualStrings(password, config.localAdminPassword);
+    const validUser = localCredentials.verify(username, password);
 
     if (!validUser) {
       failedPasswords.add(ip);

@@ -1,7 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { AlertCircle, ArrowRight, KeyRound, Lock } from 'lucide-react';
 import { api, ApiError } from '../api';
+import { BASE_PATH } from '../ui/base-path';
 import { BrandWordmark } from './BrandMark';
+
+/** Reads a one-time first-run setup token from `?token=...` when present. */
+function readSetupToken(): string {
+  if (typeof window === 'undefined') return '';
+  return new URL(window.location.href).searchParams.get('token') ?? '';
+}
 
 /** An error the server sent back after a provider sign-in (e.g. account not allowed), read once from the URL. */
 function takeSignInError(): string | null {
@@ -16,10 +23,14 @@ function takeSignInError(): string | null {
 
 export function LoginScreen({
   authMode,
+  setupRequired = false,
+  setupTokenRequired = false,
   oidc,
   onLoggedIn,
 }: {
   authMode: 'local' | 'oidc';
+  setupRequired?: boolean;
+  setupTokenRequired?: boolean;
   oidc?: { provider_name: string; start_url: string };
   onLoggedIn: () => void;
 }) {
@@ -29,9 +40,46 @@ export function LoginScreen({
   const [initialError] = useState(takeSignInError);
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [setupToken, setSetupToken] = useState(readSetupToken);
   const [pat, setPat] = useState('');
   const [error, setError] = useState<string | null>(initialError);
   const [busy, setBusy] = useState(false);
+
+  async function submitSetup(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.setup({
+        username: username.trim(),
+        password,
+        ...(setupTokenRequired ? { token: setupToken.trim() } : {}),
+      });
+      if (typeof window !== 'undefined') {
+        window.history.replaceState(null, '', BASE_PATH || '/');
+      }
+      onLoggedIn();
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : err instanceof TypeError
+            ? 'Can’t reach the server. Check your connection and try again.'
+            : 'Setup failed',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -55,6 +103,129 @@ export function LoginScreen({
     } finally {
       setBusy(false);
     }
+  }
+
+  if (setupRequired && authMode === 'local') {
+    return (
+      <div className="min-h-screen auth-backdrop flex items-center justify-center p-6">
+        <div className="w-full max-w-[400px] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg overflow-hidden shadow-[var(--shadow-dialog)]">
+          <div className="h-[3px] w-full bg-[image:var(--signal-glow)]" aria-hidden="true" />
+          <div className="p-7 sm:p-8 space-y-6">
+            <div className="space-y-3 text-center">
+              <div className="flex justify-center">
+                <BrandWordmark markClassName="w-11 h-11" textClassName="text-xl" />
+              </div>
+              <div>
+                <h1 className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">
+                  Set up Distral
+                </h1>
+                <p className="mt-1 text-sm text-[var(--ink-muted)]">
+                  Create your admin account to get started
+                </p>
+              </div>
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 px-3 py-2.5 rounded-sm text-xs text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)]"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <form onSubmit={submitSetup} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="setup-username"
+                  className="block text-xs font-medium text-[var(--ink-secondary)] mb-1.5"
+                >
+                  Username
+                </label>
+                <input
+                  id="setup-username"
+                  type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  required
+                  autoComplete="username"
+                  className="w-full px-3 py-2 text-sm bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="setup-password"
+                  className="block text-xs font-medium text-[var(--ink-secondary)] mb-1.5"
+                >
+                  Password
+                </label>
+                <input
+                  id="setup-password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  placeholder="At least 8 characters"
+                  className="w-full px-3 py-2 text-sm bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="setup-confirm-password"
+                  className="block text-xs font-medium text-[var(--ink-secondary)] mb-1.5"
+                >
+                  Confirm password
+                </label>
+                <input
+                  id="setup-confirm-password"
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  className="w-full px-3 py-2 text-sm bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
+                />
+              </div>
+              {setupTokenRequired && (
+                <div>
+                  <label
+                    htmlFor="setup-token"
+                    className="block text-xs font-medium text-[var(--ink-secondary)] mb-1.5"
+                  >
+                    Setup token
+                  </label>
+                  <input
+                    id="setup-token"
+                    type="text"
+                    value={setupToken}
+                    onChange={(e) => setSetupToken(e.target.value)}
+                    required
+                    autoComplete="off"
+                    className="w-full px-3 py-2 text-sm font-mono bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
+                  />
+                  <p className="mt-1 text-2xs text-[var(--ink-muted)]">
+                    Find this one-time link in your server logs.
+                  </p>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full py-2.5 px-4 text-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-sm shadow-[var(--shadow-xs)] flex items-center justify-center gap-2 transition cursor-pointer"
+              >
+                <span>{busy ? 'Creating account…' : 'Create account'}</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (

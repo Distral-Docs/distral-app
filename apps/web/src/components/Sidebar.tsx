@@ -216,6 +216,7 @@ export function Sidebar({
   onToggleTheme,
   developerMode = true,
   onToggleDeveloperMode,
+  onOpenChangePassword,
   onLogout,
   subject,
 }: {
@@ -247,6 +248,8 @@ export function Sidebar({
   /** Developer mode shows Git, SLA and MCP details; Simple mode hides them. */
   developerMode?: boolean;
   onToggleDeveloperMode?: () => void;
+  /** Shown in local auth mode to update the admin password. */
+  onOpenChangePassword?: () => void;
   onLogout?: () => void;
   subject: string;
 }) {
@@ -527,6 +530,17 @@ export function Sidebar({
                 <Moon className="w-3.5 h-3.5" aria-hidden="true" />
               )}
             </button>
+            {onOpenChangePassword && (
+              <button
+                type="button"
+                onClick={onOpenChangePassword}
+                title="Change password"
+                aria-label="Change password"
+                className="p-1.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
             {onLogout && (
               <button
                 type="button"

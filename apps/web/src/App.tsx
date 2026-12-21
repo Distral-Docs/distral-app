@@ -50,6 +50,7 @@ import {
 } from './components/StatePanels';
 import { Toast } from './components/Toast';
 import { TokensModal } from './components/TokensModal';
+import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { ShareDialog } from './components/ShareDialog';
 import { UsersModal } from './components/UsersModal';
 import { TrashModal } from './components/TrashModal';
@@ -157,6 +158,7 @@ export function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
   const [pageAction, setPageAction] = useState<PageAction | null>(null);
@@ -624,7 +626,15 @@ export function App() {
   }
 
   if (!auth.authenticated || !auth.principal) {
-    return <LoginScreen authMode={auth.auth_mode} oidc={auth.oidc} onLoggedIn={checkAuthAndLoad} />;
+    return (
+      <LoginScreen
+        authMode={auth.auth_mode}
+        setupRequired={auth.setup_required}
+        setupTokenRequired={auth.setup_token_required}
+        oidc={auth.oidc}
+        onLoggedIn={checkAuthAndLoad}
+      />
+    );
   }
 
   const pendingCount = proposals.filter((p) => p.status === 'pending_review').length;
@@ -697,6 +707,14 @@ export function App() {
         onToggleTheme={toggleTheme}
         developerMode={developerMode}
         onToggleDeveloperMode={toggleDeveloperMode}
+        onOpenChangePassword={
+          auth.auth_mode === 'local' && !isDemo && auth.principal.scopes.includes('admin')
+            ? () => {
+                setMobileNavOpen(false);
+                setPasswordModalOpen(true);
+              }
+            : undefined
+        }
         onLogout={isDemo ? undefined : handleLogout}
         subject={auth.principal.subject}
       />
@@ -1440,6 +1458,12 @@ export function App() {
         onClose={() => setActiveSource(null)}
       />
       <TokensModal open={tokensOpen} readOnlyDemo={isDemo} onClose={() => setTokensOpen(false)} onNotify={notify} />
+      <ChangePasswordModal
+        open={passwordModalOpen}
+        onClose={() => setPasswordModalOpen(false)}
+        managedBy={auth.local_password_managed_by}
+        onNotify={notify}
+      />
       {page && (
         <ShareDialog
           open={shareOpen}
