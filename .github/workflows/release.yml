@@ -13,6 +13,9 @@ on:
       sha:
         type: string
         required: false
+    secrets:
+      RELEASE_PLEASE_TOKEN:
+        required: false
   workflow_dispatch:
     inputs:
       tag:
@@ -273,7 +276,9 @@ jobs:
 
       - name: Open a pull request with the fixture
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Use a PAT or GitHub App token when configured so PR checks run
+          # cleanly instead of failing immediately as github-actions[bot].
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.promote-image.outputs.version }}
         run: |
           set -euo pipefail
