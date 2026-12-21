@@ -2,6 +2,7 @@
 
 [![Release](https://img.shields.io/github/v/release/Distral-Docs/distral-app?sort=semver)](https://github.com/Distral-Docs/distral-app/releases)
 [![CI](https://github.com/Distral-Docs/distral-app/actions/workflows/ci.yml/badge.svg)](https://github.com/Distral-Docs/distral-app/actions/workflows/ci.yml)
+[![Live Demo](https://img.shields.io/badge/demo-demo.distral.app-EB5757)](https://demo.distral.app)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 **The assistant thinks. You direct. Distral remembers.**
@@ -18,9 +19,11 @@ One memory for every assistant you think with. Brainstorm in Claude, ChatGPT or 
 
 | You want to | Do this |
 | --- | --- |
+| Try it without installing | Open the read-only live preview at [demo.distral.app](https://demo.distral.app) (read-only MCP: `https://demo.distral.app/mcp`, no sign-in needed) |
 | Run your own server | `curl -fsSL https://distral.app/install \| bash` ([Quickstart](#quickstart)) |
 | Add Distral to Claude or ChatGPT | Add the connector URL `https://mcp.distral.app/mcp`, type your own server's address and sign in on its page ([Distral Connect](#distral-connect-mcpdistralapp)). Or add your server's own `https://<your-host>/mcp` as a custom connector. A Distral Cloud workspace has its own address, `https://cloud.distral.app/w/<workspace>/mcp`. |
-| Use Claude Code | `/plugin marketplace add Distral-Docs/distral-plugin`, then `/plugin install distral-docs@distral` ([plugin](plugins/distral-docs/README.md)) |
+| Use Claude Code | `/plugin install distral-docs --marketplace Distral-Docs/distral-plugin` ([plugin](plugins/distral-docs/README.md)) |
+| Use Gemini CLI | `gemini extensions install https://github.com/Distral-Docs/distral-plugin` ([extension](plugins/gemini-cli/README.md)) |
 | Use Cursor, VS Code or another MCP client | Point it at `https://<your-host>/mcp`; the web app's **MCP & API Keys → Connect a client** panel gives ready-to-paste setup ([client guide](docs/client-compatibility.md#client-configuration-examples)) |
 
 Which clients have been tested, and how, is tracked per client in [docs/client-compatibility.md](docs/client-compatibility.md).
