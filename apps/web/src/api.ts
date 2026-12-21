@@ -2,6 +2,8 @@ import { withBase } from './ui/base-path';
 
 export interface AuthMeResponse {
   authenticated: boolean;
+  /** True on public read-only preview deployments (demo.distral.app). */
+  read_only_demo?: boolean;
   auth_mode: 'local' | 'oidc';
   /** Present when people sign in through an OIDC provider. */
   oidc?: { provider_name: string; start_url: string };

@@ -29,6 +29,7 @@ export function ActivityInbox({
   activity,
   freshness,
   theme = 'light',
+  canWrite = true,
   onOpenPage,
   onVerifyPage,
   onRefresh,
@@ -37,6 +38,8 @@ export function ActivityInbox({
   activity: AuditRecord[];
   freshness?: FreshnessReportResponse | null;
   theme?: ThemeMode;
+  /** False on read-only previews and for viewers: hides approve, reject and verify actions. */
+  canWrite?: boolean;
   onOpenPage: (path: string) => void;
   onVerifyPage?: (pagePath: string, expectedRevision?: string) => Promise<void>;
   onRefresh: () => void;
@@ -98,12 +101,14 @@ export function ActivityInbox({
       {/* Header */}
       <header className="pb-5 border-b border-[var(--border-subtle)] flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 mb-1.5">
-            <span className="px-1.5 py-0.5 rounded-sm bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-2xs font-semibold uppercase tracking-[0.06em]">
-              Timetable
-            </span>
-            <span className="text-xs text-[var(--ink-muted)]">Station Control</span>
-          </div>
+          {copy.mode === 'developer' && (
+            <div className="inline-flex items-center gap-2 mb-1.5">
+              <span className="px-1.5 py-0.5 rounded-sm bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-2xs font-semibold uppercase tracking-[0.06em]">
+                Timetable
+              </span>
+              <span className="text-xs text-[var(--ink-muted)]">Station Control</span>
+            </div>
+          )}
           <h1
             id="activity-heading"
             tabIndex={-1}
@@ -260,7 +265,7 @@ export function ActivityInbox({
                       </div>
                     </div>
 
-                    {onVerifyPage && (
+                    {canWrite && onVerifyPage && (
                       <button
                         type="button"
                         disabled={verifyingPath === item.page_path}
@@ -299,7 +304,7 @@ export function ActivityInbox({
                       {item.page_path} · SLA {item.freshness.review_interval_days}d
                     </div>
                   </div>
-                  {onVerifyPage && (
+                  {canWrite && onVerifyPage && (
                     <button
                       type="button"
                       disabled={verifyingPath === item.page_path}
@@ -367,28 +372,30 @@ export function ActivityInbox({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={busyId === prop.id}
-                        onClick={() => resolve(prop.id, 'reject')}
-                        aria-label={`${prop.operation === 'create' ? 'Decline' : 'Keep the current page instead of'} the proposal for ${prop.target_path}`}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)] rounded-sm hover:opacity-90 disabled:opacity-50 cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{prop.operation === 'create' ? 'Decline' : 'Keep current'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyId === prop.id}
-                        onClick={() => resolve(prop.id, 'approve')}
-                        aria-label={`Approve and merge the proposal for ${prop.target_path}`}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-sm shadow-[var(--shadow-xs)] cursor-pointer"
-                      >
-                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{busyId === prop.id ? 'Merging…' : 'Approve & merge'}</span>
-                      </button>
-                    </div>
+                    {canWrite && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={busyId === prop.id}
+                          onClick={() => resolve(prop.id, 'reject')}
+                          aria-label={`${prop.operation === 'create' ? 'Decline' : 'Keep the current page instead of'} the proposal for ${prop.target_path}`}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)] rounded-sm hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{prop.operation === 'create' ? 'Decline' : 'Keep current'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === prop.id}
+                          onClick={() => resolve(prop.id, 'approve')}
+                          aria-label={`Approve and merge the proposal for ${prop.target_path}`}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-sm shadow-[var(--shadow-xs)] cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{busyId === prop.id ? 'Merging…' : 'Approve & merge'}</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {prop.conflicts.length > 0 && (

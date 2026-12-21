@@ -10,11 +10,12 @@ export function createMcpHandler(deps: {
   baseUrl?: string;
   knowledge: KnowledgeService;
   proposals: ProposalService;
+  readOnlyDemo?: boolean;
   metrics?: DistralMetrics;
   /** How often a listening GET /mcp stream gets an SSE comment (tests shorten it). */
   sseKeepaliveMs?: number;
 }): Hono<{ Variables: AuthVariables }> {
-  const { baseUrl, knowledge, proposals, metrics } = deps;
+  const { baseUrl, knowledge, proposals, readOnlyDemo = false, metrics } = deps;
   const keepaliveMs = deps.sseKeepaliveMs ?? SSE_KEEPALIVE_INTERVAL_MS;
   const app = new Hono<{ Variables: AuthVariables }>();
 
@@ -25,6 +26,7 @@ export function createMcpHandler(deps: {
       knowledge,
       proposals,
       principal,
+      readOnlyDemo,
       onToolCall: metrics
         ? (tool, outcome, seconds) => {
             metrics.mcpToolCalls.inc({ tool, outcome });

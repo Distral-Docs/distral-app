@@ -10,6 +10,16 @@ export type AuthVariables = {
   principal: AuthPrincipal;
 };
 
+export const DEMO_MCP_PRINCIPAL: AuthPrincipal = {
+  subject: 'demo-agent',
+  clientId: 'distral-demo-mcp',
+  scopes: ['knowledge:read'],
+  workspaces: ['*'],
+  authType: 'oauth',
+  actorType: 'agent',
+  role: 'viewer',
+};
+
 export function createBearerAuthMiddleware(deps: {
   config: ServerConfig;
   store: AuthStore;
@@ -20,6 +30,12 @@ export function createBearerAuthMiddleware(deps: {
   const expectedResource = `${config.baseUrl}/mcp`;
 
   return async (c, next) => {
+    if (config.readOnlyDemo) {
+      c.set('principal', DEMO_MCP_PRINCIPAL);
+      await next();
+      return;
+    }
+
     const authHeader = c.req.header('authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       c.header('WWW-Authenticate', `Bearer resource_metadata="${resourceMetadataUrl}", scope="knowledge:read knowledge:write"`);

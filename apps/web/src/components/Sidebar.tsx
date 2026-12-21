@@ -39,7 +39,7 @@ function SpaceBranch({
   nodes: PageTreeNode[];
   activePath: string | null;
   onSelect: (path: string) => void;
-  onNewPageInSpace: (dirPath: string) => void;
+  onNewPageInSpace?: (dirPath: string) => void;
   onExportSpace?: (workspace: string) => void;
   onMovePage?: (pagePath: string, dirPath: string) => void;
   depth?: number;
@@ -108,15 +108,17 @@ function SpaceBranch({
                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => onNewPageInSpace(node.path)}
-                  title={`New document in ${formatSpaceName(node.name)}`}
-                  aria-label={`New document in ${formatSpaceName(node.name)}`}
-                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] transition cursor-pointer shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
+                {onNewPageInSpace && (
+                  <button
+                    type="button"
+                    onClick={() => onNewPageInSpace(node.path)}
+                    title={`New document in ${formatSpaceName(node.name)}`}
+                    aria-label={`New document in ${formatSpaceName(node.name)}`}
+                    className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] transition cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
               </div>
               {!isClosed && node.children && node.children.length > 0 && (
                 <div className="mt-0.5">
@@ -230,10 +232,10 @@ export function Sidebar({
   onGoHome?: () => void;
   onOpenSearch: () => void;
   onOpenActivity: () => void;
-  onOpenImport: () => void;
+  onOpenImport?: () => void;
   onOpenGraph: () => void;
-  onOpenNewPage: () => void;
-  onOpenNewPageInSpace: (dirPath: string) => void;
+  onOpenNewPage?: () => void;
+  onOpenNewPageInSpace?: (dirPath: string) => void;
   onExportSpace?: (workspace: string) => void;
   onOpenTokens: () => void;
   /** Shown only to admins and owners. */
@@ -245,7 +247,7 @@ export function Sidebar({
   /** Developer mode shows Git, SLA and MCP details; Simple mode hides them. */
   developerMode?: boolean;
   onToggleDeveloperMode?: () => void;
-  onLogout: () => void;
+  onLogout?: () => void;
   subject: string;
 }) {
   const initial = subject.trim().charAt(0).toUpperCase() || 'A';
@@ -352,31 +354,33 @@ export function Sidebar({
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenImport}
-            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-sm rounded-sm transition-all cursor-pointer border ${
-              view === 'import'
-                ? 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium shadow-[var(--shadow-xs)]'
-                : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <Upload
-                className={`w-4 h-4 ${
-                  view === 'import' ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-faint)]'
-                }`}
-                aria-hidden="true"
-              />
-              <span>Import &amp; Triage</span>
-            </span>
-            {view === 'import' && (
-              <span
-                aria-hidden="true"
-                className="glow-dot"
-              />
-            )}
-          </button>
+          {onOpenImport && (
+            <button
+              type="button"
+              onClick={onOpenImport}
+              className={`w-full flex items-center justify-between px-2.5 py-1.5 text-sm rounded-sm transition-all cursor-pointer border ${
+                view === 'import'
+                  ? 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium shadow-[var(--shadow-xs)]'
+                  : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <Upload
+                  className={`w-4 h-4 ${
+                    view === 'import' ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-faint)]'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>Import &amp; Triage</span>
+              </span>
+              {view === 'import' && (
+                <span
+                  aria-hidden="true"
+                  className="glow-dot"
+                />
+              )}
+            </button>
+          )}
 
           <button
             type="button"
@@ -405,14 +409,16 @@ export function Sidebar({
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenNewPage}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm transition-colors cursor-pointer"
-          >
-            <Plus className="w-4 h-4 text-[var(--ink-faint)]" aria-hidden="true" />
-            <span>New Document</span>
-          </button>
+          {onOpenNewPage && (
+            <button
+              type="button"
+              onClick={onOpenNewPage}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 text-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4 text-[var(--ink-faint)]" aria-hidden="true" />
+              <span>New Document</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -521,15 +527,17 @@ export function Sidebar({
                 <Moon className="w-3.5 h-3.5" aria-hidden="true" />
               )}
             </button>
-            <button
-              type="button"
-              onClick={onLogout}
-              title="Sign out"
-              aria-label="Sign out"
-              className="p-1.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
+            {onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Sign out"
+                aria-label="Sign out"
+                className="p-1.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
       </div>

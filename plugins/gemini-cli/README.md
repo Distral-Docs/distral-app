@@ -5,7 +5,7 @@ Connects [Gemini CLI](https://github.com/google-gemini/gemini-cli) to your [Dist
 ## Install
 
 ```bash
-gemini extensions install https://github.com/Distral-Docs/distral-app/tree/main/plugins/gemini-cli
+gemini extensions install https://github.com/Distral-Docs/distral-plugin
 ```
 
 Or from a local checkout:
