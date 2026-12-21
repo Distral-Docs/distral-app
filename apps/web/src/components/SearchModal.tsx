@@ -22,6 +22,15 @@ import {
   type ThemeMode,
 } from '../ui/platform';
 import { buildMatcher, filterHits, highlightParts } from '../ui/search-filter';
+import { formatPageSlug } from '../ui/platform';
+import { useModeCopy } from './DeveloperMode';
+
+function cleanSnippetText(snippet: string): string {
+  return snippet
+    .replace(/^\s*#{1,6}\s+/, '')
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
+    .replace(/\[\[([^\]]+)\]\]/g, (_m, target: string) => formatSpaceName(formatPageSlug(target)));
+}
 
 type EmptyCommandEntry =
   | { kind: 'page'; item: FlatPageItem }
@@ -56,15 +65,16 @@ export function SearchModal({
   theme: ThemeMode;
   onClose: () => void;
   onSelectPage: (path: string) => void;
-  onOpenNewPage: () => void;
+  onOpenNewPage?: () => void;
   onOpenActivity: () => void;
-  onOpenImport: () => void;
+  onOpenImport?: () => void;
   onOpenTokens: () => void;
   onToggleTheme: () => void;
   onCopyMarkdown?: () => void;
   onPrintPage?: () => void;
   onExportBundle?: () => void;
 }) {
+  const copy = useModeCopy();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -181,44 +191,52 @@ export function SearchModal({
             },
           ]
         : []),
-      {
-        kind: 'action',
-        id: 'new-doc',
-        label: 'Create new document',
-        hint: 'Editor',
-        icon: 'new',
-        run: () => {
-          onClose();
-          onOpenNewPage();
-        },
-      },
+      ...(onOpenNewPage
+        ? [
+            {
+              kind: 'action' as const,
+              id: 'new-doc',
+              label: 'Create new document',
+              hint: 'Editor',
+              icon: 'new' as const,
+              run: () => {
+                onClose();
+                onOpenNewPage();
+              },
+            },
+          ]
+        : []),
       {
         kind: 'action',
         id: 'activity',
         label: 'Open Review & Activity',
-        hint: 'Proposals & log',
+        hint: copy.mode === 'simple' ? 'Reviews & history' : 'Proposals & log',
         icon: 'activity',
         run: () => {
           onClose();
           onOpenActivity();
         },
       },
-      {
-        kind: 'action',
-        id: 'import-triage',
-        label: 'Import & Triage documents',
-        hint: 'Escape flow',
-        icon: 'import',
-        run: () => {
-          onClose();
-          onOpenImport();
-        },
-      },
+      ...(onOpenImport
+        ? [
+            {
+              kind: 'action' as const,
+              id: 'import-triage',
+              label: 'Import & Triage documents',
+              hint: 'Escape flow',
+              icon: 'import' as const,
+              run: () => {
+                onClose();
+                onOpenImport();
+              },
+            },
+          ]
+        : []),
       {
         kind: 'action',
         id: 'tokens',
-        label: 'Manage MCP & API Keys',
-        hint: 'Access control',
+        label: copy.connectAiLabel,
+        hint: copy.mode === 'simple' ? 'AI assistants' : 'Access control',
         icon: 'tokens',
         run: () => {
           onClose();
@@ -238,7 +256,7 @@ export function SearchModal({
       },
     ];
     return [...pageEntries, ...actions];
-  }, [pages, theme, onClose, onOpenNewPage, onOpenActivity, onOpenImport, onOpenTokens, onToggleTheme, onCopyMarkdown, onPrintPage, onExportBundle]);
+  }, [pages, theme, copy.mode, copy.connectAiLabel, onClose, onOpenNewPage, onOpenActivity, onOpenImport, onOpenTokens, onToggleTheme, onCopyMarkdown, onPrintPage, onExportBundle]);
 
   const entries: CommandEntry[] = useMemo(() => {
     if (!query.trim()) return emptyEntries;
@@ -361,20 +379,22 @@ export function SearchModal({
             .*
           </button>
 
-          <button
-            type="button"
-            aria-pressed={includeRaw}
-            onClick={() => setIncludeRaw((r) => !r)}
-            title="Include raw captures"
-            aria-label="Include raw captures"
-            className={`px-2 py-1 text-2xs font-mono rounded-sm border transition cursor-pointer ${
-              includeRaw
-                ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
-                : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-default)]'
-            }`}
-          >
-            /raw/
-          </button>
+          {copy.mode === 'developer' && (
+            <button
+              type="button"
+              aria-pressed={includeRaw}
+              onClick={() => setIncludeRaw((r) => !r)}
+              title="Include raw captures"
+              aria-label="Include raw captures"
+              className={`px-2 py-1 text-2xs font-mono rounded-sm border transition cursor-pointer ${
+                includeRaw
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
+                  : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-default)]'
+              }`}
+            >
+              /raw/
+            </button>
+          )}
 
           <button
             type="button"
@@ -506,7 +526,7 @@ export function SearchModal({
           query.trim() &&
           hits.map((hit, idx) => {
             const isSelected = idx === activeIndex;
-            const snippetParts = highlightParts(hit.snippet, query, toggles);
+            const snippetParts = highlightParts(cleanSnippetText(hit.snippet), query, toggles);
             return (
               <button
                 key={`${hit.page_path}:${hit.heading_path}`}

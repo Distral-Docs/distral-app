@@ -44,7 +44,48 @@ export function ContextDrawer({
   const developerMode = useDeveloperMode();
   const copy = useModeCopy();
   const { frontmatter, backlinks, outgoing_links } = page;
-  const nonSourceLinks = outgoing_links.filter((l) => l.link_type !== 'source');
+  const rawNonSourceLinks = outgoing_links.filter((l) => l.link_type !== 'source');
+  // Deduplicate links to the same page (e.g., both a typed relation and an inline wikilink),
+  // preferring the typed `rel:*` entry when both exist.
+  const dedupedBacklinks = (() => {
+    const map = new Map<string, (typeof backlinks)[number]>();
+    for (const bl of backlinks) {
+      const prev = map.get(bl.source_path);
+      if (!prev || (!prev.link_type.startsWith('rel:') && bl.link_type.startsWith('rel:'))) {
+        map.set(bl.source_path, bl);
+      }
+    }
+    return [...map.values()];
+  })();
+  const nonSourceLinks = (() => {
+    const map = new Map<string, (typeof rawNonSourceLinks)[number]>();
+    for (const l of rawNonSourceLinks) {
+      const key = /^[a-z][a-z0-9+.-]*:/i.test(l.target_path)
+        ? l.target_path
+        : (wikiTargetToPath(l.target_path) ?? l.target_path);
+      const prev = map.get(key);
+      if (!prev || (!prev.link_type.startsWith('rel:') && l.link_type.startsWith('rel:'))) {
+        map.set(key, l);
+      }
+    }
+    return [...map.values()];
+  })();
+  const formatSourceType = (type: SourceRef['type']): string => {
+    switch (type) {
+      case 'linear_issue':
+        return 'Linear';
+      case 'pr':
+        return 'PR';
+      case 'url':
+        return 'Link';
+      case 'commit':
+        return 'Commit';
+      case 'raw_capture':
+        return 'Capture';
+      default:
+        return 'Source';
+    }
+  };
   const properties = Object.entries(frontmatter.properties ?? {});
   const relations = frontmatter.relations ?? [];
   const titleFor = (path: string) =>
@@ -333,7 +374,7 @@ export function ContextDrawer({
                             {developerMode ? src.ref : src.title || src.ref}
                           </span>
                           <span className="text-2xs text-[var(--ink-muted)] shrink-0">
-                            {src.type === 'linear_issue' ? 'Linear' : src.type}
+                            {formatSourceType(src.type)}
                           </span>
                         </div>
                         <ExternalLink
@@ -349,13 +390,13 @@ export function ContextDrawer({
           )}
 
           {/* Relationships & Backlinks */}
-          {(backlinks.length > 0 || nonSourceLinks.length > 0) && (
+          {(dedupedBacklinks.length > 0 || nonSourceLinks.length > 0) && (
             <section>
               <h3 className="text-xs font-semibold text-[var(--ink-primary)] mb-2.5">
                 Related pages
               </h3>
               <ul className="space-y-1">
-                {backlinks.map((bl, i) => (
+                {dedupedBacklinks.map((bl, i) => (
                   <li key={`in-${i}`}>
                     <button
                       type="button"
