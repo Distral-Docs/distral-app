@@ -5,6 +5,14 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.10.3](https://github.com/Distral-Docs/distral-app/compare/v0.10.2...v0.10.3) (2026-12-21)
+
+
+### Bug fixes
+
+* **plugin:** drop the icon field from plugin.json ([1e5ef8a](https://github.com/Distral-Docs/distral-app/commit/1e5ef8a5ccb421a7ad949b36a548e73c35545d897dc87cce0df2a043902b29c2))
+* **plugin:** drop the icon field from plugin.json ([4cc3025](https://github.com/Distral-Docs/distral-app/commit/4cc3025ccedd11ee7e8a619f7c4eceb0c5ff3ca01d783c68f285fe8cfbd7e2d5))
+
 ## [0.10.2](https://github.com/Distral-Docs/distral-app/compare/v0.10.1...v0.10.2) (2026-12-20)
 
 
