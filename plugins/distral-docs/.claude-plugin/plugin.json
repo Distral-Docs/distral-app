@@ -1,7 +1,7 @@
 {
   "name": "distral-docs",
   "displayName": "Distral Docs",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Connect Claude to your Distral Docs knowledge base (hosted or self-hosted) to look up decisions, architecture and specs and record what you built and why. MCP tools can create, edit, move, link, supersede, delete (to trash, restorable from Git/trash) and restore pages, and approve or reject pending change proposals. Conflict reconciliation is deterministic by default; if a workspace admin enables opt-in server-side LLM assistance (use_llm_assist, off by default), requests go to the configured provider (ollama, openai_compatible, anthropic or gemini).",
   "author": {
     "name": "Distral Docs",
