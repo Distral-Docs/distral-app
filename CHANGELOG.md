@@ -5,6 +5,26 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.11.0](https://github.com/Distral-Docs/distral-app/compare/v0.10.3...v0.11.0) (2026-12-21)
+
+
+### Features
+
+* finish Simple mode, add read-only demo preview, and unify plugin sync ([5d623cb](https://github.com/Distral-Docs/distral-app/commit/5d623cb8dc42ec1df58b6192e61adb5bd736192fd9642973fe386cc59bbe0449))
+* finish Simple mode, add read-only demo preview, and unify plugin sync ([6837fb3](https://github.com/Distral-Docs/distral-app/commit/6837fb36276de94e22cd3c038041276096a2af000e38671fc79d7f1185ef2c71))
+
+
+### Bug fixes
+
+* **web:** polish Knowledge Graph auto-fit, demo UX, Simple mode, and mobile tables ([10ce46c](https://github.com/Distral-Docs/distral-app/commit/10ce46cf0fda6b8803f20ecbdb03888a0725eb05248eab557da59e972f24beb5))
+* **web:** polish Knowledge Graph auto-fit, demo UX, Simple mode, and mobile tables ([f8ee612](https://github.com/Distral-Docs/distral-app/commit/f8ee6124604c945eb8b7bb802b7e82fd40755795f9f12ded2061a08839bde667))
+
+
+### Documentation
+
+* add live demo badge, demo row, and Gemini CLI install to README ([dfdb243](https://github.com/Distral-Docs/distral-app/commit/dfdb243fc0905f71f39ffb4fa86175bbb6f8783548fa85ee123a0ebebc774cdd))
+* add live demo badge, demo row, and Gemini CLI install to README ([d54e31c](https://github.com/Distral-Docs/distral-app/commit/d54e31c2859fe53e10c8f8b5218a14ab60205ada800e586d41da4790d396002f))
+
 ## [0.10.3](https://github.com/Distral-Docs/distral-app/compare/v0.10.2...v0.10.3) (2026-12-21)
 
 
