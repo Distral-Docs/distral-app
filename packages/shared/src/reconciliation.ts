@@ -6,6 +6,7 @@ import {
 } from './errors.js';
 import { sha256 } from './markdown.js';
 import { AuthorizationBasisSchema, SourceRefSchema, type SourceRef } from './schemas.js';
+import { trimChar } from './text.js';
 
 // ---- Entities & Aliases ----
 
@@ -670,11 +671,13 @@ export const NormalizedObservationSchema = z.object({
 export type NormalizedObservation = z.infer<typeof NormalizedObservationSchema>;
 
 export function normalizePredicateName(raw: string): string {
-  const normalized = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
+  const normalized = trimChar(
+    raw
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_'),
+    '_',
+  );
   const parsed = PredicateNameSchema.safeParse(normalized);
   if (!parsed.success) {
     throw new ValidationError(
