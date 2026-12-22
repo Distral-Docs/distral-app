@@ -5,6 +5,15 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.14.0](https://github.com/Distral-Docs/distral-app/compare/v0.13.0...v0.14.0) (2026-12-22)
+
+
+### Features
+
+* **mcp:** surface verification_status, add 4-test pilot suite, and voice compact mode ([3f52d70](https://github.com/Distral-Docs/distral-app/commit/3f52d704083046e8f003c9fd70947a05ad29ea4066de0978f8dbff551a81e090))
+* **mcp:** surface verification_status, add 4-test pilot suite, and voice compact mode ([0424f6b](https://github.com/Distral-Docs/distral-app/commit/0424f6b4fc8bc87158bdfd52f4bd5d9884a097ef6cdeba7542d7458367ca08a4))
+* **reconciliation:** add M001 canonical knowledge model, lineage, and state.db store ([b3b87d6](https://github.com/Distral-Docs/distral-app/commit/b3b87d658db52a7c4e6b8563d3d329b843420160a0b6e0bf3ff3b914ac3c2cb0))
+
 ## [0.13.0](https://github.com/Distral-Docs/distral-app/compare/v0.12.0...v0.13.0) (2026-12-21)
 
 
