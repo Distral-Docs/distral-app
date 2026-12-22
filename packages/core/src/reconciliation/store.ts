@@ -813,6 +813,29 @@ export class ReconciliationStore {
     return rows.map(rowToEntity);
   }
 
+  findEntitiesByCanonicalName(workspace: string, name: string): Entity[] {
+    const targetNorm = normalizeAlias(name);
+    if (!targetNorm) return [];
+    const rows = this.db
+      .prepare('SELECT * FROM rec_entities WHERE workspace = ? ORDER BY canonical_name ASC, id ASC')
+      .all(workspace) as DbRow[];
+    return rows
+      .map(rowToEntity)
+      .filter((entity) => normalizeAlias(entity.canonical_name) === targetNorm);
+  }
+
+  addEntityAliasIfMissing(input: AddEntityAliasInput): EntityAlias | null {
+    const aliasNorm = normalizeAlias(input.alias);
+    if (!aliasNorm) return null;
+    const existing = this.db
+      .prepare(
+        'SELECT 1 FROM rec_entity_aliases WHERE workspace = ? AND entity_id = ? AND alias_norm = ? LIMIT 1',
+      )
+      .get(input.workspace, input.entityId, aliasNorm);
+    if (existing) return null;
+    return this.addEntityAlias(input);
+  }
+
   /** Keeps Option A entity-to-wiki-page links synchronized when pages move. */
   followMovedPage(fromPath: string, toPath: string): number {
     const res = this.db
@@ -1867,6 +1890,65 @@ export class ReconciliationStore {
           resolution_summary: updated.resolution_summary,
           ...(input.details ?? {}),
         },
+        recordedAt,
+      });
+      return updated;
+    });
+  }
+
+  addClaimsToConflict(input: {
+    workspace: string;
+    conflictId: string;
+    claimIds: string[];
+    actor: string;
+    subject: string;
+    client: string;
+    recordedAt?: string;
+  }): Conflict {
+    const recordedAt = input.recordedAt ?? new Date().toISOString();
+    return this.inTransaction(() => {
+      const current = this.getConflict(input.workspace, input.conflictId);
+      if (!current) {
+        throw new NotFoundError(`Conflict not found in workspace: ${input.conflictId}`, {
+          conflict_id: input.conflictId,
+        });
+      }
+      const merged = [...current.claim_ids];
+      const seen = new Set(merged);
+      const addedClaimIds: string[] = [];
+      for (const claimId of input.claimIds) {
+        if (!claimId || seen.has(claimId)) continue;
+        seen.add(claimId);
+        merged.push(claimId);
+        addedClaimIds.push(claimId);
+      }
+      if (addedClaimIds.length === 0) {
+        return current;
+      }
+
+      this.db
+        .prepare(
+          `UPDATE rec_conflicts
+           SET claim_ids_json = ?,
+               updated_at = ?
+           WHERE workspace = ? AND id = ?`,
+        )
+        .run(JSON.stringify(merged), recordedAt, input.workspace, input.conflictId);
+
+      const updated = this.getConflict(input.workspace, input.conflictId)!;
+      this.appendEvent({
+        workspace: input.workspace,
+        eventType: 'conflict_state_changed',
+        entityId: updated.entity_id,
+        claimId: addedClaimIds[0] ?? updated.claim_ids[0] ?? null,
+        conflictId: updated.id,
+        policyId: updated.policy_id,
+        fromState: current.status,
+        toState: updated.status,
+        actor: input.actor,
+        subject: input.subject,
+        client: input.client,
+        details: { added_claim_ids: addedClaimIds },
         recordedAt,
       });
       return updated;
