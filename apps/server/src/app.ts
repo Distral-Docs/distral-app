@@ -9,10 +9,13 @@ import {
   EvidenceBlobStore,
   GitKnowledgeStore,
   IngestionService,
+  KnowledgeExplainer,
+  KnowledgeProjector,
   KnowledgeService,
   LlmAssistProvider,
   PageShareService,
   ProposalService,
+  ReconciliationGovernanceService,
   ReconciliationPipeline,
   ReconciliationStore,
   SqliteSearchIndex,
@@ -58,6 +61,9 @@ export interface DistralAppInstance {
   reconciliation: ReconciliationStore;
   ingestion: IngestionService;
   reconciliationPipeline: ReconciliationPipeline;
+  knowledgeExplainer: KnowledgeExplainer;
+  reconciliationGovernance: ReconciliationGovernanceService;
+  knowledgeProjector: KnowledgeProjector;
   assist: LlmAssistProvider;
   authStore: AuthStore;
   localCredentials: LocalCredentials;
@@ -205,6 +211,20 @@ export async function createDistralApp(
     store: reconciliation,
     ingestion,
     policy: knowledge.policy,
+    audit: auditStore,
+  });
+  const knowledgeExplainer = new KnowledgeExplainer({
+    store: reconciliation,
+    policy: knowledge.policy,
+  });
+  const reconciliationGovernance = new ReconciliationGovernanceService({
+    store: reconciliation,
+    policy: knowledge.policy,
+    audit: auditStore,
+  });
+  const knowledgeProjector = new KnowledgeProjector({
+    store: reconciliation,
+    knowledge,
     audit: auditStore,
   });
 
@@ -434,6 +454,9 @@ export async function createDistralApp(
     reconciliation,
     ingestion,
     reconciliationPipeline,
+    knowledgeExplainer,
+    reconciliationGovernance,
+    knowledgeProjector,
     assist,
     authStore,
     localCredentials,

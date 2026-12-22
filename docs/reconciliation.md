@@ -109,3 +109,25 @@ Implemented in [`entity-resolver.ts`](../packages/core/src/reconciliation/entity
   - Human-locked claims block non-human supersession (`pol_human_lock_guard`), opening a `human_lock_blocked` conflict.
 - **Pipeline orchestrator (`ReconciliationPipeline`)**:
   - Runs Stages 3, 4, and 6 inside one `state.db` transaction, stops early on `extraction_required` observations (`reconciled: false`), supports end-to-end idempotent replay, resolves open `contradiction` conflicts when corroborated claims are promoted by direct authoritative evidence, and enqueues `project_entity` outbox entries for mutated entities linked to a `wiki_page_path`.
+
+## 9. M004 — 5D Evidence Evaluation, Explainability, Human Governance & Option A Projection
+
+Implemented in [`evidence-eval.ts`](../packages/core/src/reconciliation/evidence-eval.ts), [`explainer.ts`](../packages/core/src/reconciliation/explainer.ts), [`governance.ts`](../packages/core/src/reconciliation/governance.ts), and [`projector.ts`](../packages/core/src/reconciliation/projector.ts):
+
+- **Contextual 5D evidence evaluation (`evidence-eval.ts`)**:
+  - Evaluates each claim-evidence link across five independent dimensions — `authority`, `directness`, `recency` (category-specific thresholds), `corroboration` (`independent_lineages`, `distinct_actors`, `distinct_clients`), and `integrity` — without collapsing them into a single confidence score.
+  - Persists contextual snapshots in `rec_claim_evidence.evaluation_json` during `ReconciliationPipeline` and governance attachments while keeping `rec_evidence` immutable.
+  - Flags `has_echo_chamber_warning: true` whenever raw supporting evidence rows exceed distinct `root_source_hash` lineages.
+- **Explainability & belief diffing (`KnowledgeExplainer`)**:
+  - Answers *"Why does Distral believe this?"* via `explainClaim()` and `explainEntity()` with full provenance: entity/aliases, 5D evidence profile, contributing sources, immutable observation metadata, recursive cycle-guarded supersession history, applied policies, human governance status, active conflicts, warnings, and event timeline.
+  - Answers *"What changed between T1 and T2?"* via `reconstructBelief()` and `diffBeliefs()` over the append-only `rec_events` ledger.
+  - Enforces `knowledge:read` and workspace ACLs on every query.
+- **Human-only governance (`ReconciliationGovernanceService`)**:
+  - Exposes `lockClaim`, `unlockClaim`, `verifyClaim`, `rejectClaim`, `resolveConflict`, and `linkEntityToWikiPage`, strictly requiring `actorType === 'human'` and `knowledge:write` access (otherwise `POLICY_VIOLATION`).
+  - Kept off the MCP tool surface per ADR-0002 for authenticated REST/Web UI wiring in M005.
+- **Stage 7 Option A Markdown projection (`KnowledgeProjector`)**:
+  - Renders deterministic, timestamp-free Markdown blocks inside `<!-- distral:reconciled:start entity=... -->` / `<!-- distral:reconciled:end -->` markers using linear-time `indexOf` splicing (zero backtracking regexes) and escapes `-->`, newlines, and table pipes.
+  - Preserves human-authored prose and `<!-- human:lock -->` blocks verbatim (refusing to splice overlapping lock regions with `HumanLockViolationError`).
+  - Re-projecting unchanged state is a byte-identical no-op (no duplicate Git commit).
+  - Processes `rec_outbox` entries with grouping per `(workspace, entity_id)`, exponential backoff retries, and stale-`processing` crash recovery via `resetStaleProcessingOutbox()`, updating both Git and `SqliteSearchIndex` under `GitKnowledgeStore.withWriteLock`.
+  - Respects `reconciliation.auto_create_entity_pages` in `_schema/workspace-policy.yaml` (default `false`), and rebuilds projections deterministically from `state.db` via `rebuildWorkspaceProjections()`.
