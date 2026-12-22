@@ -1,7 +1,11 @@
 import { z } from 'zod';
-import { HumanLockViolationError, InvalidStateTransitionError } from './errors.js';
+import {
+  HumanLockViolationError,
+  InvalidStateTransitionError,
+  ValidationError,
+} from './errors.js';
 import { sha256 } from './markdown.js';
-import { SourceRefSchema, type SourceRef } from './schemas.js';
+import { AuthorizationBasisSchema, SourceRefSchema, type SourceRef } from './schemas.js';
 
 // ---- Entities & Aliases ----
 
@@ -547,4 +551,136 @@ export function makeClaimBeliefSnapshot(claim: Claim): ClaimBeliefSnapshot {
     verified_at: claim.verified_at,
     version: claim.version,
   };
+}
+
+// ---- M002: Observation Intake & Normalization Contracts ----
+
+export const ObservationEntityRefInputSchema = z.object({
+  entity_id: z.string().min(1).max(160).optional(),
+  external_key: z.string().min(1).max(240).optional(),
+  entity_type: EntityTypeSchema.optional(),
+  canonical_name: z.string().trim().min(1).max(200),
+  aliases: z.array(z.string().trim().min(1).max(240)).max(50).optional(),
+  wiki_page_path: z.string().min(1).max(512).optional(),
+  description: z.string().max(4000).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+});
+export type ObservationEntityRefInput = z.infer<typeof ObservationEntityRefInputSchema>;
+
+export const ObservationEvidenceInputSchema = z.object({
+  evidence_kind: EvidenceKindSchema,
+  origin_kind: EvidenceOriginKindSchema.optional(),
+  derived_from_evidence_id: z.string().min(1).max(160).optional(),
+  source_ref: SourceRefSchema.optional(),
+  excerpt: z.string().max(16000).optional(),
+  occurred_at: z.string().datetime().optional(),
+  integrity_status: EvidenceIntegrityStatusSchema.optional(),
+});
+export type ObservationEvidenceInput = z.infer<typeof ObservationEvidenceInputSchema>;
+
+export const ObservationClaimInputSchema = z.object({
+  entity: ObservationEntityRefInputSchema,
+  predicate: z.string().trim().min(1).max(120),
+  predicate_category: PredicateCategorySchema.optional(),
+  cardinality: ClaimCardinalitySchema.optional(),
+  value: z.unknown(),
+  scope: ClaimScopeSchema.optional(),
+  valid_from: z.string().datetime().nullable().optional(),
+  valid_until: z.string().datetime().nullable().optional(),
+  stance: EvidenceStanceSchema.optional(),
+  evidence: z.array(ObservationEvidenceInputSchema).max(50).optional(),
+});
+export type ObservationClaimInput = z.infer<typeof ObservationClaimInputSchema>;
+
+export const IngestObservationInputSchema = z.object({
+  workspace: z.string().trim().min(1).max(64).optional(),
+  idempotency_key: z.string().trim().min(1).max(200).optional(),
+  source_kind: ObservationSourceKindSchema,
+  actor: z.string().trim().min(1).max(160),
+  client: z.string().trim().min(1).max(160).optional(),
+  observed_at: z.string().datetime().optional(),
+  raw_text: z.string().max(500_000).optional(),
+  raw_metadata: z.record(z.string(), z.unknown()).optional(),
+  entities: z.array(ObservationEntityRefInputSchema).max(100).optional(),
+  claims: z.array(ObservationClaimInputSchema).max(200).optional(),
+  evidence: z.array(ObservationEvidenceInputSchema).max(100).optional(),
+  authorization_basis: AuthorizationBasisSchema,
+});
+export type IngestObservationInput = z.infer<typeof IngestObservationInputSchema>;
+
+export const ExtractionInstructionsSchema = z.object({
+  required: z.literal(true),
+  reason: z.string().min(1),
+  observation_id: z.string().min(1),
+  parent_evidence_id: z.string().min(1),
+  expected_fields: z.array(z.string().min(1)),
+  guidance: z.array(z.string().min(1)),
+});
+export type ExtractionInstructions = z.infer<typeof ExtractionInstructionsSchema>;
+
+export const NormalizedEntityCandidateSchema = z.object({
+  match_key: z.string().min(1),
+  entity_id: z.string().min(1).nullable(),
+  external_key: z.string().min(1).nullable(),
+  entity_type: EntityTypeSchema.nullable(),
+  canonical_name: z.string().min(1),
+  aliases: z.array(z.string().min(1)),
+  normalized_aliases: z.array(z.string().min(1)),
+  wiki_page_path: z.string().min(1).nullable(),
+  description: z.string(),
+  metadata: z.record(z.string(), z.unknown()),
+});
+export type NormalizedEntityCandidate = z.infer<typeof NormalizedEntityCandidateSchema>;
+
+export const NormalizedEvidenceCandidateSchema = z.object({
+  evidence_kind: EvidenceKindSchema,
+  origin_kind: EvidenceOriginKindSchema,
+  derived_from_evidence_id: z.string().min(1).nullable(),
+  source_ref: SourceRefSchema.nullable(),
+  excerpt: z.string(),
+  occurred_at: z.string().datetime(),
+  integrity_status: EvidenceIntegrityStatusSchema,
+  content_sha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export type NormalizedEvidenceCandidate = z.infer<typeof NormalizedEvidenceCandidateSchema>;
+
+export const NormalizedClaimCandidateSchema = z.object({
+  dedupe_key: z.string().min(1),
+  entity_match_key: z.string().min(1),
+  predicate: PredicateNameSchema,
+  predicate_category: PredicateCategorySchema,
+  cardinality: ClaimCardinalitySchema,
+  value: z.unknown(),
+  value_hash: z.string().regex(/^[a-f0-9]{64}$/),
+  scope: ClaimScopeSchema,
+  scope_key: z.string().min(1),
+  valid_from: z.string().datetime().nullable(),
+  valid_until: z.string().datetime().nullable(),
+  stance: EvidenceStanceSchema,
+  evidence: z.array(NormalizedEvidenceCandidateSchema),
+});
+export type NormalizedClaimCandidate = z.infer<typeof NormalizedClaimCandidateSchema>;
+
+export const NormalizedObservationSchema = z.object({
+  intake_mode: ObservationIntakeModeSchema,
+  entities: z.array(NormalizedEntityCandidateSchema),
+  claims: z.array(NormalizedClaimCandidateSchema),
+  evidence: z.array(NormalizedEvidenceCandidateSchema),
+});
+export type NormalizedObservation = z.infer<typeof NormalizedObservationSchema>;
+
+export function normalizePredicateName(raw: string): string {
+  const normalized = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  const parsed = PredicateNameSchema.safeParse(normalized);
+  if (!parsed.success) {
+    throw new ValidationError(
+      `Invalid predicate "${raw}": normalized to "${normalized}", which must match ^[a-z][a-z0-9_]{1,63}$.`,
+      { raw_predicate: raw, normalized_predicate: normalized },
+    );
+  }
+  return parsed.data;
 }

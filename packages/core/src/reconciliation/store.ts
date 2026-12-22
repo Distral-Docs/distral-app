@@ -123,6 +123,7 @@ export interface InsertObservationInput {
   intakeMode: ObservationIntakeMode;
   rawPayload: unknown;
   blobRef?: string | null;
+  contentSha256Override?: string;
   sourceKind: ObservationSourceKind;
   actor: string;
   subject: string;
@@ -845,7 +846,7 @@ export class ReconciliationStore {
 
     const idempotencyKey = input.idempotencyKey?.trim() || null;
     const rawJson = canonicalizeJson(input.rawPayload);
-    const contentSha256 = sha256(rawJson);
+    const contentSha256 = input.contentSha256Override ?? sha256(rawJson);
     const recordedAt = input.recordedAt ?? new Date().toISOString();
     const id = input.id ?? `obs_${randomUUID()}`;
 
@@ -913,6 +914,21 @@ export class ReconciliationStore {
     const row = this.db
       .prepare('SELECT * FROM rec_observations WHERE workspace = ? AND id = ?')
       .get(workspace, id) as DbRow | undefined;
+    return row ? rowToObservation(row) : null;
+  }
+
+  findObservationByIdempotencyKey(
+    workspace: string,
+    client: string,
+    idempotencyKey: string,
+  ): Observation | null {
+    const key = idempotencyKey.trim();
+    if (!key) return null;
+    const row = this.db
+      .prepare(
+        'SELECT * FROM rec_observations WHERE workspace = ? AND client = ? AND idempotency_key = ?',
+      )
+      .get(workspace, client, key) as DbRow | undefined;
     return row ? rowToObservation(row) : null;
   }
 
@@ -1144,6 +1160,17 @@ export class ReconciliationStore {
         : null,
       linked_at: String(r.ce_linked_at),
     }));
+  }
+
+  listEvidenceForObservation(workspace: string, observationId: string): Evidence[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM rec_evidence
+         WHERE workspace = ? AND observation_id = ?
+         ORDER BY recorded_at ASC, id ASC`,
+      )
+      .all(workspace, observationId) as DbRow[];
+    return rows.map(rowToEvidence);
   }
 
   getClaimLineageSummary(
