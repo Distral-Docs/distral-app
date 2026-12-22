@@ -573,4 +573,322 @@ describe('ReconciliationPipeline (Stages 1-4 & 6)', () => {
     expect(rawRes.extraction_required).toBe(true);
     expect(rawRes.observation.status).toBe('extraction_required');
   });
+
+  it('promotes a disputed claim when corroborated by direct primary authoritative evidence', async () => {
+    const { store, pipeline } = await setup();
+
+    const t1 = '2026-12-01T10:00:00.000Z';
+    const t2 = '2026-12-02T10:00:00.000Z';
+    const t3 = '2026-12-03T10:00:00.000Z';
+
+    const c1 = await pipeline.ingestAndReconcile(agentA, {
+      workspace: 'eng',
+      source_kind: 'ai_agent',
+      actor: 'claude',
+      observed_at: t1,
+      claims: [
+        {
+          entity: { canonical_name: 'Edge Router', entity_type: 'service' },
+          predicate: 'runs_in_production_on',
+          predicate_category: 'runtime_state',
+          value: 'GKE',
+          scope: { env: 'production' },
+          valid_from: t1,
+          evidence: [{ evidence_kind: 'agent_observation', excerpt: 'Observed GKE manifest', occurred_at: t1 }],
+        },
+      ],
+      authorization_basis: basis,
+    });
+    const c2 = await pipeline.ingestAndReconcile(agentB, {
+      workspace: 'eng',
+      source_kind: 'ai_agent',
+      actor: 'gemini',
+      observed_at: t2,
+      claims: [
+        {
+          entity: { canonical_name: 'Edge Router', entity_type: 'service' },
+          predicate: 'runs_in_production_on',
+          predicate_category: 'runtime_state',
+          value: 'Cloud Run',
+          scope: { env: 'production' },
+          valid_from: t2,
+          evidence: [{ evidence_kind: 'agent_observation', excerpt: 'Observed Cloud Run config', occurred_at: t2 }],
+        },
+      ],
+      authorization_basis: basis,
+    });
+    expect(c2.claims[0]?.outcome).toBe('disputed');
+    expect(store.getClaim('eng', c1.claims[0]!.claim_id)?.state).toBe('disputed');
+
+    // Corroborate the *first* disputed claim (state === 'disputed') with primary deployment evidence.
+    const c1Deploy = await pipeline.ingestAndReconcile(agentC, {
+      workspace: 'eng',
+      source_kind: 'external_integration',
+      actor: 'deployer',
+      observed_at: t3,
+      claims: [
+        {
+          entity: { canonical_name: 'Edge Router', entity_type: 'service' },
+          predicate: 'runs_in_production_on',
+          predicate_category: 'runtime_state',
+          value: 'GKE',
+          scope: { env: 'production' },
+          valid_from: t3,
+          evidence: [
+            {
+              evidence_kind: 'deployment_event',
+              origin_kind: 'primary',
+              excerpt: 'GKE rollout verified active',
+              occurred_at: t3,
+            },
+          ],
+        },
+      ],
+      authorization_basis: basis,
+    });
+    expect(c1Deploy.claims[0]?.claim_id).toBe(c1.claims[0]!.claim_id);
+    expect(c1Deploy.claims[0]?.outcome).toBe('superseded_existing');
+    expect(c1Deploy.claims[0]?.state).toBe('verified');
+    expect(c1Deploy.claims[0]?.superseded_claim_ids).toEqual([c2.claims[0]!.claim_id]);
+    expect(c1Deploy.conflicts[0]?.status).toBe('resolved');
+  });
+
+  it('adds a 3rd competing value to an existing open conflict and resolves all upon authoritative supersession', async () => {
+    const { store, pipeline } = await setup();
+
+    const t1 = '2026-12-01T10:00:00.000Z';
+    const t2 = '2026-12-02T10:00:00.000Z';
+    const t3 = '2026-12-03T10:00:00.000Z';
+    const t4 = '2026-12-04T10:00:00.000Z';
+
+    const r1 = await pipeline.ingestAndReconcile(agentA, {
+      workspace: 'eng',
+      source_kind: 'ai_agent',
+      actor: 'claude',
+      observed_at: t1,
+      claims: [
+        {
+          entity: { canonical_name: 'Ledger Service', entity_type: 'service' },
+          predicate: 'runs_in_production_on',
+          predicate_category: 'runtime_state',
+          value: 'PostgreSQL',
+          scope: { env: 'production' },
+          valid_from: t1,
+          evidence: [{ evidence_kind: 'agent_observation', excerpt: 'Saw Postgres', occurred_at: t1 }],
+        },
+      ],
+      authorization_basis: basis,
+    });
+    const r2 = await pipeline.ingestAndReconcile(agentB, {
+      workspace: 'eng',
+      source_kind: 'ai_agent',
+      actor: 'gemini',
+      observed_at: t2,
+      claims: [
+        {
+          entity: { canonical_name: 'Ledger Service', entity_type: 'service' },
+          predicate: 'runs_in_production_on',
+          predicate_category: 'runtime_state',
+          value: 'Cloud SQL',
+          scope: { env: 'production' },
+          valid_from: t2,
+          evidence: [{ evidence_kind: 'agent_observation', excerpt: 'Saw Cloud SQL', occurred_at: t2 }],
+        },
+      ],
+      authorization_basis: basis,
+    });
+    const conflictId = r2.conflicts[0]!.id;
+
+    const r3 = await pipeline.ingestAndReconcile(agentC, {
+      workspace: 'eng',
+      source_kind: 'ai_agent',
+      actor: 'codex',
+      observed_at: t3,
+      claims: [
+        {
+          entity: { canonical_name: 'Ledger Service', entity_type: 'service' },
+          predicate: 'runs_in_production_on',
+          predicate_category: 'runtime_state',
+          value: 'Spanner',
+          scope: { env: 'production' },
+          valid_from: t3,
+          evidence: [{ evidence_kind: 'agent_observation', excerpt: 'Saw Spanner', occurred_at: t3 }],
+        },
+      ],
+      authorization_basis: basis,
+    });
+    expect(r3.conflicts).toHaveLength(1);
+    expect(r3.conflicts[0]?.id).toBe(conflictId);
+    expect(r3.conflicts[0]?.claim_ids.sort()).toEqual(
+      [r1.claims[0]!.claim_id, r2.claims[0]!.claim_id, r3.claims[0]!.claim_id].sort(),
+    );
+
+    const rDeploy = await pipeline.ingestAndReconcile(agentC, {
+      workspace: 'eng',
+      source_kind: 'external_integration',
+      actor: 'deployer',
+      observed_at: t4,
+      claims: [
+        {
+          entity: { canonical_name: 'Ledger Service', entity_type: 'service' },
+          predicate: 'runs_in_production_on',
+          predicate_category: 'runtime_state',
+          value: 'Spanner',
+          scope: { env: 'production' },
+          valid_from: t4,
+          evidence: [
+            {
+              evidence_kind: 'deployment_event',
+              origin_kind: 'primary',
+              excerpt: 'Spanner migration deployed',
+              occurred_at: t4,
+            },
+          ],
+        },
+      ],
+      authorization_basis: basis,
+    });
+    expect(rDeploy.claims[0]?.state).toBe('verified');
+    expect(rDeploy.claims[0]?.superseded_claim_ids.sort()).toEqual(
+      [r1.claims[0]!.claim_id, r2.claims[0]!.claim_id].sort(),
+    );
+    expect(store.getConflict('eng', conflictId)?.status).toBe('resolved');
+  });
+
+  it('prevents an unlocked competitor from masking a human-locked claim and blocks corroboration promotion', async () => {
+    const { store, pipeline } = await setup();
+
+    const t1 = '2026-12-01T10:00:00.000Z';
+    const t2 = '2026-12-02T10:00:00.000Z';
+    const t3 = '2026-12-03T10:00:00.000Z';
+    const t4 = '2026-12-04T10:00:00.000Z';
+
+    // Human-verified & human-locked claim
+    const lockedRes = await pipeline.ingestAndReconcile(humanPrincipal, {
+      workspace: 'eng',
+      source_kind: 'human',
+      actor: 'alice',
+      observed_at: t1,
+      claims: [
+        {
+          entity: { canonical_name: 'API Gateway', entity_type: 'service' },
+          predicate: 'runs_in_production_on',
+          predicate_category: 'runtime_state',
+          value: 'Envoy',
+          scope: { env: 'production' },
+          valid_from: t1,
+          evidence: [{ evidence_kind: 'human_confirmation', excerpt: 'Locked to Envoy', occurred_at: t1 }],
+        },
+      ],
+      authorization_basis: basis,
+    });
+    const entityId = lockedRes.claims[0]!.entity_id;
+    const lockedId = lockedRes.claims[0]!.claim_id;
+    store.setClaimHumanLock({
+      workspace: 'eng',
+      claimId: lockedId,
+      expectedVersion: 1,
+      locked: true,
+      isHuman: true,
+      reason: 'Gateway freeze',
+      actor: 'alice',
+      subject: 'alice@local',
+      client: 'web',
+      recordedAt: t1,
+    });
+
+    // Unlocked verified competitor recorded later (so it sorts ahead of locked Envoy in match.targets)
+    const unlocked = store.createClaim({
+      workspace: 'eng',
+      entityId,
+      predicate: 'runs_in_production_on',
+      predicateCategory: 'runtime_state',
+      value: 'Nginx',
+      scope: { env: 'production' },
+      state: 'disputed',
+      validFrom: t2,
+      recordedAt: t2,
+      actor: 'claude',
+      subject: 'agent-a@local',
+      client: 'claude-desktop',
+    });
+
+    // Open contradiction linking both the human-locked claim and the unlocked disputed claim
+    const conflict = store.createConflict({
+      workspace: 'eng',
+      conflictKind: 'contradiction',
+      entityId,
+      predicate: 'runs_in_production_on',
+      scopeKey: 'env=production',
+      claimIds: [lockedId, unlocked.id],
+      actor: 'alice',
+      subject: 'alice@local',
+      client: 'web',
+      createdAt: t2,
+    });
+
+    // Competing non-human submission must be blocked by locked Envoy (never masked by unlocked Nginx)
+    const blocked = await pipeline.ingestAndReconcile(agentC, {
+      workspace: 'eng',
+      source_kind: 'external_integration',
+      actor: 'deployer',
+      observed_at: t3,
+      claims: [
+        {
+          entity: { canonical_name: 'API Gateway', entity_type: 'service' },
+          predicate: 'runs_in_production_on',
+          predicate_category: 'runtime_state',
+          value: 'Caddy',
+          scope: { env: 'production' },
+          valid_from: t3,
+          evidence: [
+            {
+              evidence_kind: 'deployment_event',
+              origin_kind: 'primary',
+              excerpt: 'Attempted Caddy deploy',
+              occurred_at: t3,
+            },
+          ],
+        },
+      ],
+      authorization_basis: basis,
+    });
+    expect(blocked.claims[0]?.outcome).toBe('blocked_by_lock');
+    expect(blocked.claims[0]?.policy_id).toBe('pol_human_lock_guard');
+    expect(blocked.conflicts[0]?.claim_ids).toContain(lockedId);
+    expect(store.getClaim('eng', lockedId)?.state).toBe('verified');
+
+    // Corroborating the unlocked competitor ("Nginx") with primary deployment evidence must NOT promote it
+    // while the human-locked competitor ("Envoy") is active in the open contradiction.
+    const corrobBlocked = await pipeline.ingestAndReconcile(agentC, {
+      workspace: 'eng',
+      source_kind: 'external_integration',
+      actor: 'deployer',
+      observed_at: t4,
+      claims: [
+        {
+          entity: { canonical_name: 'API Gateway', entity_type: 'service' },
+          predicate: 'runs_in_production_on',
+          predicate_category: 'runtime_state',
+          value: 'Nginx',
+          scope: { env: 'production' },
+          valid_from: t4,
+          evidence: [
+            {
+              evidence_kind: 'deployment_event',
+              origin_kind: 'primary',
+              excerpt: 'Conflicting Nginx deploy report',
+              occurred_at: t4,
+            },
+          ],
+        },
+      ],
+      authorization_basis: basis,
+    });
+    expect(corrobBlocked.claims[0]?.claim_id).toBe(unlocked.id);
+    expect(corrobBlocked.claims[0]?.outcome).toBe('blocked_by_lock');
+    expect(corrobBlocked.claims[0]?.policy_id).toBe('pol_human_lock_guard');
+    expect(corrobBlocked.claims[0]?.conflict_id).toBe(conflict.id);
+    expect(store.getClaim('eng', lockedId)?.state).toBe('verified');
+  });
 });

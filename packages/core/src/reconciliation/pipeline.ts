@@ -390,25 +390,6 @@ export class ReconciliationPipeline {
           let policyId = corrobDecision.policy_id;
 
           if (corrobDecision.action === 'promote_verified') {
-            target = this.store.transitionClaimState({
-              workspace,
-              claimId: target.id,
-              expectedVersion: target.version,
-              toState: 'verified',
-              isHuman,
-              verifiedBy: actorCtx.actor,
-              verifiedAt: now,
-              policyId: corrobDecision.policy_id,
-              observationId: observation.id,
-              actor: actorCtx.actor,
-              subject: actorCtx.subject,
-              client: actorCtx.client,
-              recordedAt: now,
-            });
-            outcome = 'promoted_verified';
-
-            // If this promoted claim was disputing another claim in an open contradiction,
-            // evaluate whether its new authoritative evidence supersedes the competitor(s).
             const openConflict = findOpenContradictionForClaims(
               this.store,
               workspace,
@@ -417,38 +398,77 @@ export class ReconciliationPipeline {
               target.scope_key,
               [target.id],
             );
-            if (openConflict) {
-              const competitorIds = openConflict.claim_ids.filter((id) => id !== target.id);
-              const allSuperseded = this.trySupersedeCompetitors({
-                workspace,
-                winner: target,
-                competitorIds,
-                claimCandidate,
-                evidenceList,
-                isHuman,
-                observationId: observation.id,
-                actorCtx,
-                now,
+            const competitorIds = openConflict
+              ? openConflict.claim_ids.filter((id) => id !== target.id)
+              : [];
+            const hasLockedCompetitor =
+              !isHuman &&
+              competitorIds.some((id) => {
+                const competitor = this.store.getClaim(workspace, id);
+                return (
+                  competitor !== null &&
+                  competitor.state !== 'superseded' &&
+                  competitor.state !== 'obsolete' &&
+                  competitor.human_locked
+                );
               });
-              if (allSuperseded.supersededIds.length > 0) {
-                supersededClaimIds.push(...allSuperseded.supersededIds);
-                policyId = allSuperseded.policyId;
-                outcome = 'superseded_existing';
-              }
-              if (allSuperseded.allResolved && competitorIds.length > 0) {
-                const resolved = this.store.transitionConflictState({
+
+            if (hasLockedCompetitor && openConflict) {
+              outcome = 'blocked_by_lock';
+              policyId = 'pol_human_lock_guard';
+              resolvedConflictId = openConflict.id;
+            } else {
+              target = this.store.transitionClaimState({
+                workspace,
+                claimId: target.id,
+                expectedVersion: target.version,
+                toState: 'verified',
+                isHuman,
+                verifiedBy: actorCtx.actor,
+                verifiedAt: now,
+                policyId: corrobDecision.policy_id,
+                observationId: observation.id,
+                actor: actorCtx.actor,
+                subject: actorCtx.subject,
+                client: actorCtx.client,
+                recordedAt: now,
+              });
+              outcome = 'promoted_verified';
+
+              // If this promoted claim was disputing another claim in an open contradiction,
+              // evaluate whether its new authoritative evidence supersedes the competitor(s).
+              if (openConflict) {
+                const allSuperseded = this.trySupersedeCompetitors({
                   workspace,
-                  conflictId: openConflict.id,
-                  toState: 'resolved',
-                  resolutionSummary: allSuperseded.reason,
-                  policyId: allSuperseded.policyId,
-                  actor: actorCtx.actor,
-                  subject: actorCtx.subject,
-                  client: actorCtx.client,
-                  recordedAt: now,
+                  winner: target,
+                  competitorIds,
+                  claimCandidate,
+                  evidenceList,
+                  isHuman,
+                  observationId: observation.id,
+                  actorCtx,
+                  now,
                 });
-                resolvedConflictId = resolved.id;
-                openedOrUpdatedConflicts.push(resolved);
+                if (allSuperseded.supersededIds.length > 0) {
+                  supersededClaimIds.push(...allSuperseded.supersededIds);
+                  policyId = allSuperseded.policyId;
+                  outcome = 'superseded_existing';
+                }
+                if (allSuperseded.allResolved && competitorIds.length > 0) {
+                  const resolved = this.store.transitionConflictState({
+                    workspace,
+                    conflictId: openConflict.id,
+                    toState: 'resolved',
+                    resolutionSummary: allSuperseded.reason,
+                    policyId: allSuperseded.policyId,
+                    actor: actorCtx.actor,
+                    subject: actorCtx.subject,
+                    client: actorCtx.client,
+                    recordedAt: now,
+                  });
+                  resolvedConflictId = resolved.id;
+                  openedOrUpdatedConflicts.push(resolved);
+                }
               }
             }
           }
@@ -505,22 +525,32 @@ export class ReconciliationPipeline {
             target.scope_key,
             [target.id],
           );
-          const conflict =
-            existingConflict ??
-            this.store.createConflict({
-              workspace,
-              conflictKind: 'contradiction',
-              entityId: entity.id,
-              predicate: target.predicate,
-              scopeKey: target.scope_key,
-              claimIds: [target.id],
-              policyId: 'pol_explicit_contradiction',
-              actor: actorCtx.actor,
-              subject: actorCtx.subject,
-              client: actorCtx.client,
-              createdAt: now,
-            });
-          if (!existingConflict) openedOrUpdatedConflicts.push(conflict);
+          const conflict = existingConflict
+            ? this.store.addClaimsToConflict({
+                workspace,
+                conflictId: existingConflict.id,
+                claimIds: [target.id],
+                actor: actorCtx.actor,
+                subject: actorCtx.subject,
+                client: actorCtx.client,
+                recordedAt: now,
+              })
+            : this.store.createConflict({
+                workspace,
+                conflictKind: 'contradiction',
+                entityId: entity.id,
+                predicate: target.predicate,
+                scopeKey: target.scope_key,
+                claimIds: [target.id],
+                policyId: 'pol_explicit_contradiction',
+                actor: actorCtx.actor,
+                subject: actorCtx.subject,
+                client: actorCtx.client,
+                createdAt: now,
+              });
+          if (!existingConflict || conflict.claim_ids.length > existingConflict.claim_ids.length) {
+            openedOrUpdatedConflicts.push(conflict);
+          }
           mutatedEntities.set(entity.id, entity);
           claimOutcomes.push({
             claim_id: target.id,
@@ -537,7 +567,8 @@ export class ReconciliationPipeline {
         }
 
         // match.kind === 'competing_value'
-        const primaryTarget = match.targets[0]!;
+        const lockedTarget = !isHuman ? match.targets.find((t) => t.human_locked) : undefined;
+        const primaryTarget = lockedTarget ?? match.targets[0]!;
         const decision = decideCompetingValueAction({
           existing: primaryTarget,
           candidate: claimCandidate,
@@ -583,8 +614,14 @@ export class ReconciliationPipeline {
           const supersededIds: string[] = [];
           const validUntil = claimCandidate.valid_from ?? now;
           for (const target of match.targets) {
-            if (target.human_locked && !isHuman) continue;
             if (target.state === 'superseded' || target.state === 'obsolete') continue;
+            const targetDecision = decideCompetingValueAction({
+              existing: target,
+              candidate: claimCandidate,
+              evidenceList,
+              isHuman,
+            });
+            if (targetDecision.action !== 'supersede') continue;
             this.store.transitionClaimState({
               workspace,
               claimId: target.id,
@@ -593,12 +630,12 @@ export class ReconciliationPipeline {
               isHuman,
               supersededByClaimId: incoming.id,
               validUntil,
-              policyId: decision.policy_id,
+              policyId: targetDecision.policy_id,
               observationId: observation.id,
               actor: actorCtx.actor,
               subject: actorCtx.subject,
               client: actorCtx.client,
-              details: { reason: decision.reason },
+              details: { reason: targetDecision.reason },
               recordedAt: now,
             });
             this.store.createRelationship({
@@ -608,7 +645,7 @@ export class ReconciliationPipeline {
               relType: 'supersedes',
               toKind: 'claim',
               toId: target.id,
-              rationale: decision.reason,
+              rationale: targetDecision.reason,
               createdBy: actorCtx.actor,
               subject: actorCtx.subject,
               client: actorCtx.client,
@@ -627,19 +664,31 @@ export class ReconciliationPipeline {
           );
           let resolvedConflictId: string | null = null;
           if (openConflict) {
-            const resolved = this.store.transitionConflictState({
-              workspace,
-              conflictId: openConflict.id,
-              toState: 'resolved',
-              resolutionSummary: decision.reason,
-              policyId: decision.policy_id,
-              actor: actorCtx.actor,
-              subject: actorCtx.subject,
-              client: actorCtx.client,
-              recordedAt: now,
-            });
-            resolvedConflictId = resolved.id;
-            openedOrUpdatedConflicts.push(resolved);
+            const allCompetitorsTerminal = openConflict.claim_ids
+              .filter((id) => id !== incoming.id)
+              .every((id) => {
+                const competitor = this.store.getClaim(workspace, id);
+                return (
+                  competitor === null ||
+                  competitor.state === 'superseded' ||
+                  competitor.state === 'obsolete'
+                );
+              });
+            if (allCompetitorsTerminal) {
+              const resolved = this.store.transitionConflictState({
+                workspace,
+                conflictId: openConflict.id,
+                toState: 'resolved',
+                resolutionSummary: decision.reason,
+                policyId: decision.policy_id,
+                actor: actorCtx.actor,
+                subject: actorCtx.subject,
+                client: actorCtx.client,
+                recordedAt: now,
+              });
+              resolvedConflictId = resolved.id;
+              openedOrUpdatedConflicts.push(resolved);
+            }
           }
 
           mutatedEntities.set(entity.id, entity);
@@ -658,13 +707,15 @@ export class ReconciliationPipeline {
         }
 
         if (decision.action === 'human_lock_blocked') {
+          const lockedTargets = match.targets.filter((t) => t.human_locked);
+          const blockedClaimIds = [...new Set([...lockedTargets.map((t) => t.id), incoming.id])];
           const conflict = this.store.createConflict({
             workspace,
             conflictKind: 'human_lock_blocked',
             entityId: entity.id,
             predicate: claimCandidate.predicate,
             scopeKey: claimCandidate.scope_key,
-            claimIds: [primaryTarget.id, incoming.id],
+            claimIds: blockedClaimIds,
             policyId: decision.policy_id,
             actor: actorCtx.actor,
             subject: actorCtx.subject,
@@ -672,19 +723,21 @@ export class ReconciliationPipeline {
             details: { reason: decision.reason },
             createdAt: now,
           });
-          this.store.createRelationship({
-            workspace,
-            fromKind: 'claim',
-            fromId: incoming.id,
-            relType: 'contradicts',
-            toKind: 'claim',
-            toId: primaryTarget.id,
-            rationale: decision.reason,
-            createdBy: actorCtx.actor,
-            subject: actorCtx.subject,
-            client: actorCtx.client,
-            recordedAt: now,
-          });
+          for (const target of lockedTargets) {
+            this.store.createRelationship({
+              workspace,
+              fromKind: 'claim',
+              fromId: incoming.id,
+              relType: 'contradicts',
+              toKind: 'claim',
+              toId: target.id,
+              rationale: decision.reason,
+              createdBy: actorCtx.actor,
+              subject: actorCtx.subject,
+              client: actorCtx.client,
+              recordedAt: now,
+            });
+          }
           openedOrUpdatedConflicts.push(conflict);
           mutatedEntities.set(entity.id, entity);
           claimOutcomes.push({
@@ -744,23 +797,33 @@ export class ReconciliationPipeline {
           claimCandidate.scope_key,
           conflictClaimIds,
         );
-        const conflict =
-          existingConflict ??
-          this.store.createConflict({
-            workspace,
-            conflictKind: 'contradiction',
-            entityId: entity.id,
-            predicate: claimCandidate.predicate,
-            scopeKey: claimCandidate.scope_key,
-            claimIds: conflictClaimIds,
-            policyId: decision.policy_id,
-            actor: actorCtx.actor,
-            subject: actorCtx.subject,
-            client: actorCtx.client,
-            details: { reason: decision.reason },
-            createdAt: now,
-          });
-        if (!existingConflict) openedOrUpdatedConflicts.push(conflict);
+        const conflict = existingConflict
+          ? this.store.addClaimsToConflict({
+              workspace,
+              conflictId: existingConflict.id,
+              claimIds: conflictClaimIds,
+              actor: actorCtx.actor,
+              subject: actorCtx.subject,
+              client: actorCtx.client,
+              recordedAt: now,
+            })
+          : this.store.createConflict({
+              workspace,
+              conflictKind: 'contradiction',
+              entityId: entity.id,
+              predicate: claimCandidate.predicate,
+              scopeKey: claimCandidate.scope_key,
+              claimIds: conflictClaimIds,
+              policyId: decision.policy_id,
+              actor: actorCtx.actor,
+              subject: actorCtx.subject,
+              client: actorCtx.client,
+              details: { reason: decision.reason },
+              createdAt: now,
+            });
+        if (!existingConflict || conflict.claim_ids.length > existingConflict.claim_ids.length) {
+          openedOrUpdatedConflicts.push(conflict);
+        }
 
         mutatedEntities.set(entity.id, entity);
         claimOutcomes.push({

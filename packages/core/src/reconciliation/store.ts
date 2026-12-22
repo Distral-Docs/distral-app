@@ -1896,6 +1896,65 @@ export class ReconciliationStore {
     });
   }
 
+  addClaimsToConflict(input: {
+    workspace: string;
+    conflictId: string;
+    claimIds: string[];
+    actor: string;
+    subject: string;
+    client: string;
+    recordedAt?: string;
+  }): Conflict {
+    const recordedAt = input.recordedAt ?? new Date().toISOString();
+    return this.inTransaction(() => {
+      const current = this.getConflict(input.workspace, input.conflictId);
+      if (!current) {
+        throw new NotFoundError(`Conflict not found in workspace: ${input.conflictId}`, {
+          conflict_id: input.conflictId,
+        });
+      }
+      const merged = [...current.claim_ids];
+      const seen = new Set(merged);
+      const addedClaimIds: string[] = [];
+      for (const claimId of input.claimIds) {
+        if (!claimId || seen.has(claimId)) continue;
+        seen.add(claimId);
+        merged.push(claimId);
+        addedClaimIds.push(claimId);
+      }
+      if (addedClaimIds.length === 0) {
+        return current;
+      }
+
+      this.db
+        .prepare(
+          `UPDATE rec_conflicts
+           SET claim_ids_json = ?,
+               updated_at = ?
+           WHERE workspace = ? AND id = ?`,
+        )
+        .run(JSON.stringify(merged), recordedAt, input.workspace, input.conflictId);
+
+      const updated = this.getConflict(input.workspace, input.conflictId)!;
+      this.appendEvent({
+        workspace: input.workspace,
+        eventType: 'conflict_state_changed',
+        entityId: updated.entity_id,
+        claimId: addedClaimIds[0] ?? updated.claim_ids[0] ?? null,
+        conflictId: updated.id,
+        policyId: updated.policy_id,
+        fromState: current.status,
+        toState: updated.status,
+        actor: input.actor,
+        subject: input.subject,
+        client: input.client,
+        details: { added_claim_ids: addedClaimIds },
+        recordedAt,
+      });
+      return updated;
+    });
+  }
+
   // ---- Append-only Events & Outbox ----
 
   appendEvent(input: AppendEventInput): ReconciliationEvent {

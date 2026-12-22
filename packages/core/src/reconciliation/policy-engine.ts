@@ -67,7 +67,11 @@ export function decideCorroborationAction(params: {
   /** Disabled by default per ADR-0002 to avoid shared-hallucination auto-verification. */
   autoVerifyOnCorroboration?: boolean;
 }): { action: 'keep' | 'promote_verified'; policy_id: string } {
-  if (params.existing.state === 'proposed' || params.existing.state === 'unknown') {
+  if (
+    params.existing.state === 'proposed' ||
+    params.existing.state === 'unknown' ||
+    params.existing.state === 'disputed'
+  ) {
     const hasHumanConfirmation =
       params.isHuman && params.evidenceList.some((ev) => ev.evidence_kind === 'human_confirmation');
     if (hasHumanConfirmation) {
