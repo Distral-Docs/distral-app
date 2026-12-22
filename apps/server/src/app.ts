@@ -13,6 +13,7 @@ import {
   LlmAssistProvider,
   PageShareService,
   ProposalService,
+  ReconciliationPipeline,
   ReconciliationStore,
   SqliteSearchIndex,
   importLegacyStateFromIndex,
@@ -56,6 +57,7 @@ export interface DistralAppInstance {
   shares: PageShareService;
   reconciliation: ReconciliationStore;
   ingestion: IngestionService;
+  reconciliationPipeline: ReconciliationPipeline;
   assist: LlmAssistProvider;
   authStore: AuthStore;
   localCredentials: LocalCredentials;
@@ -198,6 +200,12 @@ export async function createDistralApp(
     policy: knowledge.policy,
     audit: auditStore,
     blobs: evidenceBlobs,
+  });
+  const reconciliationPipeline = new ReconciliationPipeline({
+    store: reconciliation,
+    ingestion,
+    policy: knowledge.policy,
+    audit: auditStore,
   });
 
   const legacy = importLegacyStateFromIndex(stateDb, config.indexDbPath);
@@ -425,6 +433,7 @@ export async function createDistralApp(
     shares,
     reconciliation,
     ingestion,
+    reconciliationPipeline,
     assist,
     authStore,
     localCredentials,

@@ -813,6 +813,29 @@ export class ReconciliationStore {
     return rows.map(rowToEntity);
   }
 
+  findEntitiesByCanonicalName(workspace: string, name: string): Entity[] {
+    const targetNorm = normalizeAlias(name);
+    if (!targetNorm) return [];
+    const rows = this.db
+      .prepare('SELECT * FROM rec_entities WHERE workspace = ? ORDER BY canonical_name ASC, id ASC')
+      .all(workspace) as DbRow[];
+    return rows
+      .map(rowToEntity)
+      .filter((entity) => normalizeAlias(entity.canonical_name) === targetNorm);
+  }
+
+  addEntityAliasIfMissing(input: AddEntityAliasInput): EntityAlias | null {
+    const aliasNorm = normalizeAlias(input.alias);
+    if (!aliasNorm) return null;
+    const existing = this.db
+      .prepare(
+        'SELECT 1 FROM rec_entity_aliases WHERE workspace = ? AND entity_id = ? AND alias_norm = ? LIMIT 1',
+      )
+      .get(input.workspace, input.entityId, aliasNorm);
+    if (existing) return null;
+    return this.addEntityAlias(input);
+  }
+
   /** Keeps Option A entity-to-wiki-page links synchronized when pages move. */
   followMovedPage(fromPath: string, toPath: string): number {
     const res = this.db

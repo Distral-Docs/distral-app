@@ -1,6 +1,6 @@
-# Knowledge Reconciliation Engine (M001–M002 Foundation)
+# Knowledge Reconciliation Engine (M001–M003 Foundation)
 
-This document describes the **canonical knowledge model and persistence layer (M001)** and the **ingestion and normalization stages (M002)** for Distral's model-agnostic Knowledge Reconciliation Engine. Entity resolution, claim matching, conflict policies, explainability, Markdown projections, MCP tools, and benchmarks are layered on top in subsequent milestones (M003–M006).
+This document describes the **canonical knowledge model and persistence layer (M001)**, **ingestion and normalization stages (M002)**, and **entity resolution, claim matching, and deterministic conflict policies (M003)** for Distral's model-agnostic Knowledge Reconciliation Engine. 5D evidence scoring/explainability, Markdown projection workers, MCP tools, and benchmarks follow in M004–M006.
 
 > **Design decisions:** See [ADR-0001](adr/0001-reconciliation-storage-and-projection.md) (storage & projection) and [ADR-0002](adr/0002-evidence-lineage-and-conservative-reconciliation.md) (evidence lineage & conservative reconciliation).
 
@@ -90,3 +90,22 @@ Implemented in [`packages/core/src/reconciliation/evidence-blobs.ts`](../package
   - **Immutable auditability:** Records `reconciliation_ingest` entries in `audit_log` and verifies SHA-256 integrity on `readObservationRawPayload()`.
 - **Content-addressed blob offload (`EvidenceBlobStore`)**:
   - Payloads larger than `64 KiB` (`MAX_INLINE_PAYLOAD_BYTES`) offload to `/data/evidence/<sha256[:2]>/<sha256>.json` using exclusive writes (`wx`) and SHA-256 verification on both duplicate writes and reads; `rec_observations.content_sha256` always stores the hash of the full canonical payload.
+
+## 8. M003 — Entity Resolution, Claim Matching & Conflict Policies (Stages 3, 4 & 6)
+
+Implemented in [`entity-resolver.ts`](../packages/core/src/reconciliation/entity-resolver.ts), [`claim-matcher.ts`](../packages/core/src/reconciliation/claim-matcher.ts), [`policy-engine.ts`](../packages/core/src/reconciliation/policy-engine.ts), and [`pipeline.ts`](../packages/core/src/reconciliation/pipeline.ts):
+
+- **Deterministic entity resolution (`resolveEntityCandidate`)**:
+  - Resolves strictly within `workspace` in order: `entity_id` → `external_key` → alias/canonical name (following `merged_into_entity_id` redirects with cycle guard, excluding `archived` entities, optionally narrowing by `entity_type` when multiple matches exist).
+  - Never auto-merges on ambiguity: returns `outcome: 'ambiguous'`, opens an `ambiguous_entity` conflict, and marks the observation `needs_clarification` at `pipeline_stage_reached: 'entity_resolved'`.
+- **Pure claim matching (`matchClaimCandidate`)**:
+  - Compares active non-terminal claims in the same `scope_key` with overlapping half-open validity intervals `[valid_from, valid_until)` (`intervalsOverlap`).
+  - Separates environments (`env=staging` vs `env=production`), disjoint validity windows, and `multi_valued` predicates (`depends_on`, etc.) without false conflicts.
+- **Conservative deterministic policies (`policy-engine.ts`)**:
+  - `isDirectAuthoritativeEvidence()` requires `origin_kind === 'primary'` and category-specific `evidence_kind` (`deployment_event`/`monitoring_event`/`api_response` for `runtime_state`; `monitoring_event` for `health`; `git_commit`/`pull_request` for `code_fact`; `human_confirmation` for decisions/ownership/architecture/requirements/general). Agent observations are never directly authoritative.
+  - Corroborating agent observations keep claims `proposed` by default (`pol_corroborate_keep_state`) per ADR-0002.
+  - Competing single-valued claims open a `contradiction` conflict (`pol_conservative_dispute`) unless authoritative non-stale evidence (or explicit human confirmation) permits supersession (`pol_authoritative_runtime_supersession`, `pol_human_supersession`, `pol_authoritative_supersedes_proposed`).
+  - Stale older evidence arriving late is blocked from auto-superseding newer facts (`pol_stale_evidence_guard`).
+  - Human-locked claims block non-human supersession (`pol_human_lock_guard`), opening a `human_lock_blocked` conflict.
+- **Pipeline orchestrator (`ReconciliationPipeline`)**:
+  - Runs Stages 3, 4, and 6 inside one `state.db` transaction, stops early on `extraction_required` observations (`reconciled: false`), supports end-to-end idempotent replay, resolves open `contradiction` conflicts when corroborated claims are promoted by direct authoritative evidence, and enqueues `project_entity` outbox entries for mutated entities linked to a `wiki_page_path`.
