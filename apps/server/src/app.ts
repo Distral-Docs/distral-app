@@ -6,7 +6,9 @@ import { Hono, type Context } from 'hono';
 import {
   AuditStore,
   CommentService,
+  EvidenceBlobStore,
   GitKnowledgeStore,
+  IngestionService,
   KnowledgeService,
   LlmAssistProvider,
   PageShareService,
@@ -53,6 +55,7 @@ export interface DistralAppInstance {
   comments: CommentService;
   shares: PageShareService;
   reconciliation: ReconciliationStore;
+  ingestion: IngestionService;
   assist: LlmAssistProvider;
   authStore: AuthStore;
   localCredentials: LocalCredentials;
@@ -188,6 +191,13 @@ export async function createDistralApp(
   reconciliation.init();
   knowledge.onPageMoved(({ from, to }) => {
     reconciliation.followMovedPage(from, to);
+  });
+  const evidenceBlobs = new EvidenceBlobStore(path.join(config.dataDir, 'evidence'));
+  const ingestion = new IngestionService({
+    store: reconciliation,
+    policy: knowledge.policy,
+    audit: auditStore,
+    blobs: evidenceBlobs,
   });
 
   const legacy = importLegacyStateFromIndex(stateDb, config.indexDbPath);
@@ -414,6 +424,7 @@ export async function createDistralApp(
     comments,
     shares,
     reconciliation,
+    ingestion,
     assist,
     authStore,
     localCredentials,

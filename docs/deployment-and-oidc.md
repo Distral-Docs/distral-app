@@ -124,6 +124,7 @@ Back up these items. Together they are everything Distral keeps:
 | --- | --- | --- |
 | `/data/repo` | Canonical pages, schema, history (Git) | No |
 | `/data/state.db` | Audit log, review proposals, page comments, share links, reconciliation graph (`rec_*`) | No |
+| `/data/evidence` | Optional content-addressed JSON blobs for reconciliation observations > 64 KiB | No (when present) |
 | `/data/auth.db` | OAuth clients, refresh tokens, hashed access tokens | No (users would reconnect and re-create tokens) |
 | `/data/.jwt-secret` | Signing key, when `JWT_SECRET` is not set | No (everyone would sign in again) |
 | `/data/.local-admin-password` | Admin password, when `LOCAL_ADMIN_PASSWORD` is not set | No (a new one is generated) |

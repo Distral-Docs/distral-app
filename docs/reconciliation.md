@@ -1,6 +1,6 @@
-# Knowledge Reconciliation Engine (M001 Foundation)
+# Knowledge Reconciliation Engine (M001–M002 Foundation)
 
-This document describes the **canonical knowledge model and persistence layer** implemented in **M001** for Distral's model-agnostic Knowledge Reconciliation Engine. Ingestion pipelines, conflict policies, Markdown projections, MCP tools, and benchmarks are layered on top in subsequent milestones (M002–M006).
+This document describes the **canonical knowledge model and persistence layer (M001)** and the **ingestion and normalization stages (M002)** for Distral's model-agnostic Knowledge Reconciliation Engine. Entity resolution, claim matching, conflict policies, explainability, Markdown projections, MCP tools, and benchmarks are layered on top in subsequent milestones (M003–M006).
 
 > **Design decisions:** See [ADR-0001](adr/0001-reconciliation-storage-and-projection.md) (storage & projection) and [ADR-0002](adr/0002-evidence-lineage-and-conservative-reconciliation.md) (evidence lineage & conservative reconciliation).
 
@@ -73,3 +73,20 @@ Raw-text-only observations (`intake_mode: 'unstructured_raw'`) default to `statu
 - `PRAGMA busy_timeout = 5000;`
 
 All `rec_*` tables are managed as an independent append-only component (`'reconciliation'`, version `1`) in `state.db` via [`migrations.ts`](../packages/core/src/migrations.ts), preserving existing `audit_log`, `proposals`, `page_comments`, and `page_shares` schemas and downgrade refusal (`SchemaTooNewError`).
+
+## 7. M002 — Ingestion & Normalization (Stages 1 & 2)
+
+Implemented in [`packages/core/src/reconciliation/evidence-blobs.ts`](../packages/core/src/reconciliation/evidence-blobs.ts), [`normalize.ts`](../packages/core/src/reconciliation/normalize.ts), and [`ingest.ts`](../packages/core/src/reconciliation/ingest.ts):
+
+- **Pure deterministic normalizer (`normalizeObservationInput`)**:
+  - Classifies intake mode automatically: `structured` (claims only), `hybrid` (claims + `raw_text`), or `unstructured_raw` (no claims; requires non-empty `raw_text`, `raw_metadata`, or `entities`).
+  - Normalizes predicates (`normalizePredicateName`), infers `predicate_category` and `cardinality` deterministically, rejects inverted temporal bounds (`valid_until < valid_from`), canonicalizes scopes, normalizes `wiki_page_path` and aliases, and deduplicates identical intra-observation claim candidates while merging all attached evidence.
+  - Rejects evidence declaring `origin_kind: 'primary'` together with `derived_from_evidence_id`.
+- **Ingestion service (`IngestionService`)**:
+  - Enforces `knowledge:write`, workspace write ACLs, and `authorization_basis` before any write.
+  - **Anti-spoofing:** Rejects `evidence_kind: 'human_confirmation'` from non-human principals (`POLICY_VIOLATION`), and maps `source_kind: 'human'` from agents to `'agent_observation'`.
+  - **Idempotency mismatch protection:** Checks `(workspace, client, idempotency_key)` before writing blobs or database rows. Identical replays return `deduplicated: true` without extra rows or audit entries; differing payloads with the same key fail with `VALIDATION_ERROR`.
+  - **Conditional `extraction_required` contract:** Raw-text-only observations remain at `status: 'extraction_required'` and `pipeline_stage_reached: 'ingested'`, persist a primary raw evidence row, and return `extraction_instructions` containing `observation_id` and `parent_evidence_id` so the calling model can submit derived structured claims with `derived_from_evidence_id` intact. `structured` and `hybrid` observations advance to `status: 'normalized'`, `pipeline_stage_reached: 'normalized'`.
+  - **Immutable auditability:** Records `reconciliation_ingest` entries in `audit_log` and verifies SHA-256 integrity on `readObservationRawPayload()`.
+- **Content-addressed blob offload (`EvidenceBlobStore`)**:
+  - Payloads larger than `64 KiB` (`MAX_INLINE_PAYLOAD_BYTES`) offload to `/data/evidence/<sha256[:2]>/<sha256>.json` using exclusive writes (`wx`) and SHA-256 verification on both duplicate writes and reads; `rec_observations.content_sha256` always stores the hash of the full canonical payload.
