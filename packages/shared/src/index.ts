@@ -5,3 +5,4 @@ export * from './text.js';
 export * from './change-contract.js';
 export * from './freshness.js';
 export * from './features.js';
+export * from './reconciliation.js';

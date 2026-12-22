@@ -19,7 +19,7 @@ From a checkout of this repository, `./install.sh` does the same in the checkout
 Persistent state is stored inside the `distral_data` Docker volume mounted at `/data`:
 - `/data/repo`: Canonical Git repository (`_schema/`, `wiki/`, optional `raw/`)
 - `/data/index.db`: SQLite FTS5 search index. Rebuildable from `/data/repo`; safe to delete.
-- `/data/state.db`: Audit log, review proposals and page comments. **Not rebuildable: back it up.**
+- `/data/state.db`: Audit log, review proposals, page comments, share links, and canonical reconciliation records (`rec_*`). **Not rebuildable: back it up.**
 - `/data/auth.db`: OAuth 2.1 clients, refresh tokens, and hashed Personal Access Tokens (`dst_pat_...`)
 - `/data/.jwt-secret` and `/data/.local-admin-password`: Auto-generated secrets if not provided via env
 
@@ -123,7 +123,7 @@ Back up these items. Together they are everything Distral keeps:
 | Path | Holds | Rebuildable? |
 | --- | --- | --- |
 | `/data/repo` | Canonical pages, schema, history (Git) | No |
-| `/data/state.db` | Audit log, review proposals, page comments | No |
+| `/data/state.db` | Audit log, review proposals, page comments, share links, reconciliation graph (`rec_*`) | No |
 | `/data/auth.db` | OAuth clients, refresh tokens, hashed access tokens | No (users would reconnect and re-create tokens) |
 | `/data/.jwt-secret` | Signing key, when `JWT_SECRET` is not set | No (everyone would sign in again) |
 | `/data/.local-admin-password` | Admin password, when `LOCAL_ADMIN_PASSWORD` is not set | No (a new one is generated) |

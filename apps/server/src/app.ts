@@ -11,6 +11,7 @@ import {
   LlmAssistProvider,
   PageShareService,
   ProposalService,
+  ReconciliationStore,
   SqliteSearchIndex,
   importLegacyStateFromIndex,
   openStateDb,
@@ -51,6 +52,7 @@ export interface DistralAppInstance {
   proposals: ProposalService;
   comments: CommentService;
   shares: PageShareService;
+  reconciliation: ReconciliationStore;
   assist: LlmAssistProvider;
   authStore: AuthStore;
   localCredentials: LocalCredentials;
@@ -181,6 +183,12 @@ export async function createDistralApp(
 
   const shares = new PageShareService({ db: stateDb, knowledge });
   shares.init();
+
+  const reconciliation = new ReconciliationStore({ db: stateDb });
+  reconciliation.init();
+  knowledge.onPageMoved(({ from, to }) => {
+    reconciliation.followMovedPage(from, to);
+  });
 
   const legacy = importLegacyStateFromIndex(stateDb, config.indexDbPath);
   if (legacy.imported) {
@@ -405,6 +413,7 @@ export async function createDistralApp(
     proposals,
     comments,
     shares,
+    reconciliation,
     assist,
     authStore,
     localCredentials,

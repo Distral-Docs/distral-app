@@ -92,3 +92,15 @@ export class OntologyViolationError extends DistralError {
     super('ONTOLOGY_VIOLATION', message, 422, details);
   }
 }
+
+export class VersionConflictError extends DistralError {
+  constructor(message: string, details?: Record<string, unknown>) {
+    super('VERSION_CONFLICT', message, 409, details);
+  }
+}
+
+export class InvalidStateTransitionError extends DistralError {
+  constructor(message: string, details?: Record<string, unknown>) {
+    super('INVALID_STATE_TRANSITION', message, 422, details);
+  }
+}

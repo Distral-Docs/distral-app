@@ -1,0 +1,75 @@
+# Knowledge Reconciliation Engine (M001 Foundation)
+
+This document describes the **canonical knowledge model and persistence layer** implemented in **M001** for Distral's model-agnostic Knowledge Reconciliation Engine. Ingestion pipelines, conflict policies, Markdown projections, MCP tools, and benchmarks are layered on top in subsequent milestones (M002–M006).
+
+> **Design decisions:** See [ADR-0001](adr/0001-reconciliation-storage-and-projection.md) (storage & projection) and [ADR-0002](adr/0002-evidence-lineage-and-conservative-reconciliation.md) (evidence lineage & conservative reconciliation).
+
+## 1. Five Canonical Primitives
+
+Schemas and validators live in [`packages/shared/src/reconciliation.ts`](../packages/shared/src/reconciliation.ts); SQLite persistence lives in [`packages/core/src/reconciliation/`](../packages/core/src/reconciliation/).
+
+| Primitive | Table(s) | Purpose |
+| --- | --- | --- |
+| **Entity** | `rec_entities`, `rec_entity_aliases` | Real-world subjects (`project`, `repository`, `service`, `database`, `infrastructure`, `person`, `organization`, `decision`, `requirement`, `document`) with stable `ent_...` IDs, optional unique `external_key` per workspace, optional `wiki_page_path` (kept in sync via `knowledge.onPageMoved`), optimistic `version`, and intentionally non-unique `alias_norm` lookup so ambiguous aliases are detected rather than collapsed. |
+| **Claim** | `rec_claims` | Independently addressable assertions `(entity_id, predicate, scope_key, value_hash)` with `predicate_category`, `cardinality` (`single_valued` / `multi_valued`), explicit `state`, bi-temporal fields, human-lock fields, and optimistic `version`. |
+| **Evidence** | `rec_evidence`, `rec_claim_evidence` | Immutable, content-addressed supporting/contradicting/contextualizing records linked to claims with a `stance` (`supports`, `contradicts`, `contextualizes`), optional 5-dimension evaluation snapshot, and full lineage tracking (`derived_from_evidence_id`, `root_source_hash`, `origin_kind`). |
+| **Relationship** | `rec_relationships` | Typed edges between entities and/or claims (`supports`, `contradicts`, `supersedes`, `derived_from`, `depends_on`, `refines`, `duplicates`, `related_to`). |
+| **State** | `rec_claims.state`, `rec_conflicts.status`, `rec_events` | Explicit, validated claim and conflict lifecycle state machines recorded in the append-only `rec_events` ledger. |
+
+Supporting operational tables in `state.db`:
+- `rec_observations`: Immutable incoming observation records with idempotency key (`UNIQUE(workspace, client, idempotency_key)`), SHA-256 `content_sha256`, `intake_mode` (`structured`, `unstructured_raw`, `hybrid`), conditional `status`, and `pipeline_stage_reached`.
+- `rec_conflicts`: Independently tracked conflicts (`contradiction`, `ambiguous_entity`, `human_lock_blocked`, `temporal_overlap`) with their own lifecycle (`open`, `under_review`, `resolved`, `dismissed`, `reopened`) and optional `proposal_id` link into `proposals`.
+- `rec_events`: Append-only explainability and belief-history ledger ordered by monotonic `seq INTEGER PRIMARY KEY AUTOINCREMENT`. Every claim mutation records a complete `ClaimBeliefSnapshot` in `snapshot_json`.
+- `rec_outbox`: Transactional outbox for crash-safe downstream Markdown/Git projection (Option A, implemented in M004).
+
+## 2. Bi-Temporal Model & Historical Reconstruction
+
+Distral distinguishes **real-world validity time** from **belief/recording time**:
+
+- `valid_from` / `valid_until`: When a fact was true in the real world.
+- `recorded_at` / `superseded_at`: When Distral learned the fact and when Distral replaced it.
+
+Two distinct queries are supported directly by `ReconciliationStore`:
+- **`reconstructBeliefAt(workspace, asOfRecorded, filter?)`**: Replays the latest `snapshot_json` per `claim_id` from `rec_events` where `recorded_at <= asOfRecorded`, breaking identical-timestamp ties causally by `seq DESC`.
+- **`queryClaimsValidAt(workspace, asOfValid, filter?)`**: Returns claims whose real-world validity interval `[valid_from, valid_until)` covers `asOfValid`.
+
+## 3. Evidence Lineage
+
+To prevent multiple AI agents restating the same commit, ticket, or prior agent message from inflating corroboration:
+
+- Every `rec_evidence` row carries `root_source_hash` and `origin_kind` (`primary`, `secondary`, `derived`, `agent_restatement`).
+- When `derived_from_evidence_id` is supplied, the store verifies the parent exists in the **same workspace** and inherits its `root_source_hash`.
+- Otherwise, `root_source_hash` is computed canonically from `source_ref` (`{ type, ref, url }`) when present, or falls back to `content_sha256`.
+- `getClaimLineageSummary()` counts both `total_evidence` and `independent_lineages` (distinct `root_source_hash` values).
+
+## 4. Independent Claim & Conflict State Machines
+
+**Claim lifecycle (`CLAIM_STATE_TRANSITIONS`):**
+- `proposed` → `verified`, `disputed`, `superseded`, `obsolete`, `unknown`
+- `verified` → `disputed`, `superseded`, `obsolete`
+- `disputed` → `verified`, `superseded`, `obsolete`, `unknown`
+- `unknown` → `proposed`, `verified`, `obsolete`
+- `superseded` → *(terminal)*
+- `obsolete` → *(terminal)*
+
+If `human_locked` is `true`, non-human transitions to `superseded` or `obsolete` are rejected with `HumanLockViolationError` (HTTP `409`). Locking or unlocking a claim via `setClaimHumanLock()` requires `isHuman: true` (otherwise `POLICY_VIOLATION`).
+
+**Conflict lifecycle (`CONFLICT_STATE_TRANSITIONS`):**
+- `open` → `under_review`, `resolved`, `dismissed`
+- `under_review` → `open`, `resolved`, `dismissed`
+- `resolved` → `reopened`
+- `dismissed` → `reopened`
+- `reopened` → `under_review`, `resolved`, `dismissed`
+
+## 5. Conditional Pipeline States
+
+Raw-text-only observations (`intake_mode: 'unstructured_raw'`) default to `status: 'extraction_required'` and `pipeline_stage_reached: 'ingested'`. The store rejects marking an `unstructured_raw` observation as `'reconciled'` unless it has progressed to `'conflict_resolved'` or `'projected'`.
+
+## 6. SQLite Hardening & Migration Compatibility
+
+`openStateDb()` enables:
+- `PRAGMA journal_mode = WAL;`
+- `PRAGMA foreign_keys = ON;`
+- `PRAGMA busy_timeout = 5000;`
+
+All `rec_*` tables are managed as an independent append-only component (`'reconciliation'`, version `1`) in `state.db` via [`migrations.ts`](../packages/core/src/migrations.ts), preserving existing `audit_log`, `proposals`, `page_comments`, and `page_shares` schemas and downgrade refusal (`SchemaTooNewError`).
