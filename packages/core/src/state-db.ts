@@ -28,13 +28,17 @@ export const STATE_META_MIGRATIONS: readonly Migration[] = [
 
 const LEGACY_IMPORT_KEY = 'legacy_index_import';
 
-/** Opens (or creates) the state database in WAL mode. */
+/** Opens (or creates) the state database in WAL mode with foreign keys and busy timeout enabled. */
 export function openStateDb(dbPath: string): DatabaseSync {
   if (dbPath !== ':memory:') {
     fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
   }
   const db = new DatabaseSync(dbPath);
-  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+    PRAGMA busy_timeout = 5000;
+  `);
   migrate(db, 'state_meta', STATE_META_MIGRATIONS);
   return db;
 }
