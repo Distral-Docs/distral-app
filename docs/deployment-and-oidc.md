@@ -154,6 +154,45 @@ docker compose up -d
 
 If `/data/index.db` is deleted or missing on startup, Distral Docs automatically rebuilds it from `/data/repo`. Deleting it no longer loses proposals, comments or the audit log.
 
+### Online / Zero-Downtime Atomic Backup
+
+When you cannot stop the container, take a WAL-safe SQLite snapshot of `state.db` and `auth.db` together with a Git bundle of `/data/repo`:
+
+> Never `cp` live WAL-mode SQLite files (`state.db`, `auth.db`) while writes are running — uncommitted frames in `-wal` can be missed or torn.
+
+```bash
+BACKUP_DIR="$(pwd)/backup-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$BACKUP_DIR"
+
+# 1. Atomic Git repository bundle (all refs and commit history)
+docker compose exec -T distral git -C /data/repo bundle create - --all > "$BACKUP_DIR/repo.bundle"
+
+# 2. WAL-safe online SQLite backups (requires sqlite3 in container or a sidecar sharing the volume)
+docker run --rm \
+  -v distral-docs_distral_data:/data \
+  -v "$BACKUP_DIR":/backup \
+  keinos/sqlite3 sh -c 'sqlite3 /data/state.db ".backup /backup/state.db" && sqlite3 /data/auth.db ".backup /backup/auth.db"'
+
+# 3. Auto-generated secrets (when not managed via .env)
+docker run --rm \
+  -v distral-docs_distral_data:/data:ro \
+  -v "$BACKUP_DIR":/backup \
+  alpine sh -c 'for f in .jwt-secret .local-admin-password; do [ -f "/data/$f" ] && cp "/data/$f" "/backup/$f"; done'
+```
+
+To restore from an online backup, clone `repo.bundle` back into `/data/repo` (`git clone /backup/repo.bundle /data/repo`), copy `state.db`, `auth.db`, and any secret files into `/data` (leaving out `index.db`), and start Distral Docs.
+
+### Post-Restore Verification Checklist
+
+After restoring (with or without `index.db`):
+
+1. `GET /ready` returns HTTP `200` with `repo`, `index_db`, `state_db`, and `auth_db` healthy.
+2. Startup automatically rebuilds `/data/index.db` from `/data/repo` when missing or empty.
+3. `search_knowledge` and `read_page` return restored pages with accurate `verification_status` (`verified`, `expired`, `unverified`, or `pending_proposal`) and `superseded_by` links.
+4. `list_proposals` preserves pending review proposals, `GET /api/comments` preserves page comments, and `state.db` `audit_log` preserves historical audit entries.
+
+This combined Git + `state.db` backup/restore and search-index rebuild flow is verified automatically in `apps/server/test/pre-launch-pilot.test.ts` (Pilot Test 4).
+
 **Upgrading from a version without `state.db`:** on first start, Distral copies the audit log, proposals and comments from `index.db` into `state.db` once and logs how many rows it moved. Take a backup that includes `index.db` before upgrading, and do not delete `index.db` until the server has started once on the new version.
 
 ---

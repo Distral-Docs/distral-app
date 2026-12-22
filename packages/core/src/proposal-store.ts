@@ -558,6 +558,21 @@ export class ProposalService {
     return rows.map((r) => JSON.parse(r.proposal_json) as ChangeProposal);
   }
 
+  getPendingProposalCountsByPath(pagePaths: string[]): Map<string, number> {
+    const unique = [...new Set(pagePaths.map((p) => p.trim()).filter(Boolean))];
+    if (unique.length === 0) return new Map();
+    const placeholders = unique.map(() => '?').join(',');
+    const rows = this.db
+      .prepare(
+        `SELECT target_path, COUNT(*) AS n
+         FROM proposals
+         WHERE status = 'pending_review' AND target_path IN (${placeholders})
+         GROUP BY target_path`,
+      )
+      .all(...unique) as Array<{ target_path: string; n: number }>;
+    return new Map(rows.map((r) => [r.target_path, Number(r.n)]));
+  }
+
   getProposal(principal: AuthPrincipal, proposalId: string): ChangeProposal {
     this.knowledge.policy.assertScope(principal, 'knowledge:read');
     const row = this.db

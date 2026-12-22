@@ -2,12 +2,17 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  DEFAULT_REVIEW_INTERVAL_DAYS,
+  PageFrontmatterSchema,
   chunkMarkdownByHeadings,
+  deriveVerificationStatus,
+  evaluatePageFreshness,
   extractWikilinks,
   inferWorkspaceFromPath,
   normalizeWikiPath,
   type PageFrontmatter,
   type PageType,
+  type VerificationStatus,
 } from '@distral/shared';
 import type { GitKnowledgeStore } from './git-store.js';
 import { migrate, type Migration } from './migrations.js';
@@ -103,6 +108,7 @@ export interface SearchQuery {
   tags?: string[];
   pageType?: PageType;
   includeRaw?: boolean;
+  defaultReviewIntervalDays?: number;
 }
 
 export interface SearchHit {
@@ -118,6 +124,10 @@ export interface SearchHit {
   updated_at: string;
   revision: string;
   is_raw: boolean;
+  verification_status: VerificationStatus;
+  verified_at: string | null;
+  verified_by: string | null;
+  superseded_by: string | null;
 }
 
 export interface LinkRecord {
@@ -539,6 +549,7 @@ export class SqliteSearchIndex implements SearchIndex {
       page_type: string;
       status: string;
       tags_json: string;
+      frontmatter_json: string;
       heading_path: string;
       content: string;
       updated_at: string;
@@ -558,6 +569,7 @@ export class SqliteSearchIndex implements SearchIndex {
           p.page_type AS page_type,
           p.status AS status,
           p.tags_json AS tags_json,
+          p.frontmatter_json AS frontmatter_json,
           c.heading_path AS heading_path,
           c.content AS content,
           p.updated_at AS updated_at,
@@ -600,6 +612,7 @@ export class SqliteSearchIndex implements SearchIndex {
             p.page_type AS page_type,
             p.status AS status,
             p.tags_json AS tags_json,
+            p.frontmatter_json AS frontmatter_json,
             c.heading_path AS heading_path,
             c.content AS content,
             p.updated_at AS updated_at,
@@ -659,20 +672,66 @@ export class SqliteSearchIndex implements SearchIndex {
     }
 
     const ranked = [...combined.values()].sort((a, b) => b.score - a.score).slice(0, limit);
-    return ranked.map(({ score, row }) => ({
-      page_path: row.page_path,
-      page_id: row.page_id,
-      title: row.title,
-      workspace: row.workspace,
-      page_type: row.page_type,
-      status: row.status,
-      heading_path: row.heading_path,
-      snippet: makeSnippet(row.content, query.query),
-      score: Number(score.toFixed(6)),
-      updated_at: row.updated_at,
-      revision: row.revision,
-      is_raw: row.is_raw === 1,
-    }));
+    const defaultInterval = query.defaultReviewIntervalDays ?? DEFAULT_REVIEW_INTERVAL_DAYS;
+    return ranked.map(({ score, row }) => {
+      if (row.is_raw === 1) {
+        return {
+          page_path: row.page_path,
+          page_id: row.page_id,
+          title: row.title,
+          workspace: row.workspace,
+          page_type: row.page_type,
+          status: row.status,
+          heading_path: row.heading_path,
+          snippet: makeSnippet(row.content, query.query),
+          score: Number(score.toFixed(6)),
+          updated_at: row.updated_at,
+          revision: row.revision,
+          is_raw: true,
+          verification_status: 'unverified' as const,
+          verified_at: null,
+          verified_by: null,
+          superseded_by: null,
+        };
+      }
+
+      let fm: {
+        status: string;
+        updated_at: string;
+        verified_at?: string;
+        verified_by?: string;
+        review_interval_days?: number;
+        superseded_by?: string | null;
+      } = { status: row.status, updated_at: row.updated_at, superseded_by: null };
+      try {
+        const parsed = PageFrontmatterSchema.safeParse(JSON.parse(row.frontmatter_json));
+        if (parsed.success) {
+          fm = parsed.data;
+        }
+      } catch {
+        // Fallback to indexed scalar status/updated_at
+      }
+      const freshness = evaluatePageFreshness(fm, defaultInterval);
+
+      return {
+        page_path: row.page_path,
+        page_id: row.page_id,
+        title: row.title,
+        workspace: row.workspace,
+        page_type: row.page_type,
+        status: row.status,
+        heading_path: row.heading_path,
+        snippet: makeSnippet(row.content, query.query),
+        score: Number(score.toFixed(6)),
+        updated_at: row.updated_at,
+        revision: row.revision,
+        is_raw: false,
+        verification_status: deriveVerificationStatus(freshness, false),
+        verified_at: freshness.verified_at,
+        verified_by: freshness.verified_by,
+        superseded_by: fm.superseded_by ?? null,
+      };
+    });
   }
 
   pageFrequencies(terms: string[], allowedWorkspaces: string[]): { totalPages: number; df: Map<string, number> } {

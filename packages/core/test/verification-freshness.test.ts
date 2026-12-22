@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { PolicyError, type AuthPrincipal } from '@distral/shared';
+import { PolicyError, deriveVerificationStatus, type AuthPrincipal } from '@distral/shared';
 import {
   AuditStore,
   GitKnowledgeStore,
@@ -179,5 +179,65 @@ describe('page-schema.json upgrade', () => {
     const onDisk = JSON.parse(await fs.readFile(schemaPath, 'utf8'));
     expect(onDisk.properties.verified_by).toBeDefined();
     expect(onDisk.properties.owner_note).toBeDefined();
+  });
+});
+
+describe('deriveVerificationStatus and search/read surfacing', () => {
+  it('maps freshness and pending proposals to all four verification statuses', () => {
+    expect(deriveVerificationStatus({ verified: true, state: 'verified', days_remaining: 30 }, false)).toBe('verified');
+    expect(deriveVerificationStatus({ verified: true, state: 'due_soon', days_remaining: 3 }, false)).toBe('verified');
+    expect(deriveVerificationStatus({ verified: true, state: 'stale', days_remaining: -1 }, false)).toBe('expired');
+    expect(deriveVerificationStatus({ verified: true, state: 'verified', days_remaining: -2 }, false)).toBe('expired');
+    expect(deriveVerificationStatus({ verified: false, state: 'active', days_remaining: 60 }, false)).toBe('unverified');
+    expect(deriveVerificationStatus({ verified: false, state: 'stale', days_remaining: -10 }, false)).toBe('unverified');
+    // pending_proposal takes precedence over every other state
+    expect(deriveVerificationStatus({ verified: true, state: 'verified', days_remaining: 30 }, true)).toBe('pending_proposal');
+    expect(deriveVerificationStatus({ verified: true, state: 'stale', days_remaining: -5 }, true)).toBe('pending_proposal');
+    expect(deriveVerificationStatus({ verified: false, state: 'active', days_remaining: 60 }, true)).toBe('pending_proposal');
+  });
+
+  it('surfaces verification_status, verified_at, verified_by, and superseded_by on searchKnowledge and readPage', async () => {
+    const { knowledge, verified } = await setup();
+
+    const verifiedRead = await knowledge.readPage(human, { page_path: 'wiki/lantern/runbook.md' });
+    expect(verifiedRead.verification_status).toBe('verified');
+    expect(verifiedRead.verified_at).toBe(verified.verified_at);
+    expect(verifiedRead.verified_by).toBe('alice@local');
+    expect(verifiedRead.superseded_by).toBeNull();
+
+    const verifiedSearch = await knowledge.searchKnowledge(human, { query: 'beacon' });
+    const verifiedHit = verifiedSearch.hits.find((h) => h.page_path === 'wiki/lantern/runbook.md');
+    expect(verifiedHit?.verification_status).toBe('verified');
+    expect(verifiedHit?.verified_at).toBe(verified.verified_at);
+    expect(verifiedHit?.verified_by).toBe('alice@local');
+    expect(verifiedHit?.superseded_by).toBeNull();
+
+    const replacement = await knowledge.createPage(human, {
+      page_path: 'wiki/lantern/runbook-v2.md',
+      title: 'Lantern runbook v2',
+      content_markdown: '# Lantern runbook v2\n\nRestart the relay cluster.\n',
+      actor: 'alice@local',
+      client: 'test',
+      authorization_basis: basis,
+    });
+    await knowledge.linkPages(human, {
+      action: 'supersede',
+      source_path: replacement.page_path,
+      target_path: 'wiki/lantern/runbook.md',
+      expected_revision: replacement.revision,
+      target_expected_revision: verified.revision,
+      decision_summary: 'Replaced by v2 runbook',
+      actor: 'alice@local',
+      client: 'test',
+      authorization_basis: basis,
+    });
+
+    const supersededRead = await knowledge.readPage(human, { page_path: 'wiki/lantern/runbook.md' });
+    expect(supersededRead.superseded_by).toBe('wiki/lantern/runbook-v2.md');
+
+    const supersededSearch = await knowledge.searchKnowledge(human, { query: 'beacon' });
+    const supersededHit = supersededSearch.hits.find((h) => h.page_path === 'wiki/lantern/runbook.md');
+    expect(supersededHit?.superseded_by).toBe('wiki/lantern/runbook-v2.md');
+    expect(supersededHit?.status).toBe('superseded');
   });
 });

@@ -15,6 +15,7 @@ import {
   PropertyValueSchema,
   SupersededDecisionSchema,
   TypedRelationSchema,
+  deriveVerificationStatus,
   type AuthPrincipal,
 } from '@distral/shared';
 import type { KnowledgeService, ProposalService } from '@distral/core';
@@ -30,6 +31,7 @@ const SERVER_INSTRUCTIONS = [
   '5. Preserve <!-- human:lock --> ... <!-- /human:lock --> blocks verbatim.',
   '6. Raw source capture (capture_raw_source) is opt-in and disabled by default; do not use it as the normal save path.',
   '7. Call get_schema once before writing typed data. Record facts other agents will query (status, owner, dates) as properties, and connections between pages as typed relations (depends_on, implements, decided_in ...). If a write returns ONTOLOGY_VIOLATION, fix the listed fields using the allowed values and retry.',
+  '8. Inspect verification_status, status, and superseded_by on search_knowledge and read_page results. If a page is superseded, prefer and read the target of superseded_by. Explicitly tell the user when relying on unverified, expired, or pending_proposal pages, and cite the canonical page_path and Git revision SHA. In voice or mobile sessions, pass compact: true on search_knowledge and read_page to keep payloads concise.',
 ].join('\n');
 
 function okResult(payload: unknown): CallToolResult {
@@ -164,7 +166,7 @@ export function createDistralMcpServer(deps: {
     {
       title: 'Search Canonical Knowledge',
       description:
-        'Search canonical Distral knowledge pages by keyword/hybrid index with workspace, tag, and page_type filters.',
+        'Search canonical Distral knowledge pages by keyword/hybrid index with workspace, tag, and page_type filters. Returns verification_status, verified_at, verified_by, and superseded_by on every hit; pass compact: true for voice/mobile sessions.',
       inputSchema: {
         query: z.string().min(1).describe('Search query keywords or natural-language phrase'),
         limit: z.number().int().min(1).max(25).optional().describe('Max results (default 8, max 25)'),
@@ -175,10 +177,45 @@ export function createDistralMcpServer(deps: {
           .boolean()
           .optional()
           .describe('Include opt-in /raw/ source captures if any exist (default false)'),
+        compact: z
+          .boolean()
+          .optional()
+          .describe('Return concise voice/mobile-friendly hits while preserving verification_status, superseded_by, and revision (default false)'),
       },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
-    async (args) => runTool(() => knowledge.searchKnowledge(principal, args)),
+    async (args) =>
+      runTool(async () => {
+        const { compact, ...searchArgs } = args;
+        const res = await knowledge.searchKnowledge(principal, searchArgs);
+        const pendingCounts = proposals.getPendingProposalCountsByPath(res.hits.map((h) => h.page_path));
+        const hits = res.hits.map((hit) => {
+          const pendingCount = pendingCounts.get(hit.page_path) ?? 0;
+          const verification_status = pendingCount > 0 ? 'pending_proposal' : hit.verification_status;
+          if (compact === true) {
+            return {
+              page_path: hit.page_path,
+              title: hit.title,
+              workspace: hit.workspace,
+              page_type: hit.page_type,
+              status: hit.status,
+              verification_status,
+              verified_at: hit.verified_at,
+              verified_by: hit.verified_by,
+              superseded_by: hit.superseded_by,
+              revision: hit.revision,
+              snippet: hit.snippet.length > 140 ? `${hit.snippet.slice(0, 137)}...` : hit.snippet,
+              ...(pendingCount > 0 ? { pending_proposal_count: pendingCount } : {}),
+            };
+          }
+          return {
+            ...hit,
+            verification_status,
+            ...(pendingCount > 0 ? { pending_proposal_count: pendingCount } : {}),
+          };
+        });
+        return { hits, total: res.total };
+      }),
   );
 
   // 2. read_page
@@ -187,7 +224,7 @@ export function createDistralMcpServer(deps: {
     {
       title: 'Read Canonical Page',
       description:
-        'Read a canonical Markdown page with typed frontmatter, current revision SHA, content_hash, backlinks, and optional recent commits.',
+        'Read a canonical Markdown page with typed frontmatter, current revision SHA, content_hash, backlinks, optional recent commits, verification_status, verified_at, verified_by, and superseded_by. Pass compact: true for voice/mobile sessions.',
       inputSchema: {
         page_path: z
           .string()
@@ -200,10 +237,45 @@ export function createDistralMcpServer(deps: {
           .boolean()
           .optional()
           .describe('Include recent Git revisions for this page (default false)'),
+        compact: z
+          .boolean()
+          .optional()
+          .describe('Return concise voice/mobile-friendly payload omitting backlinks/full frontmatter while preserving verification_status, superseded_by, revision, and content_markdown (default false)'),
       },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
-    async (args) => runTool(() => knowledge.readPage(principal, args)),
+    async (args) =>
+      runTool(async () => {
+        const { compact, ...readArgs } = args;
+        const page = await knowledge.readPage(principal, {
+          ...readArgs,
+          ...(compact === true ? { include_backlinks: false, include_recent_revisions: false } : {}),
+        });
+        const pendingCount = proposals.getPendingProposalCountsByPath([page.page_path]).get(page.page_path) ?? 0;
+        const verification_status = deriveVerificationStatus(page.freshness, pendingCount > 0);
+        if (compact === true) {
+          return {
+            page_path: page.page_path,
+            title: page.frontmatter.title,
+            workspace: page.frontmatter.workspace,
+            page_type: page.frontmatter.page_type,
+            status: page.frontmatter.status,
+            verification_status,
+            verified_at: page.verified_at,
+            verified_by: page.verified_by,
+            superseded_by: page.superseded_by,
+            revision: page.revision,
+            content_hash: page.content_hash,
+            content_markdown: page.content_markdown,
+            ...(pendingCount > 0 ? { pending_proposal_count: pendingCount } : {}),
+          };
+        }
+        return {
+          ...page,
+          verification_status,
+          ...(pendingCount > 0 ? { pending_proposal_count: pendingCount } : {}),
+        };
+      }),
   );
 
   // 3. list_pages
@@ -692,6 +764,53 @@ export function createDistralMcpServer(deps: {
         },
       ],
     }),
+  );
+
+  // Prompt for voice and mobile brainstorming capture
+  server.registerPrompt(
+    'capture-voice-brainstorm',
+    {
+      title: 'Capture Voice Brainstorm to Doc & Follow-up Tickets',
+      description:
+        'Guides a voice or mobile assistant to distill a spoken brainstorming session into a canonical Distral page plus structured follow-up ticket drafts.',
+      argsSchema: {
+        topic: z.string().describe('Short topic or title of the brainstorm'),
+        workspace: z.string().optional().describe('Target workspace slug'),
+        target_page: z.string().optional().describe('Existing page path under wiki/ to update'),
+        create_follow_up_tickets: z
+          .boolean()
+          .optional()
+          .describe('Include a structured Follow-up Tickets section ready for tracker sync (default true)'),
+      },
+    },
+    async ({ topic, workspace, target_page, create_follow_up_tickets }) => {
+      const includeTickets = create_follow_up_tickets !== false;
+      const lines = [
+        `Distill the spoken brainstorm on "${topic}" into a canonical Distral Docs page.`,
+        target_page
+          ? `1. Call read_page on "${target_page}" with compact: true to stay within voice context budgets and check existing truth (verification_status, superseded_by, revision).`
+          : `1. Call search_knowledge for "${topic}"${workspace ? ` in workspace "${workspace}"` : ''} with compact: true (and read_page with compact: true if a match exists) to stay within voice context budgets and check verification_status and superseded_by.`,
+        '2. Synthesize spoken points into clean canonical Markdown sections: `## Summary`, `## Key Decisions`, and `## Open Questions`. Never dump raw speech transcripts.',
+        ...(includeTickets
+          ? [
+              '3. Include a `## Follow-up Tickets` Markdown table with columns `Title | Priority | Owner | Tracker | Acceptance Criteria` so action items are ready for human review and future outbound tracker sync.',
+            ]
+          : ['3. Omit follow-up ticket drafts unless the user asks for them.']),
+        '4. Save via create_page or update_page (or propose_change for a reviewable draft) with authorization_basis: { mode: "user_directed", user_intent_summary: "Capture voice brainstorm" }. Always pass expected_revision on updates and preserve <!-- human:lock --> blocks.',
+        '5. Confirm aloud in 2 concise sentences with the saved page_path and short Git revision SHA.',
+      ];
+      return {
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: lines.join('\n'),
+            },
+          },
+        ],
+      };
+    },
   );
 
   return server;
