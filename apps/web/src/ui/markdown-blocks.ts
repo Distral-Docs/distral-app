@@ -118,6 +118,11 @@ export type DocBlock =
       src: string;
       /** Optional Markdown image title (`![alt](src "title")`), shown on hover. */
       title?: string;
+      /**
+       * Display width in pixels. Markdown has no image size, so a sized image is written as
+       * an HTML `<img>` line, which GitHub and most Markdown readers also show at that size.
+       */
+      width?: number;
       rawSource?: string;
       dirty?: boolean;
     }
@@ -398,11 +403,58 @@ function formatImageSrc(src: string): string {
   return /[\s()<>]/.test(src) ? `<${src.replace(/[<>]/g, encodeURIComponent)}>` : src;
 }
 
+/** Widths the image size menu offers, in pixels. Full width is no width at all. */
+export const IMAGE_WIDTHS = [240, 400, 640] as const;
+
+const HTML_IMAGE_LINE_REGEX = /^\s*<img((?:\s+[a-zA-Z-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*\/?>\s*$/;
+const HTML_ATTR_REGEX = /([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+
+function decodeHtmlAttr(value: string): string {
+  return value.replace(/&(amp|quot|lt|gt|#39|apos);/g, (_, name: string) =>
+    ({ amp: '&', quot: '"', lt: '<', gt: '>', '#39': "'", apos: "'" })[name] ?? _,
+  );
+}
+
+function encodeHtmlAttr(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/**
+ * A standalone `<img>` line the editor can own: only src, alt, title and a pixel width,
+ * so nothing it doesn't show (a height, a class, a style) is lost when it is rewritten.
+ * Anything else stays as written in a paragraph.
+ */
+export function parseHtmlImageLine(line: string): { src: string; alt: string; title?: string; width?: number } | null {
+  const match = HTML_IMAGE_LINE_REGEX.exec(line);
+  if (!match) return null;
+  const attrs = new Map<string, string>();
+  for (const m of (match[1] ?? '').matchAll(HTML_ATTR_REGEX)) {
+    const name = (m[1] ?? '').toLowerCase();
+    if (attrs.has(name)) return null;
+    attrs.set(name, decodeHtmlAttr(m[2] ?? m[3] ?? ''));
+  }
+  for (const name of attrs.keys()) if (!['src', 'alt', 'title', 'width'].includes(name)) return null;
+  const src = attrs.get('src');
+  if (!src) return null;
+  const widthText = attrs.get('width');
+  if (widthText !== undefined && !/^[1-9]\d{0,4}$/.test(widthText)) return null;
+  return {
+    src,
+    alt: attrs.get('alt') ?? '',
+    ...(attrs.has('title') ? { title: attrs.get('title') } : {}),
+    ...(widthText !== undefined ? { width: Number(widthText) } : {}),
+  };
+}
+
 /** Serializes an image block, keeping its title and any alt text typed before an image was chosen. */
-export function serializeImageMarkdown(block: { alt: string; src: string; title?: string }): string {
+export function serializeImageMarkdown(block: { alt: string; src: string; title?: string; width?: number }): string {
   const src = block.src.trim();
   const title = block.title?.trim() ?? '';
   if (!src && !block.alt.trim() && !title) return '';
+  if (src && block.width && block.width > 0) {
+    const titleAttr = title ? ` title="${encodeHtmlAttr(title)}"` : '';
+    return `<img src="${encodeHtmlAttr(src)}" alt="${encodeHtmlAttr(block.alt.replace(/\r?\n/g, ' '))}"${titleAttr} width="${Math.round(block.width)}">`;
+  }
   const titlePart = title ? ` "${escapeImageTitle(title)}"` : '';
   return `![${escapeImageAlt(block.alt)}](${formatImageSrc(src)}${titlePart})`;
 }
@@ -621,6 +673,14 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
         ...(imageMatch[3] !== undefined ? { title: unescapeMarkdown(imageMatch[3]) } : {}),
         rawSource: line,
       });
+      i += 1;
+      continue;
+    }
+
+    // 3.6 Standalone sized image written as HTML
+    const htmlImage = parseHtmlImageLine(line);
+    if (htmlImage) {
+      blocks.push({ id: genBlockId(), kind: 'image', ...htmlImage, rawSource: line });
       i += 1;
       continue;
     }
