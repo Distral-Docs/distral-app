@@ -592,3 +592,140 @@ export function moveBlockBy(blocks: DocBlock[], id: string, delta: -1 | 1): DocB
   next.splice(target, 0, item!);
   return next;
 }
+
+// ---------------------------------------------------------------------------
+// Paste
+// ---------------------------------------------------------------------------
+
+/**
+ * Pastes blocks into a paragraph at the caret, as Notion does: the text before the caret joins
+ * the first pasted paragraph, the text after it joins the last, and the blocks in between go
+ * in as they are. An empty paragraph is simply replaced. The caret ends after the pasted text.
+ */
+export function insertPastedBlocks(
+  blocks: DocBlock[],
+  id: string,
+  selStart: number,
+  selEnd: number,
+  pasted: DocBlock[],
+): BlockOpResult | null {
+  const idx = indexOf(blocks, id);
+  const block = blocks[idx];
+  if (!block || block.kind !== 'paragraph' || pasted.length === 0) return null;
+  const start = Math.max(0, Math.min(selStart, selEnd, block.text.length));
+  const end = Math.min(block.text.length, Math.max(selStart, selEnd));
+  const before = block.text.slice(0, start);
+  const after = block.text.slice(end);
+  const items = pasted.map((b) => ({ ...b }));
+
+  const first = items[0]!;
+  if (before.trim()) {
+    if (first.kind === 'paragraph') items[0] = { ...first, id: block.id, text: before + first.text, dirty: true };
+    else items.unshift({ id: block.id, kind: 'paragraph', text: before.replace(/\s+$/, ''), dirty: true });
+  }
+  const lastIdx = items.length - 1;
+  const last = items[lastIdx]!;
+  let focus: FocusTarget;
+  if (last.kind === 'paragraph') {
+    focus = { blockId: last.id, offset: last.text.length };
+    if (after) items[lastIdx] = { ...last, text: last.text + after, dirty: true };
+  } else {
+    focus =
+      last.kind === 'list' || last.kind === 'checklist'
+        ? { blockId: last.id, itemIndex: Math.max(0, last.items.length - 1), offset: 'end' }
+        : { blockId: last.id, offset: 'end' };
+    if (after.trim()) {
+      const tail = createDefaultBlock('paragraph');
+      if (tail.kind === 'paragraph') tail.text = after.replace(/^\s+/, '');
+      items.push(tail);
+    }
+  }
+  const next = [...blocks];
+  next.splice(idx, 1, ...items);
+  return { blocks: next, focus };
+}
+
+/** Lines pasted into a list or checklist item. */
+export interface PastedItem {
+  text: string;
+  indent?: number;
+  checked?: boolean;
+}
+
+/**
+ * Pastes several lines into a list or checklist item: the first line goes in at the caret, and
+ * each further line becomes an item below, at the pasted depth relative to the item.
+ */
+export function pasteIntoItems(
+  blocks: DocBlock[],
+  id: string,
+  itemIndex: number,
+  selStart: number,
+  selEnd: number,
+  lines: PastedItem[],
+): BlockOpResult | null {
+  const idx = indexOf(blocks, id);
+  const block = blocks[idx];
+  if (!block || (block.kind !== 'list' && block.kind !== 'checklist') || lines.length === 0) return null;
+  const item = block.items[itemIndex];
+  if (!item) return null;
+  const start = Math.max(0, Math.min(selStart, selEnd, item.text.length));
+  const end = Math.min(item.text.length, Math.max(selStart, selEnd));
+  const before = item.text.slice(0, start);
+  const after = item.text.slice(end);
+  const base = clampIndent(item.indent);
+  const baseRel = lines[0]!.indent ?? 0;
+  const made: AnyItem[] = lines.map((line, k) => {
+    const indent = k === 0 ? base : clampIndent(base + (line.indent ?? 0) - baseRel);
+    const text = (k === 0 ? before : '') + line.text + (k === lines.length - 1 ? after : '');
+    if (block.kind === 'list') return { text, indent };
+    const checked = k === 0 ? (item as ChecklistItem).checked || Boolean(line.checked) : Boolean(line.checked);
+    return { checked, text, indent };
+  });
+  // Keep each item within one level of the one above it.
+  for (let k = 1; k < made.length; k += 1) made[k]!.indent = Math.min(made[k]!.indent, made[k - 1]!.indent + 1);
+  const items: AnyItem[] = [...block.items];
+  items.splice(itemIndex, 1, ...made);
+  const next = [...blocks];
+  next[idx] = withItems(block, items);
+  const lastIndex = itemIndex + made.length - 1;
+  const caret = made[made.length - 1]!.text.length - after.length;
+  return { blocks: next, focus: { blockId: id, itemIndex: lastIndex, offset: caret } };
+}
+
+/**
+ * Pastes a grid (from a spreadsheet or a table) into a table starting at a cell, adding rows
+ * and columns as needed. Row -1 is the header row.
+ */
+export function pasteTableGrid(blocks: DocBlock[], id: string, at: CellPos, grid: string[][]): BlockOpResult | null {
+  const idx = indexOf(blocks, id);
+  const block = blocks[idx];
+  if (!block || block.kind !== 'table' || grid.length === 0) return null;
+  let headers = [...block.headers];
+  let rows = block.rows.map((r) => [...r]);
+  let align = block.align ? [...block.align] : undefined;
+  const width = Math.max(...grid.map((r) => r.length));
+  const needCols = at.col + width;
+  while (headers.length < needCols) {
+    headers.push('');
+    rows = rows.map((r) => [...r, '']);
+    if (align) align = [...align, null];
+  }
+  const lastRow = at.row + grid.length - 1;
+  while (rows.length - 1 < lastRow) rows.push(headers.map(() => ''));
+  grid.forEach((cells, r) => {
+    const rowIdx = at.row + r;
+    cells.forEach((cell, c) => {
+      const col = at.col + c;
+      if (rowIdx === -1) headers[col] = cell;
+      else rows[rowIdx]![col] = cell;
+    });
+  });
+  headers = headers.map((h) => h ?? '');
+  const next = [...blocks];
+  next[idx] = { ...block, headers, rows, ...(align ? { align } : {}), dirty: true };
+  return {
+    blocks: next,
+    focus: { blockId: id, cell: { row: lastRow, col: at.col + (grid[grid.length - 1]!.length - 1) }, offset: 'end' },
+  };
+}
