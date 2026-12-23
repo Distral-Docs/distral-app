@@ -393,6 +393,13 @@ const TURN_INTO_OPTIONS: { value: string; label: string; target: TurnIntoTarget 
   { value: 'code', label: 'Code', target: { kind: 'code' } },
 ];
 
+/** What a block was turned into, for the screen reader announcement. */
+function turnIntoLabel(target: TurnIntoTarget): string {
+  if (target.kind === 'heading') return `Heading ${target.level}`;
+  if (target.kind === 'list') return target.ordered ? 'Numbered list' : 'Bulleted list';
+  return TURN_INTO_OPTIONS.find((o) => o.target.kind === target.kind)?.label ?? 'Text';
+}
+
 /** ⌘⌥0 to ⌘⌥3 (Ctrl+Alt elsewhere), as in Notion: text and headings 1 to 3. */
 function turnIntoShortcut(e: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): TurnIntoTarget | null {
   if (!(e.metaKey || e.ctrlKey) || !e.altKey || e.shiftKey) return null;
@@ -466,6 +473,11 @@ export function LivingCanvas({
   const [slashIndex, setSlashIndex] = useState(0);
   const [editingMermaidId, setEditingMermaidId] = useState<string | null>(null);
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
+  // Spoken by screen readers after block changes that move focus or change the page's shape.
+  const [announcement, setAnnouncement] = useState('');
+  const say = (message: string) =>
+    // A trailing non-breaking space makes the same message count as new when repeated.
+    setAnnouncement((prev) => (prev === message ? `${message}\u00a0` : message));
   /** Set by Escape in a code block, so the next Tab leaves the field instead of indenting. */
   const codeTabReleased = useRef(false);
   const [uploadingBlockId, setUploadingBlockId] = useState<string | null>(null);
@@ -648,11 +660,13 @@ export function LivingCanvas({
     const [item] = copy.splice(idx, 1);
     copy.splice(target, 0, item!);
     commitBlocks(copy);
+    say(`Moved ${delta < 0 ? 'up' : 'down'}, now ${target + 1} of ${blocks.length}`);
   };
 
   const removeBlock = (id: string, focusPrevious = false) => {
     const result = removeBlockFocusPrevious(blocks, id);
     commitBlocks(result.blocks, focusPrevious ? { focus: result.focus } : {});
+    if (!focusPrevious) say('Block deleted');
   };
 
   const replaceBlockWith = (blockId: string, created: DocBlock) => {
@@ -1370,19 +1384,23 @@ export function LivingCanvas({
         if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'd') {
           // ⌘D / Ctrl+D duplicates the block, as in Notion.
           e.preventDefault();
-          applyResult(duplicateBlock(blocks, blockId));
+          if (applyResult(duplicateBlock(blocks, blockId))) say('Block duplicated');
           return;
         }
         if (mod && e.shiftKey && !e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
           e.preventDefault();
           const next = moveBlockBy(blocks, blockId, e.key === 'ArrowUp' ? -1 : 1);
-          if (next) commitBlocks(next, { focus: { blockId, offset: 'end' } });
+          if (next) {
+            commitBlocks(next, { focus: { blockId, offset: 'end' } });
+            const at = next.findIndex((b) => b.id === blockId);
+            say(`Moved ${e.key === 'ArrowUp' ? 'up' : 'down'}, now ${at + 1} of ${next.length}`);
+          }
           return;
         }
         const target = turnIntoShortcut(e);
         if (target) {
           e.preventDefault();
-          applyResult(turnBlockInto(blocks, blockId, target));
+          if (applyResult(turnBlockInto(blocks, blockId, target))) say(`Turned into ${turnIntoLabel(target)}`);
         }
       }}
       onDragOver={(e) => {
@@ -1424,6 +1442,18 @@ export function LivingCanvas({
       <div
         role="toolbar"
         aria-label="Insert content block"
+        onKeyDown={(e) => {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+          const items = Array.from(
+            e.currentTarget.querySelectorAll<HTMLElement>('button, input[type="file"]'),
+          );
+          const at = items.indexOf(document.activeElement as HTMLElement);
+          if (at === -1) return;
+          e.preventDefault();
+          const next =
+            e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (at + (e.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length;
+          items[next]?.focus();
+        }}
         className="flex flex-wrap items-center gap-0.5 py-1.5 mb-3 border-y border-[var(--border-subtle)] text-[var(--ink-secondary)] max-w-full"
       >
         {(
@@ -1485,6 +1515,10 @@ export function LivingCanvas({
       </div>
 
 
+      <div role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </div>
+
       {pasteNote && (
         <div role="status" className="mb-2 px-3 py-2 rounded-sm text-xs text-[var(--ink-secondary)] bg-[var(--status-amber-bg)] border border-[var(--status-amber-border)]">
           {pasteNote}
@@ -1495,6 +1529,8 @@ export function LivingCanvas({
         <div
           key={block.id}
           data-block-id={block.id}
+          role="group"
+          aria-label={`${block.kind === 'heading' ? `Heading ${block.level}` : BLOCK_KIND_LABELS[block.kind]}, block ${idx + 1} of ${blocks.length}`}
           onDragOver={(e) => {
             if (!draggingId || !e.dataTransfer.types.includes(BLOCK_DRAG_TYPE)) return;
             e.preventDefault();
@@ -1572,7 +1608,7 @@ export function LivingCanvas({
 
           <div className="flex-1 min-w-0">
             {/* Hover/focus controls sit above the block's top edge so they take no room in the flow */}
-            <div className="absolute -top-3.5 right-2 z-10 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity">
+            <div className="block-bar absolute -top-3.5 right-2 z-10 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity">
               {block.kind === 'heading' ? (
                 <div role="group" aria-label="Heading level" className="inline-flex items-center gap-0.5 mr-0.5">
                   {(block.level > 4 ? ([1, 2, 3, 4, block.level] as const) : ([1, 2, 3, 4] as const)).map((lvl) => (
@@ -1609,7 +1645,7 @@ export function LivingCanvas({
                   value=""
                   onChange={(e) => {
                     const opt = TURN_INTO_OPTIONS.find((o) => o.value === e.target.value);
-                    if (opt) applyResult(turnBlockInto(blocks, block.id, opt.target));
+                    if (opt && applyResult(turnBlockInto(blocks, block.id, opt.target))) say(`Turned into ${opt.label}`);
                   }}
                   className="max-w-[6.5rem] bg-transparent text-2xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)] rounded-sm px-1 py-0.5 cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
                 >
@@ -1625,7 +1661,9 @@ export function LivingCanvas({
               )}
               <button
                 type="button"
-                onClick={() => applyResult(duplicateBlock(blocks, block.id))}
+                onClick={() => {
+                  if (applyResult(duplicateBlock(blocks, block.id))) say('Block duplicated');
+                }}
                 title={`Duplicate · ${MOD_LABEL}D`}
                 aria-label="Duplicate block"
                 className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] cursor-pointer"
@@ -1997,7 +2035,7 @@ export function LivingCanvas({
                     className="flex items-baseline gap-2.5"
                     style={{ paddingInlineStart: `${clampIndent(item.indent) * 1.5}rem` }}
                   >
-                    <span className="text-xs font-mono text-[var(--ink-faint)] min-w-4 text-right shrink-0">
+                    <span aria-hidden="true" className="text-xs font-mono text-[var(--ink-faint)] min-w-4 text-right shrink-0">
                       {markers[itemIdx]}
                     </span>
                     {useRich(`${block.id}:i${itemIdx}`, item.text) ? (
@@ -2123,14 +2161,20 @@ export function LivingCanvas({
                                   label: 'Insert column left',
                                   onSelect: () => {
                                     const next = insertTableColumn(blocks, block.id, colIdx);
-                                    if (next) commitBlocks(next, { focus: { blockId: block.id, cell: { row: -1, col: colIdx }, offset: 0 } });
+                                    if (next) {
+                                      commitBlocks(next, { focus: { blockId: block.id, cell: { row: -1, col: colIdx }, offset: 0 } });
+                                      say('Column inserted');
+                                    }
                                   },
                                 },
                                 {
                                   label: 'Insert column right',
                                   onSelect: () => {
                                     const next = insertTableColumn(blocks, block.id, colIdx + 1);
-                                    if (next) commitBlocks(next, { focus: { blockId: block.id, cell: { row: -1, col: colIdx + 1 }, offset: 0 } });
+                                    if (next) {
+                                      commitBlocks(next, { focus: { blockId: block.id, cell: { row: -1, col: colIdx + 1 }, offset: 0 } });
+                                      say('Column inserted');
+                                    }
                                   },
                                 },
                                 {
@@ -2138,7 +2182,10 @@ export function LivingCanvas({
                                   disabled: colIdx === 0,
                                   onSelect: () => {
                                     const next = moveTableColumn(blocks, block.id, colIdx, -1);
-                                    if (next) commitBlocks(next, { focus: { blockId: block.id, cell: { row: -1, col: colIdx - 1 }, offset: 'end' } });
+                                    if (next) {
+                                      commitBlocks(next, { focus: { blockId: block.id, cell: { row: -1, col: colIdx - 1 }, offset: 'end' } });
+                                      say('Column moved left');
+                                    }
                                   },
                                 },
                                 {
@@ -2146,7 +2193,10 @@ export function LivingCanvas({
                                   disabled: colIdx === block.headers.length - 1,
                                   onSelect: () => {
                                     const next = moveTableColumn(blocks, block.id, colIdx, 1);
-                                    if (next) commitBlocks(next, { focus: { blockId: block.id, cell: { row: -1, col: colIdx + 1 }, offset: 'end' } });
+                                    if (next) {
+                                      commitBlocks(next, { focus: { blockId: block.id, cell: { row: -1, col: colIdx + 1 }, offset: 'end' } });
+                                      say('Column moved right');
+                                    }
                                   },
                                 },
                                 {
@@ -2155,7 +2205,10 @@ export function LivingCanvas({
                                   disabled: block.headers.length < 2,
                                   onSelect: () => {
                                     const next = deleteTableColumn(blocks, block.id, colIdx);
-                                    if (next) commitBlocks(next, { focus: { blockId: block.id, cell: { row: -1, col: Math.max(0, colIdx - 1) }, offset: 'end' } });
+                                    if (next) {
+                                      commitBlocks(next, { focus: { blockId: block.id, cell: { row: -1, col: Math.max(0, colIdx - 1) }, offset: 'end' } });
+                                      say('Column deleted');
+                                    }
                                   },
                                 },
                               ]}
@@ -2227,14 +2280,20 @@ export function LivingCanvas({
                                 label: 'Insert row above',
                                 onSelect: () => {
                                   const next = insertTableRow(blocks, block.id, rowIdx);
-                                  if (next) commitBlocks(next, { focus: { blockId: block.id, cell: { row: rowIdx, col: 0 }, offset: 0 } });
+                                  if (next) {
+                                    commitBlocks(next, { focus: { blockId: block.id, cell: { row: rowIdx, col: 0 }, offset: 0 } });
+                                    say('Row inserted');
+                                  }
                                 },
                               },
                               {
                                 label: 'Insert row below',
                                 onSelect: () => {
                                   const next = insertTableRow(blocks, block.id, rowIdx + 1);
-                                  if (next) commitBlocks(next, { focus: { blockId: block.id, cell: { row: rowIdx + 1, col: 0 }, offset: 0 } });
+                                  if (next) {
+                                    commitBlocks(next, { focus: { blockId: block.id, cell: { row: rowIdx + 1, col: 0 }, offset: 0 } });
+                                    say('Row inserted');
+                                  }
                                 },
                               },
                               {
@@ -2242,7 +2301,10 @@ export function LivingCanvas({
                                 disabled: rowIdx === 0,
                                 onSelect: () => {
                                   const next = moveTableRow(blocks, block.id, rowIdx, -1);
-                                  if (next) commitBlocks(next, { focus: { blockId: block.id, cell: { row: rowIdx - 1, col: 0 }, offset: 'end' } });
+                                  if (next) {
+                                    commitBlocks(next, { focus: { blockId: block.id, cell: { row: rowIdx - 1, col: 0 }, offset: 'end' } });
+                                    say('Row moved up');
+                                  }
                                 },
                               },
                               {
@@ -2250,7 +2312,10 @@ export function LivingCanvas({
                                 disabled: rowIdx === block.rows.length - 1,
                                 onSelect: () => {
                                   const next = moveTableRow(blocks, block.id, rowIdx, 1);
-                                  if (next) commitBlocks(next, { focus: { blockId: block.id, cell: { row: rowIdx + 1, col: 0 }, offset: 'end' } });
+                                  if (next) {
+                                    commitBlocks(next, { focus: { blockId: block.id, cell: { row: rowIdx + 1, col: 0 }, offset: 'end' } });
+                                    say('Row moved down');
+                                  }
                                 },
                               },
                               {
@@ -2259,7 +2324,10 @@ export function LivingCanvas({
                                 disabled: block.rows.length < 2,
                                 onSelect: () => {
                                   const next = deleteTableRow(blocks, block.id, rowIdx);
-                                  if (next) commitBlocks(next, { focus: { blockId: block.id, cell: { row: Math.max(0, Math.min(rowIdx, block.rows.length - 2)), col: 0 }, offset: 'end' } });
+                                  if (next) {
+                                    commitBlocks(next, { focus: { blockId: block.id, cell: { row: Math.max(0, Math.min(rowIdx, block.rows.length - 2)), col: 0 }, offset: 'end' } });
+                                    say('Row deleted');
+                                  }
                                 },
                               },
                             ]}

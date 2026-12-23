@@ -1080,3 +1080,18 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
     opacity: 1 !important;
   }
 }
+
+/* Block controls on touch screens: finger-sized targets, lifted clear of the text. */
+@media (pointer: coarse) {
+  .block-bar {
+    top: -1.75rem;
+  }
+  .block-bar button,
+  .block-bar select {
+    min-width: 2rem;
+    min-height: 2rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
