@@ -24,11 +24,18 @@ import {
 import {
   analyzeImportDocuments,
   type CommentService,
+  type IngestionService,
+  type KnowledgeExplainer,
+  type KnowledgeProjector,
   type KnowledgeService,
   type LlmAssistProvider,
   type PageShareService,
   type ProposalService,
+  type ReconciliationGovernanceService,
+  type ReconciliationPipeline,
+  type ReconciliationStore,
 } from '@distral/core';
+import { createReconciliationRoutes } from './reconciliation-routes.js';
 import { COMMUNITY_FEATURES, describeFeatures, type FeatureSet } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import { ADMIN_CLIENT_PREFIX, type AuthStore } from '../auth/store.js';
@@ -312,6 +319,12 @@ export function createWebApiRoutes(deps: {
   oidcBridge?: Partial<Pick<OidcBridge, 'buildLogoutUrl'>>;
   /** Read-only share links; the public side is served under /s by share-routes.ts. */
   shares?: PageShareService;
+  reconciliation?: ReconciliationStore;
+  ingestion?: IngestionService;
+  reconciliationPipeline?: ReconciliationPipeline;
+  knowledgeExplainer?: KnowledgeExplainer;
+  reconciliationGovernance?: ReconciliationGovernanceService;
+  knowledgeProjector?: KnowledgeProjector;
 }): Hono {
   const { config, authStore, localCredentials, knowledge, proposals, comments, assist } = deps;
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
@@ -1754,6 +1767,30 @@ export function createWebApiRoutes(deps: {
       return handleApiError(c, err);
     }
   });
+
+  if (
+    deps.reconciliation &&
+    deps.ingestion &&
+    deps.reconciliationPipeline &&
+    deps.knowledgeExplainer &&
+    deps.reconciliationGovernance &&
+    deps.knowledgeProjector
+  ) {
+    app.route(
+      '/reconciliation',
+      createReconciliationRoutes({
+        knowledge,
+        reconciliation: deps.reconciliation,
+        ingestion: deps.ingestion,
+        reconciliationPipeline: deps.reconciliationPipeline,
+        knowledgeExplainer: deps.knowledgeExplainer,
+        reconciliationGovernance: deps.reconciliationGovernance,
+        knowledgeProjector: deps.knowledgeProjector,
+        getPrincipal,
+        handleApiError,
+      }),
+    );
+  }
 
   return app;
 }

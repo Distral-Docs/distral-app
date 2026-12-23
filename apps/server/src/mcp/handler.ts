@@ -1,6 +1,13 @@
 import { Hono } from 'hono';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import type { KnowledgeService, ProposalService } from '@distral/core';
+import type {
+  IngestionService,
+  KnowledgeExplainer,
+  KnowledgeService,
+  ProposalService,
+  ReconciliationPipeline,
+  ReconciliationStore,
+} from '@distral/core';
 import type { AuthVariables } from '../auth/middleware.js';
 import { createDistralMcpServer } from './server.js';
 import type { DistralMetrics } from '../observability/metrics.js';
@@ -10,12 +17,26 @@ export function createMcpHandler(deps: {
   baseUrl?: string;
   knowledge: KnowledgeService;
   proposals: ProposalService;
+  reconciliation: ReconciliationStore;
+  ingestion: IngestionService;
+  reconciliationPipeline: ReconciliationPipeline;
+  knowledgeExplainer: KnowledgeExplainer;
   readOnlyDemo?: boolean;
   metrics?: DistralMetrics;
   /** How often a listening GET /mcp stream gets an SSE comment (tests shorten it). */
   sseKeepaliveMs?: number;
 }): Hono<{ Variables: AuthVariables }> {
-  const { baseUrl, knowledge, proposals, readOnlyDemo = false, metrics } = deps;
+  const {
+    baseUrl,
+    knowledge,
+    proposals,
+    reconciliation,
+    ingestion,
+    reconciliationPipeline,
+    knowledgeExplainer,
+    readOnlyDemo = false,
+    metrics,
+  } = deps;
   const keepaliveMs = deps.sseKeepaliveMs ?? SSE_KEEPALIVE_INTERVAL_MS;
   const app = new Hono<{ Variables: AuthVariables }>();
 
@@ -25,6 +46,10 @@ export function createMcpHandler(deps: {
       baseUrl,
       knowledge,
       proposals,
+      reconciliation,
+      ingestion,
+      reconciliationPipeline,
+      knowledgeExplainer,
       principal,
       readOnlyDemo,
       onToolCall: metrics

@@ -119,12 +119,14 @@ describe('READ_ONLY_DEMO mode', () => {
     const listBody = (await listRes.json()) as { result: { tools: Array<{ name: string }> } };
     const names = listBody.result.tools.map((t) => t.name).sort();
     expect(names).toEqual([
+      'explain_claim',
       'get_revision',
       'get_schema',
       'list_freshness',
       'list_pages',
       'list_proposals',
       'list_trash',
+      'query_knowledge',
       'read_page',
       'search_knowledge',
       'suggest_route',
@@ -140,13 +142,11 @@ describe('READ_ONLY_DEMO mode', () => {
     const searchText = await searchRes.text();
     expect(searchText).toContain('wiki/engineering/sample.md');
 
-    const writeRes = await mcpPost({
-      jsonrpc: '2.0',
-      id: 3,
-      method: 'tools/call',
-      params: {
-        name: 'create_page',
-        arguments: {
+    for (const [id, name, args] of [
+      [
+        3,
+        'create_page',
+        {
           page_path: 'wiki/nope.md',
           title: 'Nope',
           content_markdown: 'Should fail',
@@ -154,9 +154,35 @@ describe('READ_ONLY_DEMO mode', () => {
           client: 'test',
           authorization_basis: { mode: 'user_directed', user_intent_summary: 'Attempt write' },
         },
-      },
-    });
-    const writeBody = (await writeRes.json()) as { error?: { message: string }; result?: { isError?: boolean } };
-    expect(Boolean(writeBody.error || writeBody.result?.isError)).toBe(true);
+      ],
+      [
+        4,
+        'ingest_observation',
+        {
+          source_kind: 'ai_agent',
+          raw_text: 'Should be rejected in demo mode',
+          authorization_basis: { mode: 'user_directed', user_intent_summary: 'Attempt ingest' },
+        },
+      ],
+      [
+        5,
+        'reconcile_claims',
+        {
+          action: 'list_conflicts',
+        },
+      ],
+    ] as const) {
+      const deniedRes = await mcpPost({
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: { name, arguments: args },
+      });
+      const deniedBody = (await deniedRes.json()) as {
+        error?: { message: string };
+        result?: { isError?: boolean };
+      };
+      expect(Boolean(deniedBody.error || deniedBody.result?.isError), name).toBe(true);
+    }
   });
 });
