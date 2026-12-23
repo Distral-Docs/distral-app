@@ -20,3 +20,4 @@ export * from './page-references.js';
 export * from './source-warnings.js';
 export * from './share-store.js';
 export * from './reconciliation/index.js';
+export * as importers from './importers/index.js';

@@ -10,7 +10,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
-    "pat:create": "tsx src/cli-pat.ts"
+    "pat:create": "tsx src/cli-pat.ts",
+    "import": "tsx src/cli-import.ts"
   },
   "dependencies": {
     "@distral/core": "*",
