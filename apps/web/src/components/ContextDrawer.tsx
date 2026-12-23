@@ -7,13 +7,14 @@ import {
   Copy,
   ExternalLink,
   GitMerge,
+  ListChecks,
   ListTree,
   MessageSquare,
   RotateCcw,
   ShieldAlert,
   Trash2,
 } from 'lucide-react';
-import { api, ApiError, type PageComment, type PageReadResponse, type SourceRef } from '../api';
+import { api, ApiError, type ExtractedActionItem, type PageComment, type PageReadResponse, type SourceRef } from '../api';
 import { formatPageSlug, formatShortDate, formatSpaceName } from '../ui/platform';
 import { wikiTargetToPath } from '../ui/markdown-render';
 import { useDeveloperMode, useModeCopy } from './DeveloperMode';
@@ -97,6 +98,8 @@ export function ContextDrawer({
 
   // Inline comment threads state
   const [comments, setComments] = useState<PageComment[]>([]);
+  const [actions, setActions] = useState<ExtractedActionItem[]>([]);
+  const [copiedActions, setCopiedActions] = useState(false);
   const [loadingComments, setLoadingComments] = useState(false);
   const [commentBody, setCommentBody] = useState('');
   const [sectionAnchor, setSectionAnchor] = useState('');
@@ -139,6 +142,22 @@ export function ContextDrawer({
 
     return () => observer.disconnect();
   }, [headings, page.page_path]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setCopiedActions(false);
+    api
+      .extractPageActions(page.page_path)
+      .then((res) => {
+        if (!cancelled) setActions(res.actions);
+      })
+      .catch(() => {
+        if (!cancelled) setActions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [page.page_path, page.revision]);
 
   useEffect(() => {
     let cancelled = false;
@@ -385,6 +404,71 @@ export function ContextDrawer({
                     </li>
                   );
                 })}
+              </ul>
+            </section>
+          )}
+
+          {/* Extracted Follow-up Tickets */}
+          {actions.length > 0 && (
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-primary)]">
+                  <ListChecks className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
+                  <span>Follow-up Tickets ({actions.length})</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const md = actions
+                      .map(
+                        (a) =>
+                          `- [ ] [${a.priority.toUpperCase()}] ${a.title} (${a.tracker}${a.owner ? `, @${a.owner}` : ''})`,
+                      )
+                      .join('\n');
+                    await navigator.clipboard?.writeText(md);
+                    setCopiedActions(true);
+                    onNotify?.('Follow-up tickets copied');
+                    setTimeout(() => setCopiedActions(false), 1600);
+                  }}
+                  className="inline-flex items-center gap-1 text-2xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+                >
+                  {copiedActions ? (
+                    <>
+                      <Check className="w-3 h-3 text-[var(--status-green)]" aria-hidden="true" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" aria-hidden="true" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <ul className="space-y-1.5">
+                {actions.map((a, idx) => (
+                  <li
+                    key={`${a.title}-${idx}`}
+                    className="p-2 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 space-y-1"
+                  >
+                    <div className="text-xs font-medium text-[var(--ink-primary)] leading-snug">
+                      {a.title}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-2xs font-mono text-[var(--ink-muted)]">
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full capitalize ${
+                          a.priority === 'urgent' || a.priority === 'high'
+                            ? 'bg-[var(--status-amber-bg)] text-[var(--status-amber)]'
+                            : 'bg-[var(--bg-card)] text-[var(--ink-secondary)] border border-[var(--border-subtle)]'
+                        }`}
+                      >
+                        {a.priority}
+                      </span>
+                      <span>{a.tracker}</span>
+                      {a.owner && <span>· {a.owner}</span>}
+                    </div>
+                  </li>
+                ))}
               </ul>
             </section>
           )}

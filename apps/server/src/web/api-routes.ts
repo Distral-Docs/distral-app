@@ -23,6 +23,8 @@ import {
 } from '@distral/shared';
 import {
   analyzeImportDocuments,
+  captureBrainstorm,
+  extractPageActions,
   type CommentService,
   type IngestionService,
   type KnowledgeExplainer,
@@ -1779,6 +1781,53 @@ export function createWebApiRoutes(deps: {
         archived,
         skipped,
       });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/brainstorm/capture', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      const rawBody = (await c.req.json()) as Record<string, unknown>;
+      if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+        return c.json({ code: 'VALIDATION_ERROR', message: 'Request body must be a JSON object.' }, 400);
+      }
+      const payload = {
+        source_client: 'web',
+        authorization_basis: {
+          mode: 'user_directed',
+          user_intent_summary: 'Web/PWA voice brainstorm capture',
+        },
+        ...rawBody,
+      };
+      const result = await captureBrainstorm(
+        {
+          knowledge,
+          proposals,
+          router: { suggest: (p, i) => proposals.suggestRoute(p, i) },
+        },
+        principal,
+        payload,
+      );
+      return c.json(result, result.action_taken === 'proposed' ? 202 : 201);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/page/actions', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      const pagePath = c.req.query('path')?.trim() || undefined;
+      const pageId = c.req.query('page_id')?.trim() || undefined;
+      const includeOpenQuestions = c.req.query('include_open_questions') === 'true';
+      const result = await extractPageActions({ knowledge }, principal, {
+        page_path: pagePath,
+        page_id: pageId,
+        include_open_questions: includeOpenQuestions,
+      });
+      return c.json(result);
     } catch (err) {
       return handleApiError(c, err);
     }

@@ -688,6 +688,45 @@ export interface ProjectionOutcomeResponse {
   reason?: string;
 }
 
+export interface FollowUpTicketDraft {
+  title: string;
+  priority?: 'urgent' | 'high' | 'medium' | 'low';
+  owner?: string;
+  tracker?: 'linear' | 'jira' | 'github' | 'other';
+  acceptance_criteria?: string;
+}
+
+export interface CaptureBrainstormResponse {
+  action_taken: 'created' | 'updated' | 'proposed';
+  page_path: string;
+  page_id?: string;
+  revision?: string;
+  proposal_id?: string;
+  routed_from?: 'explicit' | 'topic_router';
+  decision_count: number;
+  ticket_count: number;
+  follow_up_tickets: FollowUpTicketDraft[];
+  voice_confirmation: string;
+}
+
+export interface ExtractedActionItem {
+  title: string;
+  priority: 'urgent' | 'high' | 'medium' | 'low';
+  owner: string | null;
+  tracker: 'linear' | 'jira' | 'github' | 'other';
+  acceptance_criteria: string | null;
+  source: 'table' | 'checkbox' | 'open_question';
+}
+
+export interface PageActionsResponse {
+  page_path: string;
+  page_id: string;
+  title: string;
+  revision: string;
+  total: number;
+  actions: ExtractedActionItem[];
+}
+
 export const api = {
   me: () => apiFetch<AuthMeResponse>('/api/auth/me'),
   setup: (body: { username: string; password: string; token?: string }) =>
@@ -1092,4 +1131,24 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  captureBrainstorm: (body: {
+    topic: string;
+    summary: string;
+    workspace?: string;
+    page_path?: string;
+    mode?: 'auto' | 'create' | 'propose';
+    decisions?: Array<{ decision: string; rationale: string }>;
+    follow_up_tickets?: FollowUpTicketDraft[];
+    open_questions?: string[];
+    specifics_and_numbers?: string[];
+    tags?: string[];
+  }) =>
+    apiFetch<CaptureBrainstormResponse>('/api/brainstorm/capture', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  extractPageActions: (pagePath: string, includeOpenQuestions = false) =>
+    apiFetch<PageActionsResponse>(
+      `/api/page/actions?path=${encodeURIComponent(pagePath)}${includeOpenQuestions ? '&include_open_questions=true' : ''}`,
+    ),
 };

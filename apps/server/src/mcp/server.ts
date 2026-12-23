@@ -42,6 +42,14 @@ import type {
   ReconciliationPipeline,
   ReconciliationStore,
 } from '@distral/core';
+import {
+  BrainstormDecisionSchema,
+  BrainstormRejectedAlternativeSchema,
+  BrainstormSourceClientSchema,
+  FollowUpTicketDraftSchema,
+  captureBrainstorm,
+  extractPageActions,
+} from '@distral/core';
 
 const SERVER_INSTRUCTIONS = [
   'Distral Docs is the persistent, model-agnostic canonical knowledge base.',
@@ -113,6 +121,7 @@ const READ_ONLY_DEMO_TOOLS = new Set([
   'suggest_route',
   'query_knowledge',
   'explain_claim',
+  'extract_actions',
 ]);
 
 export function createDistralMcpServer(deps: {
@@ -1427,6 +1436,113 @@ export function createDistralMcpServer(deps: {
     }),
   );
 
+  // capture_brainstorm (voice & mobile 1-tap structured capture)
+  server.registerTool(
+    'capture_brainstorm',
+    {
+      title: 'Capture Structured Voice or Mobile Brainstorm',
+      description:
+        'Save a spoken or mobile brainstorming session directly into canonical Markdown documentation plus structured follow-up ticket drafts. Includes a thinness gate so concrete decisions, trade-offs, numbers, and action items are preserved, routes via TopicRouter when page_path is omitted, and never mutates /docs/specs/ directly.',
+      inputSchema: {
+        topic: z.string().trim().min(2).max(160).describe('Short title or topic of the brainstorm'),
+        summary: z.string().trim().min(1).max(8000).describe('Concise narrative context of the session'),
+        workspace: z.string().trim().min(1).max(64).optional(),
+        page_path: z.string().trim().min(1).max(512).optional(),
+        page_type: PageTypeSchema.optional(),
+        decisions: z.array(BrainstormDecisionSchema).max(30).optional(),
+        rejected_alternatives: z.array(BrainstormRejectedAlternativeSchema).max(20).optional(),
+        specifics_and_numbers: z.array(z.string().trim().min(1).max(500)).max(40).optional(),
+        open_questions: z.array(z.string().trim().min(1).max(500)).max(30).optional(),
+        follow_up_tickets: z.array(FollowUpTicketDraftSchema).max(30).optional(),
+        verbatim_excerpts: z.array(z.string().trim().min(1).max(2000)).max(15).optional(),
+        tags: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+        source_client: BrainstormSourceClientSchema.optional(),
+        mode: z.enum(['auto', 'create', 'propose']).optional(),
+        expected_revision: z.string().min(1).max(80).optional(),
+        raw_transcript: z.string().max(50000).optional(),
+        actor: z.string().trim().min(1).max(120).optional(),
+        authorization_basis: AuthorizationBasisSchema,
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args) =>
+      runTool(() =>
+        captureBrainstorm(
+          {
+            knowledge,
+            proposals,
+            router: { suggest: (p, i) => proposals.suggestRoute(p, i) },
+          },
+          principal,
+          args,
+        ),
+      ),
+  );
+
+  // extract_actions (voice & mobile handoff to Linear / Jira / GitHub)
+  server.registerTool(
+    'extract_actions',
+    {
+      title: 'Extract Follow-up Action Items from Page',
+      description:
+        'Extract deduplicated follow-up ticket drafts from a canonical wiki page (Follow-up Tickets / Action Items tables, unchecked GFM task checkboxes, and optional Open Questions) ready for handoff to Linear, Jira, or GitHub Issues. Pass compact: true for voice/mobile sessions.',
+      inputSchema: {
+        page_path: z.string().min(1).optional(),
+        page_id: z.string().min(1).optional(),
+        include_open_questions: z.boolean().optional(),
+        compact: z.boolean().optional(),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    async (args) =>
+      runTool(async () => {
+        const res = await extractPageActions({ knowledge }, principal, {
+          page_path: args.page_path,
+          page_id: args.page_id,
+          include_open_questions: args.include_open_questions,
+        });
+        const workspace =
+          res.page_path.startsWith('wiki/') && res.page_path.split('/')[1]
+            ? res.page_path.split('/')[1]!
+            : principal.workspaces.includes('*')
+              ? 'all'
+              : (principal.workspaces[0] ?? 'default');
+        const audit_receipt = await recordReadReceipt({
+          tool: 'extract_actions',
+          args,
+          workspace,
+          returnedPages: [
+            {
+              page_id: res.page_id,
+              page_path: res.page_path,
+              content_hash: res.revision,
+            },
+          ],
+          summary: `MCP extract_actions ${res.page_path} (${res.total} item(s))`,
+        });
+        if (args.compact === true) {
+          return {
+            page_path: res.page_path,
+            revision: res.revision,
+            total: res.total,
+            actions: res.actions.map((a) => ({
+              title: a.title,
+              priority: a.priority,
+              tracker: a.tracker,
+              ...(a.owner ? { owner: a.owner } : {}),
+            })),
+            audit_receipt,
+          };
+        }
+        return { ...res, audit_receipt };
+      }),
+  );
+
   // Prompt for voice and mobile brainstorming capture
   server.registerPrompt(
     'capture-voice-brainstorm',
@@ -1451,14 +1567,14 @@ export function createDistralMcpServer(deps: {
         target_page
           ? `1. Call read_page on "${target_page}" with compact: true to stay within voice context budgets and check existing truth (verification_status, superseded_by, revision).`
           : `1. Call search_knowledge for "${topic}"${workspace ? ` in workspace "${workspace}"` : ''} with compact: true (and read_page with compact: true if a match exists) to stay within voice context budgets and check verification_status and superseded_by.`,
-        '2. Synthesize spoken points into clean canonical Markdown sections: `## Summary`, `## Key Decisions`, and `## Open Questions`. Never dump raw speech transcripts.',
+        '2. Synthesize spoken points into structured decisions, rejected alternatives, specifics/numbers, and open questions. Never dump raw speech transcripts unless explicitly requested.',
         ...(includeTickets
           ? [
-              '3. Include a `## Follow-up Tickets` Markdown table with columns `Title | Priority | Owner | Tracker | Acceptance Criteria` so action items are ready for human review and future outbound tracker sync.',
+              '3. Extract concrete follow-up tickets (title, priority, owner, tracker, acceptance_criteria) for the `## Follow-up Tickets` table, ready for human review and Linear/Jira/GitHub handoff.',
             ]
-          : ['3. Omit follow-up ticket drafts unless the user asks for them.']),
-        '4. Save via create_page or update_page (or propose_change for a reviewable draft) with authorization_basis: { mode: "user_directed", user_intent_summary: "Capture voice brainstorm" }. Always pass expected_revision on updates and preserve <!-- human:lock --> blocks.',
-        '5. Confirm aloud in 2 concise sentences with the saved page_path and short Git revision SHA.',
+          : ['3. Omit follow-up tickets unless the user asks for them.']),
+        '4. Call `capture_brainstorm` with authorization_basis: { mode: "user_directed", user_intent_summary: "Capture voice brainstorm" } (or `create_page`/`update_page` preserving `<!-- distral:lock -->` and `<!-- human:lock -->` blocks). Call `extract_actions` with `compact: true` if you need to read back tickets for Linear or GitHub.',
+        '5. Confirm aloud in 2 concise sentences using the returned `voice_confirmation` (page path and short Git revision SHA or proposal ID).',
       ];
       return {
         messages: [

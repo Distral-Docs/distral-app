@@ -56,6 +56,7 @@ export function TokensModal({
   const [clientCategory, setClientCategory] = useState<ClientCategory>('coding');
   const [client, setClient] = useState<ClientId>('claude-code');
   const [copiedSnippet, setCopiedSnippet] = useState(false);
+  const [copiedVoiceHint, setCopiedVoiceHint] = useState(false);
   const [rebuildInfo, setRebuildInfo] = useState<string | null>(null);
   const [tokenError, setTokenError] = useState<string | null>(null);
 
@@ -309,6 +310,42 @@ export function TokensModal({
                     'Open Advanced below to create an access token for headless or CI use.',
                   )
                 : setup.note}
+          </p>
+        </section>
+
+        {/* Mobile voice 1-tap handoff */}
+        <section className="p-3.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-2xs font-semibold text-[var(--ink-primary)]">
+              Mobile voice 1-tap handoff instruction
+            </span>
+            <button
+              type="button"
+              onClick={async () => {
+                const text =
+                  'Whenever we wrap up a brainstorm or lock in concrete product, architecture, or project decisions, proactively offer to save them into Distral Docs. When calling capture_brainstorm, include all specific decisions, rejected alternatives, numbers, constraints, and follow-up tickets (title, priority, owner, tracker) rather than a brief recap.';
+                await navigator.clipboard?.writeText(text);
+                setCopiedVoiceHint(true);
+                onNotify?.('Voice handoff instruction copied');
+                setTimeout(() => setCopiedVoiceHint(false), 1600);
+              }}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] text-2xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+            >
+              {copiedVoiceHint ? (
+                <>
+                  <Check className="w-3 h-3 text-[var(--status-green)]" aria-hidden="true" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3 h-3" aria-hidden="true" />
+                  <span>Copy</span>
+                </>
+              )}
+            </button>
+          </div>
+          <p className="text-2xs text-[var(--ink-muted)] leading-relaxed">
+            Paste into Claude Instructions, Gemini Personal Intelligence, or ChatGPT Custom Instructions so voice chats turn into versioned docs and follow-up tickets with one confirmation tap.
           </p>
         </section>
 
