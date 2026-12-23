@@ -13,11 +13,14 @@
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
     "dompurify": "^3.2.4",
+    "lib0": "^0.2.121",
     "lucide-react": "^1.91.0",
     "marked": "^18.4.1",
     "mermaid": "^12.4.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "y-protocols": "^1.0.7",
+    "yjs": "^13.6.33"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
