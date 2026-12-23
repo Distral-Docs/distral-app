@@ -219,14 +219,20 @@ function escapeSummary(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r?\n/g, ' ');
 }
 
+const SUMMARY_ENTITIES: Record<string, string> = { lt: '<', gt: '>', quot: '"', '#39': "'", amp: '&' };
+
+/**
+ * A `<summary>`'s text as the editor shows it: tags removed until none are left (so a
+ * nested `<scr<b>ipt>` can't reassemble one), then entities decoded in a single pass. The
+ * result is only ever shown as plain text and escaped again when written back.
+ */
 function unescapeSummary(html: string): string {
-  return html
-    .replace(/<[^>]*>/g, '')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, '&');
+  let text = html;
+  for (let prev = ''; prev !== text; ) {
+    prev = text;
+    text = text.replace(/<[^>]*>/g, '');
+  }
+  return text.replace(/&(lt|gt|quot|#39|amp);/g, (_, name: string) => SUMMARY_ENTITIES[name] ?? '');
 }
 
 const DETAILS_OPEN = /^\s*<details(\s[^>]*)?>\s*(.*)$/i;
