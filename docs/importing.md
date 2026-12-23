@@ -7,18 +7,27 @@ This page grows as each importer lands. Today:
 
 | Source | What to give it | Status |
 | --- | --- | --- |
-| Markdown folder (Obsidian, Logseq, Foam, Bear, Outline, Joplin, a docs folder, a Distral export) | A ZIP or a folder | Dry run |
+| Markdown folder (Obsidian, Logseq, Foam, Bear, Outline, Joplin, a docs folder, a Distral export) | A ZIP or a folder | Available (command line, API) |
 | Single Markdown or HTML files | Files picked on the **Import** screen | Available (web app) |
 
-## Dry run from the command line
+## From the command line
 
 ```bash
+# Dry run on this computer: nothing is sent anywhere
 npm run import -- ~/Downloads/vault.zip --workspace eng
 npm run import -- ./my-vault --workspace eng --folder from-obsidian --out ./preview
+
+# Dry run on your server, then the import
+export DISTRAL_TOKEN=dst_pat_...   # a token with knowledge:write
+npm run import -- ./my-vault --workspace eng --server https://docs.example.com
+npm run import -- ./my-vault --workspace eng --server https://docs.example.com --run
 ```
 
-Nothing is changed: the command prints the pages it would create, where each
-one would go, and everything that wouldn't come along as it was.
+Without `--run` nothing is changed: the command prints the pages it would
+create, where each one would go, and everything that wouldn't come along as it
+was. The dry run on the server also avoids names already taken there. With
+`--run` the pages are created and progress is shown. If the run is interrupted,
+run the same command again: pages already made are skipped.
 
 | Option | Meaning |
 | --- | --- |
@@ -27,6 +36,29 @@ one would go, and everything that wouldn't come along as it was.
 | `--folder <name>` | Put the whole import in one folder of the workspace. |
 | `--json` | Print the plan as JSON: the report, every page's path and title, and the images. |
 | `--out <dir>` | Also write the converted pages and their images to a folder, to read them before importing. |
+| `--server <url>` | Distral server to import into. The token goes in `DISTRAL_TOKEN`. |
+| `--run` | Create the pages on the server. |
+
+## API
+
+The command line uses these routes; the web app will too. All need a
+signed-in person or a token with `knowledge:write` and write access to the
+workspace. Only the person who started an import can see or use it.
+
+| Route | Does |
+| --- | --- |
+| `GET /api/import/sources` | Importers available, the largest export taken, and the part size for uploads. |
+| `POST /api/import/sessions` | Starts an import: `{ workspace, filename, size, source?, folder? }`. |
+| `PUT /api/import/sessions/:id/upload?offset=N` | One part of the ZIP (raw bytes, at most 3 MB). A part at the wrong offset gets `409` with the bytes received, so a retry never adds a part twice. |
+| `POST /api/import/sessions/:id/plan` | The dry run: the report and every page's path and title. Changes nothing. |
+| `POST /api/import/sessions/:id/run` | Creates the pages in the background (`202`). |
+| `GET /api/import/sessions/:id` | State (`uploading`, `uploaded`, `planned`, `running`, `done`, `failed`, `interrupted`), progress, pages created and problems. |
+| `DELETE /api/import/sessions/:id` | Cancels the import and deletes the upload. |
+
+Uploads wait in `$DATA_DIR/import-staging`, outside Git, and are deleted a day
+after they were last used. `IMPORT_MAX_MB` sets the largest export a server
+takes (default 512).
+
 
 ## What is kept
 
@@ -43,7 +75,12 @@ one would go, and everything that wouldn't come along as it was.
 - **Frontmatter.** `title`, `tags`, `aliases`, created and updated dates and
   `author` are kept. Other simple fields become page properties. A Distral
   export keeps its page types and dates.
-- **Where it came from.** Each page records the file it came from.
+- **Where it came from.** Each page records the file it came from, and the
+  original created and updated dates and author as the properties
+  `source_created`, `source_updated` and `source_author`. The page's own
+  dates are the day of the import, so freshness checks start from there.
+- **Ontology.** If the wiki's ontology rejects a page's imported properties,
+  the page is still created and the properties are added to it as a table.
 
 ## What is reported instead
 
