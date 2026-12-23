@@ -51,16 +51,6 @@ export function verifyLocalPasswordHash(password: string, stored: string): boole
   }
 }
 
-export function isLocalhostUrl(rawUrl: string): boolean {
-  try {
-    const u = new URL(rawUrl);
-    const host = u.hostname.toLowerCase();
-    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
-  } catch {
-    return false;
-  }
-}
-
 function validateUsername(raw: string): { ok: true; value: string } | { ok: false; message: string } {
   const trimmed = raw.trim();
   if (trimmed.length < 1 || trimmed.length > 64) {
@@ -116,7 +106,8 @@ export type ChangePasswordResult =
  *   1. LOCAL_ADMIN_PASSWORD env var (managedBy: 'env')
  *   2. auth.db server_settings scrypt hash (managedBy: 'db')
  *   3. Existing <dataDir>/.local-admin-password file (managedBy: 'legacy_file'; never newly created)
- *   4. Otherwise unclaimed -> first-run browser /setup flow (managedBy: 'unclaimed')
+ *   4. Otherwise unclaimed -> first-run browser /setup flow, opened with the one-time token from the
+ *      server log (managedBy: 'unclaimed')
  */
 export class LocalCredentials {
   private readonly config: ServerConfig;
@@ -128,7 +119,7 @@ export class LocalCredentials {
     this.config = deps.config;
     this.authStore = deps.authStore;
     this.legacyFilePath = path.join(deps.config.dataDir, LEGACY_PASSWORD_FILE);
-    if (this.isSetupRequired() && !isLocalhostUrl(this.config.baseUrl)) {
+    if (this.isSetupRequired()) {
       this.setupToken = randomBytes(24).toString('base64url');
     }
   }
@@ -145,8 +136,12 @@ export class LocalCredentials {
     return this.getManagedBy() === 'unclaimed';
   }
 
+  /**
+   * Setup always needs the one-time token. A localhost BASE_URL says nothing about who can reach the
+   * port: in a container, or with HOST=0.0.0.0, anyone on the network can.
+   */
   isSetupTokenRequired(): boolean {
-    return this.isSetupRequired() && !isLocalhostUrl(this.config.baseUrl);
+    return this.isSetupRequired();
   }
 
   getSetupToken(): string | null {

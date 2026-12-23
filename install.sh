@@ -16,6 +16,7 @@
 #   DISTRAL_IMAGE   image to run (default: ghcr.io/distral-docs/distral-app:latest)
 #   DISTRAL_PULL=0  don't pull; use DISTRAL_IMAGE as it is on this machine
 #   BASE_URL, PORT  public URL and host port for a new install
+#   DISTRAL_BIND    address to publish the port on (default: 127.0.0.1, or 0.0.0.0 with a public BASE_URL)
 set -euo pipefail
 
 main() {
@@ -26,7 +27,7 @@ main() {
   for arg in "$@"; do
     case "$arg" in
       --build) build=1 ;;
-      -h|--help) sed -n '2,18p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+      -h|--help) sed -n '2,19p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
       *) echo "Unknown option: $arg (try --help)" >&2; exit 2 ;;
     esac
   done
@@ -103,9 +104,16 @@ main() {
     fresh_install=1
     local jwt_secret
     jwt_secret="$(random_hex 32)"
+    # A local install is reachable from this computer only. A public address needs the port open,
+    # unless the proxy in front runs here too (then set DISTRAL_BIND=127.0.0.1).
+    local bind="${DISTRAL_BIND:-}"
+    if [ -z "$bind" ]; then
+      if is_local_url "${BASE_URL:-http://127.0.0.1:3333}"; then bind=127.0.0.1; else bind=0.0.0.0; fi
+    fi
     cat > .env <<EOF
 BASE_URL=${BASE_URL:-http://127.0.0.1:3333}
 PORT=${PORT:-3333}
+DISTRAL_BIND=${bind}
 AUTH_MODE=local
 JWT_SECRET=${jwt_secret}
 LLM_ASSIST_ENABLED=false
@@ -114,6 +122,11 @@ LLM_ASSIST_PROVIDER=none
 DISTRAL_IMAGE=${DISTRAL_IMAGE:-$default_image}
 EOF
     chmod 600 .env
+  elif ! grep -q '^DISTRAL_BIND=' .env; then
+    # Installs from before DISTRAL_BIND published the port on every network. Keep that, so an
+    # upgrade never cuts off the people or proxy using it.
+    if [ -n "$(tail -c 1 .env)" ]; then echo >> .env; fi
+    echo "DISTRAL_BIND=${DISTRAL_BIND:-0.0.0.0}" >> .env
   fi
 
   # 5. --build makes every later `docker compose` command here use the local build.
@@ -159,23 +172,17 @@ EOF
       echo "  Web reader:   http://127.0.0.1:${port}/"
       echo "  MCP endpoint: http://127.0.0.1:${port}/mcp"
       if [ "$fresh_install" = 1 ]; then
-        local env_base_url
-        env_base_url="$(grep -E '^BASE_URL=' .env 2>/dev/null | cut -d= -f2- || true)"
-        env_base_url="${env_base_url:-http://127.0.0.1:${port}}"
-        case "$env_base_url" in
-          http://127.0.0.1*|http://localhost*|http://\[::1\]*|https://127.0.0.1*|https://localhost*|https://\[::1\]*)
-            echo "  Setup:        Open http://127.0.0.1:${port}/ to create your admin password."
-            ;;
-          *)
-            local setup_url=""
-            setup_url="$(docker compose logs --no-color 2>/dev/null | grep -oE 'https?://[^" ]+/setup\?token=[^" ]+' | tail -n 1 || true)"
-            if [ -n "$setup_url" ]; then
-              echo "  Setup:        Open ${setup_url} to create your admin password."
-            else
-              echo "  Setup:        Run 'docker compose logs' to get your one-time setup link."
-            fi
-            ;;
-        esac
+        # The link carries a one-time token, so only someone who can read it here can claim the server.
+        local setup_url=""
+        setup_url="$(docker compose logs --no-color 2>/dev/null | grep -oE 'https?://[^" ]+/setup(\?token=[^" ]+)?' | tail -n 1 || true)"
+        if [ -n "$setup_url" ] && is_local_url "$setup_url"; then
+          setup_url="http://127.0.0.1:${port}/setup${setup_url#*/setup}"
+        fi
+        if [ -n "$setup_url" ]; then
+          echo "  Setup:        Open ${setup_url} to create your admin password."
+        else
+          echo "  Setup:        Run 'docker compose logs' to get your one-time setup link."
+        fi
       else
         echo "  Sign in with your admin password (or check $(pwd)/.env if set there)."
       fi
@@ -188,6 +195,15 @@ EOF
 
   echo "Warning: Distral Docs did not answer within 60s. Check: cd $(pwd) && docker compose logs" >&2
   exit 1
+}
+
+is_local_url() {
+  case "$1" in
+    http://127.0.0.1|http://127.0.0.1[:/]*|https://127.0.0.1|https://127.0.0.1[:/]*) return 0 ;;
+    http://localhost|http://localhost[:/]*|https://localhost|https://localhost[:/]*) return 0 ;;
+    http://\[::1\]*|https://\[::1\]*) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 random_hex() {

@@ -106,7 +106,11 @@ Implemented in [`entity-resolver.ts`](../packages/core/src/reconciliation/entity
   - Corroborating agent observations keep claims `proposed` by default (`pol_corroborate_keep_state`) per ADR-0002.
   - Competing single-valued claims open a `contradiction` conflict (`pol_conservative_dispute`) unless authoritative non-stale evidence (or explicit human confirmation) permits supersession (`pol_authoritative_runtime_supersession`, `pol_human_supersession`, `pol_authoritative_supersedes_proposed`).
   - Stale older evidence arriving late is blocked from auto-superseding newer facts (`pol_stale_evidence_guard`).
-  - Human-locked claims block non-human supersession (`pol_human_lock_guard`), opening a `human_lock_blocked` conflict.
+  - Human-locked claims block non-human supersession (`pol_human_lock_guard`), opening a `human_lock_blocked` conflict. An agent's contradiction of a locked claim opens a conflict and leaves the claim's state alone.
+  - **Facts a person verified are only replaced by a person** (`pol_human_verified_guard`), whatever evidence an agent declares. The agent's value is stored as `proposed`, and a `contradiction` conflict opens for review. This holds after the claim becomes `disputed` or the conflict is dismissed (`isClaimHumanVerified()` reads the evidence and event ledger, not the `verified_by` label).
+  - Operational evidence can't replace a claim whose category is decision, requirement, ownership or architecture, and an agent can't relabel such a predicate as operational (`resolveAgentPredicateCategory()`).
+  - `verified_by` is the signed-in subject, not the `actor` label in the request.
+  - **Trust boundary:** evidence kinds are declared by the caller and not checked against the source. Among claims no person has verified, an agent token that declares a primary `deployment_event` is believed. Verify or lock the facts that matter, and give write access only to integrations you trust.
 - **Pipeline orchestrator (`ReconciliationPipeline`)**:
   - Runs Stages 3, 4, and 6 inside one `state.db` transaction, stops early on `extraction_required` observations (`reconciled: false`), supports end-to-end idempotent replay, resolves open `contradiction` conflicts when corroborated claims are promoted by direct authoritative evidence, and enqueues `project_entity` outbox entries for mutated entities linked to a `wiki_page_path`.
 

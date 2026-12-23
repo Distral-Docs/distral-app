@@ -12,9 +12,20 @@ curl -fsSL https://distral.app/install | bash
 
 `distral.app/install` serves [`install.sh`](../install.sh) from `main`; if you'd rather read it first or fetch it from GitHub directly, use `curl -fsSL https://raw.githubusercontent.com/Distral-Docs/distral-app/main/install.sh | bash`.
 
-The installer needs only Docker with the Compose plugin. It downloads `docker-compose.yml` into `~/distral-docs` (set `DISTRAL_DIR` to change it), writes `.env` with a random admin password and JWT secret, pulls `ghcr.io/distral-docs/distral-app:latest` and waits until `/health` answers. To set the public URL or port of a new install, pass them in: `curl -fsSL … | BASE_URL=https://docs.example.com PORT=8080 bash`.
+The installer needs only Docker with the Compose plugin. It downloads `docker-compose.yml` into `~/distral-docs` (set `DISTRAL_DIR` to change it), writes `.env` with a random JWT secret, pulls `ghcr.io/distral-docs/distral-app:latest`, waits until `/health` answers and prints a one-time setup link. Open that link to create your admin password. To set the public URL or port of a new install, pass them in: `curl -fsSL … | BASE_URL=https://docs.example.com PORT=8080 bash`.
 
 From a checkout of this repository, `./install.sh` does the same in the checkout. `./install.sh --build` builds the image from the checkout instead of pulling it, and records `COMPOSE_FILE` in `.env` so later `docker compose` commands there keep using the local build. To configure by hand, copy `.env.example` to `.env` and run `docker compose up -d`.
+
+**First-run setup.** Creating the admin account always needs the token in the setup link, so nobody else who can reach the port can claim a new server. Lost the link? `docker compose logs` shows it as `setup_url`; a restart makes a new one. Setting `LOCAL_ADMIN_PASSWORD` skips browser setup.
+
+**Who can reach the port.** `DISTRAL_BIND` in `.env` sets the address Docker publishes the port on:
+
+| `DISTRAL_BIND` | Reachable from |
+| --- | --- |
+| `127.0.0.1` (default) | This computer only, including a reverse proxy or tunnel running on it |
+| `0.0.0.0` | Every network this machine is on |
+
+The installer uses `0.0.0.0` when you pass a public `BASE_URL`, and keeps `0.0.0.0` for installs made before this setting existed. If you update `docker-compose.yml` yourself and reach Distral from another machine, add `DISTRAL_BIND=0.0.0.0` to `.env` first.
 
 Persistent state is stored inside the `distral_data` Docker volume mounted at `/data`:
 - `/data/repo`: Canonical Git repository (`_schema/`, `wiki/`, optional `raw/`)

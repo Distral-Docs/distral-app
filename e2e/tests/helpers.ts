@@ -3,24 +3,28 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
 export const ADMIN_USER = process.env.E2E_ADMIN_USERNAME ?? 'admin';
 export const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? '';
 
+/** From the setup link in the server log; only a server that hasn't been set up yet needs it. */
+const SETUP_TOKEN = process.env.E2E_SETUP_TOKEN ?? '';
+
 /** A per-run suffix so reruns against the same server don't collide. */
 export const RUN = Date.now().toString(36);
 
 export async function signInThroughForm(page: Page): Promise<void> {
   if (!ADMIN_PASSWORD) throw new Error('Set E2E_ADMIN_PASSWORD');
   const me = (await (await page.request.get('/api/auth/me')).json()) as { setup_required?: boolean };
-  await page.goto('/');
+  await page.goto(me.setup_required ? `/setup?token=${encodeURIComponent(SETUP_TOKEN)}` : '/');
   if (me.setup_required) {
+    if (!SETUP_TOKEN) throw new Error('Set E2E_SETUP_TOKEN from the setup link in the server log');
     await page.locator('#setup-username').fill(ADMIN_USER);
     await page.locator('#setup-password').fill(ADMIN_PASSWORD);
     await page.locator('#setup-confirm-password').fill(ADMIN_PASSWORD);
     await page.getByRole('button', { name: 'Create account' }).click();
     await expect(page.getByRole('button', { name: 'Sign out' }).first()).toBeVisible();
     await page.getByRole('button', { name: 'Sign out' }).first().click();
-    await expect(page.getByLabel('Password')).toBeVisible();
+    await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
   }
   await page.getByLabel('Username').fill(ADMIN_USER);
-  await page.getByLabel('Password').fill(ADMIN_PASSWORD);
+  await page.getByLabel('Password', { exact: true }).fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('button', { name: 'Sign out' }).first()).toBeVisible();
 }
@@ -29,7 +33,9 @@ export async function signInThroughForm(page: Page): Promise<void> {
 export async function signInApi(request: APIRequestContext): Promise<void> {
   const me = (await (await request.get('/api/auth/me')).json()) as { setup_required?: boolean };
   if (me.setup_required) {
-    const setupRes = await request.post('/api/auth/setup', { data: { username: ADMIN_USER, password: ADMIN_PASSWORD } });
+    const setupRes = await request.post('/api/auth/setup', {
+      data: { username: ADMIN_USER, password: ADMIN_PASSWORD, token: SETUP_TOKEN },
+    });
     expect(setupRes.ok()).toBeTruthy();
     return;
   }

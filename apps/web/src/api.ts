@@ -292,6 +292,7 @@ export interface AnalyzedImportItem {
   overlap_target_title: string | null;
   overlap_score: number;
   markdown: string;
+  warnings: string[];
 }
 
 export interface ImportExecuteItem {

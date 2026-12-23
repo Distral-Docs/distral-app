@@ -5,6 +5,7 @@ import type {
   NormalizedClaimCandidate,
   PredicateCategory,
 } from '@distral/shared';
+import { inferPredicateCategory } from './normalize.js';
 
 const AUTHORITATIVE_BY_CATEGORY: Readonly<Record<PredicateCategory, readonly EvidenceKind[]>> = {
   runtime_state: ['deployment_event', 'monitoring_event', 'api_response'],
@@ -22,6 +23,20 @@ const OPERATIONAL_CATEGORIES = new Set<PredicateCategory>([
   'health',
   'code_fact',
 ]);
+
+/**
+ * The category an agent's claim is judged under. An agent can't label a predicate that reads as a
+ * decision, requirement, ownership or architecture fact as operational state, because operational
+ * evidence would then verify a fact that only a person can confirm.
+ */
+export function resolveAgentPredicateCategory(
+  predicate: string,
+  declared: PredicateCategory,
+): PredicateCategory {
+  if (!OPERATIONAL_CATEGORIES.has(declared)) return declared;
+  const inferred = inferPredicateCategory(predicate);
+  return inferred === 'general' || OPERATIONAL_CATEGORIES.has(inferred) ? declared : inferred;
+}
 
 /**
  * Returns true only when `evidence` is primary AND directly authoritative
@@ -114,8 +129,10 @@ export function decideCompetingValueAction(params: {
   candidate: Pick<NormalizedClaimCandidate, 'predicate_category' | 'valid_from'>;
   evidenceList: Array<Pick<Evidence, 'evidence_kind' | 'origin_kind' | 'occurred_at' | 'recorded_at'>>;
   isHuman: boolean;
+  /** True when a person confirmed the existing claim (see `ReconciliationStore.isClaimHumanVerified`). */
+  existingHumanVerified: boolean;
 }): CompetingValueDecision {
-  const { existing, candidate, evidenceList, isHuman } = params;
+  const { existing, candidate, evidenceList, isHuman, existingHumanVerified } = params;
 
   if (existing.human_locked && !isHuman) {
     return {
@@ -126,11 +143,24 @@ export function decideCompetingValueAction(params: {
     };
   }
 
+  // Evidence kinds are declared by the caller, so an agent's evidence never outranks a person.
+  if (existingHumanVerified && !isHuman) {
+    return {
+      action: 'dispute',
+      incomingState: 'proposed',
+      policy_id: 'pol_human_verified_guard',
+      reason: 'A person verified the existing claim, so only a person can replace it.',
+    };
+  }
+
   const hasHumanConfirmation =
     isHuman && evidenceList.some((ev) => ev.evidence_kind === 'human_confirmation');
-  const hasDirectAuthority = evidenceList.some((ev) =>
-    isDirectAuthoritativeEvidence(candidate.predicate_category, ev),
-  );
+  // The existing claim's category counts too, so relabelling a fact can't change who may replace it.
+  const existingAllowsOperationalEvidence =
+    existing.predicate_category === 'general' || OPERATIONAL_CATEGORIES.has(existing.predicate_category);
+  const hasDirectAuthority =
+    existingAllowsOperationalEvidence &&
+    evidenceList.some((ev) => isDirectAuthoritativeEvidence(candidate.predicate_category, ev));
 
   // Temporal non-regression: stale older evidence arriving late must never auto-supersede newer facts.
   const incomingEffectiveMs = candidate.valid_from

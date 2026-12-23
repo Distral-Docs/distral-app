@@ -24,6 +24,7 @@ Additionally, consumer AI clients may submit unstructured raw text without an in
    - Workspace-level auto-verification on corroboration may be introduced later as an opt-in policy, disabled by default.
 
 3. **Human-only governance boundaries.**
+   - A non-human actor never replaces a claim a person verified, whatever evidence it declares; it opens a conflict instead.
    - Locking/unlocking claims (`setClaimHumanLock`) and overriding/superseding human-locked claims (`superseded` / `obsolete`) require `isHuman === true`.
    - Matches Distral's existing freshness rule (`docs/freshness.md`): governance stays on authenticated REST/Web UI endpoints, never exposed as an agent-callable MCP tool.
 
