@@ -12,6 +12,7 @@ import {
   type ChecklistItem,
   type DocBlock,
   type ListItem,
+  type TableAlign,
 } from './markdown-blocks';
 
 /** Where the canvas should put the caret after an operation. */
@@ -259,7 +260,7 @@ export function appendTableRow(blocks: DocBlock[], id: string): DocBlock[] | nul
   return next;
 }
 
-/** Removes a column, keeping at least one. */
+/** Removes a column, keeping at least one. Its alignment goes with it. */
 export function deleteTableColumn(blocks: DocBlock[], id: string, col: number): DocBlock[] | null {
   const idx = indexOf(blocks, id);
   const block = blocks[idx];
@@ -270,9 +271,99 @@ export function deleteTableColumn(blocks: DocBlock[], id: string, col: number): 
     ...block,
     headers: block.headers.filter((_, i) => i !== col),
     rows: block.rows.map((r) => r.filter((_, i) => i !== col)),
+    ...(block.align ? { align: block.align.filter((_, i) => i !== col) } : {}),
     dirty: true,
   };
   return next;
+}
+
+/** Adds an empty column at the end of a table, with default alignment. */
+export function appendTableColumn(blocks: DocBlock[], id: string): DocBlock[] | null {
+  const idx = indexOf(blocks, id);
+  const block = blocks[idx];
+  if (!block || block.kind !== 'table') return null;
+  const next = [...blocks];
+  next[idx] = {
+    ...block,
+    headers: [...block.headers, ''],
+    rows: block.rows.map((r) => [...r, '']),
+    ...(block.align ? { align: [...block.align, null] } : {}),
+    dirty: true,
+  };
+  return next;
+}
+
+/** Sets one column's alignment. */
+export function setTableColumnAlign(
+  blocks: DocBlock[],
+  id: string,
+  col: number,
+  align: TableAlign,
+): DocBlock[] | null {
+  const idx = indexOf(blocks, id);
+  const block = blocks[idx];
+  if (!block || block.kind !== 'table' || col < 0 || col >= block.headers.length) return null;
+  const current = block.headers.map((_, i) => block.align?.[i] ?? null);
+  if (current[col] === align) return null;
+  current[col] = align;
+  const next = [...blocks];
+  next[idx] = { ...block, align: current, dirty: true };
+  return next;
+}
+
+// ---------------------------------------------------------------------------
+// Leaving and clearing blocks
+// ---------------------------------------------------------------------------
+
+/** Adds an empty paragraph right after a block and puts the caret in it (⌘/Ctrl+Enter). */
+export function exitBlockBelow(blocks: DocBlock[], id: string): BlockOpResult | null {
+  const idx = indexOf(blocks, id);
+  if (idx === -1) return null;
+  const para = createDefaultBlock('paragraph');
+  const next = [...blocks];
+  next.splice(idx + 1, 0, para);
+  return { blocks: next, focus: { blockId: para.id, offset: 0 } };
+}
+
+/**
+ * Enter in a quote or locked section. Inside the text it makes a new line, as Shift+Enter
+ * does; pressed again on the empty line at the end, it drops that line and leaves the block
+ * for a new paragraph below. Returns null when Enter should just add a line.
+ */
+export function enterAtEndOfQuote(
+  blocks: DocBlock[],
+  id: string,
+  caret: number,
+): BlockOpResult | null {
+  const idx = indexOf(blocks, id);
+  const block = blocks[idx];
+  if (!block || (block.kind !== 'blockquote' && block.kind !== 'human_lock')) return null;
+  if (caret !== block.text.length || !block.text.endsWith('\n')) return null;
+  const para = createDefaultBlock('paragraph');
+  const next = [...blocks];
+  next.splice(idx, 1, { ...block, text: block.text.replace(/\r?\n$/, ''), dirty: true }, para);
+  return { blocks: next, focus: { blockId: para.id, offset: 0 } };
+}
+
+/**
+ * Backspace at the start of an empty heading, quote, locked section or code block turns it
+ * into an empty paragraph in the same place, as in most block editors; a second Backspace
+ * then removes it.
+ */
+export function clearBlockToParagraph(blocks: DocBlock[], id: string): BlockOpResult | null {
+  const idx = indexOf(blocks, id);
+  const block = blocks[idx];
+  if (!block) return null;
+  const empty =
+    (block.kind === 'heading' || block.kind === 'blockquote' || block.kind === 'human_lock') &&
+    block.text === ''
+      ? true
+      : block.kind === 'code' && block.code === '';
+  if (!empty) return null;
+  const para = createDefaultBlock('paragraph');
+  const next = [...blocks];
+  next.splice(idx, 1, para);
+  return { blocks: next, focus: { blockId: para.id, offset: 0 } };
 }
 
 /** Block kinds whose text the arrow keys can move into. */
