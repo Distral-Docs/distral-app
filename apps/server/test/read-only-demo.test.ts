@@ -120,6 +120,7 @@ describe('READ_ONLY_DEMO mode', () => {
     const names = listBody.result.tools.map((t) => t.name).sort();
     expect(names).toEqual([
       'explain_claim',
+      'extract_actions',
       'get_revision',
       'get_schema',
       'list_freshness',

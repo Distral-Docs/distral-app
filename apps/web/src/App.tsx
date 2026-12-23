@@ -7,6 +7,7 @@ import {
   FileDown,
   History,
   Menu,
+  Mic,
   FolderInput,
   MoreHorizontal,
   Network,
@@ -51,6 +52,7 @@ import {
 } from './components/StatePanels';
 import { Toast } from './components/Toast';
 import { TokensModal } from './components/TokensModal';
+import { VoiceCaptureModal } from './components/VoiceCaptureModal';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { ShareDialog } from './components/ShareDialog';
 import { UsersModal } from './components/UsersModal';
@@ -166,6 +168,7 @@ export function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
+  const [voiceCaptureOpen, setVoiceCaptureOpen] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
@@ -697,6 +700,7 @@ export function App() {
         onOpenImport={isDemo ? undefined : () => navigate({ kind: 'import' })}
         onOpenGraph={() => navigate({ kind: 'graph' })}
         onOpenNewPage={isDemo ? undefined : () => navigate({ kind: 'new' })}
+        onOpenVoiceCapture={canWrite ? () => setVoiceCaptureOpen(true) : undefined}
         onOpenNewPageInSpace={
           isDemo
             ? undefined
@@ -842,6 +846,18 @@ export function App() {
 
           {view === 'reader' && page && (
             <div className="flex items-center gap-1.5 shrink-0">
+              {canWrite && (
+                <button
+                  type="button"
+                  onClick={() => setVoiceCaptureOpen(true)}
+                  title="Capture a voice brainstorm into docs and follow-up tickets"
+                  aria-label="Open voice capture"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
+                >
+                  <Mic className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden md:inline">Voice</span>
+                </button>
+              )}
               {revisionCount > 0 && (
                 <button
                   type="button"
@@ -1503,6 +1519,20 @@ export function App() {
         onClose={() => setActiveSource(null)}
       />
       <TokensModal open={tokensOpen} readOnlyDemo={isDemo} onClose={() => setTokensOpen(false)} onNotify={notify} />
+      <VoiceCaptureModal
+        open={voiceCaptureOpen}
+        defaultWorkspace={page?.frontmatter.workspace ?? 'default'}
+        onClose={() => setVoiceCaptureOpen(false)}
+        onCaptured={async (res) => {
+          notify(res.voice_confirmation);
+          await refreshLists();
+          if (res.action_taken === 'proposed') {
+            navigate({ kind: 'activity' });
+          } else {
+            navigate({ kind: 'page', path: res.page_path });
+          }
+        }}
+      />
       <ChangePasswordModal
         open={passwordModalOpen}
         onClose={() => setPasswordModalOpen(false)}

@@ -13,6 +13,7 @@ export * from './diff3.js';
 export * from './ontology.js';
 export * from './diagram-validator.js';
 export * from './exporter.js';
+export * from './brainstorm-capture.js';
 export * from './state-db.js';
 export * from './migrations.js';
 export * from './page-references.js';

@@ -10,6 +10,7 @@ import {
   KeyRound,
   Users,
   LogOut,
+  Mic,
   Moon,
   Plus,
   Search,
@@ -210,6 +211,7 @@ export function Sidebar({
   onOpenImport,
   onOpenGraph,
   onOpenNewPage,
+  onOpenVoiceCapture,
   onOpenNewPageInSpace,
   onExportSpace,
   onOpenTokens,
@@ -241,6 +243,7 @@ export function Sidebar({
   onOpenImport?: () => void;
   onOpenGraph: () => void;
   onOpenNewPage?: () => void;
+  onOpenVoiceCapture?: () => void;
   onOpenNewPageInSpace?: (dirPath: string) => void;
   onExportSpace?: (workspace: string) => void;
   onOpenTokens: () => void;
@@ -462,6 +465,19 @@ export function Sidebar({
             >
               <Plus className="w-4 h-4 text-[var(--ink-faint)]" aria-hidden="true" />
               <span>New Document</span>
+            </button>
+          )}
+          {onOpenVoiceCapture && (
+            <button
+              type="button"
+              onClick={() => {
+                onCloseMobile();
+                onOpenVoiceCapture();
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 text-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm transition-colors cursor-pointer"
+            >
+              <Mic className="w-4 h-4 text-[var(--ink-faint)]" aria-hidden="true" />
+              <span>Voice Capture</span>
             </button>
           )}
         </div>
