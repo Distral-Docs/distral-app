@@ -23,8 +23,9 @@ Additionally, consumer AI clients may submit unstructured raw text without an in
    - Corroborated AI agent observations remain `proposed` by default; agreement increases visible corroboration metadata without independently establishing truth.
    - Workspace-level auto-verification on corroboration may be introduced later as an opt-in policy, disabled by default.
 
-3. **Human-only governance boundaries.**
+3. **Human-only governance & `evidence:operational` trust boundary.**
    - A non-human actor never replaces a claim a person verified, whatever evidence it declares; it opens a conflict instead.
+   - Primary operational evidence only auto-verifies or supersedes non-human-verified claims when the caller holds the PAT-only `evidence:operational` scope (never granted to OAuth clients). Ordinary AI agent tokens declaring `deployment_event` / `monitoring_event` / `git_commit` stay `proposed` and dispute under `pol_untrusted_operational_evidence`.
    - Locking/unlocking claims (`setClaimHumanLock`) and overriding/superseding human-locked claims (`superseded` / `obsolete`) require `isHuman === true`.
    - Matches Distral's existing freshness rule (`docs/freshness.md`): governance stays on authenticated REST/Web UI endpoints, never exposed as an agent-callable MCP tool.
 

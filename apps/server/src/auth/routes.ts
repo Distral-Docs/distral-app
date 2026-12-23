@@ -149,8 +149,15 @@ function parseRequestedScopes(rawScope: string | undefined, defaults: Scope[]): 
   const scopes: Scope[] = [];
   for (const tok of (rawScope ?? '').trim().split(/\s+/).filter(Boolean)) {
     const parsed = ScopeSchema.safeParse(tok);
-    // `admin` is never granted to OAuth clients; it is dropped like an unknown scope.
-    if (parsed.success && parsed.data !== 'admin' && !scopes.includes(parsed.data)) scopes.push(parsed.data);
+    // `admin` and `evidence:operational` are never granted to OAuth clients; drop them like unknown scopes.
+    if (
+      parsed.success &&
+      parsed.data !== 'admin' &&
+      parsed.data !== 'evidence:operational' &&
+      !scopes.includes(parsed.data)
+    ) {
+      scopes.push(parsed.data);
+    }
   }
   return scopes.length > 0 ? scopes : defaults;
 }
@@ -160,6 +167,7 @@ const SCOPE_TEXT: Record<Scope, { title: string; detail: string; icon: string }>
   'knowledge:read': { title: 'Search and read your pages', detail: 'Including their history, links and open proposals.', icon: ICONS.book },
   'knowledge:write': { title: 'Create and edit pages', detail: 'Every change is kept in the page history, so it can be reviewed and undone.', icon: ICONS.pencil },
   'raw:write': { title: 'Save raw sources', detail: 'Store source material, such as transcripts, next to your pages.', icon: ICONS.inbox },
+  'evidence:operational': { title: 'Submit trusted operational evidence', detail: 'Allows CI/CD and deploy integrations to auto-verify runtime state claims.', icon: ICONS.lock },
   admin: { title: 'Administer this server', detail: 'Manage tokens and settings.', icon: ICONS.lock },
 };
 

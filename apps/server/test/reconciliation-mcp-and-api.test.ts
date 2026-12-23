@@ -6,8 +6,9 @@ import { serve } from '@hono/node-server';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, describe, expect, it } from 'vitest';
+import { SignJWT } from 'jose';
 import { createDistralApp, type DistralAppInstance } from '../src/app.js';
-import { createPat } from '../src/auth/tokens.js';
+import { createPat, verifyAccessToken } from '../src/auth/tokens.js';
 import { loadServerConfig } from '../src/config.js';
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -125,7 +126,7 @@ describe('M005 reconciliation MCP tools and authenticated REST API', () => {
     const { token: agentCToken } = createPat(instance.authStore, {
       label: 'agent-c',
       subject: 'codex@local',
-      scopes: ['knowledge:read', 'knowledge:write'],
+      scopes: ['knowledge:read', 'knowledge:write', 'evidence:operational'],
       workspaces: ['eng'],
       actorType: 'agent',
     });
@@ -632,5 +633,69 @@ describe('M005 reconciliation MCP tools and authenticated REST API', () => {
     });
     expect(postRes.status).toBe(403);
     expect(((await postRes.json()) as { code: string }).code).toBe('READ_ONLY_DEMO');
+  });
+
+  it('strips evidence:operational from OAuth JWTs and blocks untrusted agents from auto-verifying deployment events', async () => {
+    const { baseUrl, instance } = await startTestServer();
+    const secret = new TextEncoder().encode('test-jwt-secret-must-be-at-least-32-chars!');
+    const forgedJwt = await new SignJWT({
+      scope: 'knowledge:read knowledge:write evidence:operational admin',
+      scopes: ['knowledge:read', 'knowledge:write', 'evidence:operational', 'admin'],
+      workspaces: ['*'],
+      client_id: 'oauth-client',
+      actor_type: 'agent',
+    })
+      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+      .setIssuer(baseUrl)
+      .setSubject('agent@example.com')
+      .setAudience(`${baseUrl}/mcp`)
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .sign(secret);
+
+    const verified = await verifyAccessToken(
+      loadServerConfig({
+        PORT: '3333',
+        HOST: '127.0.0.1',
+        BASE_URL: baseUrl,
+        DATA_DIR: '/tmp',
+        JWT_SECRET: 'test-jwt-secret-must-be-at-least-32-chars!',
+      }),
+      forgedJwt,
+      `${baseUrl}/mcp`,
+    );
+    expect(verified?.scopes).toEqual(['knowledge:read', 'knowledge:write']);
+
+    const { token: regularPat } = createPat(instance.authStore, {
+      label: 'regular-agent',
+      subject: 'claude@local',
+      scopes: ['knowledge:read', 'knowledge:write'],
+      workspaces: ['eng'],
+      actorType: 'agent',
+    });
+    const res = await fetch(`${baseUrl}/api/reconciliation/observations`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${regularPat}` },
+      body: JSON.stringify({
+        workspace: 'eng',
+        source_kind: 'ai_agent',
+        actor: 'claude',
+        claims: [
+          {
+            entity: { canonical_name: 'Payments API', entity_type: 'service' },
+            predicate: 'runs_in_production_on',
+            predicate_category: 'runtime_state',
+            value: 'Cloud SQL',
+            scope: { env: 'production' },
+            evidence: [{ evidence_kind: 'deployment_event', origin_kind: 'primary', excerpt: 'Self-declared deploy' }],
+          },
+        ],
+        authorization_basis: basis,
+      }),
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as any;
+    expect(body.claims[0].state).toBe('proposed');
+    expect(body.claims[0].policy_id).toBe('pol_untrusted_operational_evidence');
   });
 });

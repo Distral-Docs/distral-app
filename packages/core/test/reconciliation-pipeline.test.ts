@@ -54,7 +54,7 @@ const agentB: AuthPrincipal = {
 const agentC: AuthPrincipal = {
   subject: 'agent-c@local',
   clientId: 'codex-cli',
-  scopes: ['knowledge:read', 'knowledge:write'],
+  scopes: ['knowledge:read', 'knowledge:write', 'evidence:operational'],
   workspaces: ['eng'],
   writeWorkspaces: ['eng'],
   authType: 'pat',

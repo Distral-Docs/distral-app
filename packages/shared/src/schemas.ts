@@ -202,11 +202,18 @@ export const OntologySchema = z.object({
 export type Ontology = z.infer<typeof OntologySchema>;
 
 /**
- * `admin` manages access tokens. It is never granted through OAuth: only the
- * local admin's password sign-in and operator-minted PATs (`npm run pat:create`)
- * can carry it.
+ * `admin` manages access tokens and `evidence:operational` allows CI/CD or deploy
+ * integrations to auto-verify operational claims (runtime state, health, code facts).
+ * Neither scope is ever granted through OAuth: only the local admin's password sign-in
+ * and operator-minted PATs can carry them.
  */
-export const ScopeSchema = z.enum(['knowledge:read', 'knowledge:write', 'raw:write', 'admin']);
+export const ScopeSchema = z.enum([
+  'knowledge:read',
+  'knowledge:write',
+  'raw:write',
+  'evidence:operational',
+  'admin',
+]);
 export type Scope = z.infer<typeof ScopeSchema>;
 
 export const UserRoleSchema = z.enum(['owner', 'admin', 'editor', 'viewer']);

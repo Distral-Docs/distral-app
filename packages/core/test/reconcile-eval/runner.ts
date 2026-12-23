@@ -147,10 +147,12 @@ export async function runReconciliationBenchmark(): Promise<ReconciliationBenchm
     role: 'owner',
   };
 
-  const agentPrincipal = (actor: string, client: string): AuthPrincipal => ({
+  const agentPrincipal = (actor: string, client: string, operational = false): AuthPrincipal => ({
     subject: `${actor}@local`,
     clientId: client,
-    scopes: ['knowledge:read', 'knowledge:write'],
+    scopes: operational
+      ? ['knowledge:read', 'knowledge:write', 'evidence:operational']
+      : ['knowledge:read', 'knowledge:write'],
     workspaces: [workspace],
     writeWorkspaces: [workspace],
     authType: 'pat',
@@ -225,7 +227,11 @@ export async function runReconciliationBenchmark(): Promise<ReconciliationBenchm
     let supersessionOpportunities = 0;
 
     const executeOne = async (spec: BenchmarkObservationSpec) => {
-      const principal = spec.is_human ? humanPrincipal : agentPrincipal(spec.actor, spec.client);
+      const isOperationalSource =
+        spec.source_kind === 'external_integration' || spec.source_kind === 'git';
+      const principal = spec.is_human
+        ? humanPrincipal
+        : agentPrincipal(spec.actor, spec.client, isOperationalSource);
       let claims: ObservationClaimInput[] | undefined = spec.claims;
       if (spec.derive_from_obs_id && spec.claims) {
         const rootEvId = obsRootEvidenceId.get(spec.derive_from_obs_id);

@@ -74,12 +74,12 @@ export async function verifyAccessToken(
       : typeof payload.scope === 'string'
         ? payload.scope.split(/\s+/).filter(Boolean)
         : [];
-    // OAuth access tokens never carry `admin`, even if one were forged into the claim list.
+    // OAuth access tokens never carry `admin` or `evidence:operational`, even if forged into the claim list.
     const scopes = rawScopes
       .map((s) => ScopeSchema.safeParse(s))
       .filter((r): r is { success: true; data: Scope } => r.success)
       .map((r) => r.data)
-      .filter((s) => s !== 'admin');
+      .filter((s) => s !== 'admin' && s !== 'evidence:operational');
 
     const workspaces = Array.isArray(payload.workspaces)
       ? payload.workspaces.map((w) => String(w))
