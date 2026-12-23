@@ -6,3 +6,4 @@ export * from './change-contract.js';
 export * from './freshness.js';
 export * from './features.js';
 export * from './reconciliation.js';
+export * from './extensions.js';

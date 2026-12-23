@@ -1,0 +1,218 @@
+# Extensions
+
+Extensions add to Distral without changing its code: page templates, ontology
+types and relations, MCP prompts and tools for assistants, importers for other
+file formats, notifications and sync targets, and custom editor blocks.
+
+> **Status:** this page describes the extension API, `distral.extension/v1`.
+> The contract (manifest, permissions, events and runtime calls) is in place,
+> but the server doesn't load extensions yet, so nothing here changes how
+> Distral runs today.
+
+## How extensions run
+
+Extensions never run inside the Distral server. That keeps a self-hosted server
+and every Distral Cloud workspace safe from code nobody reviewed.
+
+- **Declarative contributions** are plain data in the manifest. Distral checks
+  them and applies them: page templates, ontology additions and MCP prompts.
+  An extension made only of these needs no server of its own.
+- **Code contributions** live in the extension's own web service, its
+  *runtime*. Distral calls it over HTTPS with signed requests: MCP tools,
+  importers and event handlers. Editor blocks are web pages from the runtime,
+  shown in a sandboxed iframe with no access to Distral's cookies or pages.
+
+An admin enables an extension for chosen workspaces and grants it permissions.
+An extension only ever gets what was granted, and anything that needs a
+permission it wasn't granted stays off.
+
+## The manifest
+
+Every extension has a `distral-extension.json`. A full example is
+[examples/slack-decisions.distral-extension.json](examples/slack-decisions.distral-extension.json).
+The JSON Schema is
+[distral-extension.schema.json](distral-extension.schema.json); point `$schema`
+at it and most editors check the file as you type.
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/Distral-Docs/distral-app/main/docs/extensions/distral-extension.schema.json",
+  "api_version": "distral.extension/v1",
+  "id": "acme.slack-decisions",
+  "name": "Slack decisions",
+  "version": "1.0.0",
+  "description": "Posts to Slack when a decision page changes.",
+  "publisher": { "name": "Acme" },
+  "engines": { "distral": ">=0.17.0" },
+  "permissions": ["events:metadata"],
+  "runtime": { "type": "http", "base_url": "https://distral-ext.acme.example" },
+  "contributes": {
+    "event_handlers": [
+      {
+        "name": "post_to_slack",
+        "title": "Post decisions to Slack",
+        "purpose": "notify",
+        "events": ["page.created", "page.updated"],
+        "endpoint": "/events"
+      }
+    ]
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `api_version` | Always `distral.extension/v1` for now. A breaking change gets a new version, and servers keep accepting old ones. |
+| `id` | `publisher.name`, lower case, digits and dashes, such as `acme.slack-decisions`. `distral.` is reserved for official extensions. |
+| `version` | Semantic version, such as `1.2.0` or `1.2.0-beta.1`. |
+| `engines.distral` | Distral versions it works with: `*`, `0.17.x`, `^0.17.0`, `~0.17.1`, `>=0.17.0`, or comparators joined by spaces such as `>=0.17.0 <0.19.0`. |
+| `permissions` | What it needs; see below. The manifest is rejected if a contribution needs a permission it doesn't ask for. |
+| `runtime` | `{ "type": "http", "base_url": "https://..." }`. Required when there are tools, importers, event handlers or blocks. HTTPS only, except `http://localhost` and `http://127.0.0.1` while developing. No credentials, query or fragment. |
+| `contributes` | What it adds; see below. Unknown keys are rejected, so a typo doesn't quietly do nothing. |
+
+Validate a manifest in TypeScript with `parseExtensionManifest()` from
+`@distral/shared`. It returns every problem with a path, such as
+`contributes.mcp_tools[0].name`, or the parsed manifest with defaults filled in.
+
+## Permissions
+
+| Permission | What it allows |
+| --- | --- |
+| `pages:read` | Read pages and their history in the workspaces it is enabled for. |
+| `pages:propose` | Suggest page changes, which wait for a person to approve them. |
+| `pages:write` | Create and change pages directly. Every change is still a Git commit and an audit record, attributed to the extension. |
+| `events:metadata` | Be told when pages, proposals and comments change: titles, paths and who changed them. Needed by event handlers. |
+| `events:content` | Receive the Markdown of changed pages with each event. Needed by handlers with `include_content`. |
+| `import:files` | Receive files that people choose to import with it. Needed by importers. |
+
+Prefer `pages:propose` to `pages:write`: people stay in charge of what becomes
+canonical, which is the point of Distral.
+
+## Contributions
+
+### Templates (declarative)
+
+```json
+{ "name": "incident_review", "title": "Incident review", "page_type": "runbook",
+  "markdown": "# {{title}}\n\nOn {{date}}.\n\n## Timeline\n\n## Follow-ups\n" }
+```
+
+`{{title}}` and `{{date}}` are filled in when a page is created from it.
+
+### Ontology (declarative)
+
+Adds page properties and relations to the workspace's
+[ontology](../ontology.md), in the same shape as `_schema/ontology.yaml`.
+Additive only: an extension can add a property to a type or a new relation, but
+never change or remove one the workspace or another extension defined.
+
+```json
+{ "types": { "runbook": { "properties": { "severity": { "type": "enum", "values": ["sev1", "sev2", "sev3"] } } } },
+  "relations": { "caused_by": { "from": ["runbook"], "to": ["*"] } } }
+```
+
+### Prompts (declarative)
+
+MCP prompts that assistants can offer. `{{argument}}` is replaced with the
+argument's value.
+
+### MCP tools
+
+Listed by Distral's MCP server as `<extension id with _>__<tool>`, so
+`acme.jira-sync` and tool `create_issue` become `acme_jira_sync__create_issue`.
+The full name must fit in 64 characters. `input_schema` is JSON Schema with an
+object at the top. `annotations` (`read_only`, `destructive`, `idempotent`,
+`open_world`) become MCP tool hints; a tool is treated as writing unless it
+says `read_only`.
+
+Distral POSTs a `ToolCallRequest` to the tool's `endpoint` and expects a
+`ToolCallResponse`:
+
+```json
+{ "api_version": "distral.extension/v1", "tool": "create_issue",
+  "arguments": { "title": "..." },
+  "context": { "request_id": "...", "workspace": "default",
+               "actor": { "subject": "atreya", "client": "claude", "type": "agent" },
+               "distral_url": "https://docs.example.com" } }
+```
+
+```json
+{ "content": [{ "type": "text", "text": "Created ACME-42" }], "is_error": false }
+```
+
+### Importers
+
+Adds file types to **Import** (for example `.docx`). Distral POSTs an
+`ImportRequest` with the file base64-encoded, and expects an `ImportResponse`
+with one or more Markdown documents and any warnings about what couldn't come
+along. The documents then go through the same triage as built-in imports, so
+nothing is written until a person approves it.
+
+### Event handlers
+
+Receive events, for notifications (`notify`), mirroring pages elsewhere
+(`sync`) or other automation (`automation`). Events:
+
+`page.created`, `page.updated`, `page.linked`, `page.moved`, `page.deleted`,
+`page.restored`, `page.verified`, `proposal.created`, `proposal.resolved`,
+`comment.created`, `comment.resolved`.
+
+Each delivery is an `ExtensionEvent`:
+
+```json
+{ "api_version": "distral.extension/v1", "id": "evt_...", "type": "page.moved",
+  "occurred_at": "2026-12-23T19:00:00Z", "workspace": "default",
+  "actor": { "subject": "atreya", "client": "web", "type": "human" },
+  "data": { "page_id": "...", "page_path": "wiki/new.md", "previous_path": "wiki/old.md",
+            "title": "...", "commit_sha": "..." } }
+```
+
+Deliveries can repeat, so skip event ids you've already handled. `markdown` is
+only included for handlers with `include_content` that were granted
+`events:content`.
+
+### Editor blocks
+
+A block is stored in the page as a fenced code block whose info string is
+`ext:<extension id>/<block name>`, so the page stays plain Markdown and reads
+fine in Git, in exports and in any other editor:
+
+````markdown
+```ext:acme.charts/bar_chart
+Q1: 12
+Q2: 19
+```
+````
+
+The web editor loads the block's `render_path` from the runtime in an iframe
+with `sandbox="allow-scripts"` (no same-origin access, so no cookies and no
+reach into the page around it) and talks to it by `postMessage`:
+
+| From the editor | From the block |
+| --- | --- |
+| `distral:block:init` with `source`, `editable` and `theme` | `distral:block:ready` |
+| `distral:block:theme` when light or dark mode changes | `distral:block:resize` with a `height` |
+| | `distral:block:update` with a new `source` (editable blocks only) |
+
+Any other message is ignored.
+
+## Requests from Distral
+
+Every request to a runtime carries:
+
+| Header | Value |
+| --- | --- |
+| `distral-signature` | `t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<raw body>">`, keyed with the secret Distral shows once when the extension is enabled |
+| `distral-extension-id` | The extension's id |
+| `distral-request-id` | Unique per request; quote it when reporting a problem |
+| `distral-api-version` | `distral.extension/v1` |
+
+Check the signature against the raw body before parsing it, compare in
+constant time, and reject timestamps more than 300 seconds from now.
+
+## Versioning promise
+
+Within `distral.extension/v1`, Distral only adds: new optional manifest fields,
+new events, new optional request fields. Extensions should ignore fields they
+don't know. Anything else waits for `v2`, and servers keep accepting `v1`
+manifests alongside it.
