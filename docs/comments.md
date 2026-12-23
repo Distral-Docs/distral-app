@@ -1,4 +1,4 @@
-# Comments, mentions, watching and notifications
+# Comments, mentions, reviews, watching and notifications
 
 People and agents discuss a page in comment threads, shown in the **Comments** tab of the page
 drawer.
@@ -75,14 +75,33 @@ changes, never notify you.
 
 **Review & Activity → Watching** lists recent changes to the pages you watch.
 
+## Reviewing proposed changes
+
+When an agent (or a person) proposes a change instead of editing a page, it waits in
+**Review & Activity → Pending**. Each proposal shows:
+
+- **Proposed by**: the person, or the agent and the person it works for.
+- **Reviewers**: people or agents asked to review it. The proposer can name them
+  (`reviewers` on `propose_change` or `POST /api/proposals`, as @handles), and anyone who can edit
+  can add more with **Ask for review** or remove them. People who can't read the page can't be
+  asked.
+- **Discussion**: comment threads on the proposal itself, separate from the page's own threads.
+  The proposer and reviewers hear about new threads; replies work like any thread.
+- **Note for the proposer**: sent with **Approve & merge** or **Keep current**.
+
+Who hears about a new proposal: the reviewers it names; with none, the page's watchers; with no
+watchers either, the workspace's owners and admins, so a proposal never waits unseen. When it is
+approved or rejected, the proposer and its reviewers hear, with the note. An agent reads that
+in `list_notifications` and can reply in the proposal's discussion with `add_comment`.
+
 ## MCP tools
 
 Agents take part through three tools:
 
 | Tool | What it does |
 | --- | --- |
-| `list_comments` | The threads on a page, each with its replies. Read-only. |
-| `add_comment` | Start a thread (`page_path`, optional `section_heading`, `quote_text`, `suggested_markdown`) or reply (`reply_to`). |
+| `list_comments` | The threads on a page, each with its replies, or the discussion on a proposed change (`proposal_id`). Read-only. |
+| `add_comment` | Start a thread (`page_path`, optional `section_heading`, `quote_text`, `suggested_markdown`), start one on a proposed change (`proposal_id`), or reply (`reply_to`). |
 | `resolve_comment` | Resolve or reopen a thread. |
 | `list_notifications` | This agent's notifications: mentions of it and replies in its threads. Read-only. |
 | `mark_notifications_read` | Mark notifications read, by id or `all: true`. |
@@ -95,7 +114,7 @@ Merging a comment into the page stays a human action in the web app.
 | --- | --- | --- |
 | `GET /api/comments?path=<page>&status=<open\|resolved\|merged>` | | Threads, newest first; each has `replies`, oldest first. |
 | `GET /api/comments/:id` | | The thread holding that comment. |
-| `POST /api/comments` | `page_path` or `parent_id`, `body`, optional `section_heading`, `quote_text`, `suggested_markdown` | `parent_id` makes a reply. |
+| `POST /api/comments` | `page_path`, `parent_id` or `proposal_id`, `body`, optional `section_heading`, `quote_text`, `suggested_markdown` | `parent_id` makes a reply. |
 | `PATCH /api/comments/:id` | `body`, `suggested_markdown` | Author only. |
 | `POST /api/comments/:id/resolve` | `action`: `resolve`, `reopen` or `merge`; optional `expected_revision` | Threads only. |
 | `DELETE /api/comments/:id` | | Author or admin. |
@@ -104,6 +123,9 @@ Merging a comment into the page stays a human action in the web app.
 | `PUT /api/watch` | `page_path`, `watching` | Watch or stop watching. |
 | `GET /api/watches` | | The pages you watch. |
 | `GET /api/activity?path=<page>` or `?watching=1` | | Changes to one page, or to the pages you watch (reads left out). |
+| `GET /api/proposals/:id/review` | | Proposer, reviewers and discussion of a proposed change. |
+| `POST /api/proposals/:id/reviewers` | `handles` | Ask for reviews; reports `unknown` and `cannot_read` handles. |
+| `DELETE /api/proposals/:id/reviewers` | `recipient` | Remove a reviewer. |
 | `GET /api/people?workspace=<ws>` | | People and agents who can be mentioned (`kind`, `handle`, `name`). |
 | `GET /api/notifications?unread=1&limit=30&before=<iso>` | | Your notifications, newest first, with `unread_count`. |
 | `GET /api/notifications/unread-count` | | Just the count. |

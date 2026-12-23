@@ -714,6 +714,13 @@ export function createDistralMcpServer(deps: {
         change_summary: z.string().optional(),
         use_llm_assist: z.boolean().optional(),
         include_mermaid_suggestion: z.boolean().optional(),
+        reviewers: z
+          .array(z.string().min(1).max(200))
+          .max(20)
+          .optional()
+          .describe(
+            'People or agents to ask for a review, by @handle (usually the part of their email before the @). They are notified. Without reviewers, the page\'s watchers are told.',
+          ),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
@@ -732,6 +739,11 @@ export function createDistralMcpServer(deps: {
         inputSchema: {
           page_path: z.string().min(1).describe('Canonical page path, e.g. wiki/team/auth-spec.md'),
           status: z.enum(['open', 'resolved', 'merged']).optional().describe('Only threads with this status'),
+          proposal_id: z
+            .string()
+            .min(1)
+            .optional()
+            .describe('Only the discussion on this proposed change (page_path is its target page).'),
         },
         annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       },
@@ -747,6 +759,11 @@ export function createDistralMcpServer(deps: {
         inputSchema: {
           page_path: z.string().min(1).optional().describe('Page to comment on. Required when starting a thread.'),
           reply_to: z.string().min(1).optional().describe('Comment id of the thread to reply to.'),
+          proposal_id: z
+            .string()
+            .min(1)
+            .optional()
+            .describe('Start the thread on this proposed change instead of the page, e.g. to answer review feedback.'),
           body: z.string().min(1).max(5000),
           section_heading: z.string().optional().describe('Heading of the section the thread is about (new threads only).'),
           quote_text: z.string().max(2000).optional().describe('Exact text the thread is about (new threads only).'),
@@ -760,11 +777,16 @@ export function createDistralMcpServer(deps: {
       },
       async (args) =>
         runTool(async () => {
-          if (!args.page_path && !args.reply_to) {
+          if (!args.page_path && !args.reply_to && !args.proposal_id) {
             throw new ValidationError('Send page_path to start a thread, or reply_to to answer one.');
           }
+          const onProposal =
+            args.proposal_id && !args.reply_to ? proposals.getProposal(principal, args.proposal_id) : null;
           const comment = await comments.createComment(principal, {
-            page_path: args.page_path,
+            ...(onProposal
+              ? { proposal_id: onProposal.id, workspace: onProposal.workspace, page_path: onProposal.target_path }
+              : {}),
+            page_path: onProposal ? onProposal.target_path : args.page_path,
             parent_id: args.reply_to,
             body: args.body,
             section_heading: args.section_heading,

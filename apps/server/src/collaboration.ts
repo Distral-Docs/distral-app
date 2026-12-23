@@ -7,6 +7,8 @@ import {
   type CommentService,
   type NotificationStore,
   type PageComment,
+  type ProposalService,
+  type ReviewStore,
   type WatchStore,
 } from '@distral/core';
 import type { AuthPrincipal } from '@distral/shared';
@@ -140,13 +142,15 @@ export function wireCommentNotifications(deps: {
   authStore: AuthStore;
   /** When given, people who comment start watching the page, and its watchers hear of new threads. */
   watches?: WatchStore;
+  /** When given, a thread on a proposed change tells its author and reviewers. */
+  reviews?: ReviewStore;
 }): void {
-  const { comments, notifications, authStore, watches } = deps;
+  const { comments, notifications, authStore, watches, reviews } = deps;
   const readable = (workspace: string) => readableIn(authStore, workspace);
 
   const send = (
     event: Exclude<CommentEvent, { type: 'deleted' }>,
-    kind: 'mention' | 'reply' | 'thread_resolved' | 'page_comment',
+    kind: 'mention' | 'reply' | 'thread_resolved' | 'page_comment' | 'proposal_comment',
     recipients: Iterable<string>,
     excerpt: string,
   ) => {
@@ -162,6 +166,7 @@ export function wireCommentNotifications(deps: {
       page_path: event.thread.page_path,
       comment_id: event.comment.id,
       thread_id: event.thread.id,
+      proposal_id: event.thread.proposal_id,
       excerpt,
     });
     return new Set(to);
@@ -182,6 +187,17 @@ export function wireCommentNotifications(deps: {
         if (event.comment.parent_id) {
           const participants = [event.thread, ...event.thread.replies].map(authorRecipient).filter((r) => !told.has(r));
           send(event, 'reply', participants, event.comment.body);
+        } else if (event.comment.proposal_id && reviews) {
+          const author = reviews.author(event.comment.proposal_id);
+          send(
+            event,
+            'proposal_comment',
+            [
+              ...(author ? [author.recipient] : []),
+              ...reviews.reviewers(event.comment.proposal_id).map((r) => r.recipient),
+            ].filter((r) => !told.has(r)),
+            event.comment.body,
+          );
         } else if (watches) {
           send(
             event,
@@ -268,4 +284,119 @@ export function wirePageWatching(deps: {
       }
     }
   });
+}
+
+/** Resolves @handles (with or without the @) to recipients, people and agents alike. */
+export function recipientsForHandles(authStore: AuthStore, handles: string[]): { found: MentionTarget[]; unknown: string[] } {
+  const wanted = handles.map((h) => h.trim().replace(/^@/, '').toLowerCase()).filter(Boolean);
+  const directory = mentionDirectory(authStore);
+  const byHandle = new Map(directory.map((t) => [t.handle.toLowerCase(), t]));
+  const found: MentionTarget[] = [];
+  const unknown: string[] = [];
+  for (const h of new Set(wanted)) {
+    const t = byHandle.get(h);
+    if (t) found.push(t);
+    else unknown.push(h);
+  }
+  return { found, unknown };
+}
+
+/** Owners and admins who can read a workspace: who hears of a proposal nobody else would. */
+function workspaceAdmins(authStore: AuthStore, workspace: string): string[] {
+  return authStore.users
+    .list()
+    .filter((u) => u.status === 'active' && u.subject && (u.role === 'owner' || u.role === 'admin'))
+    .filter((u) => canRead(userWorkspaces(u).read, workspace))
+    .map((u) => userRecipient(u.subject!));
+}
+
+/**
+ * Review flow for proposed changes:
+ * - a new proposal tells the reviewers it names; with none, the page's watchers; with no
+ *   watchers either, the workspace's owners and admins, so a proposal never waits unseen;
+ * - approving or rejecting it tells the proposer and its reviewers, with the reviewer's note.
+ */
+export function wireProposalReviews(deps: {
+  proposals: ProposalService;
+  reviews: ReviewStore;
+  watches: WatchStore;
+  notifications: NotificationStore;
+  authStore: AuthStore;
+}): void {
+  const { proposals, reviews, watches, notifications, authStore } = deps;
+  proposals.onEvent((event) => {
+    const { proposal, principal } = event;
+    const actor = recipientFor(principal);
+    const allowed = readableIn(authStore, proposal.workspace);
+    const base = {
+      actor: principal.subject,
+      actor_type: principal.actorType === 'agent' ? ('agent' as const) : ('human' as const),
+      actor_client: principal.actorType === 'agent' ? principal.clientId : null,
+      workspace: proposal.workspace,
+      page_path: proposal.target_path,
+      proposal_id: proposal.id,
+    };
+    const to = (list: string[]) => [...new Set(list)].filter((r) => r !== actor && allowed(r));
+
+    if (event.type === 'created') {
+      reviews.recordAuthor({
+        proposal_id: proposal.id,
+        recipient: actor,
+        subject: principal.subject,
+        actor_type: base.actor_type,
+        client_id: base.actor_client,
+      });
+      const asked = to(recipientsForHandles(authStore, event.reviewers).found.map((t) => t.recipient));
+      const excerpt = proposal.proposed_title;
+      if (asked.length > 0) {
+        reviews.request(proposal.id, asked, actor);
+        notifications.add(asked, { ...base, kind: 'review_requested', excerpt });
+        return;
+      }
+      const watchers = to(watches.watchers(proposal.target_path));
+      const fallback = watchers.length > 0 ? watchers : to(workspaceAdmins(authStore, proposal.workspace));
+      notifications.add(fallback, { ...base, kind: 'proposal_created', excerpt });
+      return;
+    }
+
+    const author = reviews.author(proposal.id);
+    const outcome = proposal.status === 'approved' ? 'Approved' : 'Rejected';
+    const note = proposal.resolution_note && proposal.resolution_note !== 'Rejected during review' ? `: ${proposal.resolution_note}` : '';
+    notifications.add(
+      to([...(author ? [author.recipient] : []), ...reviews.reviewers(proposal.id).map((r) => r.recipient)]),
+      { ...base, kind: 'proposal_resolved', excerpt: `${outcome}${note} (${proposal.proposed_title})` },
+    );
+  });
+}
+
+/** Asks more people or agents to review a proposal and tells them. Returns who was newly asked. */
+export function requestReviewers(deps: {
+  reviews: ReviewStore;
+  notifications: NotificationStore;
+  authStore: AuthStore;
+  principal: AuthPrincipal;
+  proposal: { id: string; workspace: string; target_path: string; proposed_title: string };
+  handles: string[];
+}): { added: MentionTarget[]; unknown: string[]; cannot_read: string[] } {
+  const { reviews, notifications, authStore, principal, proposal } = deps;
+  const { found, unknown } = recipientsForHandles(authStore, deps.handles);
+  const readable = found.filter((t) => canRead(t.workspaces, proposal.workspace));
+  const cannotRead = found.filter((t) => !canRead(t.workspaces, proposal.workspace)).map((t) => t.handle);
+  const actor = recipientFor(principal);
+  const newly = new Set(reviews.request(proposal.id, readable.map((t) => t.recipient), actor));
+  const added = readable.filter((t) => newly.has(t.recipient));
+  notifications.add(
+    added.map((t) => t.recipient).filter((r) => r !== actor),
+    {
+      kind: 'review_requested',
+      actor: principal.subject,
+      actor_type: principal.actorType === 'agent' ? 'agent' : 'human',
+      actor_client: principal.actorType === 'agent' ? principal.clientId : null,
+      workspace: proposal.workspace,
+      page_path: proposal.target_path,
+      proposal_id: proposal.id,
+      excerpt: proposal.proposed_title,
+    },
+  );
+  return { added, unknown, cannot_read: cannotRead };
 }

@@ -180,7 +180,7 @@ describe('comment threads', () => {
   });
 });
 
-describe('page_comments migration 2', () => {
+describe('page_comments migrations 2 and 3', () => {
   it('upgrades a v1 table in place and keeps old comments as threads', async () => {
     const db = new DatabaseSync(':memory:');
     migrate(db, 'page_comments', PAGE_COMMENT_MIGRATIONS.slice(0, 1));
@@ -189,9 +189,9 @@ describe('page_comments migration 2', () => {
        VALUES ('cmt_old', 'wiki/x.md', 'default', 'Old comment', 'alice', 'open', '2026-01-01T00:00:00Z')`,
     ).run();
     migrate(db, 'page_comments', PAGE_COMMENT_MIGRATIONS);
-    expect(schemaVersion(db, 'page_comments')).toBe(2);
-    const row = db.prepare('SELECT parent_id, author_type, edited_at FROM page_comments').get() as Record<string, unknown>;
-    expect(row).toEqual({ parent_id: null, author_type: 'human', edited_at: null });
+    expect(schemaVersion(db, 'page_comments')).toBe(3);
+    const row = db.prepare('SELECT parent_id, author_type, edited_at, proposal_id FROM page_comments').get() as Record<string, unknown>;
+    expect(row).toEqual({ parent_id: null, author_type: 'human', edited_at: null, proposal_id: null });
     db.close();
   });
 });

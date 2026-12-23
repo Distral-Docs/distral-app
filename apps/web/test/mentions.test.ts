@@ -54,5 +54,7 @@ describe('showing mentions', () => {
     expect(describeNotification({ ...base, kind: 'thread_resolved' })).toBe('Bob Ito resolved your thread');
     expect(describeNotification({ ...base, kind: 'page_updated' })).toBe('Bob Ito changed a page you watch');
     expect(describeNotification({ ...base, kind: 'page_comment' })).toBe('Bob Ito commented on a page you watch');
+    expect(describeNotification({ ...base, kind: 'review_requested' })).toBe('Bob Ito asked you to review a change');
+    expect(describeNotification({ ...base, kind: 'proposal_resolved' })).toBe('Bob Ito finished reviewing a change');
   });
 });
