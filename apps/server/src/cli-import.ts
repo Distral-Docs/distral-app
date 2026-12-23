@@ -75,14 +75,24 @@ async function main(): Promise<number> {
   // npm runs workspace scripts from the workspace folder; resolve paths from where the command was typed.
   const cwd = process.env.INIT_CWD ?? process.cwd();
   const input = path.resolve(cwd, args.input);
-  const stat = await fs.stat(input);
+  // Check and read through one open handle, so the path can't change between the two.
   let loaded;
-  if (stat.isDirectory()) {
-    loaded = await sourceTreeFromDirectory(input);
-  } else {
-    const buf = await fs.readFile(input);
-    if (!looksLikeZip(buf)) throw new Error(`${args.input} is neither a folder nor a ZIP file.`);
-    loaded = sourceTreeFromZip(buf);
+  let isFolder = false;
+  const handle = await fs.open(input, 'r').catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'EISDIR') return null; // Windows can't open a folder as a file.
+    throw err;
+  });
+  try {
+    isFolder = !handle || (await handle.stat()).isDirectory();
+    if (isFolder) {
+      loaded = await sourceTreeFromDirectory(input);
+    } else {
+      const buf = await handle!.readFile();
+      if (!looksLikeZip(buf)) throw new Error(`${args.input} is neither a folder nor a ZIP file.`);
+      loaded = sourceTreeFromZip(buf);
+    }
+  } finally {
+    await handle?.close();
   }
 
   const exp = await readExport(loaded.tree, args.source);

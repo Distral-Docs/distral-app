@@ -33,19 +33,27 @@ export async function sourceTreeFromDirectory(
         continue;
       }
       if (!entry.isFile()) continue;
-      const stat = await fs.stat(abs);
-      if (stat.size > limits.maxEntryBytes) {
-        skipped.push({ path: rel, reason: `Larger than ${Math.round(limits.maxEntryBytes / 1024 / 1024)} MB, left out.` });
-        continue;
+      // Size and contents come from the same open file, so a file swapped in between can't slip past the limits.
+      const handle = await fs.open(abs, 'r');
+      try {
+        const stat = await handle.stat();
+        if (!stat.isFile()) continue;
+        if (stat.size > limits.maxEntryBytes) {
+          skipped.push({ path: rel, reason: `Larger than ${Math.round(limits.maxEntryBytes / 1024 / 1024)} MB, left out.` });
+          continue;
+        }
+        if (files.length >= limits.maxEntries) {
+          throw new ValidationError(`This folder has more than ${limits.maxEntries} files; import a smaller part.`);
+        }
+        const data = await handle.readFile();
+        total += data.length;
+        if (data.length > limits.maxEntryBytes || total > limits.maxTotalBytes) {
+          throw new ValidationError(`This folder holds more than ${Math.round(limits.maxTotalBytes / 1024 / 1024)} MB; import a smaller part.`);
+        }
+        files.push({ path: rel, data, modifiedAt: stat.mtime.toISOString() });
+      } finally {
+        await handle.close();
       }
-      if (files.length >= limits.maxEntries) {
-        throw new ValidationError(`This folder has more than ${limits.maxEntries} files; import a smaller part.`);
-      }
-      total += stat.size;
-      if (total > limits.maxTotalBytes) {
-        throw new ValidationError(`This folder holds more than ${Math.round(limits.maxTotalBytes / 1024 / 1024)} MB; import a smaller part.`);
-      }
-      files.push({ path: rel, data: await fs.readFile(abs), modifiedAt: stat.mtime.toISOString() });
     }
   };
 
