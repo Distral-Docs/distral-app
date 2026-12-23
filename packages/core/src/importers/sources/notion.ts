@@ -4,7 +4,6 @@ import {
   parseHtml,
   rawText,
   type ElementNode,
-  type HtmlNode,
 } from '../../html-to-markdown.js';
 import { parseCsv } from '../csv.js';
 import {
@@ -17,6 +16,7 @@ import {
   type ImportIssue,
   type ImportSource,
 } from '../model.js';
+import { findAll, findElement, hasClass } from '../html-dom.js';
 import { decodeLinkTarget, isExternalLink, replaceMarkdownLinks, transformProse } from '../markdown-scan.js';
 import { isQuietlyIgnored } from '../plan.js';
 import { basename, dirname, extname, resolveRelative, SourceTree, stripExtension } from '../source-tree.js';
@@ -351,31 +351,4 @@ function cleanPropertyValue(value: string): string {
     })
     .join(', ')
     .slice(0, 2000);
-}
-
-function hasClass(el: ElementNode, cls: string): boolean {
-  return (el.attrs.get('class') ?? '').split(/\s+/).includes(cls);
-}
-
-function findElement(root: ElementNode, test: (el: ElementNode) => boolean): ElementNode | undefined {
-  const stack: HtmlNode[] = [...root.children].reverse();
-  while (stack.length) {
-    const n = stack.pop()!;
-    if (n.type !== 'element') continue;
-    if (test(n)) return n;
-    for (let i = n.children.length - 1; i >= 0; i -= 1) stack.push(n.children[i]!);
-  }
-  return undefined;
-}
-
-function findAll(root: ElementNode, test: (el: ElementNode) => boolean): ElementNode[] {
-  const out: ElementNode[] = [];
-  const stack: HtmlNode[] = [...root.children].reverse();
-  while (stack.length) {
-    const n = stack.pop()!;
-    if (n.type !== 'element') continue;
-    if (test(n)) out.push(n);
-    for (let i = n.children.length - 1; i >= 0; i -= 1) stack.push(n.children[i]!);
-  }
-  return out;
 }
