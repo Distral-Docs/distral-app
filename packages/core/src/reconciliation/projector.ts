@@ -31,12 +31,15 @@ export function reconciledStartMarker(entityId: string): string {
 }
 
 function escapeMarkdownText(text: string): string {
-  return text.replace(/-->/g, '--&gt;').replace(/\r?\n/g, ' ').trim();
+  return text
+    .replace(/--!?>/g, (match) => `${match.slice(0, -1)}&gt;`)
+    .replace(/\r?\n/g, ' ')
+    .trim();
 }
 
 function escapeMarkdownCell(value: unknown): string {
   const raw = typeof value === 'string' ? value : JSON.stringify(value);
-  return escapeMarkdownText(raw).replace(/\|/g, '\\|');
+  return escapeMarkdownText(raw).replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 }
 
 function slugifyEntityName(entity: Pick<Entity, 'id' | 'canonical_name'>): string {
