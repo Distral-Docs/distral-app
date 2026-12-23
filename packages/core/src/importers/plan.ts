@@ -179,13 +179,14 @@ export function planImport(exp: ImportedExport, options: PlanOptions): ImportPla
       let out = '';
       let pos = 0;
       for (const link of findWikilinks(prose)) {
-        if (!link.target.startsWith(MARKERS.page)) continue;
-        const key = safeDecode(link.target.slice(MARKERS.page.length));
+        const bare = link.target.startsWith(MARKERS.barePage);
+        if (!bare && !link.target.startsWith(MARKERS.page)) continue;
+        const key = safeDecode(link.target.slice((bare ? MARKERS.barePage : MARKERS.page).length));
         const target = byKey.get(key);
         const path = target ? pathOf.get(target.key) : undefined;
         let replacement: string;
         if (target && path) {
-          replacement = `[[${path}|${(link.label ?? target.title).trim()}]]`;
+          replacement = bare ? `[[${path}]]` : `[[${path}|${(link.label ?? target.title).trim()}]]`;
           linksRewritten += 1;
         } else {
           replacement = link.label ?? basename(key).replace(/\.[a-z0-9]+$/i, '');
@@ -264,6 +265,7 @@ export function planImport(exp: ImportedExport, options: PlanOptions): ImportPla
 
   // ---- Files no page used ------------------------------------------------------------------
   const pageSources = new Set([...byKey.values()].map((p) => p.sourcePath));
+  for (const path of exp.consumed ?? []) pageSources.add(path);
   let filesSkipped = 0;
   for (const file of exp.files.files()) {
     if (usedFiles.has(file.path) || pageSources.has(file.path)) continue;
