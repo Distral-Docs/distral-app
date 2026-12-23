@@ -57,6 +57,8 @@ export interface ReconcileObservationResult {
   outbox_enqueued: string[];
 }
 
+const ACTIVE_CONFLICT_STATUSES = new Set<Conflict['status']>(['open', 'under_review', 'reopened']);
+
 function findOpenContradictionForClaims(
   store: ReconciliationStore,
   workspace: string,
@@ -65,17 +67,18 @@ function findOpenContradictionForClaims(
   scopeKey: string,
   claimIds: string[],
 ): Conflict | null {
-  const openConflicts = store.listConflicts({
-    allowedWorkspaces: [workspace],
-    workspace,
-    status: 'open',
-    entityId,
-    conflictKind: 'contradiction',
-    limit: 50,
-  });
+  const activeConflicts = store
+    .listConflicts({
+      allowedWorkspaces: [workspace],
+      workspace,
+      entityId,
+      conflictKind: 'contradiction',
+      limit: 100,
+    })
+    .filter((c) => ACTIVE_CONFLICT_STATUSES.has(c.status));
   const wanted = new Set(claimIds);
   return (
-    openConflicts.find(
+    activeConflicts.find(
       (c) =>
         c.predicate === predicate &&
         c.scope_key === scopeKey &&

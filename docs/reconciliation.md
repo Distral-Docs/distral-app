@@ -131,3 +131,25 @@ Implemented in [`evidence-eval.ts`](../packages/core/src/reconciliation/evidence
   - Re-projecting unchanged state is a byte-identical no-op (no duplicate Git commit).
   - Processes `rec_outbox` entries with grouping per `(workspace, entity_id)`, exponential backoff retries, and stale-`processing` crash recovery via `resetStaleProcessingOutbox()`, updating both Git and `SqliteSearchIndex` under `GitKnowledgeStore.withWriteLock`.
   - Respects `reconciliation.auto_create_entity_pages` in `_schema/workspace-policy.yaml` (default `false`), and rebuilds projections deterministically from `state.db` via `rebuildWorkspaceProjections()`.
+
+## 10. M005 — MCP Integration & Authenticated REST API
+
+Implemented in [`apps/server/src/mcp/server.ts`](../apps/server/src/mcp/server.ts), [`apps/server/src/mcp/handler.ts`](../apps/server/src/mcp/handler.ts), [`apps/server/src/web/reconciliation-routes.ts`](../apps/server/src/web/reconciliation-routes.ts), and [`apps/server/src/web/api-routes.ts`](../apps/server/src/web/api-routes.ts).
+
+### 4 Cohesive MCP Tools (total MCP surface: 23 tools)
+
+All 19 pre-existing MCP tools remain unchanged and backwards-compatible. Human-only governance stays off MCP per ADR-0002.
+
+| Tool | Read-Only Demo | Purpose |
+| --- | --- | --- |
+| `ingest_observation` | Hidden | Submit structured, hybrid, or raw observations (reconciles Stages 1–6 by default; `reconcile: false` stops at Stages 1–2) or inspect status (`mode: "status"`). Supports `idempotency_key` retries. |
+| `query_knowledge` | Available | Query reconciled beliefs across 6 modes: `entities`, `current_claims`, `historical_belief`, `valid_at`, `diff_beliefs`, and `related`. |
+| `explain_claim` | Available | Return full auditable provenance (`KnowledgeExplainer.explainClaim` or `explainEntity`): 5D evidence profile, echo-chamber warnings, original observations, supersession chain, applied policies, human governance state, and active conflicts. |
+| `reconcile_claims` | Hidden | List unresolved conflicts (`list_conflicts`), reconcile an already-normalized observation (`reconcile_observation`), or record a conflict-resolution proposal (`propose_resolution` → `under_review`) for human review without overriding locks or finalizing conflicts. |
+
+### Authenticated REST Endpoints (`/api/reconciliation/*`)
+
+- **Reads (`knowledge:read` + workspace ACLs):** `GET /entities`, `GET /entities/:entityId`, `GET /claims` (supports `as_of_recorded` and `as_of_valid`), `GET /claims/:claimId/explain`, `GET /beliefs/diff`, `GET /conflicts`, `GET /observations/:observationId`.
+- **Observation intake (`knowledge:write` + workspace write ACLs):** `POST /observations` (`201` on new, `200` on idempotent replay; `reconcile: false` stops at ingestion/normalization).
+- **Human-only governance (`actorType === 'human'` + `knowledge:write`; agents receive HTTP `403` `POLICY_VIOLATION`):** `POST /claims/:claimId/lock`, `POST /claims/:claimId/unlock`, `POST /claims/:claimId/verify`, `POST /claims/:claimId/reject`, `POST /conflicts/:conflictId/resolve`, `PUT /entities/:entityId/wiki-link`, and `POST /project` (global outbox drain additionally requires wildcard workspace write access).
+- **`READ_ONLY_DEMO` mode:** `GET` read endpoints and MCP `query_knowledge` / `explain_claim` work unauthenticated with the demo viewer principal; all `POST`/`PUT` routes return HTTP `403` `READ_ONLY_DEMO` and write MCP tools are excluded.

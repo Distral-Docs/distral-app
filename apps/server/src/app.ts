@@ -352,13 +352,39 @@ export async function createDistralApp(
       baseUrl: config.baseUrl,
       knowledge,
       proposals,
+      reconciliation,
+      ingestion,
+      reconciliationPipeline,
+      knowledgeExplainer,
       readOnlyDemo: config.readOnlyDemo,
       metrics,
       ...(options.mcpSseKeepaliveMs ? { sseKeepaliveMs: options.mcpSseKeepaliveMs } : {}),
     }),
   );
 
-  app.route('/api', createWebApiRoutes({ config, authStore, localCredentials, knowledge, proposals, comments, assist, failedSignIns, features, relayPolicy, oidcBridge, shares }));
+  app.route(
+    '/api',
+    createWebApiRoutes({
+      config,
+      authStore,
+      localCredentials,
+      knowledge,
+      proposals,
+      comments,
+      assist,
+      failedSignIns,
+      features,
+      relayPolicy,
+      oidcBridge,
+      shares,
+      reconciliation,
+      ingestion,
+      reconciliationPipeline,
+      knowledgeExplainer,
+      reconciliationGovernance,
+      knowledgeProjector,
+    }),
+  );
 
   // Static Web/PWA reader assets (when apps/web is built)
   const webDistDir = resolveWebDistDir(config.webDistDir);

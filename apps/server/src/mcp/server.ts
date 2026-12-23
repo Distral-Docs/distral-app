@@ -7,18 +7,39 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import {
   AuthorizationBasisSchema,
+  ClaimScopeSchema,
+  ClaimStateSchema,
+  ConflictKindSchema,
+  ConflictStateSchema,
   DistralError,
+  EntityTypeSchema,
+  NotFoundError,
+  ObservationClaimInputSchema,
+  ObservationEntityRefInputSchema,
+  ObservationEvidenceInputSchema,
+  ObservationSourceKindSchema,
   PageStatusSchema,
   PageTypeSchema,
   ProposalStatusSchema,
-  SourceRefSchema,
   PropertyValueSchema,
+  RelationshipObjectKindSchema,
+  SourceRefSchema,
   SupersededDecisionSchema,
   TypedRelationSchema,
+  ValidationError,
+  assertValidConflictTransition,
+  canonicalizeScopeKey,
   deriveVerificationStatus,
   type AuthPrincipal,
 } from '@distral/shared';
-import type { KnowledgeService, ProposalService } from '@distral/core';
+import type {
+  IngestionService,
+  KnowledgeExplainer,
+  KnowledgeService,
+  ProposalService,
+  ReconciliationPipeline,
+  ReconciliationStore,
+} from '@distral/core';
 
 const SERVER_INSTRUCTIONS = [
   'Distral Docs is the persistent, model-agnostic canonical knowledge base.',
@@ -32,6 +53,7 @@ const SERVER_INSTRUCTIONS = [
   '6. Raw source capture (capture_raw_source) is opt-in and disabled by default; do not use it as the normal save path.',
   '7. Call get_schema once before writing typed data. Record facts other agents will query (status, owner, dates) as properties, and connections between pages as typed relations (depends_on, implements, decided_in ...). If a write returns ONTOLOGY_VIOLATION, fix the listed fields using the allowed values and retry.',
   '8. Inspect verification_status, status, and superseded_by on search_knowledge and read_page results. If a page is superseded, prefer and read the target of superseded_by. Explicitly tell the user when relying on unverified, expired, or pending_proposal pages, and cite the canonical page_path and Git revision SHA. In voice or mobile sessions, pass compact: true on search_knowledge and read_page to keep payloads concise.',
+  '9. For structured cross-agent reconciliation, query reconciled facts with query_knowledge and provenance with explain_claim; submit structured, hybrid, or raw observations via ingest_observation (pass idempotency_key to safely retry); and use reconcile_claims to list conflicts, reconcile normalized observations, or propose resolutions for human review (human governance remains on authenticated REST/Web UI endpoints).',
 ].join('\n');
 
 function okResult(payload: unknown): CallToolResult {
@@ -87,6 +109,8 @@ const READ_ONLY_DEMO_TOOLS = new Set([
   'list_proposals',
   'list_trash',
   'suggest_route',
+  'query_knowledge',
+  'explain_claim',
 ]);
 
 export function createDistralMcpServer(deps: {
@@ -94,13 +118,27 @@ export function createDistralMcpServer(deps: {
   baseUrl?: string;
   knowledge: KnowledgeService;
   proposals: ProposalService;
+  reconciliation: ReconciliationStore;
+  ingestion: IngestionService;
+  reconciliationPipeline: ReconciliationPipeline;
+  knowledgeExplainer: KnowledgeExplainer;
   principal: AuthPrincipal;
   /** True on public read-only previews: registers only read-only tools. */
   readOnlyDemo?: boolean;
   /** Called after every tool call with its outcome and duration. */
   onToolCall?: (tool: string, outcome: 'ok' | 'error', seconds: number) => void;
 }): McpServer {
-  const { knowledge, proposals, principal, readOnlyDemo = false, onToolCall } = deps;
+  const {
+    knowledge,
+    proposals,
+    reconciliation,
+    ingestion,
+    reconciliationPipeline,
+    knowledgeExplainer,
+    principal,
+    readOnlyDemo = false,
+    onToolCall,
+  } = deps;
 
   const instructions = readOnlyDemo
     ? `${SERVER_INSTRUCTIONS}\nNOTE: This is a read-only live preview instance. Only read-only tools are available; mutations and authentication are disabled.`
@@ -730,6 +768,506 @@ export function createDistralMcpServer(deps: {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (args) => runTool(() => knowledge.restorePage(principal, args)),
+  );
+
+  // ingest_observation
+  server.registerTool(
+    'ingest_observation',
+    {
+      title: 'Ingest Observation',
+      description:
+        'Ingest a structured, hybrid, or unstructured raw observation into the reconciliation engine (and run reconciliation by default), or inspect ingestion status with mode: "status". Always pass idempotency_key when retrying.',
+      inputSchema: {
+        mode: z
+          .enum(['ingest', 'status'])
+          .optional()
+          .describe('Operation mode: "ingest" (default) or "status" to inspect an existing observation'),
+        observation_id: z
+          .string()
+          .min(1)
+          .optional()
+          .describe('Observation ID (required when mode is "status")'),
+        reconcile: z
+          .boolean()
+          .optional()
+          .describe('Run Stages 3, 4, and 6 immediately after ingestion (default true; false runs Stages 1-2 only)'),
+        workspace: z.string().trim().min(1).max(64).optional().describe('Target workspace slug'),
+        idempotency_key: z
+          .string()
+          .trim()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe('Client-scoped idempotency key for safe retries'),
+        source_kind: ObservationSourceKindSchema.optional().describe(
+          'Source kind (required when mode is "ingest")',
+        ),
+        actor: z
+          .string()
+          .trim()
+          .min(1)
+          .max(160)
+          .optional()
+          .describe('Originating actor label (defaults to authenticated subject)'),
+        client: z
+          .string()
+          .trim()
+          .min(1)
+          .max(160)
+          .optional()
+          .describe('Originating client identifier (defaults to authenticated client)'),
+        observed_at: z.string().datetime().optional().describe('ISO-8601 observation timestamp'),
+        raw_text: z
+          .string()
+          .max(500_000)
+          .optional()
+          .describe('Unstructured raw observation text (stored immutably; triggers extraction_required when claims are omitted)'),
+        raw_metadata: z.record(z.string(), z.unknown()).optional(),
+        entities: z.array(ObservationEntityRefInputSchema).max(100).optional(),
+        claims: z.array(ObservationClaimInputSchema).max(200).optional(),
+        evidence: z.array(ObservationEvidenceInputSchema).max(100).optional(),
+        authorization_basis: AuthorizationBasisSchema.optional().describe(
+          'Explicit authorization basis (required when mode is "ingest")',
+        ),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async (args) =>
+      runTool(async () => {
+        if (args.mode === 'status') {
+          if (!args.observation_id) {
+            throw new ValidationError('observation_id is required when mode is "status".');
+          }
+          const wsPolicy = await knowledge.policy.loadWorkspacePolicy();
+          const workspace = args.workspace ?? wsPolicy.default_workspace;
+          return ingestion.getObservationStatus(principal, {
+            workspace,
+            observationId: args.observation_id,
+          });
+        }
+        if (!args.source_kind) {
+          throw new ValidationError('source_kind is required when mode is "ingest".');
+        }
+        if (!args.authorization_basis) {
+          throw new ValidationError('authorization_basis is required when mode is "ingest".');
+        }
+        const payload = {
+          ...(args.workspace ? { workspace: args.workspace } : {}),
+          ...(args.idempotency_key ? { idempotency_key: args.idempotency_key } : {}),
+          source_kind: args.source_kind,
+          actor: args.actor ?? principal.subject,
+          client: args.client ?? principal.clientId,
+          ...(args.observed_at ? { observed_at: args.observed_at } : {}),
+          ...(args.raw_text !== undefined ? { raw_text: args.raw_text } : {}),
+          ...(args.raw_metadata ? { raw_metadata: args.raw_metadata } : {}),
+          ...(args.entities ? { entities: args.entities } : {}),
+          ...(args.claims ? { claims: args.claims } : {}),
+          ...(args.evidence ? { evidence: args.evidence } : {}),
+          authorization_basis: args.authorization_basis,
+        };
+        return args.reconcile === false
+          ? ingestion.ingestObservation(principal, payload)
+          : reconciliationPipeline.ingestAndReconcile(principal, payload);
+      }),
+  );
+
+  // query_knowledge
+  server.registerTool(
+    'query_knowledge',
+    {
+      title: 'Query Reconciled Knowledge',
+      description:
+        'Query canonical reconciled entities, active claims, historical belief states (recorded time), real-world validity intervals (valid time), belief diffs, or typed relationships.',
+      inputSchema: {
+        mode: z
+          .enum([
+            'entities',
+            'current_claims',
+            'historical_belief',
+            'valid_at',
+            'diff_beliefs',
+            'related',
+          ])
+          .optional()
+          .describe('Query mode (default "current_claims")'),
+        workspace: z.string().trim().min(1).max(64).optional(),
+        query: z.string().trim().min(1).max(200).optional(),
+        entity_id: z.string().min(1).optional(),
+        entity_type: EntityTypeSchema.optional(),
+        predicate: z.string().min(1).optional(),
+        scope: ClaimScopeSchema.optional(),
+        state: ClaimStateSchema.optional(),
+        include_superseded: z.boolean().optional(),
+        as_of_recorded: z.string().datetime().optional(),
+        as_of_valid: z.string().datetime().optional(),
+        from_recorded_at: z.string().datetime().optional(),
+        to_recorded_at: z.string().datetime().optional(),
+        object_kind: RelationshipObjectKindSchema.optional(),
+        object_id: z.string().min(1).optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    async (args) =>
+      runTool(async () => {
+        knowledge.policy.assertScope(principal, 'knowledge:read');
+        const mode = args.mode ?? 'current_claims';
+        const limit = args.limit ?? 50;
+        const scopeKey = args.scope ? canonicalizeScopeKey(args.scope) : undefined;
+        const needle = args.query?.toLowerCase();
+
+        if (mode === 'entities') {
+          if (args.workspace) knowledge.policy.assertWorkspaceAccess(principal, args.workspace);
+          const fetchLimit = needle ? Math.min(Math.max(limit * 4, 200), 500) : limit;
+          const allEntities = reconciliation.listEntities({
+            allowedWorkspaces: principal.workspaces,
+            workspace: args.workspace,
+            entityType: args.entity_type,
+            limit: fetchLimit,
+          });
+          const aliasesByEntityId: Record<string, string[]> = {};
+          const filtered = allEntities.filter((entity) => {
+            const aliases = reconciliation
+              .listEntityAliases(entity.workspace, entity.id)
+              .map((a) => a.alias);
+            aliasesByEntityId[entity.id] = aliases;
+            if (!needle) return true;
+            return (
+              entity.canonical_name.toLowerCase().includes(needle) ||
+              (entity.external_key?.toLowerCase().includes(needle) ?? false) ||
+              entity.description.toLowerCase().includes(needle) ||
+              aliases.some((alias) => alias.toLowerCase().includes(needle))
+            );
+          });
+          const entities = filtered.slice(0, limit);
+          const trimmedAliases: Record<string, string[]> = {};
+          for (const ent of entities) {
+            trimmedAliases[ent.id] = aliasesByEntityId[ent.id] ?? [];
+          }
+          return { mode, entities, aliases_by_entity_id: trimmedAliases, total: entities.length };
+        }
+
+        if (mode === 'current_claims') {
+          if (args.workspace) knowledge.policy.assertWorkspaceAccess(principal, args.workspace);
+          const fetchLimit = needle ? Math.min(Math.max(limit * 4, 200), 500) : limit;
+          const rawClaims = reconciliation.listClaims({
+            allowedWorkspaces: principal.workspaces,
+            workspace: args.workspace,
+            entityId: args.entity_id,
+            predicate: args.predicate,
+            scopeKey,
+            state: args.state,
+            includeSuperseded: args.include_superseded,
+            limit: fetchLimit,
+          });
+          const claims = (
+            needle
+              ? rawClaims.filter((claim) => {
+                  const valText =
+                    typeof claim.value === 'string' ? claim.value : JSON.stringify(claim.value);
+                  return (
+                    claim.predicate.toLowerCase().includes(needle) ||
+                    claim.scope_key.toLowerCase().includes(needle) ||
+                    valText.toLowerCase().includes(needle)
+                  );
+                })
+              : rawClaims
+          ).slice(0, limit);
+          return { mode, claims, total: claims.length };
+        }
+
+        const wsPolicy = await knowledge.policy.loadWorkspacePolicy();
+        const workspace = args.workspace ?? wsPolicy.default_workspace;
+
+        if (mode === 'historical_belief') {
+          if (!args.as_of_recorded) {
+            throw new ValidationError('as_of_recorded is required for mode "historical_belief".');
+          }
+          return knowledgeExplainer.reconstructBelief(principal, {
+            workspace,
+            asOfRecorded: args.as_of_recorded,
+            entityId: args.entity_id,
+            predicate: args.predicate,
+            scopeKey,
+            includeSuperseded: args.include_superseded,
+          });
+        }
+
+        if (mode === 'valid_at') {
+          if (!args.as_of_valid) {
+            throw new ValidationError('as_of_valid is required for mode "valid_at".');
+          }
+          knowledge.policy.assertWorkspaceAccess(principal, workspace);
+          const claims = reconciliation.queryClaimsValidAt(workspace, args.as_of_valid, {
+            entityId: args.entity_id,
+            predicate: args.predicate,
+            scopeKey,
+            includeSuperseded: args.include_superseded,
+          });
+          return { mode, workspace, as_of_valid: args.as_of_valid, claims, total: claims.length };
+        }
+
+        if (mode === 'diff_beliefs') {
+          if (!args.from_recorded_at || !args.to_recorded_at) {
+            throw new ValidationError(
+              'from_recorded_at and to_recorded_at are required for mode "diff_beliefs".',
+            );
+          }
+          return knowledgeExplainer.diffBeliefs(principal, {
+            workspace,
+            fromRecordedAt: args.from_recorded_at,
+            toRecordedAt: args.to_recorded_at,
+            entityId: args.entity_id,
+            predicate: args.predicate,
+            scopeKey,
+          });
+        }
+
+        // mode === 'related'
+        if (!args.object_id) {
+          throw new ValidationError('object_id is required for mode "related".');
+        }
+        knowledge.policy.assertWorkspaceAccess(principal, workspace);
+        const relationships = reconciliation.listRelationshipsForObject(
+          workspace,
+          args.object_kind ?? 'entity',
+          args.object_id,
+        );
+        return { mode, workspace, relationships, total: relationships.length };
+      }),
+  );
+
+  // explain_claim
+  server.registerTool(
+    'explain_claim',
+    {
+      title: 'Explain Claim or Entity Provenance',
+      description:
+        'Return the auditable explanation for why Distral believes a claim (or all claims for an entity): 5D evidence profile, lineage/echo-chamber warnings, original observations, supersession chain, applied policies, human governance state, and open conflicts.',
+      inputSchema: {
+        workspace: z.string().trim().min(1).max(64).optional(),
+        claim_id: z.string().min(1).optional(),
+        entity_id: z.string().min(1).optional(),
+        include_superseded: z.boolean().optional(),
+        as_of: z.string().datetime().optional(),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    async (args) =>
+      runTool(async () => {
+        if (!args.claim_id && !args.entity_id) {
+          throw new ValidationError('Either claim_id or entity_id is required.');
+        }
+        const wsPolicy = await knowledge.policy.loadWorkspacePolicy();
+        const workspace = args.workspace ?? wsPolicy.default_workspace;
+        if (args.claim_id) {
+          return knowledgeExplainer.explainClaim(principal, {
+            workspace,
+            claimId: args.claim_id,
+            asOf: args.as_of,
+          });
+        }
+        return knowledgeExplainer.explainEntity(principal, {
+          workspace,
+          entityId: args.entity_id!,
+          asOf: args.as_of,
+          includeSuperseded: args.include_superseded,
+        });
+      }),
+  );
+
+  // reconcile_claims
+  server.registerTool(
+    'reconcile_claims',
+    {
+      title: 'Inspect Conflicts or Propose Reconciliation',
+      description:
+        'List unresolved reconciliation conflicts, trigger reconciliation on an already-normalized observation, or submit a conflict-resolution proposal for human review. Never overrides human locks or finalizes conflicts.',
+      inputSchema: {
+        action: z.enum(['list_conflicts', 'reconcile_observation', 'propose_resolution']),
+        workspace: z.string().trim().min(1).max(64).optional(),
+        status: ConflictStateSchema.optional(),
+        entity_id: z.string().min(1).optional(),
+        conflict_kind: ConflictKindSchema.optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+        observation_id: z.string().min(1).optional(),
+        conflict_id: z.string().min(1).optional(),
+        recommended_action: z
+          .enum([
+            'verify_claim',
+            'supersede_claim',
+            'dismiss_conflict',
+            'merge_entities',
+            'clarify_entity',
+          ])
+          .optional(),
+        recommended_claim_id: z.string().min(1).optional(),
+        recommended_entity_id: z.string().min(1).optional(),
+        rationale: z.string().trim().min(3).max(4000).optional(),
+        authorization_basis: AuthorizationBasisSchema.optional(),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (args) =>
+      runTool(async () => {
+        if (args.action === 'list_conflicts') {
+          knowledge.policy.assertScope(principal, 'knowledge:read');
+          if (args.workspace) knowledge.policy.assertWorkspaceAccess(principal, args.workspace);
+          const conflicts = reconciliation.listConflicts({
+            allowedWorkspaces: principal.workspaces,
+            workspace: args.workspace,
+            status: args.status,
+            entityId: args.entity_id,
+            conflictKind: args.conflict_kind,
+            limit: args.limit ?? 50,
+          });
+          return { conflicts, total: conflicts.length };
+        }
+
+        const wsPolicy = await knowledge.policy.loadWorkspacePolicy();
+        const workspace = args.workspace ?? wsPolicy.default_workspace;
+
+        if (args.action === 'reconcile_observation') {
+          if (!args.observation_id) {
+            throw new ValidationError(
+              'observation_id is required when action is "reconcile_observation".',
+            );
+          }
+          return reconciliationPipeline.reconcileNormalizedObservation(principal, {
+            workspace,
+            observationId: args.observation_id,
+          });
+        }
+
+        // action === 'propose_resolution'
+        knowledge.policy.assertScope(principal, 'knowledge:write');
+        knowledge.policy.assertWorkspaceWrite(principal, workspace);
+        knowledge.policy.assertMutationAuthorization(
+          principal,
+          wsPolicy,
+          'update',
+          workspace,
+          args.authorization_basis,
+        );
+        if (!args.conflict_id) {
+          throw new ValidationError('conflict_id is required when action is "propose_resolution".');
+        }
+        if (!args.recommended_action) {
+          throw new ValidationError(
+            'recommended_action is required when action is "propose_resolution".',
+          );
+        }
+        if (!args.rationale) {
+          throw new ValidationError('rationale is required when action is "propose_resolution".');
+        }
+        if (
+          args.recommended_claim_id &&
+          !reconciliation.getClaim(workspace, args.recommended_claim_id)
+        ) {
+          throw new NotFoundError(
+            `Recommended claim not found in workspace "${workspace}": ${args.recommended_claim_id}`,
+            { workspace, recommended_claim_id: args.recommended_claim_id },
+          );
+        }
+        if (
+          args.recommended_entity_id &&
+          !reconciliation.getEntity(workspace, args.recommended_entity_id)
+        ) {
+          throw new NotFoundError(
+            `Recommended entity not found in workspace "${workspace}": ${args.recommended_entity_id}`,
+            { workspace, recommended_entity_id: args.recommended_entity_id },
+          );
+        }
+
+        const now = new Date().toISOString();
+        const recommendation = {
+          recommended_action: args.recommended_action,
+          ...(args.recommended_claim_id
+            ? { recommended_claim_id: args.recommended_claim_id }
+            : {}),
+          ...(args.recommended_entity_id
+            ? { recommended_entity_id: args.recommended_entity_id }
+            : {}),
+          rationale: args.rationale,
+          proposed_by: principal.subject,
+          proposed_client: principal.clientId,
+          proposed_at: now,
+        };
+
+        const updatedConflict = reconciliation.inTransaction(() => {
+          const conflict = reconciliation.getConflict(workspace, args.conflict_id!);
+          if (!conflict) {
+            throw new NotFoundError(
+              `Conflict not found in workspace "${workspace}": ${args.conflict_id}`,
+              { workspace, conflict_id: args.conflict_id },
+            );
+          }
+          if (conflict.status === 'open' || conflict.status === 'reopened') {
+            return reconciliation.transitionConflictState({
+              workspace,
+              conflictId: conflict.id,
+              toState: 'under_review',
+              policyId: 'pol_agent_resolution_proposal',
+              actor: principal.subject,
+              subject: principal.subject,
+              client: principal.clientId,
+              details: { recommendation },
+              recordedAt: now,
+            });
+          }
+          if (conflict.status === 'under_review') {
+            reconciliation.appendEvent({
+              workspace,
+              eventType: 'conflict_state_changed',
+              entityId: conflict.entity_id,
+              claimId: conflict.claim_ids[0] ?? null,
+              conflictId: conflict.id,
+              policyId: 'pol_agent_resolution_proposal',
+              fromState: conflict.status,
+              toState: conflict.status,
+              actor: principal.subject,
+              subject: principal.subject,
+              client: principal.clientId,
+              details: { recommendation },
+              recordedAt: now,
+            });
+            return conflict;
+          }
+          // Throws InvalidStateTransitionError for terminal states ('resolved', 'dismissed').
+          assertValidConflictTransition(conflict.status, 'under_review');
+          return conflict;
+        });
+
+        knowledge.audit.record({
+          actor: principal.subject,
+          client: principal.clientId,
+          subject: principal.subject,
+          operation: 'reconciliation_propose',
+          workspace,
+          pageIds: [],
+          pagePaths: [],
+          sources: [],
+          outcome: 'committed',
+          summary: `Proposed "${args.recommended_action}" for conflict ${updatedConflict.id}`,
+        });
+
+        return {
+          conflict: updatedConflict,
+          proposal_recorded: true,
+          requires_human_review: true,
+          recommendation,
+        };
+      }),
   );
 
   // Prompt for coding-agent Linear-to-Distral handoff
