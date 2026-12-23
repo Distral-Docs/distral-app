@@ -59,6 +59,8 @@ export interface LiveDocEvents {
   closed: { reason: string };
   /** The Git revision the live text stands on changed. */
   base: { revision: string };
+  /** A commit from elsewhere couldn't be merged into the live text. */
+  conflict: { revision: string };
 }
 
 /**
@@ -84,6 +86,7 @@ export class LiveDocSync {
       conn.on('awareness', (m) => this.receive(m)),
       conn.on('doc_closed', ({ reason }) => this.emit('closed', { reason })),
       conn.on('doc_base', ({ revision }) => this.emit('base', { revision })),
+      conn.on('doc_conflict', ({ revision }) => this.emit('conflict', { revision })),
       conn.on('status', ({ connected }) => {
         if (!connected) this.synced = false;
       }),

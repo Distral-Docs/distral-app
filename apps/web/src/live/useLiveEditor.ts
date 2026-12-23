@@ -30,6 +30,8 @@ export interface LiveEditorState {
   cursors: RemoteCursor[];
   /** Tells others where this editor's caret is, as offsets into the body (null when not in it). */
   setCursor(range: { anchor: number; head: number } | null): void;
+  /** A commit the server couldn't merge into the live text (someone changed the same lines). */
+  conflictRevision: string | null;
 }
 
 const LOCAL = 'local-editor';
@@ -97,6 +99,7 @@ export function useLiveEditor(
   const [active, setActive] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
   const [cursors, setCursors] = useState<RemoteCursor[]>([]);
+  const [conflictRevision, setConflictRevision] = useState<string | null>(null);
   const optsRef = useRef(opts);
   optsRef.current = opts;
   const localRef = useRef(local);
@@ -176,7 +179,11 @@ export function useLiveEditor(
         stopAwareness();
         stopAwareness = watchAwareness();
       }),
-      live.on('base', ({ revision }) => optsRef.current.onBase(revision)),
+      live.on('base', ({ revision }) => {
+        setConflictRevision(null);
+        optsRef.current.onBase(revision);
+      }),
+      live.on('conflict', ({ revision }) => setConflictRevision(revision)),
       live.on('closed', () => setActive(false)),
     ];
     return () => {
@@ -214,6 +221,7 @@ export function useLiveEditor(
     active,
     canEdit,
     cursors,
+    conflictRevision,
     setCursor(range) {
       if (!sync || !meRef.current) return;
       const text = sync.doc.getText('body');

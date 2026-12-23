@@ -8,7 +8,8 @@ import * as awarenessProtocol from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import { logger } from '../observability/logger.js';
-import { applySnapshot, readSnapshot, sameSnapshot, snapshotFromPage, type LiveSnapshot } from './doc-model.js';
+import { reconcileMarkdownThreeWay } from '@distral/core';
+import { applySnapshot, readSnapshot, sameSnapshot, snapshotFromPage, type LiveMeta, type LiveSnapshot } from './doc-model.js';
 
 /** Message framing, the same as y-websocket's, so standard Yjs providers' logic carries over. */
 export const MESSAGE_SYNC = 0;
@@ -45,7 +46,9 @@ export interface PageLoader {
 
 interface Member {
   canWrite: boolean;
-  send: (event: 'sync' | 'awareness' | 'doc_closed' | 'doc_base', data: unknown) => void;
+  /** The person behind the connection, credited when the live text is saved. */
+  name?: string;
+  send: (event: 'sync' | 'awareness' | 'doc_closed' | 'doc_base' | 'doc_conflict', data: unknown) => void;
   /** Yjs client ids this connection has announced in awareness. */
   clientIds: Set<number>;
 }
@@ -75,6 +78,10 @@ export class LiveDocRoom {
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   tooLarge = false;
+  /** The snapshot a live save is committing right now; its own commit isn't news to merge. */
+  saving: LiveSnapshot | null = null;
+  /** Who has typed into the live text since it last reached Git. */
+  readonly editorsSinceBase = new Set<string>();
 
   constructor(
     readonly pageId: string,
@@ -116,6 +123,17 @@ export class LiveDocRoom {
 
   get memberCount(): number {
     return this.members.size;
+  }
+
+  /** Whether this connection may change the live text. */
+  canWrite(connId: string): boolean {
+    return this.members.get(connId)?.canWrite === true;
+  }
+
+  /** Whether anyone besides this connection has the live document open. */
+  hasOthers(connId: string): boolean {
+    for (const id of this.members.keys()) if (id !== connId) return true;
+    return false;
   }
 
   snapshot(): LiveSnapshot {
@@ -190,6 +208,7 @@ export class LiveDocRoom {
           throw new LiveDocError('BAD_MESSAGE', `Unreadable live edit: ${(err as Error).message}`);
         }
         if (encoding.length(encoder) > 1) replies.push(b64(encoding.toUint8Array(encoder)));
+        if (writes && member.name && this.isDirty()) this.editorsSinceBase.add(member.name);
         if (writes && this.doc.getText('body').length > MAX_LIVE_BODY_CHARS) {
           this.tooLarge = true;
           logger.warn('live document over size limit; further edits refused', { page_id: this.pageId });
@@ -218,7 +237,13 @@ export class LiveDocRoom {
   setBase(revision: string, snapshot: LiveSnapshot): void {
     const changed = revision !== this.base.revision;
     this.base = { revision, snapshot };
+    if (!this.isDirty()) this.editorsSinceBase.clear();
     if (changed) for (const member of this.members.values()) member.send('doc_base', { revision });
+  }
+
+  /** Tells the editors that a commit couldn't be combined with the live text. */
+  notifyConflict(revision: string): void {
+    for (const member of this.members.values()) member.send('doc_conflict', { revision });
   }
 
   close(reason: string): void {
@@ -322,6 +347,11 @@ export class LiveDocRegistry {
     if (!page) return;
     if (page.revision === room.base.revision) return;
     const committed = snapshotFromPage(page);
+    if (room.saving) {
+      // A live save is committing; its handler records the new base. Commits are serialized, so
+      // a commit from elsewhere in between would have failed that save's revision check.
+      return;
+    }
     if (sameSnapshot(room.snapshot(), committed)) {
       // Someone saved exactly what's live (a co-editor's Save): the live text now stands on it.
       room.setBase(page.revision, committed);
@@ -329,6 +359,18 @@ export class LiveDocRegistry {
     } else if (!room.isDirty()) {
       room.resetTo(page.revision, committed);
       await room.flush();
+    } else {
+      // Unsaved live edits and a commit from elsewhere (an agent over MCP, an import): combine
+      // them, section by section, as proposals are. If they touch the same lines, the live text is
+      // left as it is and the editors are told to compare when they save.
+      const merged = mergeIntoLive(room.base, room.snapshot(), committed, page.page_path, page.revision);
+      if (merged) {
+        applySnapshot(room.doc, merged, 'git');
+        room.setBase(page.revision, committed);
+        await room.flush();
+      } else {
+        room.notifyConflict(page.revision);
+      }
     }
   }
 
@@ -426,4 +468,42 @@ async function writeAtomic(file: string, data: Buffer): Promise<void> {
   const tmp = `${file}.${process.pid}.tmp`;
   await fs.writeFile(tmp, data);
   await fs.rename(tmp, file);
+}
+
+/**
+ * Combines a commit from elsewhere with unsaved live edits, both grown from `base`. Null when they
+ * changed the same lines. Fields: the commit's value wins only where the live text left it alone.
+ */
+export function mergeIntoLive(
+  base: { revision: string; snapshot: LiveSnapshot },
+  live: LiveSnapshot,
+  committed: LiveSnapshot,
+  filePath: string,
+  committedRevision: string,
+): LiveSnapshot | null {
+  const result = reconcileMarkdownThreeWay({
+    baseBody: base.snapshot.body,
+    currentBody: committed.body,
+    incomingBody: live.body,
+    filePath,
+    baseRevision: base.revision,
+    currentRevision: committedRevision,
+  });
+  if (result.status !== 'clean_merge') return null;
+  const pick = <K extends keyof LiveMeta>(key: K): LiveMeta[K] => {
+    const liveChanged = JSON.stringify(live.meta[key]) !== JSON.stringify(base.snapshot.meta[key]);
+    return liveChanged ? live.meta[key] : committed.meta[key];
+  };
+  // The reconciler writes a trailing newline; keep the live text's own ending.
+  const body = live.body.endsWith('\n') ? result.proposed_markdown : result.proposed_markdown.replace(/\n$/, '');
+  return {
+    body,
+    meta: {
+      title: pick('title'),
+      has_title_heading: pick('has_title_heading'),
+      page_type: pick('page_type'),
+      status: pick('status'),
+      tags: pick('tags'),
+    },
+  };
 }

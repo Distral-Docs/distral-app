@@ -48,6 +48,22 @@ merging edits made at the same moment; it runs inside Distral, with no outside s
 - Each live document has an `epoch`. If the server ever lost one, browsers start a fresh copy
   instead of merging two copies of the same text, and carry over anything they hadn't sent.
 
+## Saving, and agents' edits
+
+- **Save** in a live editor asks the server to commit the shared text as it stands at that
+  moment (`POST /api/live/pages/<page id>/save`). Everyone's typing is in it, anything typed while
+  it saves stays live on top, and the commit's summary credits the others who typed
+  ("Edited live with Ada Lovelace") unless you write one.
+- **Commits from elsewhere** (an agent over MCP, an import, a save from outside the live editor)
+  are merged into unsaved live text section by section, the same way proposals are merged, and
+  appear in everyone's editor. When they change the same lines, the live text is left as it is,
+  the editors are told, and saving shows the usual compare panel so nobody overwrites anybody.
+- **Cancel** when you're the only one editing puts the live text back to the saved page
+  (`POST /api/live/pages/<page id>/discard`). With others still editing, leaving keeps the text
+  with them and asks nothing.
+- If everyone simply closes the tab, the unsaved live text is kept and comes back the next time
+  someone opens the editor.
+
 ## Reverse proxies
 
 SSE is plain HTTP, so it works through Distral Cloud, tunnels and ordinary reverse proxies with

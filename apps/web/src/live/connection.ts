@@ -26,6 +26,8 @@ export interface LiveEvents {
   doc_closed: { reason: string };
   /** The Git revision the live text now stands on (a save landed, or the page followed Git). */
   doc_base: { revision: string };
+  /** A commit from elsewhere touched the same lines as unsaved live edits; it wasn't merged. */
+  doc_conflict: { revision: string };
   /** Connection state changes: open (hello received), or closed/retrying. */
   status: { connected: boolean };
   /** The server refused live edits from this connection. */
@@ -43,7 +45,7 @@ export interface LiveTransport {
 export const browserTransport: LiveTransport = {
   open(url, onEvent, onError) {
     const source = new EventSource(withBase(url), { withCredentials: true });
-    for (const name of ['hello', 'presence', 'page_changed', 'doc_init', 'sync', 'awareness', 'doc_closed', 'doc_base']) {
+    for (const name of ['hello', 'presence', 'page_changed', 'doc_init', 'sync', 'awareness', 'doc_closed', 'doc_base', 'doc_conflict']) {
       source.addEventListener(name, (e) => onEvent(name, (e as MessageEvent).data as string));
     }
     source.onerror = onError;
@@ -194,6 +196,21 @@ export class LivePageConnection {
     if (this.outbox.length > 0 && this.connId && !this.sendTimer) {
       this.sendTimer = setTimeout(() => void this.flush(), SEND_BATCH_MS);
     }
+  }
+
+  /**
+   * A one-off action on this page's live document (`save`, `discard`), sent after any queued
+   * edits so the server acts on everything typed here.
+   */
+  async action(route: 'save' | 'discard', body: Record<string, unknown> = {}): Promise<{ status: number; body: any }> {
+    await this.flush();
+    if (!this.connId) return { status: 0, body: { code: 'OFFLINE', message: 'Not connected to the live page.' } };
+    const res = await this.transport.post(`/api/live/pages/${encodeURIComponent(this.pageId)}/${route}`, {
+      conn_id: this.connId,
+      ...body,
+    });
+    const parsed = res.status === 204 ? {} : await res.json().catch(() => ({}));
+    return { status: res.status, body: parsed };
   }
 
   private async beat(state?: PresenceState): Promise<void> {

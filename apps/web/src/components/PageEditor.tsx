@@ -223,9 +223,6 @@ export function PageEditor({
   }, [ontology, pageType, propertiesJson, relationsJson, content, pagePath, mode]);
   const dirty = !sameFields(fields, initialFields);
 
-  useEffect(() => {
-    onDirtyChange?.(dirty);
-  }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
   // ---- On-device draft: survives a closed tab, a crash or a lost connection ----
@@ -282,6 +279,22 @@ export function PageEditor({
       onBase: (revision) => setBaseRevision(revision),
     },
   );
+
+  // With others on the live page, leaving loses nothing: the text stays with them.
+  const editingWithOthers = liveEditor.active && live.others.some((m) => m.state === 'editing');
+  useEffect(() => {
+    onDirtyChange?.(dirty && !editingWithOthers);
+  }, [dirty, editingWithOthers, onDirtyChange]);
+
+  /** Leaving the editor: alone on a live page, Cancel puts the live text back to the saved page. */
+  async function handleCancel() {
+    if (mode === 'edit' && liveEditor.active && liveEditor.canEdit && dirty && live.connection && !editingWithOthers) {
+      if (!window.confirm('You have unsaved changes. Leave without saving?')) return;
+      await live.connection.action('discard').catch(() => undefined);
+      onDirtyChange?.(false);
+    }
+    onCancel();
+  }
 
   /** Tells the others where the caret is in the visual editor (which block, and where in it). */
   function reportCanvasCaret() {
@@ -363,6 +376,28 @@ export function PageEditor({
           });
           clearDraft(key);
           onSaved(res.page_path);
+        } else if (!revisionOverride && liveEditor.active && liveEditor.canEdit && live.connection) {
+          // Live: the server saves one moment of the shared text, so others' typing is included
+          // and nothing typed during the save is lost.
+          const res = await live.connection.action('save', {
+            change_summary: changeSummary.trim() || undefined,
+            properties,
+            relations: cleanRelations(relations),
+            review_interval_days: parsedInterval ?? null,
+          });
+          if (res.status === 200) {
+            clearDraft(key);
+            setConflict(null);
+            onSaved(res.body.page_path ?? initialPage!.page_path);
+          } else if (res.status === 409) {
+            throw new ApiError(409, { code: 'REVISION_CONFLICT', message: res.body?.message, details: res.body?.details });
+          } else {
+            throw new ApiError(res.status || 503, {
+              code: res.body?.code,
+              message: res.body?.message ?? 'The live page couldn’t be saved. Your text is still here.',
+              details: res.body?.details,
+            });
+          }
         } else {
           const res = await api.updatePage({
             page_path: initialPage!.page_path,
@@ -408,7 +443,7 @@ export function PageEditor({
         setSaving(false);
       }
     },
-    [baseRevision, changeSummary, content, initialPage, keepTitleHeading, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, properties, relations, reviewIntervalDays, status, tagsText, title, titleMissing],
+    [baseRevision, changeSummary, content, initialPage, keepTitleHeading, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, properties, relations, reviewIntervalDays, status, tagsText, title, titleMissing, liveEditor.active, liveEditor.canEdit, live.connection],
   );
 
   /** Opens the usual compare-and-choose panel as soon as someone else saves, not at our next save. */
@@ -709,7 +744,7 @@ export function PageEditor({
           </span>
           <button
             type="button"
-            onClick={onCancel}
+            onClick={() => void handleCancel()}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm transition cursor-pointer"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />

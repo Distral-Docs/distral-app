@@ -162,16 +162,26 @@ class LiveClient {
     while (!check()) {
       if (Date.now() > deadline) throw new Error(`timed out; text is ${JSON.stringify(this.text)}`);
       const frame = await this.sse
-        .next((f) => ['sync', 'awareness', 'doc_closed', 'doc_base'].includes(f.event), Math.max(50, deadline - Date.now()))
+        .next((f) => ['sync', 'awareness', 'doc_closed', 'doc_base', 'doc_conflict'].includes(f.event), Math.max(50, deadline - Date.now()))
         .catch(() => null);
       if (frame?.event === 'sync' || frame?.event === 'awareness') this.handle(frame.data);
       if (frame?.event === 'doc_closed') this.closedReason = frame.data.reason;
       if (frame?.event === 'doc_base') this.baseRevision = frame.data.revision;
+      if (frame?.event === 'doc_conflict') this.conflictRevision = frame.data.revision;
     }
   }
 
   closedReason: string | null = null;
   baseRevision: string | null = null;
+  conflictRevision: string | null = null;
+
+  post(route: 'save' | 'discard', body: Record<string, unknown> = {}) {
+    return this.app.app.request(`/api/live/pages/${this.pageId}/${route}`, {
+      method: 'POST',
+      headers: this.headers,
+      body: JSON.stringify({ conn_id: this.connId, ...body }),
+    });
+  }
 
   close() {
     return this.sse.close();
@@ -344,3 +354,141 @@ describe('doc model', () => {
     expect(markdownOf(noHeading)).toBe('Just text\n');
   });
 });
+
+describe('saving live edits and merging other commits', () => {
+  const agent = {
+    subject: 'agent',
+    clientId: 'pat',
+    scopes: ['knowledge:read', 'knowledge:write'] as Array<'knowledge:read' | 'knowledge:write'>,
+    workspaces: ['*'],
+    authType: 'pat' as const,
+    actorType: 'agent' as const,
+  };
+  const SECTIONED = 'Intro line.\n\n## Sessions\n\nCookies last seven days.\n\n## Tokens\n\nTokens are scoped.\n';
+
+  async function sectionedPage(app: DistralAppInstance, h: Record<string, string>) {
+    const res = await app.app.request('/api/page', {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({ page_path: 'wiki/eng/auth.md', title: 'Auth', content_markdown: `# Auth\n\n${SECTIONED}` }),
+    });
+    return (await res.json()) as { page_id: string; revision: string; page_path: string };
+  }
+
+  it('saves one moment of the shared text, crediting co-editors, and keeps typing after it live', async () => {
+    const { app } = await boot();
+    const owner = await ownerHeaders(app);
+    app.authStore.users.create({ subject: 'ada@example.com', email: 'ada@example.com', role: 'editor', status: 'active', display_name: 'Ada Lovelace' });
+    const ada = personHeaders(app, 'ada@example.com');
+    const page = await sectionedPage(app, owner);
+    const a = await new LiveClient(app, owner, page.page_id).connect();
+    const b = await new LiveClient(app, ada, page.page_id).connect();
+    await a.flush();
+    await b.flush();
+    b.doc.getText('body').insert(0, 'Ada: ');
+    await b.flush();
+    await a.until(() => a.text.startsWith('Ada: '));
+
+    const res = await a.post('save');
+    expect(res.status).toBe(200);
+    const saved = (await res.json()) as { revision: string; change_summary: string };
+    expect(saved.change_summary).toBe('Edited live with Ada Lovelace');
+    const read = (await (await app.app.request(`/api/page?path=wiki/eng/auth.md`, { headers: owner })).json()) as { content_markdown: string };
+    expect(read.content_markdown).toBe(`# Auth\n\nAda: ${SECTIONED}`);
+    await b.until(() => b.baseRevision === saved.revision);
+    expect(app.liveDocs.get(page.page_id)!.isDirty()).toBe(false);
+
+    // A second save after more typing uses the new base: no conflict.
+    a.doc.getText('body').insert(a.text.length, 'More.\n');
+    await a.flush();
+    expect((await a.post('save', { change_summary: 'Second pass' })).status).toBe(200);
+  });
+
+  it('merges an agent commit into unsaved live edits when they touch different sections', async () => {
+    const { app } = await boot();
+    const owner = await ownerHeaders(app);
+    const page = await sectionedPage(app, owner);
+    const a = await new LiveClient(app, owner, page.page_id).connect();
+    await a.flush();
+    const text = a.doc.getText('body');
+    text.insert(text.toString().indexOf('Cookies'), 'Live: ');
+    await a.flush();
+
+    await app.knowledge.updatePage(agent as any, {
+      page_path: page.page_path,
+      expected_revision: page.revision,
+      content_markdown: `# Auth\n\n${SECTIONED.replace('Tokens are scoped.', 'Tokens are scoped to workspaces.')}`,
+      actor: 'Claude',
+      client: 'claude-code',
+      authorization_basis: { mode: 'user_directed', user_intent_summary: 'test' },
+    });
+    await a.until(() => a.text.includes('scoped to workspaces'));
+    expect(a.text).toContain('Live: Cookies last seven days.');
+    // The live text now stands on the agent's commit, so saving it doesn't clash.
+    expect((await a.post('save')).status).toBe(200);
+    const read = (await (await app.app.request(`/api/page?path=wiki/eng/auth.md`, { headers: owner })).json()) as { content_markdown: string };
+    expect(read.content_markdown).toContain('Live: Cookies');
+    expect(read.content_markdown).toContain('scoped to workspaces');
+  });
+
+  it('leaves the live text alone and says so when an agent changed the same lines', async () => {
+    const { app } = await boot();
+    const owner = await ownerHeaders(app);
+    const page = await sectionedPage(app, owner);
+    const a = await new LiveClient(app, owner, page.page_id).connect();
+    await a.flush();
+    const text = a.doc.getText('body');
+    const at = text.toString().indexOf('seven');
+    text.delete(at, 'seven'.length);
+    text.insert(at, 'ten');
+    await a.flush();
+
+    const committed = await app.knowledge.updatePage(agent as any, {
+      page_path: page.page_path,
+      expected_revision: page.revision,
+      content_markdown: `# Auth\n\n${SECTIONED.replace('seven', 'fourteen')}`,
+      actor: 'Claude',
+      client: 'claude-code',
+      authorization_basis: { mode: 'user_directed', user_intent_summary: 'test' },
+    });
+    await a.until(() => a.conflictRevision === committed.revision);
+    expect(a.text).toContain('Cookies last ten days.');
+    // Saving now would overwrite the agent: the server refuses with a conflict.
+    expect((await a.post('save')).status).toBe(409);
+  });
+
+  it('lets someone alone throw away live edits, but not while others edit', async () => {
+    const { app } = await boot();
+    const owner = await ownerHeaders(app);
+    const ada = personHeaders(app, 'ada@example.com');
+    const page = await sectionedPage(app, owner);
+    const a = await new LiveClient(app, owner, page.page_id).connect();
+    await a.flush();
+    a.doc.getText('body').insert(0, 'Scratch. ');
+    await a.flush();
+    const b = await new LiveClient(app, ada, page.page_id).connect();
+    expect((await a.post('discard')).status).toBe(409);
+    await b.close();
+    await until(() => !app.liveDocs.get(page.page_id)!.hasOthers(a.connId));
+    expect((await a.post('discard')).status).toBe(204);
+    await a.until(() => a.text === SECTIONED);
+  });
+
+  it("won't save for a viewer", async () => {
+    const { app } = await boot();
+    const owner = await ownerHeaders(app);
+    const page = await sectionedPage(app, owner);
+    const viewer = personHeaders(app, 'vi@example.com', 'viewer');
+    const v = await new LiveClient(app, viewer, page.page_id).connect();
+    expect((await v.post('save')).status).toBe(403);
+    expect((await v.post('discard')).status).toBe(403);
+  });
+});
+
+const until = async (check: () => boolean, ms = 2000) => {
+  const deadline = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error('condition not met');
+    await new Promise((r) => setTimeout(r, 20));
+  }
+};
