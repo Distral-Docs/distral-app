@@ -202,6 +202,37 @@ function findManifestFiles(dir: string): string[] {
 /** Largest manifest file read from disk or accepted through the API. */
 export const MAX_EXTENSION_MANIFEST_BYTES = 512 * 1024;
 
+/**
+ * Reads and parses one manifest file. The size is checked on the opened file and the
+ * same descriptor is read, so a file swapped between the check and the read can't
+ * get past the limit.
+ */
+function readManifestFile(file: string): { ok: true; value: unknown } | { ok: false; message: string } {
+  let fd: number;
+  try {
+    fd = fs.openSync(file, 'r');
+  } catch (err) {
+    return { ok: false, message: `Couldn't open it: ${(err as NodeJS.ErrnoException).code ?? (err as Error).message}` };
+  }
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) return { ok: false, message: 'Not a regular file' };
+    if (stat.size > MAX_EXTENSION_MANIFEST_BYTES) {
+      return { ok: false, message: `Larger than ${MAX_EXTENSION_MANIFEST_BYTES / 1024} KB` };
+    }
+    const buf = Buffer.alloc(MAX_EXTENSION_MANIFEST_BYTES + 1);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    if (n > MAX_EXTENSION_MANIFEST_BYTES) return { ok: false, message: `Larger than ${MAX_EXTENSION_MANIFEST_BYTES / 1024} KB` };
+    try {
+      return { ok: true, value: JSON.parse(buf.subarray(0, n).toString('utf8')) };
+    } catch (err) {
+      return { ok: false, message: `Not valid JSON: ${(err as Error).message}` };
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 export class ExtensionRegistry {
   private readonly db: DatabaseSync;
   private readonly audit: AuditStore | undefined;
@@ -243,18 +274,12 @@ export class ExtensionRegistry {
     const files = dir ? findManifestFiles(dir) : [];
     for (const file of files) {
       const rel = dir ? path.relative(dir, file) : file;
-      let input: unknown;
-      try {
-        const stat = fs.statSync(file);
-        if (stat.size > MAX_EXTENSION_MANIFEST_BYTES) {
-          problems.push({ file: rel, issues: [{ path: '(file)', message: `Larger than ${MAX_EXTENSION_MANIFEST_BYTES / 1024} KB` }] });
-          continue;
-        }
-        input = JSON.parse(fs.readFileSync(file, 'utf8'));
-      } catch (err) {
-        problems.push({ file: rel, issues: [{ path: '(file)', message: `Not valid JSON: ${(err as Error).message}` }] });
+      const read = readManifestFile(file);
+      if (!read.ok) {
+        problems.push({ file: rel, issues: [{ path: '(file)', message: read.message }] });
         continue;
       }
+      const input = read.value;
       const res = parseExtensionManifest(input, { distralVersion: this.distralVersion });
       if (!res.ok) {
         problems.push({ file: rel, issues: res.issues });

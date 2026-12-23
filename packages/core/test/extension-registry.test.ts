@@ -78,6 +78,12 @@ describe('ExtensionRegistry', () => {
     expect(registry.active()).toEqual([]);
   });
 
+  it('refuses oversized manifest files', () => {
+    const { dir, registry, write } = setup();
+    write('huge.distral-extension.json', JSON.stringify({ ...manifest(), description: 'x'.repeat(600 * 1024) }));
+    expect(registry.loadDirectory(dir).problems[0]!.issues[0]!.message).toMatch(/Larger than 512 KB/);
+  });
+
   it('copes with a missing folder', () => {
     const { registry } = setup();
     expect(registry.loadDirectory(path.join(os.tmpdir(), 'no-such-distral-dir'))).toEqual({ loaded: [], removed: [], problems: [] });
