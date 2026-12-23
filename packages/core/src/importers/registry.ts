@@ -2,11 +2,12 @@ import { ValidationError } from '@distral/shared';
 import type { ImportedExport, ImportSource, ImportSourceOptions } from './model.js';
 import { markdownSource } from './sources/markdown.js';
 import { notionSource } from './sources/notion.js';
+import { confluenceSource } from './sources/confluence.js';
 import { extname, SourceTree, type SourceFile } from './source-tree.js';
 import { DEFAULT_ZIP_LIMITS, looksLikeZip, readZip, type ZipLimits } from './zip-reader.js';
 
 /** Every importer, most specific first. `auto` picks the one that scores highest. */
-export const IMPORT_SOURCES: readonly ImportSource[] = [notionSource, markdownSource];
+export const IMPORT_SOURCES: readonly ImportSource[] = [confluenceSource, notionSource, markdownSource];
 
 export function findImportSource(id: string): ImportSource | undefined {
   return IMPORT_SOURCES.find((s) => s.id === id);

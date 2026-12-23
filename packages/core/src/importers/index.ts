@@ -8,3 +8,4 @@ export * from './sessions.js';
 export { markdownSource, readMarkdownFolder } from './sources/markdown.js';
 export { notionSource, readNotionExport, notionIdOf, notionTitleOf } from './sources/notion.js';
 export { parseCsv } from './csv.js';
+export { confluenceSource, readConfluenceExport } from './sources/confluence.js';

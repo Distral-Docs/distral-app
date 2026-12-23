@@ -7,8 +7,9 @@ This page grows as each importer lands. Today:
 
 | Source | What to give it | Status |
 | --- | --- | --- |
-| Markdown folder (Obsidian, Logseq, Foam, Bear, Outline, Joplin, a docs folder, a Distral export) | A ZIP or a folder | Available (command line, API) |
-| Notion (Markdown & CSV, or HTML) | The ZIP from **Settings → Export all workspace content**, or a page's **••• → Export** with subpages | Available (command line, API) |
+| Markdown folder (Obsidian, Logseq, Foam, Bear, Outline, Joplin, a docs folder, a Distral export) | A ZIP or a folder | Available (command line, API, web app) |
+| Notion (Markdown & CSV, or HTML) | The ZIP from **Settings → Export all workspace content**, or a page's **••• → Export** with subpages | Available (command line, API, web app) |
+| Confluence (Cloud or Data Center space export, HTML) | The ZIP from **Space settings → Export space → HTML** | Available (command line, API, web app) |
 | Single Markdown or HTML files | Files picked on the **Import** screen | Available (web app) |
 
 ## From the command line
@@ -103,6 +104,29 @@ Notion splits into `Part-1.zip`, `Part-2.zip` inside one ZIP are opened too.
 - **Callouts** become quotes; images in the page are uploaded.
 - Notion's comments, page history, synced blocks and database views other than
   the table aren't in the export, so they can't come along.
+
+## Confluence
+
+Export a space with **Space settings → Export space → HTML** (Cloud) or
+**Space tools → Content tools → Export → HTML** (Data Center), and give the
+import the ZIP.
+
+- **Page tree.** The space's page list in `index.html` gives every page its
+  parent and its order; a page missing from it is placed by its breadcrumbs.
+- **Links** between pages, by file name or by Confluence URL (`/pages/<id>`,
+  `viewpage.action?pageId=<id>`), become Distral links when the page is in the
+  export.
+- **Images and attachments.** Images in the page and image attachments are
+  uploaded; the page keeps an **Attachments** list for files the body doesn't
+  show. Other attachments are reported, with a note in the page.
+- **Who and when.** The last editor becomes the original author, the "last
+  modified on" date the original updated date, and the creator
+  `source_created_by`. Labels become tags; the page id is kept as
+  `confluence_page_id`.
+- Info, note, tip and warning panels become quotes; code blocks keep their
+  language.
+- Comments, page history and restrictions aren't in Confluence's HTML export,
+  so they can't come along. The XML export isn't read yet.
 
 ## What is reported instead
 

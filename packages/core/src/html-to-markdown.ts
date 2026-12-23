@@ -629,6 +629,21 @@ function macroParameter(macro: ElementNode, name: string): string {
 }
 
 /** Block-level Markdown for an element's children. */
+/** A code block's language, from the class names and settings that Confluence, GitHub-style HTML and highlighters write. */
+function preLanguage(pre: ElementNode): string {
+  const code = pre.children.find((c): c is ElementNode => c.type === 'element' && c.name === 'code');
+  const classes = `${pre.attrs.get('class') ?? ''} ${code?.attrs.get('class') ?? ''}`;
+  const fromClass = classes.match(/(?:^|\s)(?:language|lang)-([\w+#-]+)/)?.[1];
+  const fromBrush = (pre.attrs.get('data-syntaxhighlighter-params') ?? '').match(/brush:\s*([\w+#-]+)/)?.[1];
+  const language = (fromClass ?? fromBrush ?? '').toLowerCase();
+  return language === 'none' || language === 'text' ? '' : language.replace(/[^\w+#-]/g, '');
+}
+
+/** Confluence's info, note, warning and tip panels, exported as divs: shown as quotes. */
+function isCalloutPanel(el: ElementNode): boolean {
+  return /(?:^|\s)confluence-information-macro(?:\s|$)/.test(el.attrs.get('class') ?? '');
+}
+
 function renderBlockList(nodes: HtmlNode[], ctx: RenderContext): RenderedBlock[] {
   const blocks: RenderedBlock[] = [];
   let inline: HtmlNode[] = [];
@@ -653,12 +668,12 @@ function renderBlockList(nodes: HtmlNode[], ctx: RenderContext): RenderedBlock[]
     } else if (EMBED_ELEMENTS.has(n.name)) {
       push(renderEmbed(n, ctx));
     } else if (n.name === 'pre') {
-      push(fenced(rawText(n).replace(/^\n/, '').trimEnd()));
+      push(fenced(rawText(n).replace(/^\n/, '').trimEnd(), preLanguage(n)));
     } else if (n.name === 'table') {
       push(renderTable(n, ctx));
     } else if (n.name === 'ul' || n.name === 'ol') {
       push(renderList(n, ctx), 'list');
-    } else if (n.name === 'blockquote' || n.name === 'aside') {
+    } else if (n.name === 'blockquote' || n.name === 'aside' || isCalloutPanel(n)) {
       // Notion callouts are <aside>; a quote is the closest Markdown has.
       const inner = joinBlocks(renderBlockList(n.children, ctx));
       push(inner && inner.split('\n').map((l) => (l ? `> ${l}` : '>')).join('\n'));
