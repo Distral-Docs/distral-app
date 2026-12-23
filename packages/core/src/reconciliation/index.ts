@@ -6,4 +6,8 @@ export * from './ingest.js';
 export * from './entity-resolver.js';
 export * from './claim-matcher.js';
 export * from './policy-engine.js';
+export * from './evidence-eval.js';
+export * from './explainer.js';
+export * from './governance.js';
+export * from './projector.js';
 export * from './pipeline.js';

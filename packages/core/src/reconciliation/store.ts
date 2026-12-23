@@ -1360,6 +1360,17 @@ export class ReconciliationStore {
     return rows.map(rowToClaim);
   }
 
+  listClaimsSupersededBy(workspace: string, claimId: string): Claim[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM rec_claims
+         WHERE workspace = ? AND superseded_by_claim_id = ?
+         ORDER BY recorded_at ASC, id ASC`,
+      )
+      .all(workspace, claimId) as DbRow[];
+    return rows.map(rowToClaim);
+  }
+
   transitionClaimState(input: TransitionClaimStateInput): Claim {
     const recordedAt = input.recordedAt ?? new Date().toISOString();
     return this.inTransaction(() => {
@@ -2123,5 +2134,41 @@ export class ReconciliationStore {
     }
     const row = this.db.prepare('SELECT * FROM rec_outbox WHERE id = ?').get(id) as DbRow;
     return rowToOutbox(row);
+  }
+
+  resetStaleProcessingOutbox(
+    staleBeforeIso: string,
+    now = new Date().toISOString(),
+  ): number {
+    const res = this.db
+      .prepare(
+        `UPDATE rec_outbox
+         SET status = 'pending',
+             next_attempt_at = ?,
+             updated_at = ?
+         WHERE status = 'processing' AND updated_at <= ?`,
+      )
+      .run(now, now, staleBeforeIso);
+    return Number(res.changes);
+  }
+
+  listOutboxForTarget(
+    workspace: string,
+    eventKind: string,
+    targetId: string,
+    status?: OutboxStatus,
+  ): OutboxEvent[] {
+    const clauses = ['workspace = ?', 'event_kind = ?', 'target_id = ?'];
+    const params: Array<string> = [workspace, eventKind, targetId];
+    if (status) {
+      clauses.push('status = ?');
+      params.push(status);
+    }
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM rec_outbox WHERE ${clauses.join(' AND ')} ORDER BY created_at ASC, id ASC`,
+      )
+      .all(...params) as DbRow[];
+    return rows.map(rowToOutbox);
   }
 }

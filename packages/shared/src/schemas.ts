@@ -130,6 +130,15 @@ export const WorkspacePolicySchema = z.object({
     'reference',
     'index',
   ]),
+  reconciliation: z
+    .object({
+      auto_create_entity_pages: z.boolean().default(false),
+      auto_verify_on_corroboration: z.boolean().default(false),
+    })
+    .default({
+      auto_create_entity_pages: false,
+      auto_verify_on_corroboration: false,
+    }),
 });
 export type WorkspacePolicy = z.infer<typeof WorkspacePolicySchema>;
 

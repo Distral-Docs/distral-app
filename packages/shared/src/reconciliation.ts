@@ -687,3 +687,144 @@ export function normalizePredicateName(raw: string): string {
   }
   return parsed.data;
 }
+
+// ---- M004: 5D Evidence Evaluation, Explainability, Governance & Projection Contracts ----
+
+export const EvaluatedEvidenceItemSchema = z.object({
+  evidence: EvidenceSchema,
+  stance: EvidenceStanceSchema,
+  linked_at: z.string().datetime(),
+  dimensions: EvidenceDimensionsSchema,
+});
+export type EvaluatedEvidenceItem = z.infer<typeof EvaluatedEvidenceItemSchema>;
+
+export const ClaimEvidenceProfileSchema = z.object({
+  supporting_total: z.number().int().nonnegative(),
+  supporting_independent_lineages: z.number().int().nonnegative(),
+  supporting_distinct_actors: z.number().int().nonnegative(),
+  supporting_distinct_clients: z.number().int().nonnegative(),
+  contradicting_total: z.number().int().nonnegative(),
+  contradicting_independent_lineages: z.number().int().nonnegative(),
+  contextualizing_total: z.number().int().nonnegative(),
+  highest_supporting_authority: z.enum(['authoritative', 'high', 'medium', 'low']).nullable(),
+  has_direct_authoritative_support: z.boolean(),
+  has_echo_chamber_warning: z.boolean(),
+  items: z.array(EvaluatedEvidenceItemSchema),
+});
+export type ClaimEvidenceProfile = z.infer<typeof ClaimEvidenceProfileSchema>;
+
+export const SupersessionLinkSummarySchema = z.object({
+  claim_id: z.string().min(1),
+  value: z.unknown(),
+  state: ClaimStateSchema,
+  valid_from: z.string().datetime().nullable(),
+  valid_until: z.string().datetime().nullable(),
+  superseded_at: z.string().datetime().nullable(),
+  policy_id: z.string().min(1).nullable(),
+  reason: z.string().nullable(),
+});
+export type SupersessionLinkSummary = z.infer<typeof SupersessionLinkSummarySchema>;
+
+export const ClaimExplanationSchema = z.object({
+  claim: ClaimSchema,
+  entity: EntitySchema,
+  entity_aliases: z.array(EntityAliasSchema),
+  summary: z.string().min(1),
+  evidence_profile: ClaimEvidenceProfileSchema,
+  contributing_sources: z.array(
+    z.object({
+      actor: z.string().min(1),
+      client: z.string().min(1),
+      source_kind: ObservationSourceKindSchema.nullable(),
+      observation_id: z.string().min(1).nullable(),
+      recorded_at: z.string().datetime(),
+    }),
+  ),
+  original_observations: z.array(
+    z.object({
+      id: z.string().min(1),
+      intake_mode: ObservationIntakeModeSchema,
+      source_kind: ObservationSourceKindSchema,
+      actor: z.string().min(1),
+      client: z.string().min(1),
+      observed_at: z.string().datetime().nullable(),
+      recorded_at: z.string().datetime(),
+      content_sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      status: ObservationStatusSchema,
+      pipeline_stage_reached: PipelineStageSchema,
+    }),
+  ),
+  supersession_chain: z.object({
+    previous_claims: z.array(SupersessionLinkSummarySchema),
+    superseded_by: SupersessionLinkSummarySchema.nullable(),
+  }),
+  relationships: z.array(RelationshipSchema),
+  policies_applied: z.array(
+    z.object({
+      seq: z.number().int().positive(),
+      event_type: ReconciliationEventTypeSchema,
+      policy_id: z.string().min(1),
+      from_state: z.string().min(1).nullable(),
+      to_state: z.string().min(1).nullable(),
+      actor: z.string().min(1),
+      recorded_at: z.string().datetime(),
+      details: z.record(z.string(), z.unknown()),
+    }),
+  ),
+  human_governance: z.object({
+    human_locked: z.boolean(),
+    locked_by: z.string().min(1).nullable(),
+    locked_at: z.string().datetime().nullable(),
+    lock_reason: z.string().nullable(),
+    verified_by: z.string().min(1).nullable(),
+    verified_at: z.string().datetime().nullable(),
+    human_approved: z.boolean(),
+  }),
+  uncertainties: z.object({
+    open_conflicts: z.array(ConflictSchema),
+    warnings: z.array(z.string().min(1)),
+  }),
+  timeline: z.array(ReconciliationEventSchema),
+});
+export type ClaimExplanation = z.infer<typeof ClaimExplanationSchema>;
+
+export const HistoricalBeliefReportSchema = z.object({
+  workspace: z.string().min(1),
+  as_of_recorded: z.string().datetime(),
+  beliefs: z.array(ClaimBeliefSnapshotSchema),
+});
+export type HistoricalBeliefReport = z.infer<typeof HistoricalBeliefReportSchema>;
+
+export const BeliefDiffEntrySchema = z.object({
+  claim_id: z.string().min(1),
+  before: ClaimBeliefSnapshotSchema,
+  after: ClaimBeliefSnapshotSchema,
+});
+export type BeliefDiffEntry = z.infer<typeof BeliefDiffEntrySchema>;
+
+export const BeliefDiffReportSchema = z.object({
+  workspace: z.string().min(1),
+  from_recorded_at: z.string().datetime(),
+  to_recorded_at: z.string().datetime(),
+  added: z.array(ClaimBeliefSnapshotSchema),
+  removed: z.array(ClaimBeliefSnapshotSchema),
+  changed: z.array(BeliefDiffEntrySchema),
+  events_between: z.array(ReconciliationEventSchema),
+});
+export type BeliefDiffReport = z.infer<typeof BeliefDiffReportSchema>;
+
+export const ProjectionOutcomeSchema = z.object({
+  entity_id: z.string().min(1),
+  workspace: z.string().min(1),
+  wiki_page_path: z.string().min(1).nullable(),
+  action: z.enum([
+    'created',
+    'updated',
+    'unchanged',
+    'skipped_unlinked',
+    'skipped_missing_page',
+  ]),
+  commit_sha: z.string().min(1).nullable(),
+  reason: z.string().optional(),
+});
+export type ProjectionOutcome = z.infer<typeof ProjectionOutcomeSchema>;

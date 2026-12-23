@@ -6,6 +6,7 @@ import {
   type Conflict,
   type Entity,
   type Evidence,
+  type EvidenceStance,
   type ExtractionInstructions,
   type NormalizedClaimCandidate,
   type NormalizedObservation,
@@ -15,6 +16,7 @@ import type { AuditStore } from '../audit-store.js';
 import type { PolicyEngine } from '../policy.js';
 import { matchClaimCandidate } from './claim-matcher.js';
 import { resolveEntityCandidate, type EntityResolutionResult } from './entity-resolver.js';
+import { evaluateEvidenceForClaim } from './evidence-eval.js';
 import type { IngestionService } from './ingest.js';
 import {
   decideCompetingValueAction,
@@ -232,6 +234,44 @@ export class ReconciliationPipeline {
       const mutatedEntities = new Map<string, Entity>();
       let hadAmbiguity = false;
 
+      const attachWithEvaluation = (
+        claim: Claim,
+        evList: Evidence[],
+        stance: EvidenceStance,
+        policyId?: string | null,
+      ): void => {
+        if (evList.length === 0) return;
+        const existingForStance = this.store
+          .listEvidenceForClaim(workspace, claim.id)
+          .filter((item) => item.stance === stance)
+          .map((item) => item.evidence);
+        const peerById = new Map<string, Evidence>();
+        for (const ev of [...existingForStance, ...evList]) {
+          peerById.set(ev.id, ev);
+        }
+        const peers = [...peerById.values()];
+        for (const ev of evList) {
+          const evaluation = evaluateEvidenceForClaim({
+            predicateCategory: claim.predicate_category,
+            evidence: ev,
+            peerEvidenceForStance: peers,
+            asOf: now,
+          });
+          this.store.attachEvidenceToClaim({
+            workspace,
+            claimId: claim.id,
+            evidenceId: ev.id,
+            stance,
+            evaluation,
+            policyId: policyId ?? null,
+            actor: actorCtx.actor,
+            subject: actorCtx.subject,
+            client: actorCtx.client,
+            linkedAt: now,
+          });
+        }
+      };
+
       // Stage 3: Entity resolution
       for (const candidateEntity of normalized.entities) {
         const res = resolveEntityCandidate(this.store, workspace, candidateEntity, actorCtx);
@@ -309,19 +349,7 @@ export class ReconciliationPipeline {
             subject: actorCtx.subject,
             client: actorCtx.client,
           });
-          for (const ev of evidenceList) {
-            this.store.attachEvidenceToClaim({
-              workspace,
-              claimId: created.id,
-              evidenceId: ev.id,
-              stance: claimCandidate.stance,
-              policyId: decision.policy_id,
-              actor: actorCtx.actor,
-              subject: actorCtx.subject,
-              client: actorCtx.client,
-              linkedAt: now,
-            });
-          }
+          attachWithEvaluation(created, evidenceList, claimCandidate.stance, decision.policy_id);
           mutatedEntities.set(entity.id, entity);
           claimOutcomes.push({
             claim_id: created.id,
@@ -338,18 +366,7 @@ export class ReconciliationPipeline {
         }
 
         if (match.kind === 'contextualize') {
-          for (const ev of evidenceList) {
-            this.store.attachEvidenceToClaim({
-              workspace,
-              claimId: match.target.id,
-              evidenceId: ev.id,
-              stance: 'contextualizes',
-              actor: actorCtx.actor,
-              subject: actorCtx.subject,
-              client: actorCtx.client,
-              linkedAt: now,
-            });
-          }
+          attachWithEvaluation(match.target, evidenceList, 'contextualizes');
           claimOutcomes.push({
             claim_id: match.target.id,
             entity_id: entity.id,
@@ -366,18 +383,7 @@ export class ReconciliationPipeline {
 
         if (match.kind === 'corroborate') {
           let target = match.target;
-          for (const ev of evidenceList) {
-            this.store.attachEvidenceToClaim({
-              workspace,
-              claimId: target.id,
-              evidenceId: ev.id,
-              stance: 'supports',
-              actor: actorCtx.actor,
-              subject: actorCtx.subject,
-              client: actorCtx.client,
-              linkedAt: now,
-            });
-          }
+          attachWithEvaluation(target, evidenceList, 'supports');
           const corrobDecision = decideCorroborationAction({
             existing: target,
             evidenceList,
@@ -490,18 +496,7 @@ export class ReconciliationPipeline {
 
         if (match.kind === 'contradict') {
           let target = match.target;
-          for (const ev of evidenceList) {
-            this.store.attachEvidenceToClaim({
-              workspace,
-              claimId: target.id,
-              evidenceId: ev.id,
-              stance: 'contradicts',
-              actor: actorCtx.actor,
-              subject: actorCtx.subject,
-              client: actorCtx.client,
-              linkedAt: now,
-            });
-          }
+          attachWithEvaluation(target, evidenceList, 'contradicts');
           if (target.state === 'proposed' || target.state === 'verified') {
             target = this.store.transitionClaimState({
               workspace,
@@ -596,19 +591,7 @@ export class ReconciliationPipeline {
           subject: actorCtx.subject,
           client: actorCtx.client,
         });
-        for (const ev of evidenceList) {
-          this.store.attachEvidenceToClaim({
-            workspace,
-            claimId: incoming.id,
-            evidenceId: ev.id,
-            stance: 'supports',
-            policyId: decision.policy_id,
-            actor: actorCtx.actor,
-            subject: actorCtx.subject,
-            client: actorCtx.client,
-            linkedAt: now,
-          });
-        }
+        attachWithEvaluation(incoming, evidenceList, 'supports', decision.policy_id);
 
         if (decision.action === 'supersede') {
           const supersededIds: string[] = [];
