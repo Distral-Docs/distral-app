@@ -200,7 +200,7 @@ export function readNotionExport(input: SourceTree): ImportedExport {
     let body = '';
     if (header && header.length) {
       const shown = rows.slice(0, 1000);
-      const cell = (v: string) => v.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim();
+      const cell = (v: string) => v.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim();
       body = [
         `| ${header.map(cell).join(' | ')} |`,
         `| ${header.map(() => '---').join(' | ')} |`,
