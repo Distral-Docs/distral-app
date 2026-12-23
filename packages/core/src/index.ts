@@ -21,3 +21,5 @@ export * from './source-warnings.js';
 export * from './share-store.js';
 export * from './reconciliation/index.js';
 export * from './extension-registry.js';
+export * from './extension-caller.js';
+export * from './extension-mcp.js';

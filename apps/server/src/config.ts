@@ -62,6 +62,8 @@ const EnvSchema = z.object({
   WEB_DIST_DIR: z.string().optional(),
   /** Folder of extension manifests, read at startup. Defaults to DATA_DIR/extensions. */
   EXTENSIONS_DIR: z.string().min(1).optional(),
+  /** true: extension calls may not reach loopback or private addresses (shared hosting). */
+  EXTENSIONS_BLOCK_PRIVATE_NETWORK: z.enum(['true', 'false']).default('false'),
   READ_ONLY_DEMO: z.enum(['true', 'false']).default('false'),
   METRICS_ENABLED: z.enum(['true', 'false']).optional(),
   METRICS_TOKEN: z.string().min(16, 'METRICS_TOKEN must be at least 16 characters').optional(),
@@ -130,6 +132,8 @@ export interface ServerConfig {
   webDistDir?: string;
   /** Folder of extension manifests (`<name>/distral-extension.json` or `<name>.distral-extension.json`). */
   extensionsDir: string;
+  /** Refuse extension calls to loopback and private addresses. Cloud metadata addresses are always refused. */
+  extensionsBlockPrivateNetwork: boolean;
   /** Public read-only live preview: no auth needed for reads, all mutations and OAuth disabled. */
   readOnlyDemo: boolean;
   metrics: {
@@ -258,6 +262,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     },
     webDistDir: parsed.WEB_DIST_DIR ? path.resolve(parsed.WEB_DIST_DIR) : undefined,
     extensionsDir: parsed.EXTENSIONS_DIR ? path.resolve(parsed.EXTENSIONS_DIR) : path.join(dataDir, 'extensions'),
+    extensionsBlockPrivateNetwork: parsed.EXTENSIONS_BLOCK_PRIVATE_NETWORK === 'true',
     readOnlyDemo: parsed.READ_ONLY_DEMO === 'true',
     metrics: {
       enabled: parsed.METRICS_ENABLED === 'true' || Boolean(parsed.METRICS_TOKEN),

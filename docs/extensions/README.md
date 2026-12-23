@@ -6,9 +6,10 @@ file formats, notifications and sync targets, and custom editor blocks.
 
 > **Status:** this page describes the extension API, `distral.extension/v1`.
 > The contract (manifest, permissions, events and runtime calls) is in place,
-> and admins can install, enable and grant extensions. What each kind of
-> contribution does once enabled arrives in the next milestones, so for now
-> turning an extension on records the grant and changes nothing else.
+> and admins can install, enable and grant extensions. MCP tools and prompts
+> from enabled extensions are live. Templates, ontology additions, importers,
+> event handlers and editor blocks are accepted in manifests and switched on in
+> the next milestones.
 
 ## How extensions run
 
@@ -153,6 +154,12 @@ object at the top. `annotations` (`read_only`, `destructive`, `idempotent`,
 `open_world`) become MCP tool hints; a tool is treated as writing unless it
 says `read_only`.
 
+Who sees them: a caller sees an extension's tools and prompts when the
+extension is on for a workspace the caller can read, or for every workspace.
+Tools that aren't `read_only` also need the caller's write scope. Distral checks
+the arguments against `input_schema` before calling, so a bad call never
+reaches your service.
+
 Distral POSTs a `ToolCallRequest` to the tool's `endpoint` and expects a
 `ToolCallResponse`:
 
@@ -167,6 +174,12 @@ Distral POSTs a `ToolCallRequest` to the tool's `endpoint` and expects a
 ```json
 { "content": [{ "type": "text", "text": "Created ACME-42" }], "is_error": false }
 ```
+
+`context.workspace` is the extension's workspace when it is on for exactly
+one, and `*` when it covers several. Every call is in the audit log as
+`mcp:<listed name>`. A failed call (an error status, a timeout, a redirect, an
+answer in the wrong shape) reaches the assistant as a tool error with the
+request id, never as a crash.
 
 ### Importers
 
@@ -237,6 +250,16 @@ Every request to a runtime carries:
 
 Check the signature against the raw body before parsing it, compare in
 constant time, and reject timestamps more than 300 seconds from now.
+`verifyExtensionSignature(secret, rawBody, header)` in `@distral/core` does
+exactly this, if your service is in TypeScript.
+
+Distral's requests are kept narrow: they time out after 15 seconds, don't
+follow redirects, and stop reading an answer past 1 MB. They never connect to
+cloud metadata or other link-local addresses. Set
+`EXTENSIONS_BLOCK_PRIVATE_NETWORK=true` to refuse loopback and private
+addresses too, which shared hosting such as Distral Cloud should do. The check
+is made on the address each connection actually uses, so a name that resolves
+somewhere else later can't get around it.
 
 ## Versioning promise
 
