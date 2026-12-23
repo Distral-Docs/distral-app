@@ -1,10 +1,13 @@
 import {
   clientRecipient,
   userRecipient,
+  type AuditRecord,
+  type AuditStore,
   type CommentEvent,
   type CommentService,
   type NotificationStore,
   type PageComment,
+  type WatchStore,
 } from '@distral/core';
 import type { AuthPrincipal } from '@distral/shared';
 import { ADMIN_CLIENT_PREFIX, type AuthStore } from './auth/store.js';
@@ -118,28 +121,32 @@ export function authorRecipient(comment: Pick<PageComment, 'author' | 'author_ty
  * - resolving or merging a thread notifies whoever started it.
  * Nobody is told about their own action, and nobody is told about a page they can't read.
  */
+/** A check, for one workspace, of whether a recipient may read it right now. */
+function readableIn(authStore: AuthStore, workspace: string): (recipient: string) => boolean {
+  const directory = mentionDirectory(authStore);
+  const byRecipient = new Map(directory.map((t) => [t.recipient, t]));
+  return (recipient: string) => {
+    const target = byRecipient.get(recipient);
+    // Thread participants who are agents of a chatbot sign-in aren't in the directory; their
+    // own token decides what they can read when they list notifications.
+    if (!target) return recipient.startsWith('client:');
+    return canRead(target.workspaces, workspace);
+  };
+}
+
 export function wireCommentNotifications(deps: {
   comments: CommentService;
   notifications: NotificationStore;
   authStore: AuthStore;
+  /** When given, people who comment start watching the page, and its watchers hear of new threads. */
+  watches?: WatchStore;
 }): void {
-  const { comments, notifications, authStore } = deps;
-
-  const readable = (workspace: string) => {
-    const directory = mentionDirectory(authStore);
-    const byRecipient = new Map(directory.map((t) => [t.recipient, t]));
-    return (recipient: string) => {
-      const target = byRecipient.get(recipient);
-      // Thread participants who are agents of a chatbot sign-in aren't in the directory; their
-      // own token decides what they can read when they list notifications.
-      if (!target) return recipient.startsWith('client:');
-      return canRead(target.workspaces, workspace);
-    };
-  };
+  const { comments, notifications, authStore, watches } = deps;
+  const readable = (workspace: string) => readableIn(authStore, workspace);
 
   const send = (
     event: Exclude<CommentEvent, { type: 'deleted' }>,
-    kind: 'mention' | 'reply' | 'thread_resolved',
+    kind: 'mention' | 'reply' | 'thread_resolved' | 'page_comment',
     recipients: Iterable<string>,
     excerpt: string,
   ) => {
@@ -175,6 +182,16 @@ export function wireCommentNotifications(deps: {
         if (event.comment.parent_id) {
           const participants = [event.thread, ...event.thread.replies].map(authorRecipient).filter((r) => !told.has(r));
           send(event, 'reply', participants, event.comment.body);
+        } else if (watches) {
+          send(
+            event,
+            'page_comment',
+            watches.watchers(event.thread.page_path).filter((r) => !told.has(r)),
+            event.comment.body,
+          );
+        }
+        if (watches && event.principal.actorType !== 'agent') {
+          watches.autoWatch(userRecipient(event.principal.subject), event.thread.page_path, event.thread.workspace, 'commented');
         }
         return;
       }
@@ -197,6 +214,58 @@ export function wireCommentNotifications(deps: {
         return;
       default:
         return;
+    }
+  });
+}
+
+/** Page operations in the audit log that watchers hear about, with how to say them. */
+const WATCHED_OPERATIONS: Record<string, string> = {
+  create: 'created',
+  update: 'edited',
+  move: 'moved',
+  delete: 'deleted',
+  restore: 'restored',
+};
+
+/**
+ * Page watching from the audit log: whoever creates or edits a page starts watching it, and
+ * everyone watching a page hears when someone else changes it. Repeated saves by one person
+ * fold into one unread notification. Agents don't start watching on their own.
+ */
+export function wirePageWatching(deps: {
+  audit: AuditStore;
+  watches: WatchStore;
+  notifications: NotificationStore;
+  authStore: AuthStore;
+}): void {
+  const { audit, watches, notifications, authStore } = deps;
+  audit.onRecord((record: AuditRecord) => {
+    if (record.outcome !== 'committed') return;
+    const verb = WATCHED_OPERATIONS[record.operation];
+    if (!verb) return;
+    const byWebUi = record.client === 'distral-web-ui';
+    const actor = userRecipient(record.subject);
+    const allowed = readableIn(authStore, record.workspace);
+    // The page itself comes first (for a move, its new path; watches have already moved there).
+    const pages = record.pagePaths.slice(0, 1);
+    for (const page of pages) {
+      if (!page.startsWith('wiki/') || !page.endsWith('.md')) continue;
+      if (record.operation === 'create' || record.operation === 'update') {
+        if (byWebUi) watches.autoWatch(actor, page, record.workspace, record.operation === 'create' ? 'created' : 'edited');
+      }
+      if (record.operation === 'create') continue;
+      for (const recipient of watches.watchers(page)) {
+        if (recipient === actor || !allowed(recipient)) continue;
+        notifications.addOrRefresh(recipient, {
+          kind: 'page_updated',
+          actor: record.subject,
+          actor_type: byWebUi ? 'human' : 'agent',
+          actor_client: byWebUi ? null : record.client,
+          workspace: record.workspace,
+          page_path: page,
+          excerpt: record.summary ? `${verb}: ${record.summary}` : verb,
+        });
+      }
     }
   });
 }

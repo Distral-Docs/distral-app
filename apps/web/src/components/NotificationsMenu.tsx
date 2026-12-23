@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AtSign, Bell, CheckCheck, CheckCircle2, MessageSquareReply } from 'lucide-react';
+import { AtSign, Bell, CheckCheck, CheckCircle2, FilePen, MessageSquare, MessageSquareReply } from 'lucide-react';
 import { api, type AppNotification } from '../api';
 import { formatCommentTime } from '../ui/comment-logic';
 import { describeNotification } from '../ui/mentions';
@@ -11,6 +11,8 @@ const KIND_ICON = {
   mention: AtSign,
   reply: MessageSquareReply,
   thread_resolved: CheckCircle2,
+  page_comment: MessageSquare,
+  page_updated: FilePen,
 } as const;
 
 /**
@@ -151,7 +153,7 @@ export function NotificationsMenu({
               <div className="px-3 py-6 text-center text-xs text-[var(--ink-muted)]">Loading…</div>
             ) : !items || items.length === 0 ? (
               <div className="px-3 py-8 text-center text-xs text-[var(--ink-muted)]">
-                Nothing yet. You'll see @mentions and replies to your comments here.
+                Nothing yet. You'll see @mentions, replies, and changes to pages you watch here.
               </div>
             ) : (
               <ul>

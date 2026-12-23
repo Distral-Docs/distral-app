@@ -28,6 +28,7 @@ import {
   type CommentService,
   type Notification,
   type NotificationStore,
+  type WatchStore,
   type CommentThread,
   COMMENT_BODY_MAX,
   type IngestionService,
@@ -317,6 +318,7 @@ export function createWebApiRoutes(deps: {
   proposals: ProposalService;
   comments: CommentService;
   notifications: NotificationStore;
+  watches: WatchStore;
   assist: LlmAssistProvider;
   /** Shared with the OAuth sign-in page so both count toward the same limit. */
   failedSignIns?: WindowCounter;
@@ -335,7 +337,7 @@ export function createWebApiRoutes(deps: {
   reconciliationGovernance?: ReconciliationGovernanceService;
   knowledgeProjector?: KnowledgeProjector;
 }): Hono {
-  const { config, authStore, localCredentials, knowledge, proposals, comments, notifications, assist } = deps;
+  const { config, authStore, localCredentials, knowledge, proposals, comments, notifications, watches, assist } = deps;
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
   const app = new Hono();
   const isSecure = config.baseUrl.startsWith('https://');
@@ -1137,8 +1139,16 @@ export function createWebApiRoutes(deps: {
       const limit = c.req.query('limit') ? Number.parseInt(c.req.query('limit')!, 10) : 30;
       const names = createNameResolver(authStore);
       const userName = (subject: string) => names.userName(subject);
+      // ?path= one page's changes; ?watching=1 changes to the pages you watch. Both leave out reads.
+      const pagePath = c.req.query('path') ? normalizeWikiPath(c.req.query('path')!) : undefined;
+      const watching = c.req.query('watching') === '1' || c.req.query('watching') === 'true';
+      const pagePaths = pagePath
+        ? [pagePath]
+        : watching
+          ? watches.watchedBy(recipientFor(principal)).map((w) => w.page_path)
+          : undefined;
       const entries = knowledge.audit
-        .query({ workspace, limit })
+        .query({ workspace, limit, pagePaths, ...(pagePaths ? { outcome: 'committed' as const } : {}) })
         .filter((e) => principal.workspaces.includes('*') || principal.workspaces.includes(e.workspace))
         // Who made the change: the signed-in user behind the credential, by name.
         .map((e) => ({ ...e, user_name: userName(e.subject) }));
@@ -1669,6 +1679,53 @@ export function createWebApiRoutes(deps: {
         .filter((t) => !workspace || t.workspaces.includes('*') || t.workspaces.includes(workspace))
         .map(({ kind, handle, name }) => ({ kind, handle, name }));
       return c.json({ people });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // Page watching: whether you watch a page, and turning it on or off.
+  app.get('/watch', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      const page = await knowledge.readPage(principal, { page_path: c.req.query('path') ?? '' });
+      const watch = watches.get(recipientFor(principal), page.page_path);
+      return c.json({
+        page_path: page.page_path,
+        watching: Boolean(watch && !watch.muted),
+        reason: watch && !watch.muted ? watch.reason : null,
+        watchers: watches.watchers(page.page_path).length,
+      });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.put('/watch', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      const body = z.object({ page_path: z.string().min(1), watching: z.boolean() }).parse(await c.req.json());
+      const page = await knowledge.readPage(principal, { page_path: body.page_path });
+      const me = recipientFor(principal);
+      if (body.watching) watches.watch(me, page.page_path, page.frontmatter.workspace);
+      else watches.unwatch(me, page.page_path, page.frontmatter.workspace);
+      return c.json({
+        page_path: page.page_path,
+        watching: body.watching,
+        reason: body.watching ? 'manual' : null,
+        watchers: watches.watchers(page.page_path).length,
+      });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/watches', (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const canRead = (ws: string) => principal.workspaces.includes('*') || principal.workspaces.includes(ws);
+      return c.json({ watches: watches.watchedBy(recipientFor(principal)).filter((w) => canRead(w.workspace)) });
     } catch (err) {
       return handleApiError(c, err);
     }
