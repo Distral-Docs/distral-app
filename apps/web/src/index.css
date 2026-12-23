@@ -985,3 +985,91 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
     page-break-inside: avoid;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Formatted text fields in the Visual editor (ProseMirror, one per block field)
+   --------------------------------------------------------------------------- */
+.rt-mount {
+  position: relative;
+}
+
+.rt-field {
+  position: relative;
+  outline: none;
+  word-wrap: break-word;
+  white-space: pre-wrap;
+  white-space: break-spaces;
+  font-variant-ligatures: none;
+  font-feature-settings: 'liga' 0;
+  min-height: 1.4em;
+}
+
+.rt-field p {
+  margin: 0;
+}
+
+.rt-mount.rt-empty .rt-field::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  color: var(--ink-faint);
+  font-weight: 400;
+  text-decoration: none;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rt-field a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--accent) 45%, transparent);
+  text-underline-offset: 3px;
+  cursor: text;
+}
+
+.rt-field a.rt-wikilink {
+  text-decoration-style: dotted;
+}
+
+.rt-field code.rt-code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 0.1em 0.35em;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-primary);
+}
+
+.rt-field code.rt-raw {
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+  padding: 0 0.3em;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--ink-muted);
+}
+
+.rt-field img.rt-inline-image {
+  display: inline;
+  max-height: 1.6em;
+  vertical-align: middle;
+  border-radius: var(--radius-sm);
+}
+
+.rt-field.ProseMirror-hideselection *::selection {
+  background: transparent;
+}
+
+.rt-field.ProseMirror-hideselection {
+  caret-color: transparent;
+}
+
+.rt-field img.ProseMirror-separator {
+  display: inline !important;
+  border: none !important;
+  margin: 0 !important;
+}

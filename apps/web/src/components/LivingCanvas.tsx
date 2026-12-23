@@ -63,7 +63,9 @@ import {
   moveBlockTo,
   removeBlockFocusPrevious,
   setTableColumnAlign,
+  splitItemTexts,
   splitParagraph,
+  splitParagraphTexts,
   tableEnterTarget,
   tableTabTarget,
   TURN_INTO_SOURCES,
@@ -85,6 +87,7 @@ import {
   type History,
 } from '../ui/editor-history';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import type { RichFocusTarget, RichKeyInfo, RichPasteInfo, RichTextField as RichTextFieldType } from './RichTextField';
 import { domToPasteTree, htmlHasStructure, parseTsv, pastedUrl, pasteTreeToBlocks } from '../ui/paste-html';
 import { isCaretOnFirstLine, isCaretOnLastLine, LinkableTextarea } from './WikilinkMenu';
 import type { LinkablePage } from '../ui/editor-logic';
@@ -270,6 +273,22 @@ export function LivingCanvas({
   onUploadImage?: (file: File) => Promise<{ url: string; alt: string } | null>;
 }) {
   const lockCopy = useModeCopy();
+  // The formatted-text editor (ProseMirror) loads in its own chunk when the canvas opens; until it
+  // arrives, a moment at most, fields show their Markdown as before.
+  const [rich, setRich] = useState<{
+    Field: typeof RichTextFieldType;
+    isRichCompatible: (markdown: string) => boolean;
+  } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void Promise.all([import('./RichTextField'), import('../ui/inline-markdown')]).then(([field, md]) => {
+      if (alive) setRich({ Field: field.RichTextField, isRichCompatible: md.isRichCompatible });
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const RichTextField = rich?.Field ?? (() => null);
   const [blocks, setBlocks] = useState<DocBlock[]>(() => parseMarkdownBlocks(markdown));
   const lastEmittedRef = useRef<string>(markdown);
   const historyRef = useRef<History<CanvasSnapshot>>(createHistory({ blocks, focus: null }));
@@ -325,21 +344,28 @@ export function LivingCanvas({
     requestAnimationFrame(() => {
       const container = document.querySelector<HTMLElement>(`[data-block-id="${target.blockId}"]`);
       if (!container) return;
-      let field: TextField | null = null;
+      let el: HTMLElement | null = null;
       if (target.itemIndex !== undefined) {
-        field = container.querySelector<HTMLInputElement>(
-          `[data-item-index="${target.itemIndex}"] input[type="text"]`,
-        );
+        el = container.querySelector<HTMLElement>(`[data-item-index="${target.itemIndex}"] [data-field]`);
       } else if (target.cell) {
-        field = container.querySelector<HTMLInputElement>(
-          `[data-cell="${target.cell.row}:${target.cell.col}"]`,
-        );
+        el = container.querySelector<HTMLElement>(`[data-cell="${target.cell.row}:${target.cell.col}"]`);
       }
-      field ??=
-        container.querySelector<TextField>('[data-primary-field]') ??
+      el ??=
+        container.querySelector<HTMLElement>('[data-primary-field]') ??
+        container.querySelector<HTMLElement>('[data-rich-field]') ??
         container.querySelector<HTMLTextAreaElement>('textarea') ??
         container.querySelector<HTMLInputElement>('input[type="text"]');
-      if (!field) return;
+      if (!el) return;
+      const rich = (el as RichFocusTarget).__richFocus;
+      if (rich) {
+        rich(target.offset === undefined ? 'end' : target.offset);
+        return;
+      }
+      if (!(el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) {
+        el.focus();
+        return;
+      }
+      const field: TextField = el;
       field.focus();
       const len = field.value.length;
       const at = target.offset === undefined || target.offset === 'end' ? len : Math.min(target.offset, len);
@@ -813,8 +839,10 @@ export function LivingCanvas({
    * tables from spreadsheets. Code and other plain fields keep the browser's own paste.
    */
   const handleRichPaste = (e: ClipboardEvent<HTMLDivElement>, html: string, text: string) => {
-    const field = (e.target as HTMLElement).closest<TextField>('[data-paste="rich"]');
+    const field = (e.target as HTMLElement).closest<HTMLElement>('[data-paste="rich"]');
     if (!field || e.nativeEvent.defaultPrevented) return;
+    // Formatted fields handle their own paste (`pasteIntoRich`).
+    if (!(field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement)) return;
     const blockId = field.closest<HTMLElement>('[data-block-id]')?.dataset.blockId;
     const block = blocks.find((b) => b.id === blockId);
     if (!block) return;
@@ -921,6 +949,199 @@ export function LivingCanvas({
     // Quotes, callouts, toggles and locked sections hold Markdown: paste it as Markdown text.
     e.preventDefault();
     insertTextAtCaret(field, serializeMarkdownBlocks(converted).trim());
+  };
+
+  // Fields shown as formatted text stay that way for this edit, even if a keystroke makes their
+  // Markdown unusual, so focus never jumps between two kinds of field mid-word.
+  const richIds = useRef(new Set<string>());
+  const useRich = (key: string, text: string): boolean => {
+    if (!rich) return false;
+    if (richIds.current.has(key)) return true;
+    if (!rich.isRichCompatible(text)) return false;
+    richIds.current.add(key);
+    return true;
+  };
+
+  /** Arrow keys at a formatted field's top or bottom edge move to the block above or below. */
+  const richArrow = (e: globalThis.KeyboardEvent, info: RichKeyInfo, blockId: string): boolean => {
+    if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return false;
+    const up = e.key === 'ArrowUp';
+    if (up ? !info.atTopEdge : !info.atBottomEdge) return false;
+    const target = adjacentFocusTarget(blocks, blockId, up ? -1 : 1);
+    if (!target) return false;
+    requestFocus(target);
+    return true;
+  };
+
+  const plainKey = (e: globalThis.KeyboardEvent) => !e.metaKey && !e.ctrlKey && !e.altKey;
+
+  /** Keys in a formatted list or to-do item: the same behaviour as the plain item fields. */
+  const richItemKey = (
+    e: globalThis.KeyboardEvent,
+    info: RichKeyInfo,
+    block: Extract<DocBlock, { kind: 'list' } | { kind: 'checklist' }>,
+    itemIdx: number,
+  ): boolean => {
+    if (!plainKey(e)) return false;
+    if (e.key === 'Enter' && !e.shiftKey) {
+      const { before, after } = info.split();
+      return applyResult(splitItemTexts(blocks, block.id, itemIdx, before, after));
+    }
+    if (e.key === 'Backspace' && info.empty) return applyResult(backspaceEmptyItem(blocks, block.id, itemIdx));
+    if (e.key === 'Tab') {
+      const next = indentItem(blocks, block.id, itemIdx, e.shiftKey ? -1 : 1);
+      if (next) commitBlocks(next);
+      return true;
+    }
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey) {
+      const ni = itemIdx + (e.key === 'ArrowUp' ? -1 : 1);
+      if (ni >= 0 && ni < block.items.length) {
+        requestFocus({ blockId: block.id, itemIndex: ni, offset: 'end' });
+        return true;
+      }
+      return richArrow(e, info, block.id);
+    }
+    return false;
+  };
+
+  /** Keys in a formatted table cell: Tab and Enter walk the cells, arrows move between rows. */
+  const richCellKey = (
+    e: globalThis.KeyboardEvent,
+    info: RichKeyInfo,
+    block: Extract<DocBlock, { kind: 'table' }>,
+    pos: CellPos,
+  ): boolean => {
+    if (!plainKey(e)) return false;
+    const rowCount = block.rows.length;
+    const goTo = (target: CellPos | 'append' | null): boolean => {
+      if (!target) return false;
+      if (target === 'append') {
+        const next = appendTableRow(blocks, block.id);
+        if (next) {
+          commitBlocks(next, {
+            focus: { blockId: block.id, cell: { row: rowCount, col: e.key === 'Enter' ? pos.col : 0 }, offset: 0 },
+          });
+        }
+      } else requestFocus({ blockId: block.id, cell: target, offset: 'end' });
+      return true;
+    };
+    if (e.key === 'Tab') return goTo(tableTabTarget(rowCount, block.headers.length, pos, e.shiftKey ? 'prev' : 'next')) || true;
+    if (e.key === 'Enter' && !e.shiftKey) return goTo(tableEnterTarget(rowCount, pos));
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey) {
+      const row = pos.row + (e.key === 'ArrowUp' ? -1 : 1);
+      if (row >= -1 && row < rowCount) return goTo({ row, col: pos.col });
+      return richArrow(e, info, block.id);
+    }
+    return false;
+  };
+
+  /**
+   * Paste into a formatted field: the same rules as the plain fields (links over a selection,
+   * structure from other apps, Markdown as blocks, lists and spreadsheets), using the text
+   * before and after the selection as Markdown.
+   */
+  const pasteIntoRich = (
+    e: globalThis.ClipboardEvent,
+    info: RichPasteInfo,
+    block: DocBlock,
+    where: { itemIndex?: number; cell?: CellPos } = {},
+  ): boolean => {
+    const data = e.clipboardData;
+    if (!data) return false;
+    const html = data.getData('text/html');
+    const text = data.getData('text/plain');
+    if (onUploadImage && !text.trim() && !/<table[\s>]/i.test(html)) {
+      const file = Array.from(data.items ?? [])
+        .find((it) => it.type.startsWith('image/'))
+        ?.getAsFile();
+      if (file) {
+        void handleImageFileForBlock(null, file);
+        return true;
+      }
+    }
+    const url = pastedUrl(text);
+    if (url && !info.selectionEmpty) {
+      info.linkSelection(url);
+      return true;
+    }
+    let converted: DocBlock[] | null = null;
+    if (html && typeof DOMParser !== 'undefined') {
+      const tree = domToPasteTree(new DOMParser().parseFromString(html, 'text/html').body);
+      if (htmlHasStructure(tree)) {
+        const result = pasteTreeToBlocks(tree);
+        converted = result.blocks;
+        if (result.skippedImages > 0) {
+          setPasteNote(
+            result.skippedImages === 1
+              ? "One picture on the clipboard couldn't come along. Drop or paste the image file itself to add it."
+              : `${result.skippedImages} pictures on the clipboard couldn't come along. Drop or paste the image files themselves to add them.`,
+          );
+        }
+      }
+    }
+    if (block.kind === 'table' && where.cell) {
+      const table = converted?.find((b) => b.kind === 'table');
+      const grid = table && table.kind === 'table' ? [table.headers, ...table.rows] : parseTsv(text);
+      if (grid && (grid.length > 1 || (grid[0]?.length ?? 0) > 1)) {
+        applyResult(pasteTableGrid(blocks, block.id, where.cell, grid));
+        return true;
+      }
+    }
+    if ((block.kind === 'list' || block.kind === 'checklist') && where.itemIndex !== undefined) {
+      const fromHtml = converted?.flatMap((b): PastedItem[] =>
+        b.kind === 'list' || b.kind === 'checklist'
+          ? b.items.map((it) => ({ text: it.text, indent: it.indent, ...('checked' in it ? { checked: it.checked } : {}) }))
+          : b.kind === 'paragraph' || b.kind === 'heading'
+            ? b.text.split('\n').map((t) => ({ text: t }))
+            : [],
+      );
+      const lines =
+        fromHtml && fromHtml.length > 0
+          ? fromHtml
+          : text
+              .replace(/\r\n?/g, '\n')
+              .split('\n')
+              .filter((l) => l.trim() !== '')
+              .map((l) => {
+                const m = l.match(/^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[([ xX])\]\s+)?(.*)$/);
+                return m
+                  ? { text: m[3]!, indent: Math.floor(m[1]!.replace(/\t/g, '  ').length / 2), ...(m[2] ? { checked: m[2] !== ' ' } : {}) }
+                  : { text: l.trim() };
+              });
+      if (lines.length > 1) {
+        const { before, after } = info.split();
+        const temp = blocks.map((b) =>
+          b.id === block.id && (b.kind === 'list' || b.kind === 'checklist')
+            ? { ...b, items: b.items.map((it, i) => (i === where.itemIndex ? { ...it, text: before + after } : it)) }
+            : b,
+        ) as DocBlock[];
+        applyResult(pasteIntoItems(temp, block.id, where.itemIndex, before.length, before.length, lines));
+        return true;
+      }
+      if (lines.length === 1 && converted) {
+        info.insertMarkdown(lines[0]!.text);
+        return true;
+      }
+      return false;
+    }
+    if (!converted && block.kind === 'paragraph' && /\n/.test(text.trim())) {
+      const parsed = parseMarkdownBlocks(text.replace(/\r\n?/g, '\n'));
+      if (parsed.length > 1 || (parsed[0] && parsed[0].kind !== 'paragraph')) converted = parsed;
+    }
+    if (!converted || converted.length === 0) return false;
+    const onlyText = converted.length === 1 && converted[0]!.kind === 'paragraph';
+    if (onlyText) {
+      info.insertMarkdown((converted[0] as Extract<DocBlock, { kind: 'paragraph' }>).text);
+      return true;
+    }
+    if (block.kind !== 'paragraph') {
+      info.insertMarkdown(serializeMarkdownBlocks(converted).trim().replace(/\s*\n+\s*/g, ' '));
+      return true;
+    }
+    const { before, after } = info.split();
+    const temp = blocks.map((b) => (b.id === block.id ? { ...b, text: before + after } : b)) as DocBlock[];
+    applyResult(insertPastedBlocks(temp, block.id, before.length, before.length, converted));
+    return true;
   };
 
   const focusOrAppendParagraph = () => {
@@ -1247,7 +1468,31 @@ export function LivingCanvas({
             </div>
 
           {/* Block Body — pure uninterrupted typography */}
-          {block.kind === 'heading' && (
+          {block.kind === 'heading' &&
+            (useRich(block.id, block.text) ? (
+              <RichTextField
+                singleLine
+                value={block.text}
+                ariaLabel="Heading text"
+                placeholder={HEADING_PLACEHOLDERS[block.level]}
+                pages={pages}
+                className={`text-[var(--ink-primary)] font-semibold ${HEADING_TEXT_CLASSES[block.level]}`}
+                onChange={(val) =>
+                  updateBlock(block.id, (b) => (b.kind === 'heading' ? { ...b, text: val } : b))
+                }
+                onPaste={(e, info) => pasteIntoRich(e, info, block)}
+                onKey={(e, info) => {
+                  if (e.key === 'Enter' && plainKey(e) && !e.shiftKey) {
+                    insertBlockAt(block.id, 'paragraph', 'insert_after');
+                    return true;
+                  }
+                  if (e.key === 'Backspace' && plainKey(e) && info.empty) {
+                    return applyResult(clearBlockToParagraph(blocks, block.id));
+                  }
+                  return richArrow(e, info, block.id);
+                }}
+              />
+            ) : (
             <textarea
               rows={1}
               data-paste="rich"
@@ -1274,10 +1519,74 @@ export function LivingCanvas({
               }}
               className={`field-compact w-full bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] font-semibold focus:outline-none resize-none overflow-hidden ${HEADING_TEXT_CLASSES[block.level]}`}
             />
-          )}
+            ))}
 
           {block.kind === 'paragraph' &&
-            (showsPreview(block, block.text) ? (
+            (useRich(block.id, block.text) ? (
+              <RichTextField
+                value={block.text}
+                ariaLabel="Paragraph"
+                placeholder="Start writing, type '/' for blocks, or '[[' to link a page…"
+                pages={pages}
+                className="text-base leading-[1.72] text-[var(--ink-body)]"
+                dataAttrs={
+                  slashTarget?.blockId === block.id && filteredSlashOptions.length > 0
+                    ? {
+                        'aria-haspopup': 'listbox',
+                        'aria-expanded': 'true',
+                        'aria-controls': `slash-menu-${block.id}`,
+                        'aria-activedescendant': filteredSlashOptions[slashIndex]
+                          ? `slash-${block.id}-${filteredSlashOptions[slashIndex]!.kind}`
+                          : '',
+                      }
+                    : {}
+                }
+                onFocus={() => onProseFocus(block.id)}
+                onBlur={() => onProseBlur(block.id)}
+                onChange={(val) => {
+                  if (tryAutoConvertParagraph(block.id, val)) return;
+                  updateBlock(block.id, (b) => (b.kind === 'paragraph' ? { ...b, text: val } : b));
+                  if (val.startsWith('/')) {
+                    setSlashIndex(0);
+                    setSlashTarget({ blockId: block.id, mode: 'replace', filter: val.slice(1) });
+                  } else if (slashTarget?.blockId === block.id && slashTarget.mode === 'replace') {
+                    setSlashTarget(null);
+                  }
+                }}
+                onPaste={(e, info) => pasteIntoRich(e, info, block)}
+                onKey={(e, info) => {
+                  if (slashTarget?.blockId === block.id && filteredSlashOptions.length > 0) {
+                    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                      const d = e.key === 'ArrowDown' ? 1 : -1;
+                      setSlashIndex((i) => (i + d + filteredSlashOptions.length) % filteredSlashOptions.length);
+                      return true;
+                    }
+                    if (e.key === 'Enter') {
+                      const chosen = filteredSlashOptions[slashIndex];
+                      if (chosen) insertBlockAt(block.id, chosen.kind, slashTarget.mode);
+                      return true;
+                    }
+                    if (e.key === 'Escape') {
+                      setSlashTarget(null);
+                      return true;
+                    }
+                  }
+                  if (e.key === 'Enter' && !e.shiftKey && plainKey(e)) {
+                    const { before, after } = info.split();
+                    return applyResult(splitParagraphTexts(blocks, block.id, before, after));
+                  }
+                  if (e.key === 'Backspace' && plainKey(e) && info.atStart) {
+                    if (applyResult(mergeParagraphIntoPrevious(blocks, block.id))) return true;
+                    if (info.empty && blocks.length > 1) {
+                      removeBlock(block.id, true);
+                      return true;
+                    }
+                    return false;
+                  }
+                  return richArrow(e, info, block.id);
+                }}
+              />
+            ) : showsPreview(block, block.text) ? (
               <div className="text-base leading-[1.72] text-[var(--ink-body)]">
                 {renderLivePreview(block, block.text, 'paragraph')}
               </div>
@@ -1397,8 +1706,30 @@ export function LivingCanvas({
                     }
                     className="w-4 h-4 rounded-sm accent-[var(--accent)] cursor-pointer shrink-0"
                   />
+                  {useRich(`${block.id}:i${itemIdx}`, item.text) ? (
+                    <div className="flex-1 min-w-0">
+                      <RichTextField
+                        singleLine
+                        value={item.text}
+                        placeholder="To-do"
+                        ariaLabel={`Task ${itemIdx + 1}`}
+                        pages={pages}
+                        dataAttrs={{ 'data-field': '' }}
+                        className={`text-base ${item.checked ? 'line-through text-[var(--ink-muted)]' : 'text-[var(--ink-body)]'}`}
+                        onChange={(val) =>
+                          updateBlock(block.id, (b) => {
+                            if (b.kind !== 'checklist') return b;
+                            return { ...b, items: b.items.map((it, i) => (i === itemIdx ? { ...it, text: val } : it)) };
+                          })
+                        }
+                        onPaste={(e, info) => pasteIntoRich(e, info, block, { itemIndex: itemIdx })}
+                        onKey={(e, info) => richItemKey(e, info, block, itemIdx)}
+                      />
+                    </div>
+                  ) : (
                   <input
                     type="text"
+                    data-field
                     value={item.text}
                     placeholder="To-do"
                     data-paste="rich"
@@ -1417,6 +1748,7 @@ export function LivingCanvas({
                       item.checked ? 'line-through text-[var(--ink-muted)]' : 'text-[var(--ink-body)]'
                     } placeholder:text-[var(--ink-faint)]`}
                   />
+                  )}
                 </div>
               ))}
               <button
@@ -1472,8 +1804,30 @@ export function LivingCanvas({
                     <span className="text-xs font-mono text-[var(--ink-faint)] min-w-4 text-right shrink-0">
                       {markers[itemIdx]}
                     </span>
+                    {useRich(`${block.id}:i${itemIdx}`, item.text) ? (
+                      <div className="flex-1 min-w-0">
+                        <RichTextField
+                          singleLine
+                          value={item.text}
+                          placeholder="List item"
+                          ariaLabel={`List item ${itemIdx + 1}`}
+                          pages={pages}
+                          dataAttrs={{ 'data-field': '' }}
+                          className="text-base text-[var(--ink-body)]"
+                          onChange={(val) =>
+                            updateBlock(block.id, (b) => {
+                              if (b.kind !== 'list') return b;
+                              return { ...b, items: b.items.map((it, i) => (i === itemIdx ? { ...it, text: val } : it)) };
+                            })
+                          }
+                          onPaste={(e, info) => pasteIntoRich(e, info, block, { itemIndex: itemIdx })}
+                          onKey={(e, info) => richItemKey(e, info, block, itemIdx)}
+                        />
+                      </div>
+                    ) : (
                     <input
                       type="text"
+                      data-field
                       value={item.text}
                       placeholder="List item"
                       data-paste="rich"
@@ -1490,6 +1844,7 @@ export function LivingCanvas({
                       onKeyDown={(e) => handleItemKeyDown(e, block, itemIdx)}
                       className="w-full bg-transparent text-base text-[var(--ink-body)] placeholder:text-[var(--ink-faint)] focus:outline-none"
                     />
+                    )}
                   </div>
                 ));
               })()}
@@ -1505,6 +1860,26 @@ export function LivingCanvas({
                       {block.headers.map((head, colIdx) => (
                         <th key={colIdx} className="min-w-[120px] p-2 border-b border-[var(--border-subtle)]">
                           <div className="group/col flex items-center gap-1">
+                            {useRich(`${block.id}:h${colIdx}`, head) ? (
+                              <div className="flex-1 min-w-0">
+                                <RichTextField
+                                  singleLine
+                                  value={head}
+                                  placeholder={`Column ${colIdx + 1}`}
+                                  ariaLabel={`Table header ${colIdx + 1}`}
+                                  pages={pages}
+                                  dataAttrs={{ 'data-cell': `-1:${colIdx}` }}
+                                  className={`font-semibold text-[var(--ink-secondary)] ${alignClass(block.align?.[colIdx])}`}
+                                  onChange={(val) =>
+                                    updateBlock(block.id, (b) =>
+                                      b.kind === 'table' ? { ...b, headers: b.headers.map((h, i) => (i === colIdx ? val : h)) } : b,
+                                    )
+                                  }
+                                  onPaste={(e, info) => pasteIntoRich(e, info, block, { cell: { row: -1, col: colIdx } })}
+                                  onKey={(e, info) => richCellKey(e, info, block, { row: -1, col: colIdx })}
+                                />
+                              </div>
+                            ) : (
                             <input
                               type="text"
                               value={head}
@@ -1524,6 +1899,7 @@ export function LivingCanvas({
                               onKeyDown={(e) => handleCellKeyDown(e, block, { row: -1, col: colIdx })}
                               className={`w-full bg-transparent font-semibold text-[var(--ink-secondary)] placeholder:text-[var(--ink-faint)] placeholder:font-normal focus:outline-none ${alignClass(block.align?.[colIdx])}`}
                             />
+                            )}
                             <button
                               type="button"
                               onClick={() => {
@@ -1568,6 +1944,30 @@ export function LivingCanvas({
                       <tr key={rowIdx}>
                         {block.headers.map((_, colIdx) => (
                           <td key={colIdx} className="min-w-[120px] p-2">
+                            {useRich(`${block.id}:c${rowIdx}:${colIdx}`, row[colIdx] ?? '') ? (
+                              <RichTextField
+                                singleLine
+                                value={row[colIdx] ?? ''}
+                                ariaLabel={`Row ${rowIdx + 1} Column ${colIdx + 1}`}
+                                pages={pages}
+                                dataAttrs={{ 'data-cell': `${rowIdx}:${colIdx}` }}
+                                className={`text-[var(--ink-body)] ${alignClass(block.align?.[colIdx])}`}
+                                onChange={(val) =>
+                                  updateBlock(block.id, (b) =>
+                                    b.kind === 'table'
+                                      ? {
+                                          ...b,
+                                          rows: b.rows.map((r, ri) =>
+                                            ri === rowIdx ? r.map((c, ci) => (ci === colIdx ? val : c)) : r,
+                                          ),
+                                        }
+                                      : b,
+                                  )
+                                }
+                                onPaste={(e, info) => pasteIntoRich(e, info, block, { cell: { row: rowIdx, col: colIdx } })}
+                                onKey={(e, info) => richCellKey(e, info, block, { row: rowIdx, col: colIdx })}
+                              />
+                            ) : (
                             <input
                               type="text"
                               value={row[colIdx] ?? ''}
@@ -1588,6 +1988,7 @@ export function LivingCanvas({
                               onKeyDown={(e) => handleCellKeyDown(e, block, { row: rowIdx, col: colIdx })}
                               className={`w-full bg-transparent text-[var(--ink-body)] focus:outline-none ${alignClass(block.align?.[colIdx])}`}
                             />
+                            )}
                           </td>
                         ))}
                         <td className="p-1 text-center">
