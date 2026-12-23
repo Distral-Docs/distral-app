@@ -6,3 +6,5 @@ export * from './fs-tree.js';
 export * from './registry.js';
 export * from './sessions.js';
 export { markdownSource, readMarkdownFolder } from './sources/markdown.js';
+export { notionSource, readNotionExport, notionIdOf, notionTitleOf } from './sources/notion.js';
+export { parseCsv } from './csv.js';

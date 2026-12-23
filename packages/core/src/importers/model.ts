@@ -12,6 +12,8 @@ import type { SourceTree } from './source-tree.js';
  *
  * - `[[distral-import:page:<key>]]` or `[[distral-import:page:<key>|label]]`:
  *   a link to another page of the same export, by its key.
+ * - `[[distral-import:bare:<key>]]`: the same, written as `[[path]]` with no
+ *   label, for table cells.
  * - `![alt](distral-import:file:<key>)`: an image, by the path of its file in
  *   the export.
  * - `[label](distral-import:file:<key>)`: a link to a file in the export, such
@@ -71,6 +73,8 @@ export interface ImportedExport {
   pages: ImportedPage[];
   /** The export's files, so images and attachments can be found by key. */
   files: SourceTree;
+  /** Files the importer read that aren't pages or images, such as database CSVs: not reported as left out. */
+  consumed?: string[];
   issues: ImportIssue[];
 }
 
@@ -93,12 +97,21 @@ export interface ImportSource {
 }
 
 const PAGE_MARKER = 'distral-import:page:';
+const BARE_PAGE_MARKER = 'distral-import:bare:';
 const FILE_MARKER = 'distral-import:file:';
 
 export function pageLinkMarker(key: string, label?: string): string {
   const target = `${PAGE_MARKER}${encodeURIComponent(key)}`;
   const clean = label?.replace(/[\]|\n]+/g, ' ').trim();
   return clean ? `[[${target}|${clean}]]` : `[[${target}]]`;
+}
+
+/**
+ * A page link that shows the page's title without a `|label`, for places where a `|`
+ * would break the Markdown, such as a table cell.
+ */
+export function barePageLinkMarker(key: string): string {
+  return `[[${BARE_PAGE_MARKER}${encodeURIComponent(key)}]]`;
 }
 
 export function fileImageMarker(key: string, alt: string): string {
@@ -113,4 +126,4 @@ function escapeLinkText(text: string): string {
   return text.replace(/\n+/g, ' ').replace(/([\[\]\\])/g, '\\$1').trim();
 }
 
-export const MARKERS = { page: PAGE_MARKER, file: FILE_MARKER } as const;
+export const MARKERS = { page: PAGE_MARKER, barePage: BARE_PAGE_MARKER, file: FILE_MARKER } as const;

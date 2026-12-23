@@ -8,6 +8,7 @@ This page grows as each importer lands. Today:
 | Source | What to give it | Status |
 | --- | --- | --- |
 | Markdown folder (Obsidian, Logseq, Foam, Bear, Outline, Joplin, a docs folder, a Distral export) | A ZIP or a folder | Available (command line, API) |
+| Notion (Markdown & CSV, or HTML) | The ZIP from **Settings → Export all workspace content**, or a page's **••• → Export** with subpages | Available (command line, API) |
 | Single Markdown or HTML files | Files picked on the **Import** screen | Available (web app) |
 
 ## From the command line
@@ -81,6 +82,27 @@ takes (default 512).
   dates are the day of the import, so freshness checks start from there.
 - **Ontology.** If the wiki's ontology rejects a page's imported properties,
   the page is still created and the properties are added to it as a table.
+
+## Notion
+
+Export from Notion with **Export all workspace content** (Settings) or a
+page's **••• → Export**, choosing **Markdown & CSV** (or HTML) and
+**Include subpages**. Give the import the ZIP as it is; large exports that
+Notion splits into `Part-1.zip`, `Part-2.zip` inside one ZIP are opened too.
+
+- **Subpages** stay under their parent page.
+- **Links** between pages, whether relative paths or `notion.so` links to a page
+  in the export, become Distral links. `notion.so` links to pages that weren't
+  exported stay web links.
+- **Databases** become a page holding a table of the database's rows, with
+  each row a page under it. Notion's `_all.csv` (every row) is used when it's
+  there. A row's columns become the page's properties; `Tags` become tags,
+  `Created time` and `Last edited time` the original dates, and
+  `Last edited by` / `Created by` the original author. Relations show the
+  related pages' names.
+- **Callouts** become quotes; images in the page are uploaded.
+- Notion's comments, page history, synced blocks and database views other than
+  the table aren't in the export, so they can't come along.
 
 ## What is reported instead
 
