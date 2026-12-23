@@ -1,6 +1,6 @@
 ---
 name: use-distral
-description: Use Distral Docs, the user's shared knowledge base, to look up what their team already recorded (decisions, runbooks, notes) and to save new knowledge when the user asks. Use when the user mentions Distral, asks what was decided or documented, or asks to save, document or write something up.
+description: Use Distral Docs, the user's shared knowledge base, to look up what their team already recorded (decisions, runbooks, notes, reconciled facts) and to save new knowledge, observations, or voice brainstorms when the user asks. Use when the user mentions Distral, asks what was decided or believed, asks why a fact is true, or asks to save, document, capture a brainstorm, or extract follow-up tickets.
 ---
 
 # Use Distral Docs
@@ -9,18 +9,21 @@ Distral Docs is the user's canonical knowledge base. Pages are Markdown, version
 
 ## Look things up
 
-1. Call `search_knowledge` with 1–3 specific terms from the question.
-2. `read_page` the results that matter, then answer from what the pages say. Name the pages you used.
-3. If nothing relevant exists, say so. Don't invent content or page paths.
+1. Call `search_knowledge` with 1–3 specific terms from the question (pass `compact: true` on voice or mobile turns).
+2. `read_page` the results that matter (also supports `compact: true`), then answer from what the pages say. Name the pages you used and note `verification_status` / `superseded_by` when present.
+3. For current facts, historical beliefs, or conflicting claims across assistants, call `query_knowledge` (modes: `entities`, `current_claims`, `historical_belief`, `valid_at`, `diff_beliefs`, `related`) and `explain_claim` to explain *why* Distral believes a fact (evidence, lineages, supersession history, open conflicts).
+4. If you need deduplicated action items or follow-up tickets from a page, call `extract_actions` (`compact: true` for voice/mobile).
+5. If nothing relevant exists, say so. Don't invent content or page paths. Read calls return hash-chained `audit_receipt` metadata you can cite for traceability.
 
 ## Save only when asked
 
-Write to Distral only when the user asks in this conversation to save, document, record or update something.
+Write to Distral only when the user asks in this conversation to save, document, record, update, or capture something.
 
-1. Search first. If a page on the topic exists, `read_page` it and `update_page` it with its current `expected_revision` instead of creating a duplicate.
-2. Otherwise `create_page` under `wiki/<workspace>/`, with a clear title and concise Markdown: the decision or fact, why, sources, open questions.
-3. Pass `authorization_basis` with `mode: "user_directed"` and a one-line `user_intent_summary` of what the user asked.
-4. If the change is large or the user wants a teammate to check it, use `propose_change` instead, which waits for review.
-5. Report the page path and revision. On `REVISION_CONFLICT`, read the page again, merge your change with what's there and retry.
+1. **Voice or mobile brainstorms:** call `capture_brainstorm` with concrete `decisions`, `rejected_alternatives`, `specifics_and_numbers`, `open_questions`, and `follow_up_tickets` (`title`, `priority`, `owner`, `tracker`) — never dump just a 1-line recap or full raw transcript. Read back the concise `voice_confirmation`.
+2. **Structured facts / observations:** when reporting a fact with evidence (e.g., a deploy, commit, decision, or service state), call `ingest_observation` with source lineage. If claims conflict, call `reconcile_claims` (`list_conflicts` or `propose_resolution`) so a human can review — never claim to override locked facts.
+3. **Pages:** search first. If a page on the topic exists, `read_page` it and `update_page` it with its current `expected_revision` instead of creating a duplicate. Otherwise `create_page` under `wiki/<workspace>/`, with a clear title and concise Markdown. Keep every `<!-- distral:lock --> ... <!-- /distral:lock -->` (and legacy `<!-- human:lock --> ... <!-- /human:lock -->`) block verbatim.
+4. Pass `authorization_basis` with `mode: "user_directed"` and a one-line `user_intent_summary` of what the user asked.
+5. If the change is large or the user wants a teammate to check it, use `propose_change` instead, which waits for review. Never attempt to mutate `/docs/specs/` directly as an agent.
+6. Report the page path and revision. On `REVISION_CONFLICT`, read the page again, merge your change with what's there and retry.
 
 Never save whole chat transcripts, secrets or credentials.
