@@ -38,6 +38,9 @@ function sortByPrecedence(claims: Claim[]): Claim[] {
   return [...claims].sort((a, b) => {
     const rankDiff = STATE_PRIORITY[a.state] - STATE_PRIORITY[b.state];
     if (rankDiff !== 0) return rankDiff;
+    const effDiff =
+      Date.parse(b.valid_from ?? b.recorded_at) - Date.parse(a.valid_from ?? a.recorded_at);
+    if (!Number.isNaN(effDiff) && effDiff !== 0) return effDiff;
     const recDiff = Date.parse(b.recorded_at) - Date.parse(a.recorded_at);
     if (recDiff !== 0) return recDiff;
     return a.id.localeCompare(b.id);

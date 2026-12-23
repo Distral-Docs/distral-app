@@ -565,14 +565,24 @@ export class ReconciliationPipeline {
         }
 
         // match.kind === 'competing_value'
-        const lockedTarget = !isHuman ? match.targets.find((t) => t.human_locked) : undefined;
-        const primaryTarget = lockedTarget ?? match.targets[0]!;
-        const decision = decideCompetingValueAction({
-          existing: primaryTarget,
-          candidate: claimCandidate,
-          evidenceList,
-          isHuman,
-        });
+        const targetDecisions = match.targets.map((target) => ({
+          target,
+          decision: decideCompetingValueAction({
+            existing: target,
+            candidate: claimCandidate,
+            evidenceList,
+            isHuman,
+          }),
+        }));
+        const blockingLock = targetDecisions.find(
+          (d) => d.decision.action === 'human_lock_blocked',
+        );
+        const blockingStale = targetDecisions.find(
+          (d) => d.decision.policy_id === 'pol_stale_evidence_guard',
+        );
+        const blockingDispute = targetDecisions.find((d) => d.decision.action === 'dispute');
+        const selected = blockingLock ?? blockingStale ?? blockingDispute ?? targetDecisions[0]!;
+        const decision = selected.decision;
 
         const incoming = this.store.createClaim({
           workspace,

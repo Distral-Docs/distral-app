@@ -153,3 +153,62 @@ All 19 pre-existing MCP tools remain unchanged and backwards-compatible. Human-o
 - **Observation intake (`knowledge:write` + workspace write ACLs):** `POST /observations` (`201` on new, `200` on idempotent replay; `reconcile: false` stops at ingestion/normalization).
 - **Human-only governance (`actorType === 'human'` + `knowledge:write`; agents receive HTTP `403` `POLICY_VIOLATION`):** `POST /claims/:claimId/lock`, `POST /claims/:claimId/unlock`, `POST /claims/:claimId/verify`, `POST /claims/:claimId/reject`, `POST /conflicts/:conflictId/resolve`, `PUT /entities/:entityId/wiki-link`, and `POST /project` (global outbox drain additionally requires wildcard workspace write access).
 - **`READ_ONLY_DEMO` mode:** `GET` read endpoints and MCP `query_knowledge` / `explain_claim` work unauthenticated with the demo viewer principal; all `POST`/`PUT` routes return HTTP `403` `READ_ONLY_DEMO` and write MCP tools are excluded.
+
+## 11. M006 — Synthetic Benchmark, Concurrency & Failure Recovery
+
+Implemented in [`packages/core/test/reconcile-eval/dataset.ts`](../packages/core/test/reconcile-eval/dataset.ts), [`packages/core/test/reconcile-eval/runner.ts`](../packages/core/test/reconcile-eval/runner.ts), [`scripts/reconcile-eval.ts`](../scripts/reconcile-eval.ts), and [`packages/core/test/reconciliation-m006.test.ts`](../packages/core/test/reconciliation-m006.test.ts).
+
+Run the benchmark and regression gates with:
+
+```bash
+npm run build && npm run eval:reconcile
+```
+
+Supports `--out <path>` (write Markdown report) and `--json` (machine-readable metrics). Exits non-zero if `false_supersession_rate > 0` or any quality, temporal, idempotency, provenance, or recovery gate falls below threshold.
+
+### Dataset & Reliability Coverage
+
+- **50 canonical entities** (all 10 entity types, aliases, external keys, 2 intentionally ambiguous alias pairs, and 5 wiki-linked pages under `wiki/bench/`).
+- **500 observations** across 5 AI agents, 2 external integrations, and 1 human owner:
+  - Multi-environment & `multi_valued` baseline (`100`)
+  - Exact idempotency replays & multi-agent echo-chamber restatements (`80`)
+  - Authoritative supersession chains (`70`)
+  - Unresolved 3-way contradictions (`50`)
+  - Out-of-order stale deployment events (`40`)
+  - Wrong-category (`git_commit` on `runtime_state`), missing-evidence, and human-rejected incorrect claims (`40`)
+  - Disjoint temporal validity windows (`30`)
+  - Human-locked decisions with agent override attempts (`30`)
+  - Ambiguous entity aliases & unstructured raw text including prompt injections (`30`)
+  - Concurrent `Promise.all` updates & interrupted outbox crash-recovery projections (`30`)
+- **Additional Vitest suites (`reconciliation-m006.test.ts`):** 25-way concurrent submissions + parallel optimistic-lock `VersionConflictError` race test, mid-transaction fault rollback check, and outbox backoff/max-attempt failure + stale-`processing` crash recovery with `<!-- human:lock -->` preservation.
+
+### Real Bug Caught & Fixed by M006
+
+On its first run, the benchmark detected an **8.28% false supersession rate (`24/290`)** and **50.00% stale-evidence guard rate (`16/32`)**: when multiple out-of-order stale deployment events arrived after a newer verified claim (`Dec 15` followed by `Dec 01`–`Dec 04`), equal-state `disputed` claims sorted by `recorded_at DESC` instead of effective real-world time (`valid_from ?? recorded_at DESC`), and `pipeline.ts` evaluated only `match.targets[0]`. Fixing `sortByPrecedence()` in [`claim-matcher.ts`](../packages/core/src/reconciliation/claim-matcher.ts) and evaluating `decideCompetingValueAction()` across all active targets in [`pipeline.ts`](../packages/core/src/reconciliation/pipeline.ts) with priority `pol_human_lock_guard` > `pol_stale_evidence_guard` > `pol_conservative_dispute` eliminated the bug (regression test added in [`reconciliation-pipeline.test.ts`](../packages/core/test/reconciliation-pipeline.test.ts)).
+
+### Measured Results (`npm run eval:reconcile`, 2203.49 ms total)
+
+| Metric | Result | Counts |
+| --- | --- | --- |
+| Entity resolution precision | 100.00% | 420/420 |
+| Claim matching precision | 100.00% | 420/420 |
+| Contradiction detection recall | 100.00% | 22/22 |
+| False supersession rate | 0.00% | 0/290 |
+| Evidence provenance completeness | 100.00% | 354/354 |
+| Temporal accuracy | 100.00% | 59/59 |
+| Conflict resolution accuracy | 100.00% | 14/14 |
+| Idempotency accuracy | 100.00% | 50/50 |
+| Failure recovery accuracy | 100.00% | 6/6 |
+| Echo-chamber warnings | 100.00% | 8/8 |
+| Ambiguous entity refusal | 100.00% | 15/15 |
+| Raw `extraction_required` gate | 100.00% | 15/15 |
+| Human-lock guard | 100.00% | 24/24 |
+| Stale-evidence guard | 100.00% | 32/32 |
+
+| Operation | Latency |
+| --- | --- |
+| Ingest + reconcile (p50 / p95 / mean) | 0.94 / 2.89 / 1.29 ms |
+| `explainClaim` (p50 / p95) | 0.33 / 0.46 ms |
+| `queryCurrentClaims` (p50) | 0.07 ms |
+| Temporal reconstruction / valid-at (p50) | 0.02 ms |
+| Option A outbox recovery + projection | 615.63 ms |
