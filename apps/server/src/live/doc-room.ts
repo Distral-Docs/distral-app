@@ -45,7 +45,7 @@ export interface PageLoader {
 
 interface Member {
   canWrite: boolean;
-  send: (event: 'sync' | 'awareness' | 'doc_closed', data: unknown) => void;
+  send: (event: 'sync' | 'awareness' | 'doc_closed' | 'doc_base', data: unknown) => void;
   /** Yjs client ids this connection has announced in awareness. */
   clientIds: Set<number>;
 }
@@ -209,9 +209,16 @@ export class LiveDocRoom {
 
   /** Moves the live document to a new Git revision's text, as small edits. */
   resetTo(revision: string, snapshot: LiveSnapshot, origin: unknown = 'git'): void {
-    this.base = { revision, snapshot };
     applySnapshot(this.doc, snapshot, origin);
     this.tooLarge = false;
+    this.setBase(revision, snapshot);
+  }
+
+  /** Records the Git revision the live text now stands on, and tells the editors. */
+  setBase(revision: string, snapshot: LiveSnapshot): void {
+    const changed = revision !== this.base.revision;
+    this.base = { revision, snapshot };
+    if (changed) for (const member of this.members.values()) member.send('doc_base', { revision });
   }
 
   close(reason: string): void {
@@ -314,8 +321,13 @@ export class LiveDocRegistry {
     const page = await this.pages.load(pageId);
     if (!page) return;
     if (page.revision === room.base.revision) return;
-    if (!room.isDirty()) {
-      room.resetTo(page.revision, snapshotFromPage(page));
+    const committed = snapshotFromPage(page);
+    if (sameSnapshot(room.snapshot(), committed)) {
+      // Someone saved exactly what's live (a co-editor's Save): the live text now stands on it.
+      room.setBase(page.revision, committed);
+      await room.flush();
+    } else if (!room.isDirty()) {
+      room.resetTo(page.revision, committed);
       await room.flush();
     }
   }

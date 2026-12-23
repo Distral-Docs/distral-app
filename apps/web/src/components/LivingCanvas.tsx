@@ -91,6 +91,7 @@ import type { RichFocusTarget, RichKeyInfo, RichPasteInfo, RichTextField as Rich
 import { domToPasteTree, htmlHasStructure, parseTsv, pastedUrl, pasteTreeToBlocks } from '../ui/paste-html';
 import { isCaretOnFirstLine, isCaretOnLastLine, LinkableTextarea } from './WikilinkMenu';
 import type { LinkablePage } from '../ui/editor-logic';
+import { reconcileBlocks } from '../live/block-reconcile';
 
 interface SlashOption {
   kind: DocBlockKind;
@@ -405,10 +406,12 @@ export function LivingCanvas({
   useEffect(() => {
     if (markdown !== lastEmittedRef.current) {
       lastEmittedRef.current = markdown;
-      const parsed = parseMarkdownBlocks(markdown);
+      // Keep the ids of blocks that survived (someone else typing), so the field in use stays put.
+      const parsed = reconcileBlocks(blocks, parseMarkdownBlocks(markdown), (b) => serializeMarkdownBlocks([b]));
       historyRef.current = createHistory({ blocks: parsed, focus: null });
       setBlocks(parsed);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [markdown]);
 
   /**

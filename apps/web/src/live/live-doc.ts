@@ -8,6 +8,8 @@ import type { DocInit, LivePageConnection } from './connection';
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
 const REMOTE = Symbol('remote');
+/** Origin of edits that came from the server. Anything else is this editor's own. */
+export const REMOTE_ORIGIN = REMOTE;
 
 function toB64(bytes: Uint8Array): string {
   let s = '';
@@ -55,6 +57,8 @@ export interface LiveDocEvents {
    */
   replaced: { doc: Y.Doc };
   closed: { reason: string };
+  /** The Git revision the live text stands on changed. */
+  base: { revision: string };
 }
 
 /**
@@ -79,6 +83,7 @@ export class LiveDocSync {
       conn.on('sync', (m) => this.receive(m)),
       conn.on('awareness', (m) => this.receive(m)),
       conn.on('doc_closed', ({ reason }) => this.emit('closed', { reason })),
+      conn.on('doc_base', ({ revision }) => this.emit('base', { revision })),
       conn.on('status', ({ connected }) => {
         if (!connected) this.synced = false;
       }),
