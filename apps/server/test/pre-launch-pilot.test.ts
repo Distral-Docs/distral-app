@@ -893,9 +893,15 @@ describe('4-Test Pre-Launch Pilot (ATR-102) & Voice Capture (ATR-124)', () => {
     expect(restoredComments.comments.map((c) => c.body)).toContain('Survives restore without index.db');
 
     const afterAuditDb = new DatabaseSync(path.join(restoredDir, 'state.db'));
-    const afterAuditCount = (afterAuditDb.prepare('SELECT COUNT(*) AS n FROM audit_log').get() as { n: number }).n;
+    const afterAuditCount = (
+      afterAuditDb.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE outcome != 'read'").get() as { n: number }
+    ).n;
+    const afterReadReceipts = (
+      afterAuditDb.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE outcome = 'read'").get() as { n: number }
+    ).n;
     afterAuditDb.close();
     expect(afterAuditCount).toBe(beforeAuditCount);
+    expect(afterReadReceipts).toBe(3);
   });
 
   it('Voice capture (ATR-124): supports compact payloads and registers capture-voice-brainstorm prompt', async () => {

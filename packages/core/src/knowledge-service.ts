@@ -58,7 +58,31 @@ import {
 import { newTrashId, rewritePageReferences } from './page-references.js';
 import { checkUncapturedSourcesWarning } from './source-warnings.js';
 import { describeOntology, validateAgainstOntology, type OntologyIssue } from './ontology.js';
+import {
+  STRUCTURED_PAGE_TEMPLATES,
+  validateMermaidDiagrams,
+  type DiagramIssue,
+} from './diagram-validator.js';
 import { PolicyEngine } from './policy.js';
+
+function isDocsSpecsPath(rawPath: string): boolean {
+  const cleaned = rawPath.trim().replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
+  return (
+    cleaned === 'docs/specs' ||
+    cleaned.startsWith('docs/specs/') ||
+    cleaned.includes('/docs/specs/')
+  );
+}
+
+function assertValidDiagrams(markdown: string): void {
+  const issues = validateMermaidDiagrams(markdown);
+  if (issues.length > 0) {
+    throw new ValidationError(
+      `Mermaid/C4 diagram validation failed: ${issues.map((i) => `line ${i.line}: ${i.message}`).join('; ')}`,
+      { diagram_issues: issues },
+    );
+  }
+}
 import type { LinkRecord, SearchHit, SearchIndex } from './search-index.js';
 
 export interface SearchKnowledgeInput {
@@ -590,6 +614,7 @@ export class KnowledgeService {
       naming_conventions: taxonomy.naming_conventions,
       ontology,
       ontology_summary: ontology ? describeOntology(ontology) : null,
+      templates: STRUCTURED_PAGE_TEMPLATES,
       how_to_use:
         'Pass typed data on create_page / update_page as properties: { name: value } and relations: [{ rel, to }], ' +
         'where to is a wiki path or page id. A write that breaks the ontology fails with ONTOLOGY_VIOLATION and lists the allowed values. ' +
@@ -620,10 +645,18 @@ export class KnowledgeService {
       relations?: TypedRelation[];
       content_markdown?: string;
     },
-  ): Promise<{ has_ontology: boolean; enforcement: 'reject' | 'warn' | null; issues: OntologyIssue[] }> {
+  ): Promise<{
+    has_ontology: boolean;
+    enforcement: 'reject' | 'warn' | null;
+    issues: OntologyIssue[];
+    diagram_issues: DiagramIssue[];
+  }> {
     this.policy.assertScope(principal, 'knowledge:read');
+    const diagramIssues = validateMermaidDiagrams(input.content_markdown ?? '');
     const ontology = await this.policy.loadOntology();
-    if (!ontology) return { has_ontology: false, enforcement: null, issues: [] };
+    if (!ontology) {
+      return { has_ontology: false, enforcement: null, issues: [], diagram_issues: diagramIssues };
+    }
     let pagePath = '';
     if (input.page_path) {
       try {
@@ -644,7 +677,12 @@ export class KnowledgeService {
       pageId: pagePath ? derivePageIdFromPath(pagePath) : '',
       resolveTarget: this.relationResolver(principal),
     });
-    return { has_ontology: true, enforcement: ontology.enforcement, issues };
+    return {
+      has_ontology: true,
+      enforcement: ontology.enforcement,
+      issues,
+      diagram_issues: diagramIssues,
+    };
   }
 
   /**
@@ -785,6 +823,14 @@ export class KnowledgeService {
     warnings?: string[];
   }> {
     this.policy.assertScope(principal, 'knowledge:write');
+    if (principal.actorType !== 'human' && isDocsSpecsPath(input.page_path)) {
+      throw new PolicyError(
+        'POLICY_VIOLATION',
+        'Direct writes to /docs/specs/ are restricted for non-human agents. Write to wiki/ or submit a change proposal instead.',
+        { page_path: input.page_path },
+      );
+    }
+    assertValidDiagrams(input.content_markdown);
     const normalizedPath = assertNewPagePath(input.page_path);
     const policy = await this.policy.loadWorkspacePolicy();
     const workspace =
@@ -934,6 +980,14 @@ export class KnowledgeService {
     warnings?: string[];
   }> {
     this.policy.assertScope(principal, 'knowledge:write');
+    if (principal.actorType !== 'human' && isDocsSpecsPath(input.page_path)) {
+      throw new PolicyError(
+        'POLICY_VIOLATION',
+        'Direct writes to /docs/specs/ are restricted for non-human agents. Write to wiki/ or submit a change proposal instead.',
+        { page_path: input.page_path },
+      );
+    }
+    assertValidDiagrams(input.content_markdown);
     const normalizedPath = normalizeWikiPath(input.page_path);
 
     if (!input.expected_revision && !input.expected_content_hash) {
@@ -996,7 +1050,7 @@ export class KnowledgeService {
         const lockCheck = validateHumanLocksPreserved(current.body, input.content_markdown);
         if (!lockCheck.valid) {
           throw new HumanLockViolationError(
-            `Update modifies or removes ${lockCheck.violatedBlocks.length} <!-- human:lock --> protected section(s). Preserve locked blocks verbatim.`,
+            `Update modifies or removes ${lockCheck.violatedBlocks.length} locked section(s) (<!-- distral:lock --> or <!-- human:lock -->). Preserve locked blocks verbatim.`,
             {
               page_path: normalizedPath,
               violated_block_indices: lockCheck.violatedBlocks,

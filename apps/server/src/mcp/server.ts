@@ -28,8 +28,10 @@ import {
   TypedRelationSchema,
   ValidationError,
   assertValidConflictTransition,
+  canonicalizeJson,
   canonicalizeScopeKey,
   deriveVerificationStatus,
+  sha256,
   type AuthPrincipal,
 } from '@distral/shared';
 import type {
@@ -198,6 +200,39 @@ export function createDistralMcpServer(deps: {
     });
   };
 
+  const recordReadReceipt = async (params: {
+    tool: string;
+    args: unknown;
+    workspace: string;
+    returnedPages?: Array<{ page_id: string; page_path: string; content_hash: string }>;
+    summary: string;
+  }) => {
+    const snapshotSha = await knowledge.store.getHeadSha().catch(() => undefined);
+    const queryHash = sha256(canonicalizeJson(params.args ?? {}));
+    const returnedPages = params.returnedPages ?? [];
+    const rec = knowledge.audit.record({
+      actor: principal.subject,
+      client: principal.clientId,
+      subject: principal.subject,
+      operation: `mcp:${params.tool}`,
+      workspace: params.workspace,
+      pageIds: returnedPages.map((p) => p.page_id),
+      pagePaths: returnedPages.map((p) => p.page_path),
+      sources: [],
+      outcome: 'read',
+      summary: params.summary,
+      queryHash,
+      snapshotSha,
+      returnedPages,
+    });
+    return {
+      receipt_id: rec.id,
+      seq: rec.seq ?? null,
+      receipt_hash: rec.receiptHash ?? null,
+      snapshot_sha: snapshotSha ?? null,
+    };
+  };
+
   // 1. search_knowledge
   server.registerTool(
     'search_knowledge',
@@ -252,7 +287,18 @@ export function createDistralMcpServer(deps: {
             ...(pendingCount > 0 ? { pending_proposal_count: pendingCount } : {}),
           };
         });
-        return { hits, total: res.total };
+        const audit_receipt = await recordReadReceipt({
+          tool: 'search_knowledge',
+          args,
+          workspace: searchArgs.workspace ?? (principal.workspaces.includes('*') ? 'all' : (principal.workspaces[0] ?? 'default')),
+          returnedPages: res.hits.map((h) => ({
+            page_id: h.page_id,
+            page_path: h.page_path,
+            content_hash: h.revision,
+          })),
+          summary: `MCP search_knowledge returned ${hits.length} hit(s)`,
+        });
+        return { hits, total: res.total, audit_receipt };
       }),
   );
 
@@ -291,6 +337,19 @@ export function createDistralMcpServer(deps: {
         });
         const pendingCount = proposals.getPendingProposalCountsByPath([page.page_path]).get(page.page_path) ?? 0;
         const verification_status = deriveVerificationStatus(page.freshness, pendingCount > 0);
+        const audit_receipt = await recordReadReceipt({
+          tool: 'read_page',
+          args,
+          workspace: page.frontmatter.workspace,
+          returnedPages: [
+            {
+              page_id: page.frontmatter.id,
+              page_path: page.page_path,
+              content_hash: page.content_hash,
+            },
+          ],
+          summary: `MCP read_page ${page.page_path}`,
+        });
         if (compact === true) {
           return {
             page_path: page.page_path,
@@ -306,12 +365,14 @@ export function createDistralMcpServer(deps: {
             content_hash: page.content_hash,
             content_markdown: page.content_markdown,
             ...(pendingCount > 0 ? { pending_proposal_count: pendingCount } : {}),
+            audit_receipt,
           };
         }
         return {
           ...page,
           verification_status,
           ...(pendingCount > 0 ? { pending_proposal_count: pendingCount } : {}),
+          audit_receipt,
         };
       }),
   );
@@ -330,7 +391,17 @@ export function createDistralMcpServer(deps: {
       },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
-    async (args) => runTool(() => knowledge.listPages(principal, args)),
+    async (args) =>
+      runTool(async () => {
+        const res = await knowledge.listPages(principal, args);
+        const audit_receipt = await recordReadReceipt({
+          tool: 'list_pages',
+          args,
+          workspace: args.workspace ?? (principal.workspaces.includes('*') ? 'all' : (principal.workspaces[0] ?? 'default')),
+          summary: `MCP list_pages (${args.root_path ?? 'wiki'})`,
+        });
+        return { ...res, audit_receipt };
+      }),
   );
 
   // 4. get_revision
@@ -949,7 +1020,13 @@ export function createDistralMcpServer(deps: {
           for (const ent of entities) {
             trimmedAliases[ent.id] = aliasesByEntityId[ent.id] ?? [];
           }
-          return { mode, entities, aliases_by_entity_id: trimmedAliases, total: entities.length };
+          const audit_receipt = await recordReadReceipt({
+            tool: 'query_knowledge',
+            args,
+            workspace: args.workspace ?? (principal.workspaces.includes('*') ? 'all' : (principal.workspaces[0] ?? 'default')),
+            summary: `MCP query_knowledge (entities) returned ${entities.length}`,
+          });
+          return { mode, entities, aliases_by_entity_id: trimmedAliases, total: entities.length, audit_receipt };
         }
 
         if (mode === 'current_claims') {
@@ -978,7 +1055,13 @@ export function createDistralMcpServer(deps: {
                 })
               : rawClaims
           ).slice(0, limit);
-          return { mode, claims, total: claims.length };
+          const audit_receipt = await recordReadReceipt({
+            tool: 'query_knowledge',
+            args,
+            workspace: args.workspace ?? (principal.workspaces.includes('*') ? 'all' : (principal.workspaces[0] ?? 'default')),
+            summary: `MCP query_knowledge (current_claims) returned ${claims.length}`,
+          });
+          return { mode, claims, total: claims.length, audit_receipt };
         }
 
         const wsPolicy = await knowledge.policy.loadWorkspacePolicy();
@@ -988,7 +1071,7 @@ export function createDistralMcpServer(deps: {
           if (!args.as_of_recorded) {
             throw new ValidationError('as_of_recorded is required for mode "historical_belief".');
           }
-          return knowledgeExplainer.reconstructBelief(principal, {
+          const report = knowledgeExplainer.reconstructBelief(principal, {
             workspace,
             asOfRecorded: args.as_of_recorded,
             entityId: args.entity_id,
@@ -996,6 +1079,13 @@ export function createDistralMcpServer(deps: {
             scopeKey,
             includeSuperseded: args.include_superseded,
           });
+          const audit_receipt = await recordReadReceipt({
+            tool: 'query_knowledge',
+            args,
+            workspace,
+            summary: `MCP query_knowledge (historical_belief)`,
+          });
+          return { ...report, audit_receipt };
         }
 
         if (mode === 'valid_at') {
@@ -1009,7 +1099,13 @@ export function createDistralMcpServer(deps: {
             scopeKey,
             includeSuperseded: args.include_superseded,
           });
-          return { mode, workspace, as_of_valid: args.as_of_valid, claims, total: claims.length };
+          const audit_receipt = await recordReadReceipt({
+            tool: 'query_knowledge',
+            args,
+            workspace,
+            summary: `MCP query_knowledge (valid_at) returned ${claims.length}`,
+          });
+          return { mode, workspace, as_of_valid: args.as_of_valid, claims, total: claims.length, audit_receipt };
         }
 
         if (mode === 'diff_beliefs') {
@@ -1018,7 +1114,7 @@ export function createDistralMcpServer(deps: {
               'from_recorded_at and to_recorded_at are required for mode "diff_beliefs".',
             );
           }
-          return knowledgeExplainer.diffBeliefs(principal, {
+          const report = knowledgeExplainer.diffBeliefs(principal, {
             workspace,
             fromRecordedAt: args.from_recorded_at,
             toRecordedAt: args.to_recorded_at,
@@ -1026,6 +1122,13 @@ export function createDistralMcpServer(deps: {
             predicate: args.predicate,
             scopeKey,
           });
+          const audit_receipt = await recordReadReceipt({
+            tool: 'query_knowledge',
+            args,
+            workspace,
+            summary: `MCP query_knowledge (diff_beliefs)`,
+          });
+          return { ...report, audit_receipt };
         }
 
         // mode === 'related'
@@ -1038,7 +1141,13 @@ export function createDistralMcpServer(deps: {
           args.object_kind ?? 'entity',
           args.object_id,
         );
-        return { mode, workspace, relationships, total: relationships.length };
+        const audit_receipt = await recordReadReceipt({
+          tool: 'query_knowledge',
+          args,
+          workspace,
+          summary: `MCP query_knowledge (related) returned ${relationships.length}`,
+        });
+        return { mode, workspace, relationships, total: relationships.length, audit_receipt };
       }),
   );
 
@@ -1066,18 +1175,32 @@ export function createDistralMcpServer(deps: {
         const wsPolicy = await knowledge.policy.loadWorkspacePolicy();
         const workspace = args.workspace ?? wsPolicy.default_workspace;
         if (args.claim_id) {
-          return knowledgeExplainer.explainClaim(principal, {
+          const explanation = knowledgeExplainer.explainClaim(principal, {
             workspace,
             claimId: args.claim_id,
             asOf: args.as_of,
           });
+          const audit_receipt = await recordReadReceipt({
+            tool: 'explain_claim',
+            args,
+            workspace,
+            summary: `MCP explain_claim ${args.claim_id}`,
+          });
+          return { ...explanation, audit_receipt };
         }
-        return knowledgeExplainer.explainEntity(principal, {
+        const explanation = knowledgeExplainer.explainEntity(principal, {
           workspace,
           entityId: args.entity_id!,
           asOf: args.as_of,
           includeSuperseded: args.include_superseded,
         });
+        const audit_receipt = await recordReadReceipt({
+          tool: 'explain_claim',
+          args,
+          workspace,
+          summary: `MCP explain_claim entity ${args.entity_id!}`,
+        });
+        return { ...explanation, audit_receipt };
       }),
   );
 
