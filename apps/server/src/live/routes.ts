@@ -5,6 +5,7 @@ import { DistralError, type AuthPrincipal } from '@distral/shared';
 import type { KnowledgeService } from '@distral/core';
 import type { PageChangeEvent, PageEventBus } from './events.js';
 import { PresenceHub, PresenceLimitError, colorFor, userKey, type PresenceState } from './presence.js';
+import { LiveDocError, type LiveDocRegistry } from './doc-room.js';
 
 /** SSE comment cadence; well under the idle timeouts of common proxies and Cloud's router. */
 export const LIVE_KEEPALIVE_MS = 25_000;
@@ -17,6 +18,8 @@ export interface LiveDeps {
   getPrincipal(c: Context): AuthPrincipal;
   /** A person's display name, from the users table. */
   displayName(subject: string): string | null;
+  /** Live documents. Without it, streams carry presence only. */
+  docs?: LiveDocRegistry;
   keepaliveMs?: number;
 }
 
@@ -72,8 +75,14 @@ export function describeChange(
  * Plain Server-Sent Events down and small POSTs up, rather than WebSockets, so it passes through
  * Distral Cloud's router, the gateway and ordinary reverse proxies with no extra setup.
  *
- *   GET  /pages/:pageId/stream?state=viewing|editing   events: hello, presence, page_changed
+ *   GET  /pages/:pageId/stream?state=viewing|editing[&doc=1]
+ *        events: hello, presence, page_changed; with doc=1 also doc_init, sync, awareness, doc_closed
  *   POST /pages/:pageId/presence {conn_id, state?}     heartbeat, and the viewing/editing switch
+ *   POST /pages/:pageId/doc {conn_id, messages[]}      Yjs sync and awareness messages (base64);
+ *        answers {messages[]} meant for this connection alone. Counts as a heartbeat.
+ *
+ * One stream per page carries everything, so a browser tab never holds more than one long-lived
+ * connection per page (HTTP/1.1 allows only six per host).
  */
 export function createLiveRoutes(deps: LiveDeps): Hono {
   const app = new Hono();
@@ -91,12 +100,17 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
     const stateParam = StateSchema.safeParse(c.req.query('state') ?? 'viewing');
     let state: PresenceState = stateParam.success ? stateParam.data : 'viewing';
     // Opening a page here needs the same rights as reading it. Editing presence needs write.
+    let workspace: string;
     try {
-      await deps.knowledge.readPage(principal, { page_id: pageId });
+      const page = await deps.knowledge.readPage(principal, { page_id: pageId });
+      workspace = page.frontmatter.workspace;
     } catch (err) {
       return errorResponse(c, err);
     }
     if (state === 'editing' && !principal.scopes.includes('knowledge:write')) state = 'viewing';
+    // Live edits are people's. Agents write through MCP, where human locks are enforced.
+    const canEditLive = principal.scopes.includes('knowledge:write') && principal.actorType !== 'agent' && canWriteWorkspace(deps, principal, workspace);
+    const wantsDoc = c.req.query('doc') === '1' && Boolean(deps.docs);
 
     let me;
     try {
@@ -110,6 +124,7 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
       return errorResponse(c, err);
     }
     const connId = me.conn_id;
+    const room = wantsDoc ? await deps.docs!.open(pageId).catch(() => null) : null;
 
     c.header('Cache-Control', 'no-cache, no-transform');
     c.header('X-Accel-Buffering', 'no');
@@ -130,12 +145,17 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
 
       send('hello', { conn_id: connId, you: me, keepalive_ms: keepaliveMs });
       send('presence', { members: deps.presence.list(pageId) });
+      if (room) {
+        const messages = room.join(connId, { canWrite: canEditLive, send: (event, data) => send(event, data) });
+        send('doc_init', { epoch: room.epoch, base_revision: room.base.revision, can_edit: canEditLive, messages });
+      }
 
       await new Promise<void>((resolve) => stream.onAbort(resolve));
       closed = true;
       clearInterval(keepalive);
       stopPresence();
       stopEvents();
+      room?.leave(connId);
       deps.presence.leave(pageId, connId);
     });
   });
@@ -154,5 +174,41 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
     return c.body(null, 204);
   });
 
+  app.post('/pages/:pageId/doc', async (c) => {
+    const principal = deps.getPrincipal(c);
+    const pageId = c.req.param('pageId');
+    const parsed = z
+      .object({
+        conn_id: z.string().min(1).max(64),
+        messages: z.array(z.string().max(4 * 1024 * 1024)).min(1).max(200),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ code: 'VALIDATION_ERROR', message: 'Invalid request' }, 400);
+    // The connection must be this person's own; posting also keeps it alive.
+    if (!deps.presence.touch(pageId, parsed.data.conn_id, principal.subject)) {
+      return c.json({ code: 'NOT_FOUND', message: 'This live connection has ended.' }, 404);
+    }
+    const room = deps.docs?.get(pageId);
+    if (!room) return c.json({ code: 'NOT_FOUND', message: 'This page is not open for live editing.' }, 404);
+    try {
+      return c.json({ messages: room.receive(parsed.data.conn_id, parsed.data.messages) });
+    } catch (err) {
+      if (err instanceof LiveDocError) {
+        const status = err.code === 'READ_ONLY' ? 403 : err.code === 'TOO_LARGE' ? 413 : err.code === 'NOT_JOINED' ? 404 : 400;
+        return c.json({ code: err.code, message: err.message }, status);
+      }
+      throw err;
+    }
+  });
+
   return app;
+}
+
+function canWriteWorkspace(deps: LiveDeps, principal: AuthPrincipal, workspace: string): boolean {
+  try {
+    deps.knowledge.policy.assertWorkspaceWrite(principal, workspace);
+    return true;
+  } catch {
+    return false;
+  }
 }

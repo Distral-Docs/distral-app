@@ -29,6 +29,25 @@ Every Git commit that touches pages is published inside the server on a page eve
 (`instance.pageEvents.subscribe(...)` in `apps/server`), so other features can react to
 writes from the web, MCP, proposals and imports in one place.
 
+## Live documents
+
+The same stream, opened with `&doc=1`, also carries the page's live document, so everyone editing
+a page edits one shared copy. It uses [Yjs](https://yjs.dev), an open-source (MIT) library for
+merging edits made at the same moment; it runs inside Distral, with no outside service.
+
+- The live document holds the page's Markdown body (without its `# Title` line, which the editor
+  shows as the title field) and the title, type, status and tags.
+- Edits go up as `POST /api/live/pages/<page id>/doc` with Yjs messages, batched every 150 ms,
+  and come down the stream as `sync` events. Cursors and selections travel the same way as
+  `awareness` events.
+- Only people who may change the page's workspace can edit live; viewers can follow along.
+  Agents keep writing through MCP, where `human:lock` sections are enforced.
+- A live document that differs from Git is saved under `DATA_DIR/live/docs/` within a couple of
+  seconds of each edit, so a restart never loses it. When nobody has unsaved live edits, a commit
+  from anywhere else (an agent, an import, a classic save) flows into the open editors at once.
+- Each live document has an `epoch`. If the server ever lost one, browsers start a fresh copy
+  instead of merging two copies of the same text, and carry over anything they hadn't sent.
+
 ## Reverse proxies
 
 SSE is plain HTTP, so it works through Distral Cloud, tunnels and ordinary reverse proxies with

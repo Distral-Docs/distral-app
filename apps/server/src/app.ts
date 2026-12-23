@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { COMMUNITY_FEATURES, type FeatureSet } from '@distral/shared';
+import { COMMUNITY_FEATURES, DistralError, type AuthPrincipal, type FeatureSet } from '@distral/shared';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Hono, type Context } from 'hono';
@@ -45,6 +45,7 @@ import { createMcpHandler } from './mcp/handler.js';
 import { createWebApiRoutes, createWebSignInCompleter } from './web/api-routes.js';
 import { PageEventBus } from './live/events.js';
 import { PresenceHub } from './live/presence.js';
+import { LiveDocRegistry } from './live/doc-room.js';
 import { createShareRoutes } from './web/share-routes.js';
 import { applyBodyLimits } from './limits.js';
 import { createFailedSignInCounter } from './auth/rate-limit.js';
@@ -76,6 +77,8 @@ export interface DistralAppInstance {
   pageEvents: PageEventBus;
   /** Who has each page open right now. */
   presence: PresenceHub;
+  /** Pages open for live editing. */
+  liveDocs: LiveDocRegistry;
   close(): void;
 }
 
@@ -207,6 +210,34 @@ export async function createDistralApp(
     publicBaseUrl: config.baseUrl,
   });
   await knowledge.init();
+
+  // Live documents load pages as the server itself: who may open one is checked per request.
+  const liveReader: AuthPrincipal = {
+    subject: 'distral-live',
+    clientId: 'distral-live',
+    scopes: ['knowledge:read'],
+    workspaces: ['*'],
+    authType: 'pat',
+    actorType: 'agent',
+  };
+  const liveDocs = new LiveDocRegistry(path.join(config.dataDir, 'live', 'docs'), {
+    load: async (pageId) => {
+      try {
+        const page = await knowledge.readPage(liveReader, { page_id: pageId });
+        return { ...page, workspace: page.frontmatter.workspace };
+      } catch (err) {
+        if (err instanceof DistralError && err.httpStatus === 404) return null;
+        throw err;
+      }
+    },
+  });
+  pageEvents.subscribe((event) => {
+    for (const pageId of event.page_ids) {
+      void liveDocs
+        .onPageCommitted(pageId, event.operation)
+        .catch((err) => logger.warn('live document could not follow a commit', { err, page_id: pageId }));
+    }
+  });
 
   const assist = new LlmAssistProvider(config.llmAssist);
   const proposals = new ProposalService({
@@ -413,7 +444,7 @@ export async function createDistralApp(
       knowledgeExplainer,
       reconciliationGovernance,
       knowledgeProjector,
-      live: { presence, events: pageEvents, ...(options.liveKeepaliveMs ? { keepaliveMs: options.liveKeepaliveMs } : {}) },
+      live: { presence, events: pageEvents, docs: liveDocs, ...(options.liveKeepaliveMs ? { keepaliveMs: options.liveKeepaliveMs } : {}) },
     }),
   );
 
@@ -522,8 +553,10 @@ export async function createDistralApp(
     features,
     pageEvents,
     presence,
+    liveDocs,
     close() {
       presence.close();
+      liveDocs.closeAll();
       searchIndex.close();
       stateDb.close();
       authStore.close();

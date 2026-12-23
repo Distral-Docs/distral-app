@@ -1,9 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { withBase } from '../ui/base-path';
+import { useCallback, useEffect, useState } from 'react';
+import { LivePageConnection } from './connection';
 import { othersOnPage, type PageChangedMessage, type PresenceMember, type PresenceState } from './presence-logic';
-
-/** Matches the server's 45s expiry with room to spare. */
-const HEARTBEAT_MS = 20_000;
 
 export interface PagePresence {
   /** Everyone else with this page open, one entry per person. */
@@ -12,95 +9,62 @@ export interface PagePresence {
   /** The latest change someone committed to this page while it was open. */
   lastChange: PageChangedMessage | null;
   dismissChange(): void;
+  /** The page's live connection; the editor attaches the live document to it. */
+  connection: LivePageConnection | null;
 }
 
 /**
  * Opens the page's live stream: who else is here, and word the moment the page is saved
  * (by a person or an agent). Pass `null` to stay offline, e.g. for a page not yet created.
+ * With `doc`, the same stream also carries the live document.
  */
-export function usePagePresence(pageId: string | null, state: PresenceState): PagePresence {
+export function usePagePresence(
+  pageId: string | null,
+  state: PresenceState,
+  opts: { doc?: boolean } = {},
+): PagePresence {
   const [members, setMembers] = useState<PresenceMember[]>([]);
-  const [connected, setConnected] = useState(false);
+  const [me, setMe] = useState<{ connId: string; userKey: string } | null>(null);
   const [lastChange, setLastChange] = useState<PageChangedMessage | null>(null);
-  const [generation, setGeneration] = useState(0);
-  const connRef = useRef<{ connId: string; userKey: string } | null>(null);
-  const stateRef = useRef(state);
-  stateRef.current = state;
-
-  const beat = useCallback(
-    async (nextState?: PresenceState) => {
-      const conn = connRef.current;
-      if (!pageId || !conn) return;
-      try {
-        const res = await fetch(withBase(`/api/live/pages/${encodeURIComponent(pageId)}/presence`), {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ conn_id: conn.connId, ...(nextState ? { state: nextState } : {}) }),
-        });
-        // The server forgot this connection (it restarted, or we slept): start over.
-        if (res.status === 404) setGeneration((g) => g + 1);
-      } catch {
-        // Offline for a moment; EventSource reconnects on its own.
-      }
-    },
-    [pageId],
-  );
+  const [connection, setConnection] = useState<LivePageConnection | null>(null);
+  const withDoc = Boolean(opts.doc);
 
   useEffect(() => {
     if (!pageId || typeof EventSource === 'undefined') return;
-    const url = withBase(
-      `/api/live/pages/${encodeURIComponent(pageId)}/stream?state=${encodeURIComponent(stateRef.current)}`,
-    );
-    const source = new EventSource(url, { withCredentials: true });
-    const parse = (e: MessageEvent) => {
-      try {
-        return JSON.parse(e.data as string);
-      } catch {
-        return null;
-      }
-    };
-    source.addEventListener('hello', (e) => {
-      const data = parse(e as MessageEvent);
-      if (!data?.conn_id) return;
-      connRef.current = { connId: data.conn_id, userKey: data.you?.user_key ?? '' };
-      setConnected(true);
-      // A reconnect opens with the state the page started with; restate the current one.
-      if (data.you?.state !== stateRef.current) void beat(stateRef.current);
+    const conn = new LivePageConnection(pageId, { state, doc: withDoc });
+    conn.on('hello', (hello) => setMe({ connId: hello.conn_id, userKey: hello.you?.user_key ?? '' }));
+    conn.on('status', ({ connected }) => {
+      if (!connected) setMe(null);
     });
-    source.addEventListener('presence', (e) => {
-      const data = parse(e as MessageEvent);
-      if (Array.isArray(data?.members)) setMembers(data.members as PresenceMember[]);
+    conn.on('presence', ({ members: next }) => {
+      if (Array.isArray(next)) setMembers(next);
     });
-    source.addEventListener('page_changed', (e) => {
-      const data = parse(e as MessageEvent);
-      if (data?.revision) setLastChange(data as PageChangedMessage);
+    conn.on('page_changed', (change) => {
+      if (change?.revision) setLastChange(change);
     });
-    source.onerror = () => setConnected(false);
-    const timer = window.setInterval(() => void beat(), HEARTBEAT_MS);
+    conn.open();
+    setConnection(conn);
     return () => {
-      window.clearInterval(timer);
-      source.close();
-      connRef.current = null;
-      setConnected(false);
+      conn.close();
+      setConnection(null);
       setMembers([]);
+      setMe(null);
+      setLastChange(null);
     };
-  }, [pageId, generation, beat]);
+    // The starting state only matters for the first hello; later changes go through setState.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageId, withDoc]);
 
   // Switching between viewing and editing is heard at once.
   useEffect(() => {
-    void beat(state);
-  }, [state, beat]);
+    connection?.setState(state);
+  }, [connection, state]);
 
-  useEffect(() => {
-    setLastChange(null);
-  }, [pageId]);
-
-  const conn = connRef.current;
   return {
-    others: othersOnPage(members, conn?.connId ?? null, conn?.userKey || null),
-    connected,
+    others: othersOnPage(members, me?.connId ?? null, me?.userKey || null),
+    connected: me !== null,
     lastChange,
     dismissChange: useCallback(() => setLastChange(null), []),
+    connection,
   };
 }

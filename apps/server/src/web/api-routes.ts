@@ -329,7 +329,7 @@ export function createWebApiRoutes(deps: {
   reconciliationGovernance?: ReconciliationGovernanceService;
   knowledgeProjector?: KnowledgeProjector;
   /** Presence and page-change streams under /api/live. Off when not given. */
-  live?: Pick<LiveDeps, 'presence' | 'events' | 'keepaliveMs'>;
+  live?: Pick<LiveDeps, 'presence' | 'events' | 'docs' | 'keepaliveMs'>;
 }): Hono {
   const { config, authStore, localCredentials, knowledge, proposals, comments, assist } = deps;
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
