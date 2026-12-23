@@ -56,6 +56,7 @@ import { VoiceCaptureModal } from './components/VoiceCaptureModal';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { ShareDialog } from './components/ShareDialog';
 import { UsersModal } from './components/UsersModal';
+import { ExtensionsModal } from './components/ExtensionsModal';
 import { TrashModal } from './components/TrashModal';
 import { PageActionsDialog, type PageAction } from './components/PageActionsDialog';
 import {
@@ -171,6 +172,7 @@ export function App() {
   const [voiceCaptureOpen, setVoiceCaptureOpen] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
+  const [extensionsOpen, setExtensionsOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
   const [pageAction, setPageAction] = useState<PageAction | null>(null);
   const [pageMenuOpen, setPageMenuOpen] = useState(false);
@@ -722,6 +724,14 @@ export function App() {
             ? () => {
                 setMobileNavOpen(false);
                 setMembersOpen(true);
+              }
+            : undefined
+        }
+        onOpenExtensions={
+          !isDemo && (auth.principal.role === 'owner' || auth.principal.role === 'admin' || auth.principal.scopes.includes('admin'))
+            ? () => {
+                setMobileNavOpen(false);
+                setExtensionsOpen(true);
               }
             : undefined
         }
@@ -1556,6 +1566,7 @@ export function App() {
         currentRole={auth.principal.role}
         onNotify={notify}
       />
+      <ExtensionsModal open={extensionsOpen} onClose={() => setExtensionsOpen(false)} onNotify={notify} />
       <TrashModal
         open={trashOpen}
         onClose={() => setTrashOpen(false)}

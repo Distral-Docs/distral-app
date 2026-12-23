@@ -6,8 +6,9 @@ file formats, notifications and sync targets, and custom editor blocks.
 
 > **Status:** this page describes the extension API, `distral.extension/v1`.
 > The contract (manifest, permissions, events and runtime calls) is in place,
-> but the server doesn't load extensions yet, so nothing here changes how
-> Distral runs today.
+> and admins can install, enable and grant extensions. What each kind of
+> contribution does once enabled arrives in the next milestones, so for now
+> turning an extension on records the grant and changes nothing else.
 
 ## How extensions run
 
@@ -25,6 +26,33 @@ and every Distral Cloud workspace safe from code nobody reviewed.
 An admin enables an extension for chosen workspaces and grants it permissions.
 An extension only ever gets what was granted, and anything that needs a
 permission it wasn't granted stays off.
+
+## Installing and enabling
+
+Admins and owners manage extensions under **Extensions** in the sidebar.
+
+- **Add one** by pasting its `distral-extension.json`, or by putting the file
+  in the server's extensions folder as `<name>/distral-extension.json` or
+  `<name>.distral-extension.json`. The folder is `$DATA_DIR/extensions` unless
+  `EXTENSIONS_DIR` says otherwise; it is read at startup and when you press
+  **Read the folder again**. Files that don't validate are listed with the
+  reason and not loaded.
+- **Turn it on** for every workspace or a list of them, and tick the
+  permissions to grant. Direct page writes (`pages:write`) start unticked.
+  Anything that needs a permission you didn't grant stays off.
+- **Signing secret:** an extension with its own service gets one when it is
+  first turned on. It is shown once; give it to the extension so it can check
+  that calls come from Distral. **New signing secret** replaces it at once.
+  Distral keeps it encrypted.
+- **Updates** keep the grant, minus permissions the new version no longer asks
+  for. New permissions wait for an admin. If the service moves to another host,
+  the extension is switched off until an admin turns it on again.
+
+Every change is in the audit log (`extension:install`, `extension:enable`,
+`extension:disable`, `extension:rotate-secret`, `extension:update`,
+`extension:remove`). The same actions are in the API under
+`/api/admin/extensions`, and `POST /api/extensions/validate` checks a manifest
+for any signed-in user without installing it.
 
 ## The manifest
 

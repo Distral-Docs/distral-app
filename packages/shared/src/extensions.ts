@@ -334,6 +334,13 @@ function issuePath(parts: ReadonlyArray<PropertyKey>): string {
   return out || '(manifest)';
 }
 
+/** Zod's wording for a missing field is "expected string, received undefined"; say it plainly. */
+function friendlyIssueMessage(issue: { code: string; message: string }): string {
+  if (issue.code === 'invalid_type' && /received undefined$/.test(issue.message)) return 'Missing';
+  if (issue.code === 'unrecognized_keys') return issue.message.replace(/^Unrecognized keys?:/, 'Not a known field:');
+  return issue.message;
+}
+
 /** The permissions each contribution needs to work at all. */
 export function requiredPermissions(contributes: ExtensionContributions): ExtensionPermission[] {
   const need = new Set<ExtensionPermission>();
@@ -409,7 +416,7 @@ export function parseExtensionManifest(
   if (!parsed.success) {
     return {
       ok: false,
-      issues: parsed.error.issues.map((issue) => ({ path: issuePath(issue.path), message: issue.message })),
+      issues: parsed.error.issues.map((issue) => ({ path: issuePath(issue.path), message: friendlyIssueMessage(issue) })),
     };
   }
   const manifest = parsed.data;

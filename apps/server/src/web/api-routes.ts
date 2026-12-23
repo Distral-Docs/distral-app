@@ -26,6 +26,7 @@ import {
   captureBrainstorm,
   extractPageActions,
   type CommentService,
+  type ExtensionRegistry,
   type IngestionService,
   type KnowledgeExplainer,
   type KnowledgeProjector,
@@ -38,6 +39,7 @@ import {
   type ReconciliationStore,
 } from '@distral/core';
 import { createReconciliationRoutes } from './reconciliation-routes.js';
+import { createExtensionRoutes } from './extension-routes.js';
 import { COMMUNITY_FEATURES, describeFeatures, type FeatureSet } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import { ADMIN_CLIENT_PREFIX, type AuthStore } from '../auth/store.js';
@@ -327,6 +329,8 @@ export function createWebApiRoutes(deps: {
   knowledgeExplainer?: KnowledgeExplainer;
   reconciliationGovernance?: ReconciliationGovernanceService;
   knowledgeProjector?: KnowledgeProjector;
+  /** Installed extensions and their grants; admin routes under /admin/extensions. */
+  extensions?: ExtensionRegistry;
 }): Hono {
   const { config, authStore, localCredentials, knowledge, proposals, comments, assist } = deps;
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
@@ -1832,6 +1836,13 @@ export function createWebApiRoutes(deps: {
       return handleApiError(c, err);
     }
   });
+
+  if (deps.extensions) {
+    app.route(
+      '/',
+      createExtensionRoutes({ registry: deps.extensions, knowledge, extensionsDir: config.extensionsDir, getPrincipal, handleApiError }),
+    );
+  }
 
   if (
     deps.reconciliation &&

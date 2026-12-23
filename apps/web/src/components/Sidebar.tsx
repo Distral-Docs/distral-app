@@ -8,6 +8,7 @@ import {
   Folder,
   Inbox,
   KeyRound,
+  Puzzle,
   Users,
   LogOut,
   Mic,
@@ -216,6 +217,7 @@ export function Sidebar({
   onExportSpace,
   onOpenTokens,
   onOpenMembers,
+  onOpenExtensions,
   onOpenTrash,
   onMovePage,
   onToggleTheme,
@@ -249,6 +251,8 @@ export function Sidebar({
   onOpenTokens: () => void;
   /** Shown only to admins and owners. */
   onOpenMembers?: () => void;
+  /** Admins and owners: manage extensions. */
+  onOpenExtensions?: () => void;
   onOpenTrash?: () => void;
   /** Drag a page onto a folder to move it there. Left out for read-only users. */
   onMovePage?: (pagePath: string, dirPath: string) => void;
@@ -512,6 +516,16 @@ export function Sidebar({
           >
             <Users className="w-3.5 h-3.5 text-[var(--ink-faint)]" aria-hidden="true" />
             <span>Members</span>
+          </button>
+        )}
+        {onOpenExtensions && (
+          <button
+            type="button"
+            onClick={onOpenExtensions}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm transition-colors cursor-pointer"
+          >
+            <Puzzle className="w-3.5 h-3.5 text-[var(--ink-faint)]" aria-hidden="true" />
+            <span>Extensions</span>
           </button>
         )}
         {onOpenTrash && (
