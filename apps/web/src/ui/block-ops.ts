@@ -771,3 +771,189 @@ export function splitItemTexts(
   next[idx] = withItems(block, items);
   return { blocks: next, focus: { blockId: id, itemIndex: itemIndex + 1, offset: 0 } };
 }
+
+/* ------------------------------------------------------------------ */
+/* Tables: insert, move and delete rows and columns at any position.  */
+/* ------------------------------------------------------------------ */
+
+function withTable(
+  blocks: DocBlock[],
+  id: string,
+  edit: (t: Extract<DocBlock, { kind: 'table' }>) => Extract<DocBlock, { kind: 'table' }> | null,
+): DocBlock[] | null {
+  const idx = indexOf(blocks, id);
+  const block = blocks[idx];
+  if (!block || block.kind !== 'table') return null;
+  const edited = edit(block);
+  if (!edited) return null;
+  const next = [...blocks];
+  next[idx] = { ...edited, dirty: true };
+  return next;
+}
+
+function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
+  const next = [...list];
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item as T);
+  return next;
+}
+
+/** Inserts an empty body row at `at` (0 = first body row). */
+export function insertTableRow(blocks: DocBlock[], id: string, at: number): DocBlock[] | null {
+  return withTable(blocks, id, (t) => {
+    if (at < 0 || at > t.rows.length) return null;
+    const rows = [...t.rows];
+    rows.splice(at, 0, t.headers.map(() => ''));
+    return { ...t, rows };
+  });
+}
+
+/** Removes a body row, keeping at least one. */
+export function deleteTableRow(blocks: DocBlock[], id: string, row: number): DocBlock[] | null {
+  return withTable(blocks, id, (t) => {
+    if (t.rows.length < 2 || row < 0 || row >= t.rows.length) return null;
+    return { ...t, rows: t.rows.filter((_, i) => i !== row) };
+  });
+}
+
+/** Moves a body row up or down by one. */
+export function moveTableRow(blocks: DocBlock[], id: string, row: number, delta: -1 | 1): DocBlock[] | null {
+  return withTable(blocks, id, (t) => {
+    const to = row + delta;
+    if (row < 0 || row >= t.rows.length || to < 0 || to >= t.rows.length) return null;
+    return { ...t, rows: moveItem(t.rows, row, to) };
+  });
+}
+
+/** Inserts an empty column at `at`, with default alignment. */
+export function insertTableColumn(blocks: DocBlock[], id: string, at: number): DocBlock[] | null {
+  return withTable(blocks, id, (t) => {
+    if (at < 0 || at > t.headers.length) return null;
+    const insert = <T,>(list: readonly T[], value: T): T[] => {
+      const next = [...list];
+      next.splice(at, 0, value);
+      return next;
+    };
+    return {
+      ...t,
+      headers: insert(t.headers, ''),
+      rows: t.rows.map((r) => insert(r, '')),
+      ...(t.align ? { align: insert(t.align, null as TableAlign) } : {}),
+    };
+  });
+}
+
+/** Moves a column left or right by one, with its cells and alignment. */
+export function moveTableColumn(blocks: DocBlock[], id: string, col: number, delta: -1 | 1): DocBlock[] | null {
+  return withTable(blocks, id, (t) => {
+    const to = col + delta;
+    if (col < 0 || col >= t.headers.length || to < 0 || to >= t.headers.length) return null;
+    return {
+      ...t,
+      headers: moveItem(t.headers, col, to),
+      rows: t.rows.map((r) => moveItem(r, col, to)),
+      ...(t.align ? { align: moveItem(t.align, col, to) } : {}),
+    };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Code blocks: indentation that works like a code editor.            */
+/* ------------------------------------------------------------------ */
+
+export interface TextEdit {
+  text: string;
+  selectionStart: number;
+  selectionEnd: number;
+}
+
+/**
+ * The indent unit a code block already uses: a tab if any line starts with one, else the
+ * step its space indents share (2 or 4; deeper runs like 8 count as 4), else two spaces.
+ */
+export function detectIndentUnit(code: string): string {
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  let step = 0;
+  for (const line of code.split('\n')) {
+    if (line.startsWith('\t')) return '\t';
+    const spaces = /^( +)\S/.exec(line)?.[1]?.length ?? 0;
+    if (spaces > 0) step = gcd(step, spaces);
+  }
+  if (step === 0 || step === 1) return '  ';
+  if (step % 4 === 0) return '    ';
+  if (step % 2 === 0) return '  ';
+  return step <= 8 ? ' '.repeat(step) : '  ';
+}
+
+/**
+ * Tab and Shift+Tab in a code block. With no selection, Tab inserts one indent unit at the
+ * caret. With a selection, or with Shift, every line the selection touches is indented or
+ * outdented, and the selection grows or shrinks with it.
+ */
+export function indentCodeLines(
+  text: string,
+  selectionStart: number,
+  selectionEnd: number,
+  unit: string,
+  outdent: boolean,
+): TextEdit {
+  const start = Math.min(selectionStart, selectionEnd);
+  const end = Math.max(selectionStart, selectionEnd);
+  if (!outdent && start === end) {
+    return {
+      text: text.slice(0, start) + unit + text.slice(end),
+      selectionStart: start + unit.length,
+      selectionEnd: start + unit.length,
+    };
+  }
+  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+  // A selection that ends right at the start of a line doesn't take that line along.
+  const lastLineEnd = end > start && text[end - 1] === '\n' ? end - 1 : end;
+  const blockEndIdx = text.indexOf('\n', lastLineEnd);
+  const blockEnd = blockEndIdx === -1 ? text.length : blockEndIdx;
+  const lines = text.slice(lineStart, blockEnd).split('\n');
+  let newStart = start;
+  let newEnd = end;
+  let offset = lineStart;
+  const out = lines.map((line, i) => {
+    const lineBegin = offset;
+    offset += line.length + 1;
+    if (!outdent) {
+      if (line.length === 0 && lines.length > 1) return line;
+      if (start > lineBegin) newStart += unit.length;
+      if (end > lineBegin || i === 0) newEnd += unit.length;
+      return unit + line;
+    }
+    let remove = 0;
+    if (line.startsWith('\t')) remove = 1;
+    else {
+      const width = unit === '\t' ? 4 : unit.length;
+      while (remove < width && line[remove] === ' ') remove += 1;
+    }
+    if (remove === 0) return line;
+    const caretIn = (pos: number) => (pos > lineBegin ? Math.min(remove, pos - lineBegin) : 0);
+    newStart -= lineBegin <= start ? caretIn(start) : 0;
+    newEnd -= lineBegin <= end ? caretIn(end) : 0;
+    return line.slice(remove);
+  });
+  if (outdent && start === end) newEnd = newStart;
+  return {
+    text: text.slice(0, lineStart) + out.join('\n') + text.slice(blockEnd),
+    selectionStart: Math.max(lineStart, newStart),
+    selectionEnd: Math.max(lineStart, newEnd),
+  };
+}
+
+/** Enter in a code block: a new line that keeps the current line's indentation. */
+export function newlineKeepingIndent(text: string, selectionStart: number, selectionEnd: number): TextEdit {
+  const start = Math.min(selectionStart, selectionEnd);
+  const end = Math.max(selectionStart, selectionEnd);
+  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+  const indent = /^[ \t]*/.exec(text.slice(lineStart, start))?.[0] ?? '';
+  const insert = `\n${indent}`;
+  return {
+    text: text.slice(0, start) + insert + text.slice(end),
+    selectionStart: start + insert.length,
+    selectionEnd: start + insert.length,
+  };
+}

@@ -1073,3 +1073,10 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   border: none !important;
   margin: 0 !important;
 }
+
+/* Controls that only show on hover stay visible on touch screens, which have no hover. */
+@media (hover: none) {
+  .touch-visible {
+    opacity: 1 !important;
+  }
+}
