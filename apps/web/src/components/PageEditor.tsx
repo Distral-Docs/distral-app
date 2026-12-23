@@ -49,6 +49,9 @@ import {
 import { PresenceAvatars } from '../live/PresenceAvatars';
 import { changeAffectsEditor, describePageChange } from '../live/presence-logic';
 import { usePagePresence } from '../live/usePagePresence';
+import { useLiveEditor } from '../live/useLiveEditor';
+import { CanvasCursorMarkers, MarkdownCursorOverlay } from '../live/RemoteCursors';
+import { blockRanges, offsetInBlock } from '../live/cursor-geometry';
 
 const PAGE_TYPES = [
   'architecture',
@@ -150,8 +153,9 @@ export function PageEditor({
   const [conflict, setConflict] = useState<PageReadResponse | null>(null);
   const [showTheirs, setShowTheirs] = useState(false);
   // Who else has this page open, and word when someone saves it while we edit.
-  const live = usePagePresence(mode === 'edit' ? (initialPage?.page_id ?? null) : null, 'editing');
+  const live = usePagePresence(mode === 'edit' ? (initialPage?.page_id ?? null) : null, 'editing', { doc: true });
   const [loadingNewer, setLoadingNewer] = useState(false);
+  const canvasWrapRef = useRef<HTMLDivElement>(null);
 
   const fields: DraftFields = {
     pagePath,
@@ -218,6 +222,7 @@ export function PageEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ontology, pageType, propertiesJson, relationsJson, content, pagePath, mode]);
   const dirty = !sameFields(fields, initialFields);
+
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -255,6 +260,41 @@ export function PageEditor({
     },
     [key],
   );
+
+  // Shared live with everyone else editing this page: body, title, type, status and tags.
+  const liveTags = parseTags(tagsText);
+  const liveEditor = useLiveEditor(
+    live.connection,
+    { title, body: content, pageType, status, tags: liveTags },
+    {
+      pristine: !dirty && !pendingDraft,
+      me: live.self ? { name: live.self.name, color: live.self.color, key: live.self.user_key } : null,
+      onRemote: (next) => {
+        setContent(next.body);
+        setTitle(next.title);
+        setPageType(next.pageType);
+        setStatus(next.status);
+        setTagsText((prev) => {
+          const had = parseTags(prev);
+          return had.length === next.tags.length && had.every((t, i) => t === next.tags[i]) ? prev : next.tags.join(', ');
+        });
+      },
+      onBase: (revision) => setBaseRevision(revision),
+    },
+  );
+
+  /** Tells the others where the caret is in the visual editor (which block, and where in it). */
+  function reportCanvasCaret() {
+    const wrap = canvasWrapRef.current;
+    const el = document.activeElement;
+    if (!wrap || !(el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) || !wrap.contains(el)) return;
+    const block = el.closest<HTMLElement>('[data-block-id]');
+    if (!block) return;
+    const index = [...wrap.querySelectorAll<HTMLElement>('[data-block-id]')].indexOf(block);
+    if (index < 0) return;
+    const at = offsetInBlock(blockRanges(content), index, el.value, el.selectionStart ?? 0);
+    liveEditor.setCursor({ anchor: at, head: at });
+  }
 
   function applyFields(f: DraftFields) {
     setPagePath(f.pagePath);
@@ -644,6 +684,16 @@ export function PageEditor({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {liveEditor.active && live.others.length > 0 && (
+            <span
+              title="Everyone here sees each other's edits as they type"
+              className="hidden sm:inline-flex items-center gap-1 text-2xs font-medium text-[var(--status-green)]"
+              data-testid="live-badge"
+            >
+              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--status-green)] animate-pulse" />
+              Live
+            </span>
+          )}
           <PresenceAvatars members={live.others} className="mr-1" />
           <span
             aria-live="polite"
@@ -878,13 +928,22 @@ export function PageEditor({
             <div className={showTheirs && conflict ? 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start' : ''}>
               <div className="min-w-0">
                 {editorView === 'canvas' ? (
-                  <LivingCanvas
-                    markdown={content}
-                    theme={theme}
-                    onChange={setContent}
-                    pages={pages}
-                    onUploadImage={handleUploadImage}
-                  />
+                  <div
+                    ref={canvasWrapRef}
+                    className="relative"
+                    onSelect={reportCanvasCaret}
+                    onFocusCapture={() => requestAnimationFrame(reportCanvasCaret)}
+                    onKeyUp={reportCanvasCaret}
+                  >
+                    <LivingCanvas
+                      markdown={content}
+                      theme={theme}
+                      onChange={setContent}
+                      pages={pages}
+                      onUploadImage={handleUploadImage}
+                    />
+                    <CanvasCursorMarkers containerRef={canvasWrapRef} cursors={liveEditor.cursors} markdown={content} />
+                  </div>
                 ) : (
                   <div
                     className={
@@ -976,6 +1035,12 @@ export function PageEditor({
                             }
                           }}
                           onClick={() => wikilinks.refresh()}
+                          onSelect={(e) =>
+                            liveEditor.setCursor({
+                              anchor: e.currentTarget.selectionStart ?? 0,
+                              head: e.currentTarget.selectionEnd ?? 0,
+                            })
+                          }
                           onBlur={() => window.setTimeout(() => wikilinks.refresh(), 0)}
                           onPaste={(e) => {
                             const item = Array.from(e.clipboardData?.items ?? []).find((it) =>
@@ -1000,6 +1065,7 @@ export function PageEditor({
                           placeholder="Write canonical Markdown… Type [[ to link a page."
                           className="field-grow app-scroll p-4 text-sm font-mono bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none leading-relaxed resize-none w-full"
                         />
+                        <MarkdownCursorOverlay textareaRef={textareaRef} cursors={liveEditor.cursors} value={content} />
                         {wikilinks.menu}
                       </div>
                     </div>

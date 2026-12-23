@@ -11,6 +11,8 @@ export interface PagePresence {
   dismissChange(): void;
   /** The page's live connection; the editor attaches the live document to it. */
   connection: LivePageConnection | null;
+  /** How this person appears to the others (name and colour). */
+  self: PresenceMember | null;
 }
 
 /**
@@ -24,7 +26,7 @@ export function usePagePresence(
   opts: { doc?: boolean } = {},
 ): PagePresence {
   const [members, setMembers] = useState<PresenceMember[]>([]);
-  const [me, setMe] = useState<{ connId: string; userKey: string } | null>(null);
+  const [me, setMe] = useState<{ connId: string; userKey: string; member: PresenceMember | null } | null>(null);
   const [lastChange, setLastChange] = useState<PageChangedMessage | null>(null);
   const [connection, setConnection] = useState<LivePageConnection | null>(null);
   const withDoc = Boolean(opts.doc);
@@ -32,7 +34,9 @@ export function usePagePresence(
   useEffect(() => {
     if (!pageId || typeof EventSource === 'undefined') return;
     const conn = new LivePageConnection(pageId, { state, doc: withDoc });
-    conn.on('hello', (hello) => setMe({ connId: hello.conn_id, userKey: hello.you?.user_key ?? '' }));
+    conn.on('hello', (hello) =>
+      setMe({ connId: hello.conn_id, userKey: hello.you?.user_key ?? '', member: hello.you ?? null }),
+    );
     conn.on('status', ({ connected }) => {
       if (!connected) setMe(null);
     });
@@ -66,5 +70,6 @@ export function usePagePresence(
     lastChange,
     dismissChange: useCallback(() => setLastChange(null), []),
     connection,
+    self: me?.member ?? null,
   };
 }

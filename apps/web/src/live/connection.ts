@@ -24,6 +24,8 @@ export interface LiveEvents {
   sync: string;
   awareness: string;
   doc_closed: { reason: string };
+  /** The Git revision the live text now stands on (a save landed, or the page followed Git). */
+  doc_base: { revision: string };
   /** Connection state changes: open (hello received), or closed/retrying. */
   status: { connected: boolean };
   /** The server refused live edits from this connection. */
@@ -41,7 +43,7 @@ export interface LiveTransport {
 export const browserTransport: LiveTransport = {
   open(url, onEvent, onError) {
     const source = new EventSource(withBase(url), { withCredentials: true });
-    for (const name of ['hello', 'presence', 'page_changed', 'doc_init', 'sync', 'awareness', 'doc_closed']) {
+    for (const name of ['hello', 'presence', 'page_changed', 'doc_init', 'sync', 'awareness', 'doc_closed', 'doc_base']) {
       source.addEventListener(name, (e) => onEvent(name, (e as MessageEvent).data as string));
     }
     source.onerror = onError;
