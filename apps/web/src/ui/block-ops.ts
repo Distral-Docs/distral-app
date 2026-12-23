@@ -9,6 +9,8 @@
 import {
   clampIndent,
   createDefaultBlock,
+  genBlockId,
+  type DocBlockKind,
   type ChecklistItem,
   type DocBlock,
   type ListItem,
@@ -337,7 +339,9 @@ export function enterAtEndOfQuote(
 ): BlockOpResult | null {
   const idx = indexOf(blocks, id);
   const block = blocks[idx];
-  if (!block || (block.kind !== 'blockquote' && block.kind !== 'human_lock')) return null;
+  if (!block || (block.kind !== 'blockquote' && block.kind !== 'human_lock' && block.kind !== 'callout' && block.kind !== 'toggle')) {
+    return null;
+  }
   if (caret !== block.text.length || !block.text.endsWith('\n')) return null;
   const para = createDefaultBlock('paragraph');
   const next = [...blocks];
@@ -355,8 +359,14 @@ export function clearBlockToParagraph(blocks: DocBlock[], id: string): BlockOpRe
   const block = blocks[idx];
   if (!block) return null;
   const empty =
-    (block.kind === 'heading' || block.kind === 'blockquote' || block.kind === 'human_lock') &&
-    block.text === ''
+    (block.kind === 'heading' ||
+      block.kind === 'blockquote' ||
+      block.kind === 'human_lock' ||
+      block.kind === 'callout' ||
+      block.kind === 'toggle') &&
+    block.text === '' &&
+    (block.kind !== 'callout' || block.title === '') &&
+    (block.kind !== 'toggle' || block.summary === '')
       ? true
       : block.kind === 'code' && block.code === '';
   if (!empty) return null;
@@ -372,6 +382,8 @@ export function isNavigableBlock(block: DocBlock): boolean {
     block.kind === 'heading' ||
     block.kind === 'paragraph' ||
     block.kind === 'blockquote' ||
+    block.kind === 'callout' ||
+    block.kind === 'toggle' ||
     block.kind === 'human_lock' ||
     block.kind === 'code' ||
     block.kind === 'list' ||
@@ -413,4 +425,170 @@ export function adjacentFocusTarget(
     i += dir;
   }
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// Duplicate and Turn into
+// ---------------------------------------------------------------------------
+
+/**
+ * Copies a block just below itself. The copy keeps the original's Markdown as written, so
+ * duplicating never reformats anything.
+ */
+export function duplicateBlock(blocks: DocBlock[], id: string): BlockOpResult | null {
+  const idx = indexOf(blocks, id);
+  const block = blocks[idx];
+  if (!block) return null;
+  const copy = structuredClone(block) as DocBlock;
+  copy.id = genBlockId();
+  const next = [...blocks];
+  next.splice(idx + 1, 0, copy);
+  return { blocks: next, focus: { blockId: copy.id, offset: 'end' } };
+}
+
+/** What `Turn into` offers. Headings carry their level. */
+export type TurnIntoTarget =
+  | { kind: 'paragraph' }
+  | { kind: 'heading'; level: 1 | 2 | 3 }
+  | { kind: 'list'; ordered: boolean }
+  | { kind: 'checklist' }
+  | { kind: 'blockquote' }
+  | { kind: 'callout' }
+  | { kind: 'toggle' }
+  | { kind: 'code' };
+
+/** Block kinds whose text can move to another kind. */
+export const TURN_INTO_SOURCES: ReadonlySet<DocBlockKind> = new Set<DocBlockKind>([
+  'paragraph',
+  'heading',
+  'list',
+  'checklist',
+  'blockquote',
+  'callout',
+  'toggle',
+  'code',
+]);
+
+/** The block's text as lines, ready to become another kind. */
+function textLinesOf(block: DocBlock): string[] {
+  switch (block.kind) {
+    case 'paragraph':
+    case 'blockquote':
+    case 'human_lock':
+      return block.text.split(/\r?\n/);
+    case 'heading':
+      return [block.text];
+    case 'callout':
+      return [block.title, ...block.text.split(/\r?\n/)].filter((l, i) => i > 0 || l !== '');
+    case 'toggle':
+      return [block.summary, ...block.text.split(/\r?\n/)].filter((l, i) => i > 0 || l !== '');
+    case 'code':
+      return block.code.split(/\r?\n/);
+    case 'list':
+    case 'checklist':
+      return block.items.map((it) => it.text);
+    default:
+      return [];
+  }
+}
+
+function sameTarget(block: DocBlock, target: TurnIntoTarget): boolean {
+  if (block.kind !== target.kind) return false;
+  if (block.kind === 'heading' && target.kind === 'heading') return block.level === target.level;
+  if (block.kind === 'list' && target.kind === 'list') return block.ordered === target.ordered;
+  return true;
+}
+
+/**
+ * Turns a text block into another kind, keeping its words: lines become list items and the
+ * other way round, a heading takes the first line and the rest follows as a paragraph, and a
+ * list toggles between bulleted and numbered while keeping its nesting and ticks.
+ */
+export function turnBlockInto(blocks: DocBlock[], id: string, target: TurnIntoTarget): BlockOpResult | null {
+  const idx = indexOf(blocks, id);
+  const block = blocks[idx];
+  if (!block || !TURN_INTO_SOURCES.has(block.kind) || sameTarget(block, target)) return null;
+  const lines = textLinesOf(block);
+  const joined = lines.join('\n').replace(/\n+$/, '');
+  const replacement: DocBlock[] = [];
+  const keepItems = block.kind === 'list' || block.kind === 'checklist' ? block.items : null;
+
+  switch (target.kind) {
+    case 'paragraph':
+      replacement.push({ id: block.id, kind: 'paragraph', text: joined, dirty: true });
+      break;
+    case 'heading': {
+      const [first = '', ...rest] = lines;
+      replacement.push({ id: block.id, kind: 'heading', level: target.level, text: first.trim(), dirty: true });
+      const tail = rest.join('\n').trim();
+      if (tail) replacement.push({ id: genBlockId(), kind: 'paragraph', text: tail, dirty: true });
+      break;
+    }
+    case 'list': {
+      const items = keepItems
+        ? keepItems.map((it) => ({ text: it.text, indent: it.indent }))
+        : lines.filter((l) => l.trim() !== '').map((l) => ({ text: l.trim(), indent: 0 }));
+      replacement.push({
+        id: block.id,
+        kind: 'list',
+        ordered: target.ordered,
+        items: items.length > 0 ? items : [{ text: '', indent: 0 }],
+        dirty: true,
+      });
+      break;
+    }
+    case 'checklist': {
+      const items = keepItems
+        ? keepItems.map((it) => ({ checked: 'checked' in it ? Boolean((it as ChecklistItem).checked) : false, text: it.text, indent: it.indent }))
+        : lines.filter((l) => l.trim() !== '').map((l) => ({ checked: false, text: l.trim(), indent: 0 }));
+      replacement.push({
+        id: block.id,
+        kind: 'checklist',
+        items: items.length > 0 ? items : [{ checked: false, text: '', indent: 0 }],
+        dirty: true,
+      });
+      break;
+    }
+    case 'blockquote':
+      replacement.push({ id: block.id, kind: 'blockquote', text: joined, dirty: true });
+      break;
+    case 'callout':
+      replacement.push({
+        id: block.id,
+        kind: 'callout',
+        callout: block.kind === 'callout' ? block.callout : 'note',
+        title: '',
+        text: joined,
+        dirty: true,
+      });
+      break;
+    case 'toggle': {
+      const [first = '', ...rest] = lines;
+      replacement.push({ id: block.id, kind: 'toggle', summary: first.trim(), text: rest.join('\n').trim(), dirty: true });
+      break;
+    }
+    case 'code':
+      replacement.push({ id: block.id, kind: 'code', language: '', code: joined, dirty: true });
+      break;
+  }
+
+  const next = [...blocks];
+  next.splice(idx, 1, ...replacement);
+  const first = replacement[0]!;
+  const focus: FocusTarget =
+    first.kind === 'list' || first.kind === 'checklist'
+      ? { blockId: first.id, itemIndex: 0, offset: 'end' }
+      : { blockId: first.id, offset: 'end' };
+  return { blocks: next, focus };
+}
+
+/** Moves a block one place up or down (⌘/Ctrl+Shift+Arrow). Returns null at either end. */
+export function moveBlockBy(blocks: DocBlock[], id: string, delta: -1 | 1): DocBlock[] | null {
+  const idx = indexOf(blocks, id);
+  const target = idx + delta;
+  if (idx === -1 || target < 0 || target >= blocks.length) return null;
+  const next = [...blocks];
+  const [item] = next.splice(idx, 1);
+  next.splice(target, 0, item!);
+  return next;
 }

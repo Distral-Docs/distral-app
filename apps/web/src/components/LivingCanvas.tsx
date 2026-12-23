@@ -6,6 +6,11 @@ import {
   ArrowDown,
   ArrowUp,
   CheckSquare,
+  ChevronDown,
+  ChevronRight,
+  CopyPlus,
+  Info,
+  ListCollapse,
   Code2,
   GitBranch,
   GripVertical,
@@ -25,6 +30,7 @@ import {
 import type { ThemeMode } from '../ui/platform';
 import { useModeCopy } from './DeveloperMode';
 import {
+  CALLOUT_BLOCK_KINDS,
   clampIndent,
   createDefaultBlock,
   listItemMarkers,
@@ -32,6 +38,7 @@ import {
   parseMarkdownBlocks,
   serializeMarkdownBlocks,
   type DocBlock,
+  type CalloutBlockKind,
   type DocBlockKind,
   type HeadingLevel,
   type TableAlign,
@@ -43,18 +50,23 @@ import {
   backspaceEmptyItem,
   clearBlockToParagraph,
   deleteTableColumn,
+  duplicateBlock,
   enterAtEndOfQuote,
   enterInItem,
   exitBlockBelow,
   indentItem,
   mergeParagraphIntoPrevious,
+  moveBlockBy,
   moveBlockTo,
   removeBlockFocusPrevious,
   setTableColumnAlign,
   splitParagraph,
   tableEnterTarget,
   tableTabTarget,
+  TURN_INTO_SOURCES,
+  turnBlockInto,
   type BlockOpResult,
+  type TurnIntoTarget,
   type CellPos,
   type FocusTarget,
 } from '../ui/block-ops';
@@ -85,7 +97,9 @@ const SLASH_OPTIONS: SlashOption[] = [
   { kind: 'checklist', label: 'Checklist', description: 'Interactive task items', keywords: 'todo task checkbox check' },
   { kind: 'table', label: 'Decision Table', description: 'Structured comparison grid', keywords: 'table decision matrix grid' },
   { kind: 'list', label: 'Bullet / Numbered List', description: 'Structured list items', keywords: 'ul ol list bullets' },
-  { kind: 'blockquote', label: 'Callout Quote', description: 'Highlighted key note', keywords: 'quote callout note' },
+  { kind: 'blockquote', label: 'Quote', description: 'Quoted text with a bar beside it', keywords: 'quote blockquote cite' },
+  { kind: 'callout', label: 'Callout', description: 'Note, tip, warning or caution box', keywords: 'callout note tip info warning caution important alert admonition' },
+  { kind: 'toggle', label: 'Toggle', description: 'Title that opens to show more', keywords: 'toggle collapse expand details accordion fold' },
   { kind: 'code', label: 'Code Block', description: 'Syntax container with language', keywords: 'code snippet pre fence' },
   { kind: 'mermaid', label: 'Mermaid Diagram', description: 'Live architecture flowchart', keywords: 'mermaid diagram chart flow' },
   { kind: 'image', label: 'Image Upload', description: 'PNG, JPEG, WebP or GIF committed to Git', keywords: 'image img photo screenshot diagram upload' },
@@ -115,6 +129,10 @@ function SlashIcon({ kind }: { kind: DocBlockKind }) {
       return <Lock className="w-4 h-4 text-[var(--status-amber)]" aria-hidden="true" />;
     case 'divider':
       return <Minus className="w-4 h-4" aria-hidden="true" />;
+    case 'callout':
+      return <Info className="w-4 h-4" aria-hidden="true" />;
+    case 'toggle':
+      return <ListCollapse className="w-4 h-4" aria-hidden="true" />;
     default:
       return <Pilcrow className="w-4 h-4" aria-hidden="true" />;
   }
@@ -138,6 +156,10 @@ function noModifiers(e: KeyboardEvent<TextField>): boolean {
   return !e.metaKey && !e.ctrlKey && !e.altKey;
 }
 
+const IS_APPLE =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
+const MOD_LABEL = IS_APPLE ? '⌘' : 'Ctrl+';
+
 /** ⌘Enter on a Mac, Ctrl+Enter elsewhere: leave a multi-line block for a new paragraph below. */
 function isExitKey(e: KeyboardEvent<TextField>): boolean {
   return e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
@@ -160,6 +182,38 @@ const HEADING_TEXT_CLASSES: Record<HeadingLevel, string> = {
   5: 'text-sm leading-[1.45]',
   6: 'text-sm leading-[1.45] text-[var(--ink-secondary)]',
 };
+
+const CALLOUT_LABELS: Record<CalloutBlockKind, string> = {
+  note: 'Note',
+  tip: 'Tip',
+  important: 'Important',
+  warning: 'Warning',
+  caution: 'Caution',
+};
+
+const TURN_INTO_OPTIONS: { value: string; label: string; target: TurnIntoTarget }[] = [
+  { value: 'paragraph', label: 'Text', target: { kind: 'paragraph' } },
+  { value: 'h1', label: 'Heading 1', target: { kind: 'heading', level: 1 } },
+  { value: 'h2', label: 'Heading 2', target: { kind: 'heading', level: 2 } },
+  { value: 'h3', label: 'Heading 3', target: { kind: 'heading', level: 3 } },
+  { value: 'bullets', label: 'Bulleted list', target: { kind: 'list', ordered: false } },
+  { value: 'numbers', label: 'Numbered list', target: { kind: 'list', ordered: true } },
+  { value: 'tasks', label: 'To-do list', target: { kind: 'checklist' } },
+  { value: 'quote', label: 'Quote', target: { kind: 'blockquote' } },
+  { value: 'callout', label: 'Callout', target: { kind: 'callout' } },
+  { value: 'toggle', label: 'Toggle', target: { kind: 'toggle' } },
+  { value: 'code', label: 'Code', target: { kind: 'code' } },
+];
+
+/** ⌘⌥0 to ⌘⌥3 (Ctrl+Alt elsewhere), as in Notion: text and headings 1 to 3. */
+function turnIntoShortcut(e: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): TurnIntoTarget | null {
+  if (!(e.metaKey || e.ctrlKey) || !e.altKey || e.shiftKey) return null;
+  // With Option held, Mac keyboards report a symbol as the key, so read the physical key.
+  const digit = /^Digit([0-3])$/.exec(e.code)?.[1] ?? (/^[0-3]$/.test(e.key) ? e.key : null);
+  if (digit === null) return null;
+  if (digit === '0') return { kind: 'paragraph' };
+  return { kind: 'heading', level: Number(digit) as 1 | 2 | 3 };
+}
 
 const ALIGN_LABELS: Record<'default' | 'left' | 'center' | 'right', string> = {
   default: 'Default alignment',
@@ -230,7 +284,11 @@ export function LivingCanvas({
     image: 'Image',
     human_lock: 'Locked',
     divider: 'Divider',
+    callout: 'Callout',
+    toggle: 'Toggle',
   };
+  // Toggles open in the editor unless closed here; the saved page always starts closed.
+  const [closedToggles, setClosedToggles] = useState<ReadonlySet<string>>(() => new Set());
 
   const requestFocus = (target: FocusTarget | null) => {
     if (!target) return;
@@ -257,6 +315,7 @@ export function LivingCanvas({
         );
       }
       field ??=
+        container.querySelector<TextField>('[data-primary-field]') ??
         container.querySelector<HTMLTextAreaElement>('textarea') ??
         container.querySelector<HTMLInputElement>('input[type="text"]');
       if (!field) return;
@@ -663,8 +722,9 @@ export function LivingCanvas({
 
     return (
       <div
+        id={`slash-menu-${blockId}`}
         role="listbox"
-        aria-label="Insert block command menu"
+        aria-label="Insert block"
         className="mt-2 w-72 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] p-1.5 z-30"
       >
         <div className="px-2.5 py-1 text-2xs font-medium text-[var(--ink-muted)] flex items-center justify-between">
@@ -680,7 +740,12 @@ export function LivingCanvas({
               return (
                 <button
                   key={opt.kind}
+                  id={`slash-${blockId}-${opt.kind}`}
                   type="button"
+                  role="option"
+                  aria-selected={selected}
+                  tabIndex={-1}
+                  onMouseDown={(e) => e.preventDefault()}
                   onMouseEnter={() => setSlashIndex(idx)}
                   onClick={() => insertBlockAt(blockId, opt.kind, slashTarget.mode)}
                   className={`w-full text-left px-2.5 py-1.5 rounded-sm flex items-center gap-2.5 transition-colors cursor-pointer ${
@@ -732,10 +797,32 @@ export function LivingCanvas({
       }`}
       onKeyDown={(e) => {
         const action = historyActionForKey(e);
-        if (!action) return;
-        e.preventDefault();
-        if (action === 'undo') undo();
-        else redo();
+        if (action) {
+          e.preventDefault();
+          if (action === 'undo') undo();
+          else redo();
+          return;
+        }
+        const blockId = (e.target as HTMLElement).closest<HTMLElement>('[data-block-id]')?.dataset.blockId;
+        if (!blockId || e.nativeEvent.isComposing) return;
+        const mod = e.metaKey || e.ctrlKey;
+        if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'd') {
+          // ⌘D / Ctrl+D duplicates the block, as in Notion.
+          e.preventDefault();
+          applyResult(duplicateBlock(blocks, blockId));
+          return;
+        }
+        if (mod && e.shiftKey && !e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+          e.preventDefault();
+          const next = moveBlockBy(blocks, blockId, e.key === 'ArrowUp' ? -1 : 1);
+          if (next) commitBlocks(next, { focus: { blockId, offset: 'end' } });
+          return;
+        }
+        const target = turnIntoShortcut(e);
+        if (target) {
+          e.preventDefault();
+          applyResult(turnBlockInto(blocks, blockId, target));
+        }
       }}
       onDragOver={(e) => {
         if (onUploadImage && e.dataTransfer.types.includes('Files')) {
@@ -941,11 +1028,41 @@ export function LivingCanvas({
                   {BLOCK_KIND_LABELS[block.kind]}
                 </span>
               )}
+              {TURN_INTO_SOURCES.has(block.kind) && (
+                <select
+                  aria-label="Turn into"
+                  title="Turn into another kind of block"
+                  value=""
+                  onChange={(e) => {
+                    const opt = TURN_INTO_OPTIONS.find((o) => o.value === e.target.value);
+                    if (opt) applyResult(turnBlockInto(blocks, block.id, opt.target));
+                  }}
+                  className="max-w-[6.5rem] bg-transparent text-2xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)] rounded-sm px-1 py-0.5 cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+                >
+                  <option value="" disabled>
+                    Turn into…
+                  </option>
+                  {TURN_INTO_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                onClick={() => applyResult(duplicateBlock(blocks, block.id))}
+                title={`Duplicate · ${MOD_LABEL}D`}
+                aria-label="Duplicate block"
+                className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] cursor-pointer"
+              >
+                <CopyPlus className="w-3 h-3" aria-hidden="true" />
+              </button>
               <button
                 type="button"
                 disabled={idx === 0}
                 onClick={() => moveBlock(block.id, -1)}
-                title="Move up"
+                title={`Move up · ${MOD_LABEL}⇧↑`}
                 aria-label="Move block up"
                 className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] disabled:opacity-25 cursor-pointer"
               >
@@ -955,7 +1072,7 @@ export function LivingCanvas({
                 type="button"
                 disabled={idx === blocks.length - 1}
                 onClick={() => moveBlock(block.id, 1)}
-                title="Move down"
+                title={`Move down · ${MOD_LABEL}⇧↓`}
                 aria-label="Move block down"
                 className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] disabled:opacity-25 cursor-pointer"
               >
@@ -1011,6 +1128,13 @@ export function LivingCanvas({
                 <LinkableTextarea
                   pages={pages}
                   richFormatting
+                  commandMenu={{
+                    open: slashTarget?.blockId === block.id && filteredSlashOptions.length > 0,
+                    listId: `slash-menu-${block.id}`,
+                    activeId: filteredSlashOptions[slashIndex]
+                      ? `slash-${block.id}-${filteredSlashOptions[slashIndex]!.kind}`
+                      : undefined,
+                  }}
                   aria-label="Paragraph"
                   value={block.text}
                   placeholder="Start writing, type '/' for blocks, or '[[' to link a page…"
@@ -1393,6 +1517,180 @@ export function LivingCanvas({
                   }}
                   className="field-compact app-scroll bg-transparent text-base text-[var(--ink-secondary)] focus:outline-none resize-none"
                 />
+              )}
+            </div>
+          )}
+
+          {block.kind === 'callout' && (
+            <div className={`doc-callout doc-callout-${block.callout} !my-0 !max-w-none`}>
+              <div className="flex items-center gap-2 mb-1">
+                <select
+                  aria-label="Callout kind"
+                  value={block.callout}
+                  onChange={(e) =>
+                    updateBlock(
+                      block.id,
+                      (b) => (b.kind === 'callout' ? { ...b, callout: e.target.value as CalloutBlockKind } : b),
+                      false,
+                    )
+                  }
+                  className="bg-transparent text-sm font-semibold text-[var(--callout-ink)] rounded-sm cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--callout-ink)]"
+                >
+                  {CALLOUT_BLOCK_KINDS.map((k) => (
+                    <option key={k} value={k}>
+                      {CALLOUT_LABELS[k]}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={block.title}
+                  aria-label="Callout title"
+                  placeholder="Title (optional)"
+                  onChange={(e) =>
+                    updateBlock(block.id, (b) => (b.kind === 'callout' ? { ...b, title: e.target.value } : b))
+                  }
+                  onKeyDown={(e) => {
+                    if (isComposing(e)) return;
+                    if (e.key === 'Enter' && noModifiers(e)) {
+                      e.preventDefault();
+                      requestFocus({ blockId: block.id, offset: 'end' });
+                      return;
+                    }
+                    handleArrowNav(e, block.id);
+                  }}
+                  className="flex-1 min-w-0 bg-transparent text-sm font-semibold text-[var(--callout-ink)] placeholder:text-[var(--ink-faint)] placeholder:font-normal focus:outline-none"
+                />
+              </div>
+              {showsPreview(block, block.text) ? (
+                <div className="text-base text-[var(--ink-body)]">
+                  {renderLivePreview(block, block.text, 'callout')}
+                </div>
+              ) : (
+                <LinkableTextarea
+                  pages={pages}
+                  richFormatting
+                  data-primary-field
+                  aria-label={`${CALLOUT_LABELS[block.callout]} callout text`}
+                  placeholder="Callout text"
+                  value={block.text}
+                  onFocus={() => onProseFocus(block.id)}
+                  onBlur={() => onProseBlur(block.id)}
+                  onValueChange={(val) =>
+                    updateBlock(block.id, (b) => (b.kind === 'callout' ? { ...b, text: val } : b))
+                  }
+                  onKeyDown={(e) => {
+                    if (handleMultilineBlockKey(e, block.id)) return;
+                    if (e.key === 'Enter' && !e.shiftKey && noModifiers(e) && !isComposing(e)) {
+                      if (applyResult(enterAtEndOfQuote(blocks, block.id, e.currentTarget.selectionStart ?? 0))) {
+                        e.preventDefault();
+                        return;
+                      }
+                    }
+                    handleArrowNav(e, block.id);
+                  }}
+                  className="field-compact app-scroll bg-transparent text-base text-[var(--ink-body)] placeholder:text-[var(--ink-faint)] focus:outline-none resize-none"
+                />
+              )}
+            </div>
+          )}
+
+          {block.kind === 'toggle' && (
+            <div className="rounded-lg">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-expanded={!closedToggles.has(block.id)}
+                  aria-label={closedToggles.has(block.id) ? 'Open toggle' : 'Close toggle'}
+                  onClick={() =>
+                    setClosedToggles((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(block.id)) next.delete(block.id);
+                      else next.add(block.id);
+                      return next;
+                    })
+                  }
+                  className="p-0.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                >
+                  {closedToggles.has(block.id) ? (
+                    <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                  )}
+                </button>
+                <input
+                  type="text"
+                  data-primary-field
+                  value={block.summary}
+                  aria-label="Toggle title"
+                  placeholder="Toggle title"
+                  onChange={(e) =>
+                    updateBlock(block.id, (b) => (b.kind === 'toggle' ? { ...b, summary: e.target.value } : b))
+                  }
+                  onKeyDown={(e) => {
+                    if (isComposing(e)) return;
+                    if (e.key === 'Enter' && noModifiers(e)) {
+                      // Enter opens the toggle and moves into its body.
+                      e.preventDefault();
+                      setClosedToggles((prev) => {
+                        const next = new Set(prev);
+                        next.delete(block.id);
+                        return next;
+                      });
+                      window.requestAnimationFrame(() => {
+                        document
+                          .querySelector<HTMLTextAreaElement>(`[data-block-id="${block.id}"] textarea`)
+                          ?.focus();
+                      });
+                      return;
+                    }
+                    if (e.key === 'Backspace' && noModifiers(e) && !block.summary && !block.text) {
+                      e.preventDefault();
+                      applyResult(clearBlockToParagraph(blocks, block.id));
+                      return;
+                    }
+                    handleArrowNav(e, block.id);
+                  }}
+                  className="flex-1 min-w-0 bg-transparent text-base font-medium text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] placeholder:font-normal focus:outline-none"
+                />
+              </div>
+              {!closedToggles.has(block.id) && (
+                <div className="pl-7 mt-1 border-l border-[var(--border-subtle)] ml-[0.6rem]">
+                  {showsPreview(block, block.text) ? (
+                    <div className="text-base text-[var(--ink-body)]">
+                      {renderLivePreview(block, block.text, 'toggle content')}
+                    </div>
+                  ) : (
+                    <LinkableTextarea
+                      pages={pages}
+                      richFormatting
+                      aria-label="Toggle content"
+                      placeholder="Content shown when the toggle is open"
+                      value={block.text}
+                      onFocus={() => onProseFocus(block.id)}
+                      onBlur={() => onProseBlur(block.id)}
+                      onValueChange={(val) =>
+                        updateBlock(block.id, (b) => (b.kind === 'toggle' ? { ...b, text: val } : b))
+                      }
+                      onKeyDown={(e) => {
+                        if (isComposing(e)) return;
+                        if (isExitKey(e)) {
+                          e.preventDefault();
+                          applyResult(exitBlockBelow(blocks, block.id));
+                          return;
+                        }
+                        if (e.key === 'Enter' && !e.shiftKey && noModifiers(e)) {
+                          if (applyResult(enterAtEndOfQuote(blocks, block.id, e.currentTarget.selectionStart ?? 0))) {
+                            e.preventDefault();
+                            return;
+                          }
+                        }
+                        handleArrowNav(e, block.id);
+                      }}
+                      className="field-compact app-scroll bg-transparent text-base text-[var(--ink-body)] placeholder:text-[var(--ink-faint)] focus:outline-none resize-none"
+                    />
+                  )}
+                </div>
               )}
             </div>
           )}

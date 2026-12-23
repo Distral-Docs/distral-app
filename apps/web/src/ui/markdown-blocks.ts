@@ -9,7 +9,13 @@ export type DocBlockKind =
   | 'mermaid'
   | 'human_lock'
   | 'image'
-  | 'divider';
+  | 'divider'
+  | 'callout'
+  | 'toggle';
+
+/** GitHub alert kinds, the same five the reader draws as callouts. */
+export const CALLOUT_BLOCK_KINDS = ['note', 'tip', 'important', 'warning', 'caution'] as const;
+export type CalloutBlockKind = (typeof CALLOUT_BLOCK_KINDS)[number];
 
 /** Deepest nesting the editor offers: levels 0 to 3, so four levels in all. */
 export const MAX_LIST_INDENT = 3;
@@ -120,6 +126,27 @@ export type DocBlock =
       kind: 'divider';
       rawSource?: string;
       dirty?: boolean;
+    }
+  | {
+      id: string;
+      kind: 'callout';
+      /** Which alert: `> [!NOTE]`, `> [!TIP]` and so on. */
+      callout: CalloutBlockKind;
+      /** Text after the marker on its line (Obsidian-style title); empty uses the kind's name. */
+      title: string;
+      text: string;
+      rawSource?: string;
+      dirty?: boolean;
+    }
+  | {
+      id: string;
+      kind: 'toggle';
+      /** The always-visible line (`<summary>`), as plain text. */
+      summary: string;
+      /** Markdown shown when the toggle is open. */
+      text: string;
+      rawSource?: string;
+      dirty?: boolean;
     };
 
 let nextBlockSeq = 1;
@@ -172,8 +199,38 @@ export function createDefaultBlock(kind: DocBlockKind): DocBlock {
       return { id, kind: 'image', alt: '', src: '', dirty: true };
     case 'divider':
       return { id, kind: 'divider', dirty: true };
+    case 'callout':
+      return { id, kind: 'callout', callout: 'note', title: '', text: '', dirty: true };
+    case 'toggle':
+      return { id, kind: 'toggle', summary: '', text: '', dirty: true };
   }
 }
+
+const CALLOUT_LINE = /^\[!(note|tip|important|warning|caution)\][ \t]*(.*)$/i;
+
+/** Reads `[!NOTE] Title` from a quote's first line. */
+export function matchCalloutLine(line: string): { callout: CalloutBlockKind; title: string } | null {
+  const m = line.match(CALLOUT_LINE);
+  if (!m) return null;
+  return { callout: m[1]!.toLowerCase() as CalloutBlockKind, title: m[2]!.trim() };
+}
+
+function escapeSummary(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r?\n/g, ' ');
+}
+
+function unescapeSummary(html: string): string {
+  return html
+    .replace(/<[^>]*>/g, '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+const DETAILS_OPEN = /^\s*<details(\s[^>]*)?>\s*(.*)$/i;
+const DETAILS_CLOSE = /<\/details>\s*$/i;
 
 /**
  * Splits a GFM table row into cell texts. A `|` after an odd number of backslashes is part of the
@@ -418,6 +475,7 @@ function startsStructuralBlock(lines: string[], idx: number): boolean {
   const line = lines[idx] ?? '';
   if (!line.trim()) return true;
   if (/^\s*<!--\s*human:lock\s*-->/.test(line)) return true;
+  if (DETAILS_OPEN.test(line)) return true;
   if (matchFenceOpen(line)) return true;
   if (IMAGE_LINE_REGEX.test(line)) return true;
   if (/^\s*(---+|\*\*\*+)\s*$/.test(line)) return true;
@@ -465,6 +523,39 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
         rawSource,
       });
       continue;
+    }
+
+    // 1.5 Toggle: <details><summary>…</summary> … </details>, nested toggles kept inside
+    const detailsOpen = line.match(DETAILS_OPEN);
+    if (detailsOpen) {
+      const start = i;
+      let depth = 0;
+      let end = -1;
+      for (let k = i; k < lines.length; k += 1) {
+        const l = lines[k]!;
+        depth += (l.match(/<details[\s>]/gi) ?? []).length;
+        depth -= (l.match(/<\/details>/gi) ?? []).length;
+        if (depth <= 0) {
+          end = k;
+          break;
+        }
+      }
+      if (end !== -1 && DETAILS_CLOSE.test(lines[end]!)) {
+        let inner = lines.slice(start, end + 1).join('\n');
+        inner = inner.replace(/^\s*<details(\s[^>]*)?>/i, '').replace(/<\/details>\s*$/i, '');
+        const sm = inner.match(/^\s*<summary(?:\s[^>]*)?>([\s\S]*?)<\/summary>/i);
+        const summary = sm ? unescapeSummary(sm[1]!).trim() : '';
+        const body = (sm ? inner.slice(sm[0].length) : inner).replace(/^\s*\n/, '').replace(/\n\s*$/, '');
+        blocks.push({
+          id: genBlockId(),
+          kind: 'toggle',
+          summary,
+          text: body.replace(/^\n+/, '').replace(/\n+$/, ''),
+          rawSource: lines.slice(start, end + 1).join('\n'),
+        });
+        i = end + 1;
+        continue;
+      }
     }
 
     // 2. Code / Mermaid Fence (``` or ~~~, three or more)
@@ -621,6 +712,18 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
         quoteLines.push(lines[i]!.replace(/^\s*>\s?/, ''));
         i += 1;
       }
+      const marker = matchCalloutLine(quoteLines[0] ?? '');
+      if (marker) {
+        blocks.push({
+          id: genBlockId(),
+          kind: 'callout',
+          callout: marker.callout,
+          title: marker.title,
+          text: quoteLines.slice(1).join('\n'),
+          rawSource: lines.slice(start, i).join('\n'),
+        });
+        continue;
+      }
       blocks.push({
         id: genBlockId(),
         kind: 'blockquote',
@@ -724,6 +827,20 @@ export function serializeMarkdownBlocks(blocks: DocBlock[]): string {
       case 'divider':
         chunks.push('---');
         break;
+      case 'callout': {
+        if (!block.title.trim() && !block.text.trim()) break;
+        const head = `> [!${block.callout.toUpperCase()}]${block.title.trim() ? ` ${block.title.trim()}` : ''}`;
+        const body = block.text ? block.text.split(/\r?\n/).map((l) => (l ? `> ${l}` : '>')) : [];
+        chunks.push([head, ...body].join('\n'));
+        break;
+      }
+      case 'toggle': {
+        if (!block.summary.trim() && !block.text.trim()) break;
+        // Blank lines around the body let Markdown inside it render as Markdown.
+        const body = block.text.trim() ? `\n\n${block.text}\n\n` : '\n';
+        chunks.push(`<details>\n<summary>${escapeSummary(block.summary.trim())}</summary>${body}</details>`);
+        break;
+      }
     }
   }
 
