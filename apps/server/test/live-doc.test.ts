@@ -161,13 +161,17 @@ class LiveClient {
     const deadline = Date.now() + ms;
     while (!check()) {
       if (Date.now() > deadline) throw new Error(`timed out; text is ${JSON.stringify(this.text)}`);
-      const frame = await this.sse.next((f) => ['sync', 'awareness', 'doc_closed'].includes(f.event), Math.max(50, deadline - Date.now())).catch(() => null);
+      const frame = await this.sse
+        .next((f) => ['sync', 'awareness', 'doc_closed', 'doc_base'].includes(f.event), Math.max(50, deadline - Date.now()))
+        .catch(() => null);
       if (frame?.event === 'sync' || frame?.event === 'awareness') this.handle(frame.data);
       if (frame?.event === 'doc_closed') this.closedReason = frame.data.reason;
+      if (frame?.event === 'doc_base') this.baseRevision = frame.data.revision;
     }
   }
 
   closedReason: string | null = null;
+  baseRevision: string | null = null;
 
   close() {
     return this.sse.close();
@@ -252,6 +256,26 @@ describe('live documents', () => {
     );
     await a.until(() => a.text.includes('fourteen days'));
     expect(a.text).toBe(BODY.replace('seven', 'fourteen'));
+  });
+
+  it('moves the base when someone saves exactly what is live, so nobody sees a conflict', async () => {
+    const { app } = await boot();
+    const owner = await ownerHeaders(app);
+    const page = await createPage(app, owner);
+    const a = await new LiveClient(app, owner, page.page_id).connect();
+    await a.flush();
+    a.doc.getText('body').insert(0, 'Live first. ');
+    await a.flush();
+    const saved = await app.app.request('/api/page', {
+      method: 'PUT',
+      headers: owner,
+      body: JSON.stringify({ page_path: page.page_path, expected_revision: page.revision, content_markdown: `# Auth\n\n${a.text}` }),
+    });
+    expect(saved.status).toBe(200);
+    const { revision } = (await saved.json()) as { revision: string };
+    await a.until(() => a.baseRevision === revision);
+    expect(app.liveDocs.get(page.page_id)!.isDirty()).toBe(false);
+    expect(a.text).toBe(`Live first. ${BODY}`);
   });
 
   it('keeps unsaved live edits across a restart', async () => {
