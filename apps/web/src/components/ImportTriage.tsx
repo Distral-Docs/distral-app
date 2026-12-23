@@ -172,7 +172,7 @@ export function ImportTriage({
       <header className="pb-5 border-b border-[var(--border-subtle)] flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="inline-flex items-center gap-2 mb-1.5">
-            <span className="px-1.5 py-0.5 rounded-sm bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-2xs font-semibold uppercase tracking-[0.06em]">
+            <span className="space-tag">
               Import
             </span>
             <span className="text-xs text-[var(--ink-muted)]">60-Second Escape Flow</span>
@@ -218,7 +218,7 @@ export function ImportTriage({
               e.preventDefault();
               void handleFilesSelected(e.dataTransfer.files);
             }}
-            className="p-7 rounded-lg border-2 border-dashed border-[var(--border-default)] bg-[var(--bg-card)] text-center space-y-3"
+            className="p-7 rounded-lg border border-dashed border-[var(--border-default)] bg-[var(--bg-sidebar)] text-center space-y-3"
           >
             <div className="w-10 h-10 mx-auto rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
               <FileUp className="w-5 h-5" aria-hidden="true" />
@@ -338,33 +338,25 @@ export function ImportTriage({
       {/* Stage 2: 60-Second Triage Board */}
       {stage === 'triage' && (
         <div className="space-y-5">
-          {/* 3-Bucket Summary Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            <div className="p-3.5 rounded-lg border border-[var(--status-green-border)] bg-[var(--status-green-bg)]">
-              <div className="font-semibold text-[var(--status-green)]">Active Canon</div>
-              <div className="mt-1 text-xl font-semibold tabular text-[var(--ink-primary)]">
-                {countAction('active_canon')}
+          {/* How many documents land in each bucket */}
+          <dl className="grid grid-cols-2 sm:grid-cols-4 gap-px rounded-lg border border-[var(--border-subtle)] bg-[var(--border-subtle)] shadow-[var(--shadow-xs)] overflow-hidden text-xs">
+            {(
+              [
+                ['active_canon', 'Active Canon', 'bg-[var(--status-green)]'],
+                ['synthesize', 'Synthesize N → 1', 'bg-[var(--accent)]'],
+                ['archive', 'Archive', 'bg-[var(--ink-faint)]'],
+                ['skip', 'Skip Zombies', 'bg-[var(--status-amber)]'],
+              ] as const
+            ).map(([key, label, dot]) => (
+              <div key={key} className="px-4 py-3.5 bg-[var(--bg-card)]">
+                <dt className="flex items-center gap-2 font-medium text-[var(--ink-secondary)]">
+                  <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full ${dot}`} />
+                  {label}
+                </dt>
+                <dd className="mt-1 text-xl font-semibold tabular text-[var(--ink-primary)]">{countAction(key)}</dd>
               </div>
-            </div>
-            <div className="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--accent-soft)]">
-              <div className="font-semibold text-[var(--accent)]">Synthesize N → 1</div>
-              <div className="mt-1 text-xl font-semibold tabular text-[var(--ink-primary)]">
-                {countAction('synthesize')}
-              </div>
-            </div>
-            <div className="p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]">
-              <div className="font-semibold text-[var(--ink-secondary)]">Archive</div>
-              <div className="mt-1 text-xl font-semibold tabular text-[var(--ink-primary)]">
-                {countAction('archive')}
-              </div>
-            </div>
-            <div className="p-3.5 rounded-lg border border-[var(--status-amber-border)] bg-[var(--status-amber-bg)]">
-              <div className="font-semibold text-[var(--status-amber)]">Skip Zombies</div>
-              <div className="mt-1 text-xl font-semibold tabular text-[var(--ink-primary)]">
-                {countAction('skip')}
-              </div>
-            </div>
-          </div>
+            ))}
+          </dl>
 
           {/* Per-Document Decision Cards */}
           <div className="space-y-4">

@@ -1167,8 +1167,8 @@ export function App() {
                     {/* Signboard + high-trust wiki header */}
                     <header className="mb-8 pb-6 border-b border-[var(--border-subtle)]">
                       <div className="flex items-center gap-2 mb-3">
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-sm bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-2xs font-semibold uppercase tracking-[0.06em]">
-                          {page.frontmatter.workspace}
+                        <span className="space-tag">
+                          {formatSpaceName(page.frontmatter.workspace)}
                         </span>
                         <span className="text-xs font-medium text-[var(--ink-muted)]">
                           {formatSpaceName(page.frontmatter.page_type)}

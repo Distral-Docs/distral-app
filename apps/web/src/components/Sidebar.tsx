@@ -508,7 +508,7 @@ export function Sidebar({
           <div className="flex items-center gap-2 min-w-0">
             <span
               aria-hidden="true"
-              className="w-6 h-6 rounded-full bg-[var(--ink-primary)] text-[var(--bg-canvas)] text-2xs font-semibold flex items-center justify-center shrink-0"
+              className="w-6 h-6 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-2xs font-semibold flex items-center justify-center shrink-0"
             >
               {initial}
             </span>

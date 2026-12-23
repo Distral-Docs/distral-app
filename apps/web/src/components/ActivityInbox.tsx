@@ -7,7 +7,6 @@ import {
   GitPullRequestDraft,
   RefreshCw,
   ShieldCheck,
-  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -18,9 +17,22 @@ import {
   type FreshnessReportResponse,
 } from '../api';
 import { formatSpaceName, type ThemeMode } from '../ui/platform';
+import { countChanges, parseUnifiedDiff } from '../ui/diff';
 import { DiffViewer } from './DiffViewer';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { useModeCopy } from './DeveloperMode';
+
+const OPERATION_LABEL: Record<string, string> = {
+  create: 'New page',
+  update: 'Edit',
+  link: 'Link',
+  supersede: 'Replace page',
+};
+
+const CONFLICT_REASON: Record<string, string> = {
+  overlapping_section_edit: 'also edited since this was proposed',
+  human_lock_violation: 'locked, so an agent can’t change it',
+};
 
 type ActivityFilter = 'all' | 'freshness' | 'pending' | 'resolved' | 'audit';
 
@@ -103,7 +115,7 @@ export function ActivityInbox({
         <div>
           {copy.mode === 'developer' && (
             <div className="inline-flex items-center gap-2 mb-1.5">
-              <span className="px-1.5 py-0.5 rounded-sm bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-2xs font-semibold uppercase tracking-[0.06em]">
+              <span className="space-tag">
                 Timetable
               </span>
               <span className="text-xs text-[var(--ink-muted)]">Station Control</span>
@@ -188,7 +200,13 @@ export function ActivityInbox({
                     <span className="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border border-[var(--border-subtle)]">
                       {activeChip}
                     </span>
-                    <span className="px-2 py-0.5 rounded-full bg-[var(--status-amber-bg)] text-[var(--status-amber)] border border-[var(--status-amber-border)]">
+                    <span
+                      className={`px-2 py-0.5 rounded-full border ${
+                        attentionPages.length > 0
+                          ? 'bg-[var(--status-amber-bg)] text-[var(--status-amber)] border-[var(--status-amber-border)]'
+                          : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)]'
+                      }`}
+                    >
                       {attentionChip}
                     </span>
                   </>
@@ -238,8 +256,8 @@ export function ActivityInbox({
                   >
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="px-1.5 py-0.5 rounded-sm bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-2xs font-semibold uppercase">
-                          {item.workspace}
+                        <span className="space-tag">
+                          {formatSpaceName(item.workspace)}
                         </span>
                         <button
                           type="button"
@@ -340,68 +358,120 @@ export function ActivityInbox({
             </div>
           ) : (
             <div className="space-y-4">
-              {pending.map((prop) => (
-                <article
-                  key={prop.id}
-                  className="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg p-5 shadow-[var(--shadow-xs)] space-y-4"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="px-2 py-0.5 text-2xs font-medium rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
-                          {prop.operation}
-                        </span>
-                        <h3 className="font-semibold text-base text-[var(--ink-primary)]">
-                          {prop.proposed_title}
-                        </h3>
-                      </div>
-                      <div className="text-xs text-[var(--ink-muted)]">
-                        {copy.mode === 'simple' ? (
-                          <>
-                            Suggested by <span className="font-medium text-[var(--ink-secondary)]">{prop.created_by}</span>
-                            {prop.operation !== 'create' && (
-                              <>
-                                {' · '}
+              {pending.map((prop) => {
+                const changes = countChanges(parseUnifiedDiff(prop.unified_diff));
+                return (
+                  <article
+                    key={prop.id}
+                    className="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg shadow-[var(--shadow-sm)] overflow-hidden"
+                  >
+                    <div className="px-5 py-4 flex items-start justify-between gap-4">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-semibold text-base text-[var(--ink-primary)]">
+                            {prop.proposed_title}
+                          </h3>
+                          <span className="px-2 py-0.5 text-2xs font-medium rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
+                            {OPERATION_LABEL[prop.operation] ?? prop.operation}
+                          </span>
+                        </div>
+                        <div className="text-xs text-[var(--ink-muted)]">
+                          {copy.mode === 'simple' ? (
+                            <>
+                              Suggested by <span className="font-medium text-[var(--ink-secondary)]">{prop.created_by}</span>
+                              {prop.operation !== 'create' && (
+                                <>
+                                  {' · '}
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenPage(prop.target_path)}
+                                    className="text-[var(--accent)] hover:underline cursor-pointer"
+                                  >
+                                    Open current page
+                                  </button>
+                                </>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              {prop.operation === 'create' ? (
+                                <span className="font-mono">{prop.target_path}</span>
+                              ) : (
                                 <button
                                   type="button"
                                   onClick={() => onOpenPage(prop.target_path)}
-                                  className="text-[var(--accent)] hover:underline cursor-pointer"
+                                  title="Open the current page"
+                                  className="font-mono text-[var(--accent)] hover:underline cursor-pointer"
                                 >
-                                  Open current page
+                                  {prop.target_path}
                                 </button>
-                              </>
-                            )}
-                          </>
-                        ) : (
-                          <>
-                            {prop.operation === 'create' ? (
-                              <span className="font-mono">{prop.target_path}</span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => onOpenPage(prop.target_path)}
-                                title="Open the current page"
-                                className="font-mono text-[var(--accent)] hover:underline cursor-pointer"
-                              >
-                                {prop.target_path}
-                              </button>
-                            )}{' '}
-                            · {prop.created_by} · {prop.provider_metadata.data_flow_disclosure}
-                          </>
+                              )}{' '}
+                              · {prop.created_by} · {prop.provider_metadata.data_flow_disclosure}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      <div className="shrink-0 pt-1 flex items-center gap-2 font-mono text-2xs font-medium tabular">
+                        {changes.added > 0 && (
+                          <span className="text-[var(--status-green)]">
+                            +{changes.added}
+                            <span className="sr-only"> lines added</span>
+                          </span>
+                        )}
+                        {changes.removed > 0 && (
+                          <span className="text-[var(--status-red)]">
+                            −{changes.removed}
+                            <span className="sr-only"> lines removed</span>
+                          </span>
                         )}
                       </div>
                     </div>
 
+                    {prop.conflicts.length > 0 && (
+                      <div className="px-5 py-3 flex items-start gap-2.5 bg-[var(--status-amber-bg)] border-t border-[var(--status-amber-border)] text-xs">
+                        <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[var(--status-amber)]" aria-hidden="true" />
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="font-medium text-[var(--ink-primary)]">
+                            {prop.conflicts.length === 1
+                              ? 'One section conflicts with the current page'
+                              : `${prop.conflicts.length} sections conflict with the current page`}
+                          </div>
+                          <ul className="text-[var(--ink-secondary)]">
+                            {prop.conflicts.map((c, idx) => (
+                              <li key={idx}>
+                                {c.section_heading}: {CONFLICT_REASON[c.reason] ?? c.reason}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    )}
+
+                    {prop.derived_mermaid_diagram && (
+                      <div className="border-t border-[var(--border-subtle)] px-5 py-3.5">
+                        <div className="text-2xs font-medium text-[var(--ink-muted)]">
+                          Derived diagram preview
+                        </div>
+                        <MarkdownRenderer
+                          markdown={`\`\`\`mermaid\n${prop.derived_mermaid_diagram}\n\`\`\``}
+                          theme={theme}
+                        />
+                      </div>
+                    )}
+
+                    <div className="border-t border-[var(--border-subtle)]">
+                      <DiffViewer diff={prop.unified_diff} flush />
+                    </div>
+
                     {canWrite && (
-                      <div className="flex items-center gap-2">
+                      <div className="px-5 py-3 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
                         <button
                           type="button"
                           disabled={busyId === prop.id}
                           onClick={() => resolve(prop.id, 'reject')}
                           aria-label={`${prop.operation === 'create' ? 'Decline' : 'Keep the current page instead of'} the proposal for ${prop.target_path}`}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)] rounded-sm hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                          className="inline-flex items-center px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] bg-[var(--bg-card)] border border-[var(--border-default)] rounded-sm hover:bg-[var(--bg-subtle)] disabled:opacity-50 transition cursor-pointer"
                         >
-                          <X className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>{prop.operation === 'create' ? 'Decline' : 'Keep current'}</span>
                         </button>
                         <button
@@ -416,37 +486,9 @@ export function ActivityInbox({
                         </button>
                       </div>
                     )}
-                  </div>
-
-                  {prop.conflicts.length > 0 && (
-                    <div className="p-3.5 rounded-sm bg-[var(--status-amber-bg)] border border-[var(--status-amber-border)] text-xs text-[var(--status-amber)] space-y-1">
-                      <div className="font-semibold flex items-center gap-1.5">
-                        <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{prop.conflicts.length} Overlapping conflict(s) detected</span>
-                      </div>
-                      {prop.conflicts.map((c, idx) => (
-                        <div key={idx} className="font-mono text-2xs">
-                          • {c.section_heading} ({c.reason})
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {prop.derived_mermaid_diagram && (
-                    <div className="rounded-sm border border-[var(--border-subtle)] p-3.5 bg-[var(--bg-subtle)]/50">
-                      <div className="text-2xs font-medium text-[var(--ink-muted)] mb-1">
-                        Derived diagram preview
-                      </div>
-                      <MarkdownRenderer
-                        markdown={`\`\`\`mermaid\n${prop.derived_mermaid_diagram}\n\`\`\``}
-                        theme={theme}
-                      />
-                    </div>
-                  )}
-
-                  <DiffViewer diff={prop.unified_diff} />
-                </article>
-              ))}
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>

@@ -58,9 +58,6 @@
   --accent-soft: rgba(91, 51, 209, 0.08);
   --accent-ink: #FFFFFF; /* text on a filled accent button */
 
-  --sector-bg: #0F1014;
-  --sector-ink: #FFFFFF;
-
   --status-green: #047857;
   --status-green-bg: rgba(16, 185, 129, 0.1);
   --status-green-border: rgba(16, 185, 129, 0.25);
@@ -124,9 +121,6 @@
   --accent-hover: #BBA7FF;
   --accent-soft: rgba(166, 141, 255, 0.13);
   --accent-ink: #0C0C10;
-
-  --sector-bg: #F4F4F6;
-  --sector-ink: #0C0C10;
 
   --status-green: #34D399;
   --status-green-bg: rgba(16, 185, 129, 0.14);
@@ -281,6 +275,19 @@
     border-image: none;
     border-inline-start-color: Highlight;
   }
+}
+
+/* Names the space a page or view belongs to. */
+.space-tag {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 0.125rem 0.5rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: var(--text-2xs);
+  font-weight: 500;
 }
 
 .source-chip {
