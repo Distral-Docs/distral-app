@@ -68,7 +68,17 @@ describe('browser first-run /setup flow', () => {
     const me = (await meRes.json()) as Record<string, unknown>;
     expect(me.authenticated).toBe(false);
     expect(me.setup_required).toBe(true);
-    expect(me.setup_token_required).toBe(false);
+    expect(me.setup_token_required).toBe(true);
+    const token = app.localCredentials.getSetupToken();
+
+    // A localhost BASE_URL doesn't prove the caller is local, so setup without the token is refused.
+    const unclaimed = await app.app.request('/api/auth/setup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'eve', password: 'eve-secret-password' }),
+    });
+    expect(unclaimed.status).toBe(403);
+    expect(app.localCredentials.isSetupRequired()).toBe(true);
 
     // Login is refused until setup finishes.
     const loginBefore = await app.app.request('/api/auth/login', {
@@ -83,7 +93,7 @@ describe('browser first-run /setup flow', () => {
     const shortRes = await app.app.request('/api/auth/setup', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username: 'owner', password: 'short' }),
+      body: JSON.stringify({ username: 'owner', password: 'short', token }),
     });
     expect(shortRes.status).toBe(400);
 
@@ -91,7 +101,7 @@ describe('browser first-run /setup flow', () => {
     const setupRes = await app.app.request('/api/auth/setup', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username: 'alice', password: 'alice-secret-password' }),
+      body: JSON.stringify({ username: 'alice', password: 'alice-secret-password', token }),
     });
     expect(setupRes.status).toBe(201);
     const cookie = cookieFrom(setupRes);
@@ -183,7 +193,7 @@ describe('browser first-run /setup flow', () => {
     const setupRes = await app.app.request('/api/auth/setup', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: 'initial-password-1' }),
+      body: JSON.stringify({ username: 'admin', password: 'initial-password-1', token: app.localCredentials.getSetupToken() }),
     });
     expect(setupRes.status).toBe(201);
 

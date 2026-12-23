@@ -208,7 +208,8 @@ export function LoginScreen({
                     className="w-full px-3 py-2 text-sm font-mono bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
                   />
                   <p className="mt-1 text-2xs text-[var(--ink-muted)]">
-                    Find this one-time link in your server logs.
+                    Open the setup link the installer printed, or copy the token from it. It’s also in the
+                    server logs.
                   </p>
                 </div>
               )}

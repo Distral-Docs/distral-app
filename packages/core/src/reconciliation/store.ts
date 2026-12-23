@@ -1185,6 +1185,30 @@ export class ReconciliationStore {
     }));
   }
 
+  /**
+   * True when a person confirmed this claim, by submitting `human_confirmation` evidence for it or
+   * through governance. It stays true while the claim is disputed. It doesn't rely on `verified_by`,
+   * which is only a label.
+   */
+  isClaimHumanVerified(workspace: string, claimId: string): boolean {
+    const row = this.db
+      .prepare(
+        `SELECT 1 AS found
+         FROM rec_claim_evidence ce
+         JOIN rec_evidence e ON e.id = ce.evidence_id
+         WHERE e.workspace = ? AND ce.claim_id = ?
+           AND ce.stance = 'supports' AND e.evidence_kind = 'human_confirmation'
+         UNION ALL
+         SELECT 1 AS found
+         FROM rec_events
+         WHERE workspace = ? AND claim_id = ? AND to_state = 'verified'
+           AND policy_id IN ('pol_human_confirmation_verified', 'pol_human_supersession', 'pol_human_resolution')
+         LIMIT 1`,
+      )
+      .get(workspace, claimId, workspace, claimId);
+    return row !== undefined;
+  }
+
   listEvidenceForObservation(workspace: string, observationId: string): Evidence[] {
     const rows = this.db
       .prepare(

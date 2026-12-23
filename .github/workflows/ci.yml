@@ -100,7 +100,9 @@ jobs:
       - name: End-to-end tests against the container
         run: |
           E2E_ADMIN_PASSWORD="$(grep -E '^LOCAL_ADMIN_PASSWORD=' .env 2>/dev/null | cut -d= -f2- || true)"
+          E2E_SETUP_TOKEN="$(docker compose logs --no-color | grep -oE '/setup\?token=[A-Za-z0-9_-]+' | tail -n 1 | cut -d= -f2 || true)"
           E2E_ADMIN_PASSWORD="${E2E_ADMIN_PASSWORD:-e2e-admin-password-123}" \
+          E2E_SETUP_TOKEN="$E2E_SETUP_TOKEN" \
           E2E_BASE_URL=http://127.0.0.1:3333 \
           npm run e2e
 

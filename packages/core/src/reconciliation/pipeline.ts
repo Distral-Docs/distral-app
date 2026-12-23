@@ -14,7 +14,7 @@ import {
 } from '@distral/shared';
 import type { AuditStore } from '../audit-store.js';
 import type { PolicyEngine } from '../policy.js';
-import { matchClaimCandidate } from './claim-matcher.js';
+import { intervalsOverlap, matchClaimCandidate } from './claim-matcher.js';
 import { resolveEntityCandidate, type EntityResolutionResult } from './entity-resolver.js';
 import { evaluateEvidenceForClaim } from './evidence-eval.js';
 import type { IngestionService } from './ingest.js';
@@ -22,6 +22,7 @@ import {
   decideCompetingValueAction,
   decideCorroborationAction,
   decideInitialClaimState,
+  resolveAgentPredicateCategory,
 } from './policy-engine.js';
 import type { ReconciliationStore } from './store.js';
 
@@ -304,7 +305,16 @@ export class ReconciliationPipeline {
       }
 
       // Stages 4 & 6: Claim matching and deterministic conflict resolution
-      for (const claimCandidate of normalized.claims) {
+      for (const submittedClaim of normalized.claims) {
+        const claimCandidate: NormalizedClaimCandidate = isHuman
+          ? submittedClaim
+          : {
+              ...submittedClaim,
+              predicate_category: resolveAgentPredicateCategory(
+                submittedClaim.predicate,
+                submittedClaim.predicate_category,
+              ),
+            };
         const entityRes = entityResultsByKey.get(claimCandidate.entity_match_key);
         if (!entityRes || entityRes.outcome === 'ambiguous') {
           continue;
@@ -344,7 +354,7 @@ export class ReconciliationPipeline {
             validFrom: claimCandidate.valid_from,
             validUntil: claimCandidate.valid_until,
             recordedAt: now,
-            verifiedBy: decision.state === 'verified' ? actorCtx.actor : null,
+            verifiedBy: decision.state === 'verified' ? actorCtx.subject : null,
             verifiedAt: decision.state === 'verified' ? now : null,
             policyId: decision.policy_id,
             observationId: observation.id,
@@ -410,22 +420,33 @@ export class ReconciliationPipeline {
             const competitorIds = openConflict
               ? openConflict.claim_ids.filter((id) => id !== target.id)
               : [];
-            const hasLockedCompetitor =
-              !isHuman &&
-              competitorIds.some((id) => {
-                const competitor = this.store.getClaim(workspace, id);
-                return (
-                  competitor !== null &&
-                  competitor.state !== 'superseded' &&
-                  competitor.state !== 'obsolete' &&
-                  competitor.human_locked
+            // Every rival value counts here, not only those in the open conflict: a person may have
+            // dismissed that conflict, and their fact still stands.
+            const rivals = isHuman
+              ? []
+              : existingClaims.filter(
+                  (claim) =>
+                    claim.id !== target.id &&
+                    claim.state !== 'superseded' &&
+                    claim.state !== 'obsolete' &&
+                    claim.scope_key === target.scope_key &&
+                    claim.value_hash !== target.value_hash &&
+                    (claim.cardinality === 'single_valued' || target.cardinality === 'single_valued') &&
+                    intervalsOverlap(
+                      target.valid_from,
+                      target.valid_until,
+                      claim.valid_from,
+                      claim.valid_until,
+                    ),
                 );
-              });
 
-            if (hasLockedCompetitor && openConflict) {
+            if (rivals.some((claim) => claim.human_locked)) {
               outcome = 'blocked_by_lock';
               policyId = 'pol_human_lock_guard';
-              resolvedConflictId = openConflict.id;
+              resolvedConflictId = openConflict?.id ?? null;
+            } else if (rivals.some((claim) => this.store.isClaimHumanVerified(workspace, claim.id))) {
+              policyId = 'pol_human_verified_guard';
+              resolvedConflictId = openConflict?.id ?? null;
             } else {
               target = this.store.transitionClaimState({
                 workspace,
@@ -433,7 +454,7 @@ export class ReconciliationPipeline {
                 expectedVersion: target.version,
                 toState: 'verified',
                 isHuman,
-                verifiedBy: actorCtx.actor,
+                verifiedBy: actorCtx.subject,
                 verifiedAt: now,
                 policyId: corrobDecision.policy_id,
                 observationId: observation.id,
@@ -500,7 +521,9 @@ export class ReconciliationPipeline {
         if (match.kind === 'contradict') {
           let target = match.target;
           attachWithEvaluation(target, evidenceList, 'contradicts');
-          if (target.state === 'proposed' || target.state === 'verified') {
+          // A lock keeps the claim's state; the contradiction is still recorded for a person to review.
+          const keepsState = target.human_locked && !isHuman;
+          if (!keepsState && (target.state === 'proposed' || target.state === 'verified')) {
             target = this.store.transitionClaimState({
               workspace,
               claimId: target.id,
@@ -572,6 +595,7 @@ export class ReconciliationPipeline {
             candidate: claimCandidate,
             evidenceList,
             isHuman,
+            existingHumanVerified: this.store.isClaimHumanVerified(workspace, target.id),
           }),
         }));
         const blockingLock = targetDecisions.find(
@@ -596,7 +620,7 @@ export class ReconciliationPipeline {
           validFrom: claimCandidate.valid_from,
           validUntil: claimCandidate.valid_until,
           recordedAt: now,
-          verifiedBy: decision.incomingState === 'verified' ? actorCtx.actor : null,
+          verifiedBy: decision.incomingState === 'verified' ? actorCtx.subject : null,
           verifiedAt: decision.incomingState === 'verified' ? now : null,
           policyId: decision.policy_id,
           observationId: observation.id,
@@ -616,6 +640,7 @@ export class ReconciliationPipeline {
               candidate: claimCandidate,
               evidenceList,
               isHuman,
+              existingHumanVerified: this.store.isClaimHumanVerified(workspace, target.id),
             });
             if (targetDecision.action !== 'supersede') continue;
             this.store.transitionClaimState({
@@ -925,6 +950,7 @@ export class ReconciliationPipeline {
         candidate: params.claimCandidate,
         evidenceList: params.evidenceList,
         isHuman: params.isHuman,
+        existingHumanVerified: this.store.isClaimHumanVerified(params.workspace, competitor.id),
       });
       if (decision.action !== 'supersede') {
         allResolved = false;

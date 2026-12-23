@@ -6,7 +6,8 @@ services:
     container_name: distral-docs
     restart: unless-stopped
     ports:
-      - "${PORT:-3333}:3333"
+      # This computer only, unless DISTRAL_BIND in .env says otherwise (0.0.0.0 for every network).
+      - "${DISTRAL_BIND:-127.0.0.1}:${PORT:-3333}:3333"
     environment:
       HOST: "0.0.0.0"
       PORT: "3333"

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
   CheckCircle2,
   ChevronRight,
@@ -431,6 +432,13 @@ export function ImportTriage({
                       />
                     </div>
                   )}
+
+                  {item.warnings.map((warning) => (
+                    <p key={warning} className="flex items-start gap-1.5 text-xs text-[var(--status-amber)]">
+                      <AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" aria-hidden="true" />
+                      <span>{warning}</span>
+                    </p>
+                  ))}
 
                   <details className="group pt-1">
                     <summary className="list-none inline-flex items-center gap-1 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer">

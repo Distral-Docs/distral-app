@@ -1,6 +1,10 @@
 import { matchLeadingH1, trimChar, type AuthPrincipal, type PageType } from '@distral/shared';
 import type { ProposalService } from './proposal-store.js';
-import { htmlToCanonicalMarkdown } from './html-to-markdown.js';
+import {
+  convertHtmlToMarkdown,
+  htmlToCanonicalMarkdown,
+  type HtmlConversionLosses,
+} from './html-to-markdown.js';
 
 export { htmlToCanonicalMarkdown };
 
@@ -26,6 +30,27 @@ export interface AnalyzedImportItem {
   overlap_target_title: string | null;
   overlap_score: number;
   markdown: string;
+  /** What the import couldn't bring along, in words for the person importing. */
+  warnings: string[];
+}
+
+function lossWarnings(losses: HtmlConversionLosses): string[] {
+  const warnings: string[] = [];
+  if (losses.images > 0) {
+    warnings.push(
+      losses.images === 1
+        ? '1 image was not imported. A note marks its place; upload it to the page after importing.'
+        : `${losses.images} images were not imported. A note marks each one; upload them to the page after importing.`,
+    );
+  }
+  if (losses.embeds > 0) {
+    warnings.push(
+      losses.embeds === 1
+        ? '1 embed was not imported. A note marks its place.'
+        : `${losses.embeds} embeds were not imported. A note marks each one.`,
+    );
+  }
+  return warnings;
 }
 
 function slugifyTopic(input: string): string {
@@ -132,7 +157,8 @@ export async function analyzeImportDocuments(deps: {
       (doc.format !== 'markdown' &&
         (/\.html?$/i.test(doc.filename) || /<(html|body|p|h[1-4]|table|div)\b/i.test(doc.content)));
 
-    const normalizedMd = looksHtml ? htmlToCanonicalMarkdown(doc.content) : doc.content;
+    const converted = looksHtml ? convertHtmlToMarkdown(doc.content) : null;
+    const normalizedMd = converted ? converted.markdown : doc.content;
     const { title, body } = stripFrontmatterAndExtractTitle(normalizedMd, doc.filename);
     const words = body.trim().split(/\s+/).filter(Boolean);
     const wordCount = words.length;
@@ -212,6 +238,7 @@ export async function analyzeImportDocuments(deps: {
       overlap_target_title: overlapTargetTitle,
       overlap_score: overlapScore,
       markdown: body,
+      warnings: converted ? lossWarnings(converted.losses) : [],
     });
   }
 

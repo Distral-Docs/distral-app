@@ -32,7 +32,7 @@ const MULTI_VALUED_PREDICATES = new Set([
   'consumers',
 ]);
 
-function inferPredicateCategory(predicate: string): PredicateCategory {
+export function inferPredicateCategory(predicate: string): PredicateCategory {
   if (/^(health|status|uptime|availability|service_health)/.test(predicate) || /_health/.test(predicate)) {
     return 'health';
   }

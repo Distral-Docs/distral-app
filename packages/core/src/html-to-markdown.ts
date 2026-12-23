@@ -7,6 +7,9 @@
  * proportion to its size. Entities are decoded exactly once, while reading;
  * text that would read as HTML in Markdown (`<`, `>`, `&lt;`) is escaped
  * again on the way out, and code keeps its characters as they are.
+ *
+ * Images and embeds that can't come along (files next to the export, say) leave
+ * a visible note in the text and are counted, so an import never loses them silently.
  */
 
 interface ElementNode {
@@ -30,10 +33,13 @@ const VOID_ELEMENTS = new Set([
 /** Elements whose content is raw text up to the matching end tag. */
 const RAW_TEXT_ELEMENTS = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'noscript']);
 
-/** Elements left out of the Markdown together with everything inside them. */
+/** Elements left out of the Markdown together with everything inside them: code and page chrome. */
 const DROPPED_ELEMENTS = new Set([
-  'script', 'style', 'head', 'title', 'noscript', 'template', 'nav', 'header', 'footer', 'aside', 'iframe', 'object', 'svg',
+  'script', 'style', 'head', 'title', 'noscript', 'template', 'nav', 'footer', 'svg',
 ]);
+
+/** Embedded players and frames. Each becomes a link when it has a web address, otherwise a note. */
+const EMBED_ELEMENTS = new Set(['iframe', 'object', 'embed', 'video', 'audio']);
 
 /** Deeper nesting is flattened into the element at this depth. */
 const MAX_DEPTH = 200;
@@ -221,8 +227,15 @@ export function parseHtml(html: string): ElementNode {
       i = close === -1 ? html.length : close + 3;
       continue;
     }
+    if (html.startsWith('<![CDATA[', i)) {
+      // Confluence keeps code and link text in CDATA. It is text as it stands, tags and all.
+      const close = html.indexOf(']]>', i + 9);
+      pushText(html.slice(i + 9, close === -1 ? html.length : close));
+      i = close === -1 ? html.length : close + 3;
+      continue;
+    }
     if (html[i + 1] === '!' || html[i + 1] === '?') {
-      // Doctype, CDATA or processing instruction: skipped.
+      // Doctype or processing instruction: skipped.
       const close = html.indexOf('>', i + 2);
       i = close === -1 ? html.length : close + 1;
       continue;
@@ -334,8 +347,92 @@ function someDescendant(node: ElementNode, test: (n: ElementNode) => boolean): b
 
 const HEADINGS: Record<string, number> = { h1: 1, h2: 2, h3: 3, h4: 4, h5: 5, h6: 6 };
 
+/** What the conversion could not bring along. */
+export interface HtmlConversionLosses {
+  /** Images stored as files beside the export or inlined as data; a note marks where each one was. */
+  images: number;
+  /** Embedded videos, frames and objects without a web address. */
+  embeds: number;
+}
+
+interface RenderContext {
+  losses: HtmlConversionLosses;
+}
+
+interface InlineMarks {
+  strong?: boolean;
+  em?: boolean;
+  link?: boolean;
+}
+
+function isWebUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url.trim());
+}
+
+/** A URL for `[label](url)`: characters that would end or break the link are percent-encoded. */
+function linkTarget(url: string): string {
+  return url
+    .trim()
+    .replace(/[\s()<>]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
+}
+
+/** Text inside `[...]` or `*...*`, where these characters would end the label or the emphasis. */
+function escapeLabel(text: string): string {
+  return escapeProse(collapseSpace(text).trim()).replace(/[[\]*\\]/g, '\\$&');
+}
+
+function fileName(url: string): string {
+  const path = url.trim().split(/[?#]/)[0]!;
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
+/** An image: kept when it has a web address, otherwise a note naming what is missing. */
+function renderImage(src: string, alt: string, ctx: RenderContext): string {
+  if (isWebUrl(src)) return `![${escapeLabel(alt)}](${linkTarget(src)})`;
+  ctx.losses.images += 1;
+  const file = /^data:/i.test(src.trim()) ? '' : fileName(src);
+  const described = alt.trim() && file && alt.trim() !== file ? `${alt} (${file})` : alt.trim() || file || 'untitled';
+  return `*Image not imported: ${escapeLabel(described)}*`;
+}
+
+function renderEmbed(node: ElementNode, ctx: RenderContext): string {
+  let src = node.attrs.get('src') ?? node.attrs.get('data') ?? '';
+  if (!src) {
+    const source = node.children.find((n) => n.type === 'element' && n.name === 'source');
+    if (source?.type === 'element') src = source.attrs.get('src') ?? '';
+  }
+  const label = node.attrs.get('title')?.trim() || 'Embedded content';
+  if (isWebUrl(src)) return `[${escapeLabel(label)}](${linkTarget(src)})`;
+  ctx.losses.embeds += 1;
+  const file = fileName(src);
+  return `*Embed not imported: ${escapeLabel(file || label)}*`;
+}
+
+function firstDescendant(node: ElementNode, name: string): ElementNode | undefined {
+  const todo: HtmlNode[] = [...node.children].reverse();
+  while (todo.length > 0) {
+    const n = todo.pop()!;
+    if (n.type !== 'element') continue;
+    if (n.name === name) return n;
+    for (let k = n.children.length - 1; k >= 0; k -= 1) todo.push(n.children[k]!);
+  }
+  return undefined;
+}
+
+/** Wraps text in a mark, keeping the spaces around it outside, where Markdown needs them. */
+function wrapMark(inner: string, mark: string): string {
+  const text = inner.trim();
+  if (!text) return inner ? ' ' : '';
+  return `${/^\s/.test(inner) ? ' ' : ''}${mark}${text}${mark}${/\s$/.test(inner) ? ' ' : ''}`;
+}
+
 /** Inline Markdown for a run of nodes (paragraph, heading, list item or table cell content). */
-function renderInline(nodes: HtmlNode[], indent: string): string {
+function renderInline(nodes: HtmlNode[], indent: string, ctx: RenderContext, marks: InlineMarks = {}): string {
   let out = '';
   for (const n of nodes) {
     if (n.type === 'text') {
@@ -343,20 +440,24 @@ function renderInline(nodes: HtmlNode[], indent: string): string {
       continue;
     }
     if (DROPPED_ELEMENTS.has(n.name)) continue;
+    if (EMBED_ELEMENTS.has(n.name)) {
+      out += renderEmbed(n, ctx);
+      continue;
+    }
     switch (n.name) {
       case 'br':
         out += '\n';
         break;
       case 'strong':
       case 'b': {
-        const t = escapeProse(collapseSpace(rawText(n)).trim());
-        if (t) out += `**${t}**`;
+        const inner = renderInline(n.children, indent, ctx, { ...marks, strong: true });
+        out += marks.strong ? inner : wrapMark(inner, '**');
         break;
       }
       case 'em':
       case 'i': {
-        const t = escapeProse(collapseSpace(rawText(n)).trim());
-        if (t) out += `*${t}*`;
+        const inner = renderInline(n.children, indent, ctx, { ...marks, em: true });
+        out += marks.em ? inner : wrapMark(inner, '*');
         break;
       }
       case 'code': {
@@ -369,20 +470,45 @@ function renderInline(nodes: HtmlNode[], indent: string): string {
         break;
       }
       case 'a': {
-        const href = n.attrs.get('href');
-        const label = escapeProse(collapseSpace(rawText(n)).trim());
-        if (href) out += `[${label || href}](${href})`;
-        else out += label;
+        const href = n.attrs.get('href')?.trim();
+        const label = renderInline(n.children, indent, ctx, { ...marks, link: true });
+        // Exports link an image to its own file, which isn't imported either: the note is enough.
+        const localImage =
+          href && !isWebUrl(href) && !rawText(n).trim() && someDescendant(n, (d) => d.name === 'img');
+        if (href && !marks.link && !localImage && !/^(?:javascript|vbscript|data):/i.test(href)) {
+          const text = label.trim() ? label.replace(/\s*\n\s*/g, ' ') : escapeLabel(href);
+          out += `${/^\s/.test(text) ? ' ' : ''}[${text.trim()}](${linkTarget(href)})${/\s$/.test(text) ? ' ' : ''}`;
+        } else {
+          out += label;
+        }
         break;
       }
       case 'ul':
       case 'ol':
-        out += `\n${renderList(n, `${indent}  `)}`;
+        out += `\n${renderList(n, ctx)}\n`;
         break;
       case 'img':
+        out += renderImage(n.attrs.get('src') ?? '', n.attrs.get('alt') ?? '', ctx);
         break;
-      default:
-        out += renderInline(n.children, indent);
+      case 'ac:image': {
+        const url = firstDescendant(n, 'ri:url')?.attrs.get('ri:value');
+        const file = firstDescendant(n, 'ri:attachment')?.attrs.get('ri:filename');
+        out += renderImage(url ?? file ?? '', n.attrs.get('ac:alt') ?? '', ctx);
+        break;
+      }
+      case 'ac:link': {
+        const title =
+          firstDescendant(n, 'ri:page')?.attrs.get('ri:content-title') ??
+          firstDescendant(n, 'ri:attachment')?.attrs.get('ri:filename') ??
+          '';
+        out += renderInline(n.children, indent, ctx, marks).trim() || escapeProse(title);
+        break;
+      }
+      default: {
+        const inner = renderInline(n.children, indent, ctx, marks);
+        // Paragraphs and other blocks met inside inline content stay on lines of their own.
+        out += INLINE_ELEMENTS.has(n.name) || !inner.trim() ? inner : `\n${inner}\n`;
+      }
     }
   }
   return out;
@@ -397,19 +523,20 @@ function tidyInline(text: string): string {
       return /^[-0-9]/.test(trimmed) && line.startsWith('  ') ? line.trimEnd() : trimmed;
     })
     .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
-function renderList(list: ElementNode, indent: string): string {
+function renderList(list: ElementNode, ctx: RenderContext): string {
   const ordered = list.name === 'ol';
   const taskList = hasAttrValue(list, /task-list/i) || someDescendant(list, (n) => hasAttrValue(n, /task-list/i));
   const lines: string[] = [];
   let idx = 1;
   for (const li of list.children) {
     if (li.type !== 'element' || li.name !== 'li') continue;
-    const text = tidyInline(renderInline(li.children, indent));
+    let marker: string;
     if (ordered) {
-      lines.push(`${indent}${idx}. ${text}`);
+      marker = `${idx}. `;
       idx += 1;
     } else {
       const checked =
@@ -417,13 +544,25 @@ function renderList(list: ElementNode, indent: string): string {
         li.attrs.has('checked') ||
         someDescendant(li, (n) => n.name === 'input' && n.attrs.has('checked'));
       const box = checked ? '[x] ' : taskList ? '[ ] ' : '';
-      lines.push(`${indent}- ${box}${text}`);
+      marker = `- ${box}`;
     }
+    // Further paragraphs, code and nested lists belong to the item when indented under its text.
+    const pad = ' '.repeat(ordered ? marker.length : 2);
+    const [first, ...rest] = renderBlockList(li.children, ctx);
+    let text = '';
+    if (first) text = first.kind === 'list' ? `\n${first.text}` : first.text;
+    for (const block of rest) text += `${block.kind === 'list' ? '\n' : '\n\n'}${block.text}`;
+    lines.push(
+      `${marker}${text
+        .split('\n')
+        .map((line, k) => (k === 0 || !line ? line : `${pad}${line}`))
+        .join('\n')}`,
+    );
   }
   return lines.join('\n');
 }
 
-function renderTable(table: ElementNode): string {
+function renderTable(table: ElementNode, ctx: RenderContext): string {
   const rows: string[][] = [];
   // Rows of this table only, not of tables nested in its cells.
   const todo: HtmlNode[] = [...table.children].reverse();
@@ -434,7 +573,7 @@ function renderTable(table: ElementNode): string {
       const cells: string[] = [];
       for (const c of n.children) {
         if (c.type !== 'element' || (c.name !== 'td' && c.name !== 'th')) continue;
-        const text = collapseSpace(renderInline(c.children, '')).trim();
+        const text = collapseSpace(renderInline(c.children, '', ctx)).trim();
         cells.push(text.replace(/[\\|]/g, '\\$&'));
       }
       if (cells.length > 0) rows.push(cells);
@@ -453,15 +592,36 @@ function renderTable(table: ElementNode): string {
 const INLINE_ELEMENTS = new Set([
   'a', 'abbr', 'b', 'bdi', 'bdo', 'br', 'cite', 'code', 'data', 'dfn', 'em', 'i', 'img', 'kbd', 'label', 'mark', 'q',
   's', 'samp', 'small', 'span', 'strike', 'strong', 'sub', 'sup', 'time', 'u', 'var', 'del', 'ins', 'font',
+  'ac:image', 'ac:link', 'ri:page', 'ri:attachment', 'ri:url', 'ac:plain-text-link-body', 'ac:link-body',
 ]);
 
+interface RenderedBlock {
+  kind: 'list' | 'other';
+  text: string;
+}
+
+function fenced(code: string, language = ''): string {
+  const fence = code.includes('```') ? '~~~' : '```';
+  return `${fence}${language}\n${code}\n${fence}`;
+}
+
+/** A setting of a Confluence macro, such as a code block's language. */
+function macroParameter(macro: ElementNode, name: string): string {
+  const param = macro.children.find(
+    (n) => n.type === 'element' && n.name === 'ac:parameter' && n.attrs.get('ac:name') === name,
+  );
+  return param ? rawText(param).trim() : '';
+}
+
 /** Block-level Markdown for an element's children. */
-function renderBlocks(nodes: HtmlNode[]): string[] {
-  const blocks: string[] = [];
+function renderBlockList(nodes: HtmlNode[], ctx: RenderContext): RenderedBlock[] {
+  const blocks: RenderedBlock[] = [];
   let inline: HtmlNode[] = [];
+  const push = (text: string, kind: RenderedBlock['kind'] = 'other') => {
+    if (text) blocks.push({ kind, text });
+  };
   const flush = () => {
-    const text = tidyInline(renderInline(inline, ''));
-    if (text) blocks.push(text);
+    push(tidyInline(renderInline(inline, '', ctx)));
     inline = [];
   };
   for (const n of nodes) {
@@ -473,38 +633,60 @@ function renderBlocks(nodes: HtmlNode[]): string[] {
     flush();
     const level = HEADINGS[n.name];
     if (level) {
-      const text = tidyInline(renderInline(n.children, '')).replace(/\n+/g, ' ');
-      if (text) blocks.push(`${'#'.repeat(level)} ${text}`);
+      const text = tidyInline(renderInline(n.children, '', ctx)).replace(/\n+/g, ' ');
+      if (text) push(`${'#'.repeat(level)} ${text}`);
+    } else if (EMBED_ELEMENTS.has(n.name)) {
+      push(renderEmbed(n, ctx));
     } else if (n.name === 'pre') {
-      const code = rawText(n).replace(/^\n/, '').trimEnd();
-      const fence = code.includes('```') ? '~~~' : '```';
-      blocks.push(`${fence}\n${code}\n${fence}`);
+      push(fenced(rawText(n).replace(/^\n/, '').trimEnd()));
     } else if (n.name === 'table') {
-      const table = renderTable(n);
-      if (table) blocks.push(table);
+      push(renderTable(n, ctx));
     } else if (n.name === 'ul' || n.name === 'ol') {
-      const list = renderList(n, '');
-      if (list) blocks.push(list);
-    } else if (n.name === 'blockquote') {
-      const inner = renderBlocks(n.children).join('\n\n');
-      if (inner) blocks.push(inner.split('\n').map((l) => (l ? `> ${l}` : '>')).join('\n'));
+      push(renderList(n, ctx), 'list');
+    } else if (n.name === 'blockquote' || n.name === 'aside') {
+      // Notion callouts are <aside>; a quote is the closest Markdown has.
+      const inner = joinBlocks(renderBlockList(n.children, ctx));
+      push(inner && inner.split('\n').map((l) => (l ? `> ${l}` : '>')).join('\n'));
     } else if (n.name === 'hr') {
-      blocks.push('---');
+      push('---');
     } else if (n.name === 'p') {
-      const text = tidyInline(renderInline(n.children, ''));
-      if (text) blocks.push(text);
+      push(tidyInline(renderInline(n.children, '', ctx)));
+    } else if (n.name === 'ac:structured-macro') {
+      const title = macroParameter(n, 'title');
+      if (title) push(`**${escapeLabel(title)}**`);
+      const plain = firstDescendant(n, 'ac:plain-text-body');
+      if (plain) {
+        const language = macroParameter(n, 'language').replace(/[^\w+#-]/g, '');
+        push(fenced(rawText(plain).replace(/^\n/, '').trimEnd(), language));
+      } else {
+        const body = n.children.filter((c) => c.type !== 'element' || c.name !== 'ac:parameter');
+        blocks.push(...renderBlockList(body, ctx));
+      }
     } else {
-      // div, section, article, body, li outside a list and the like: their children are blocks too.
-      blocks.push(...renderBlocks(n.children));
+      // div, section, header, article, body, li outside a list and the like: their children are blocks too.
+      blocks.push(...renderBlockList(n.children, ctx));
     }
   }
   flush();
   return blocks;
 }
 
+function joinBlocks(blocks: RenderedBlock[]): string {
+  return blocks.map((b) => b.text).join('\n\n');
+}
+
+/**
+ * Converts a Confluence or Notion HTML export to GFM Markdown and reports what couldn't come along.
+ */
+export function convertHtmlToMarkdown(html: string): { markdown: string; losses: HtmlConversionLosses } {
+  const ctx: RenderContext = { losses: { images: 0, embeds: 0 } };
+  const markdown = joinBlocks(renderBlockList(parseHtml(html).children, ctx)).trim();
+  return { markdown, losses: ctx.losses };
+}
+
 /**
  * Deterministic Confluence / Notion HTML export to clean GFM Markdown converter.
  */
 export function htmlToCanonicalMarkdown(html: string): string {
-  return renderBlocks(parseHtml(html).children).join('\n\n').trim();
+  return convertHtmlToMarkdown(html).markdown;
 }
