@@ -19,10 +19,14 @@ async function ensureMermaid(theme: ThemeMode) {
       startOnLoad: false,
       theme: 'base',
       securityLevel: 'strict',
+      // Flat nodes with the app's own corner radius; the base theme adds a hard drop shadow.
+      themeCSS:
+        '.node rect, .cluster rect { rx: 6px; ry: 6px; } .node rect, .node circle, .node ellipse, .node polygon, .node path { filter: none !important; }',
       fontFamily: '"Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, sans-serif',
       themeVariables:
         theme === 'dark'
           ? {
+              useGradient: false,
               background: '#141419',
               primaryColor: '#1C1C23',
               primaryTextColor: '#F4F4F6',
@@ -35,6 +39,7 @@ async function ensureMermaid(theme: ThemeMode) {
               fontSize: '13px',
             }
           : {
+              useGradient: false,
               background: '#FFFFFF',
               primaryColor: '#F7F7F9',
               primaryTextColor: '#0F1014',

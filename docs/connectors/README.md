@@ -77,7 +77,7 @@ The portal at [claude.ai/directory/manage](https://claude.ai/directory/manage) �
 | Documentation URL | https://github.com/Distral-Docs/distral-app/blob/main/docs/client-compatibility.md (or a docs page on distral.app once there is one) |
 | Privacy policy URL | https://distral.app/privacy |
 | Support contact | support@distral.app, https://distral.app/support |
-| Icon | `https://distral.app/icon-512.png` (512×512 PNG, transparent background) |
+| Icon | `https://distral.app/icon-512.png` (512×512 PNG, white rounded tile) |
 | Slug | `distral-docs` (permanent once published) |
 | Use cases / prerequisites | A Distral Cloud workspace, or a Distral server (0.5.0 or later) whose admin allows Distral Connect. Reads and writes. |
 | Company | Distral Docs, https://distral.app |

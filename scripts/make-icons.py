@@ -11,13 +11,12 @@ Legacy files kept for reference (no longer read by this script):
 
 Outputs in apps/web/public/:
   brand/mark-{light,dark}.png  (192x192 transparent; the app sets "Distral Docs" as live text beside it)
-  icon-192.png, icon-512.png, favicon.png   (the ribbon alone on transparent, no tile)
-  icon-dark-{192,512}.png      (lifted dark-theme ribbon for dark surfaces; MCP clients
-                                pick it through serverInfo.icons theme "dark")
-  favicon.svg                  (wraps a light- and a dark-theme PNG of the ribbon; browsers that
-                                read SVG favicons switch with the system theme)
-  icon-maskable-512.png, apple-touch-icon.png  (full-bleed on near-white: iOS shows transparency
-                                                as black, and maskable icons must be opaque)
+  icon-192.png, icon-512.png, favicon.png   (the ribbon on a white rounded tile, so the dark
+                                             graphite stays visible on dark browser tabs)
+  icon-dark-{192,512}.png      (same white tile; MCP clients ask for these through
+                                serverInfo.icons theme "dark", so the addresses stay)
+  favicon.svg                  (wraps one PNG of the same tile, identical in light and dark)
+  icon-maskable-512.png, apple-touch-icon.png  (full-bleed white; the system cuts the corners)
 
 Outputs in apps/gateway/assets/:
   brand/mark-{light,dark}.png  (96x96 transparent)
@@ -25,12 +24,12 @@ Outputs in apps/gateway/assets/:
   (exact copies of apps/web/public/)
 
 Outputs in brand/connectors/ (connector directory listings and plugins):
-  icon-128.png, icon-64.png      the ribbon on transparent, each under 10 KB
-  mark-light-128.png             mark for light backgrounds (ChatGPT light icon)
-  mark-dark-128.png              mark for dark backgrounds (ChatGPT dark icon)
+  icon-128.png, icon-64.png      the ribbon on the white tile, each under 10 KB
+  mark-light-128.png             bare mark for light backgrounds (ChatGPT light icon)
+  mark-dark-128.png              white tile for dark backgrounds (ChatGPT dark icon)
 
 Outputs in plugins/:
-  distral-docs/.claude-plugin/icon.png  (copy of brand/connectors/icon-128.png)
+  codex/assets/logo.png                 (copy of brand/connectors/icon-128.png)
   chatgpt/assets/composer-icon.png      (copy of brand/connectors/icon-128.png)
   antigravity/assets/logo.png           (copy of brand/connectors/icon-128.png)
   chatgpt/assets/logo.png               (copy of apps/web/public/icon-512.png)
@@ -42,14 +41,15 @@ import io
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "brand" / "source"
 OUT = ROOT / "apps" / "web" / "public"
 GATEWAY_OUT = ROOT / "apps" / "gateway" / "assets"
 CONNECTORS = ROOT / "brand" / "connectors"
-PAPER = (248, 248, 250)  # the web app's light sidebar, for icons that can't be transparent
+WHITE = (255, 255, 255)
+TILE_RADIUS = 0.22  # corner radius of the icon tile, as a share of its side
 MAX_DIRECTORY_ICON_BYTES = 10 * 1024
 
 
@@ -115,9 +115,20 @@ def centred(img: Image.Image, size: int, fill: float = 1.0) -> Image.Image:
 
 
 def full_bleed(mark: Image.Image, size: int, fill: float) -> Image.Image:
-    canvas = Image.new("RGBA", (size, size), PAPER + (255,))
+    canvas = Image.new("RGBA", (size, size), WHITE + (255,))
     canvas.alpha_composite(centred(mark, size, fill))
     return canvas.convert("RGB")
+
+
+def tile(mark: Image.Image, size: int, fill: float = 0.84) -> Image.Image:
+    """The mark on a white rounded square with transparent corners."""
+    scale = 4  # draw the corners larger and shrink them, for smooth edges
+    mask = Image.new("L", (size * scale, size * scale), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, size * scale - 1, size * scale - 1), round(size * scale * TILE_RADIUS), fill=255)
+    out = Image.new("RGBA", (size, size), WHITE + (0,))
+    out.putalpha(mask.resize((size, size), Image.LANCZOS))
+    out.alpha_composite(centred(mark, size, fill))
+    return out
 
 
 def lift_for_dark(img: Image.Image, gamma: float) -> Image.Image:
@@ -134,19 +145,11 @@ def lift_for_dark(img: Image.Image, gamma: float) -> Image.Image:
     return Image.fromarray(np.round(arr).astype(np.uint8), "RGBA")
 
 
-def svg_favicon(light: Image.Image, dark: Image.Image) -> str:
-    def data(img: Image.Image) -> str:
-        buf = io.BytesIO()
-        img.save(buf, format="PNG", optimize=True)
-        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
-
-    return (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
-        "<style>.d{display:none}@media (prefers-color-scheme:dark){.l{display:none}.d{display:inline}}</style>"
-        f'<image class="l" width="64" height="64" href="{data(light)}"/>'
-        f'<image class="d" width="64" height="64" href="{data(dark)}"/>'
-        "</svg>\n"
-    )
+def svg_favicon(icon: Image.Image) -> str:
+    buf = io.BytesIO()
+    icon.save(buf, format="PNG", optimize=True)
+    data = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><image width="64" height="64" href="{data}"/></svg>\n'
 
 
 def save(img: Image.Image, rel: str, base: Path = OUT) -> None:
@@ -173,24 +176,22 @@ def save_small(img: Image.Image, name: str) -> None:
 
 def main() -> None:
     mark_light = load_clean_mark("mark.png")
-    mark_dark = lift_for_dark(mark_light, 0.80)
-    mark_dark_bright = lift_for_dark(mark_light, 0.65)
+    mark_dark = lift_for_dark(mark_light, 0.42)  # bright enough to read at 28px on a dark sidebar
     print(f"cleaned mark size: {mark_light.size[0]}x{mark_light.size[1]}")
 
     save(centred(mark_light, 192), "brand/mark-light.png")
     save(centred(mark_dark, 192), "brand/mark-dark.png")
-    favicon = centred(mark_light, 64)
-    save(favicon, "favicon.png")
-    (OUT / "favicon.svg").write_text(svg_favicon(favicon, centred(mark_dark_bright, 64)))
+    # Favicons fill more of the tile than app icons: tabs show them at 16px.
+    save(tile(mark_light, 64, 0.92), "favicon.png")
+    (OUT / "favicon.svg").write_text(svg_favicon(tile(mark_light, 128, 0.92)))
     print("wrote apps/web/public/favicon.svg")
-    save(centred(mark_light, 192, 0.92), "icon-192.png")
-    save(centred(mark_light, 512, 0.92), "icon-512.png")
-    # For MCP clients with dark surfaces (serverInfo.icons with theme "dark").
-    save(centred(mark_dark_bright, 192, 0.92), "icon-dark-192.png")
-    save(centred(mark_dark_bright, 512, 0.92), "icon-dark-512.png")
+    for size in (192, 512):
+        icon = tile(mark_light, size)
+        save(icon, f"icon-{size}.png")
+        save(icon, f"icon-dark-{size}.png")
     # Maskable icons must keep their content inside the centre 80% circle.
     save(full_bleed(mark_light, 512, 0.62), "icon-maskable-512.png")
-    # iOS rounds the corners itself and shows transparency as black.
+    # iOS rounds the corners itself and shows transparency as black, so no tile here.
     save(full_bleed(mark_light, 180, 0.74), "apple-touch-icon.png")
 
     # Gateway assets (96x96 brand marks + exact copies of shared icons).
@@ -210,13 +211,13 @@ def main() -> None:
         dst.write_bytes((OUT / rel).read_bytes())
         print(f"copied {dst.relative_to(ROOT)}")
 
-    save_small(centred(mark_light, 128, 0.92), "icon-128.png")
-    save_small(centred(mark_light, 64), "icon-64.png")
+    save_small(tile(mark_light, 128), "icon-128.png")
+    save_small(tile(mark_light, 64), "icon-64.png")
 
     # Plugin packages carry their own copies.
     plugins = ROOT / "plugins"
     for rel in (
-        "distral-docs/.claude-plugin/icon.png",
+        "codex/assets/logo.png",
         "chatgpt/assets/composer-icon.png",
         "antigravity/assets/logo.png",
     ):
@@ -229,7 +230,7 @@ def main() -> None:
     print("copied icons into plugins/")
 
     save_small(centred(mark_light, 128), "mark-light-128.png")
-    save_small(centred(mark_dark, 128), "mark-dark-128.png")
+    save_small(tile(mark_light, 128), "mark-dark-128.png")
 
 
 if __name__ == "__main__":

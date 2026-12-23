@@ -546,7 +546,7 @@ export function ContextDrawer({
           {canWrite && (
             <form
               onSubmit={handlePostComment}
-              className="p-3 rounded-lg bg-[var(--bg-subtle)]/70 border border-[var(--border-subtle)] space-y-2.5"
+              className="p-3 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] space-y-2.5"
             >
             {headings.length > 0 && (
               <select
@@ -613,70 +613,76 @@ export function ContextDrawer({
               {openComments.map((cmt) => (
                 <article
                   key={cmt.id}
-                  className="p-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] space-y-2.5"
+                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="w-4 h-4 rounded-full bg-[var(--bg-active)] text-[var(--ink-primary)] text-2xs font-semibold inline-flex items-center justify-center shrink-0">
+                  <div className="p-3 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        aria-hidden="true"
+                        className="w-5 h-5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-2xs font-semibold inline-flex items-center justify-center shrink-0"
+                      >
                         {cmt.author.charAt(0).toUpperCase()}
                       </span>
-                      <span className="font-medium text-[var(--ink-primary)] truncate">
-                        {cmt.author}
+                      <span className="font-medium text-[var(--ink-primary)] truncate">{cmt.author}</span>
+                      <span className="ml-auto text-2xs text-[var(--ink-muted)] tabular shrink-0">
+                        {formatShortDate(cmt.created_at)}
                       </span>
                     </div>
-                    <span className="text-2xs text-[var(--ink-muted)] tabular shrink-0">
-                      {formatShortDate(cmt.created_at)}
-                    </span>
+
+                    {cmt.section_heading && (
+                      <div className="text-2xs text-[var(--ink-muted)] truncate">
+                        On <span className="font-medium text-[var(--ink-secondary)]">{cmt.section_heading}</span>
+                      </div>
+                    )}
+
+                    <p className="text-xs text-[var(--ink-body)] leading-relaxed whitespace-pre-wrap break-words">
+                      {cmt.body}
+                    </p>
+
+                    {cmt.suggested_markdown && (
+                      <div className="rounded-sm bg-[var(--status-green-bg)] px-2.5 py-2">
+                        <div className="text-2xs font-medium text-[var(--status-green)]">Suggested text</div>
+                        <pre className="mt-1 text-2xs font-mono text-[var(--ink-primary)] whitespace-pre-wrap break-words">
+                          {cmt.suggested_markdown}
+                        </pre>
+                      </div>
+                    )}
                   </div>
 
-                  {cmt.section_heading && (
-                    <div className="inline-block text-2xs font-medium px-2 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">
-                      § {cmt.section_heading}
-                    </div>
-                  )}
-
-                  <p className="text-xs text-[var(--ink-body)] leading-relaxed whitespace-pre-wrap">
-                    {cmt.body}
-                  </p>
-
-                  {cmt.suggested_markdown && (
-                    <pre className="p-2 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-2xs font-mono text-[var(--ink-primary)] overflow-x-auto whitespace-pre-wrap">
-                      {cmt.suggested_markdown}
-                    </pre>
-                  )}
-
                   {canWrite && (
-                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+                    <div className="px-2 py-1.5 flex items-center gap-1 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
+                      <button
+                        type="button"
+                        disabled={busyCommentId === cmt.id}
+                        onClick={() => handleResolveComment(cmt.id, 'resolve')}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-2xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 transition cursor-pointer"
+                      >
+                        <Check className="w-3 h-3" aria-hidden="true" />
+                        <span>Resolve</span>
+                      </button>
+                      {/* Filled only when there is suggested text; otherwise merging adds the comment itself. */}
                       <button
                         type="button"
                         disabled={busyCommentId === cmt.id}
                         onClick={() => handleResolveComment(cmt.id, 'merge')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-2xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-sm text-2xs font-medium disabled:opacity-50 transition cursor-pointer ${
+                          cmt.suggested_markdown
+                            ? 'text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)]'
+                            : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+                        }`}
                       >
                         <GitMerge className="w-3 h-3" aria-hidden="true" />
                         <span>Merge into Doc</span>
                       </button>
-
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          disabled={busyCommentId === cmt.id}
-                          onClick={() => handleResolveComment(cmt.id, 'resolve')}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-2xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] cursor-pointer"
-                        >
-                          <Check className="w-3 h-3" aria-hidden="true" />
-                          <span>Resolve</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyCommentId === cmt.id}
-                          onClick={() => handleDeleteComment(cmt.id)}
-                          aria-label="Delete comment"
-                          className="p-1 rounded-sm text-[var(--ink-faint)] hover:text-[var(--status-red)] cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" aria-hidden="true" />
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        disabled={busyCommentId === cmt.id}
+                        onClick={() => handleDeleteComment(cmt.id)}
+                        aria-label="Delete comment"
+                        className="ml-auto p-1.5 rounded-sm text-[var(--ink-faint)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" aria-hidden="true" />
+                      </button>
                     </div>
                   )}
                 </article>
