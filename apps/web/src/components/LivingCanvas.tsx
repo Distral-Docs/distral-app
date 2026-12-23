@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import {
   AlignCenter,
   AlignLeft,
@@ -54,6 +54,9 @@ import {
   enterAtEndOfQuote,
   enterInItem,
   exitBlockBelow,
+  insertPastedBlocks,
+  pasteIntoItems,
+  pasteTableGrid,
   indentItem,
   mergeParagraphIntoPrevious,
   moveBlockBy,
@@ -69,6 +72,7 @@ import {
   type TurnIntoTarget,
   type CellPos,
   type FocusTarget,
+  type PastedItem,
 } from '../ui/block-ops';
 import {
   canRedo,
@@ -81,6 +85,7 @@ import {
   type History,
 } from '../ui/editor-history';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { domToPasteTree, htmlHasStructure, parseTsv, pastedUrl, pasteTreeToBlocks } from '../ui/paste-html';
 import { isCaretOnFirstLine, isCaretOnLastLine, LinkableTextarea } from './WikilinkMenu';
 import type { LinkablePage } from '../ui/editor-logic';
 
@@ -159,6 +164,22 @@ function noModifiers(e: KeyboardEvent<TextField>): boolean {
 const IS_APPLE =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
 const MOD_LABEL = IS_APPLE ? '⌘' : 'Ctrl+';
+
+/**
+ * Types text into a field at the caret, replacing the selection, the way the browser's own paste
+ * would: through the field's input event, so React state and the field's undo both see it.
+ */
+function insertTextAtCaret(field: TextField, text: string): void {
+  field.focus();
+  if (typeof document.execCommand === 'function' && document.execCommand('insertText', false, text)) return;
+  const start = field.selectionStart ?? field.value.length;
+  const end = field.selectionEnd ?? start;
+  const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  setter?.call(field, field.value.slice(0, start) + text + field.value.slice(end));
+  field.setSelectionRange(start + text.length, start + text.length);
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
 
 /** ⌘Enter on a Mac, Ctrl+Enter elsewhere: leave a multi-line block for a new paragraph below. */
 function isExitKey(e: KeyboardEvent<TextField>): boolean {
@@ -779,6 +800,129 @@ export function LivingCanvas({
     commitBlocks([...blocks, created], { focus: focusForNewBlock(created) });
   };
 
+  const [pasteNote, setPasteNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!pasteNote) return;
+    const t = window.setTimeout(() => setPasteNote(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [pasteNote]);
+
+  /**
+   * Pasting into a text field: keeps headings, lists, tables, links and formatting from other
+   * apps, splits pasted Markdown into blocks, links selected text to a pasted address, and fills
+   * tables from spreadsheets. Code and other plain fields keep the browser's own paste.
+   */
+  const handleRichPaste = (e: ClipboardEvent<HTMLDivElement>, html: string, text: string) => {
+    const field = (e.target as HTMLElement).closest<TextField>('[data-paste="rich"]');
+    if (!field || e.nativeEvent.defaultPrevented) return;
+    const blockId = field.closest<HTMLElement>('[data-block-id]')?.dataset.blockId;
+    const block = blocks.find((b) => b.id === blockId);
+    if (!block) return;
+    const selStart = field.selectionStart ?? field.value.length;
+    const selEnd = field.selectionEnd ?? selStart;
+    const singleLine = field instanceof HTMLInputElement || block.kind === 'heading';
+
+    // A web address pasted over selected text links that text.
+    const url = pastedUrl(text);
+    if (url && selStart !== selEnd) {
+      e.preventDefault();
+      const label = field.value.slice(Math.min(selStart, selEnd), Math.max(selStart, selEnd));
+      insertTextAtCaret(field, `[${label}](${url})`);
+      return;
+    }
+
+    let converted: DocBlock[] | null = null;
+    let skippedImages = 0;
+    if (html && typeof DOMParser !== 'undefined') {
+      const tree = domToPasteTree(new DOMParser().parseFromString(html, 'text/html').body);
+      if (htmlHasStructure(tree)) {
+        const result = pasteTreeToBlocks(tree);
+        converted = result.blocks;
+        skippedImages = result.skippedImages;
+      }
+    }
+    if (skippedImages > 0) {
+      setPasteNote(
+        skippedImages === 1
+          ? "One picture on the clipboard couldn't come along. Drop or paste the image file itself to add it."
+          : `${skippedImages} pictures on the clipboard couldn't come along. Drop or paste the image files themselves to add them.`,
+      );
+    }
+
+    // Table cells: a grid fills the table from this cell; anything else goes in as one line.
+    const cell = field.dataset.cell?.split(':').map(Number);
+    if (block.kind === 'table' && cell && cell.length === 2) {
+      const table = converted?.find((b) => b.kind === 'table');
+      const grid =
+        table && table.kind === 'table' ? [table.headers, ...table.rows] : (parseTsv(text) ?? null);
+      if (grid && (grid.length > 1 || (grid[0]?.length ?? 0) > 1)) {
+        e.preventDefault();
+        applyResult(pasteTableGrid(blocks, block.id, { row: cell[0]!, col: cell[1]! }, grid));
+        return;
+      }
+    }
+
+    // List and to-do items: several lines become several items.
+    const itemIndex = Number(field.closest<HTMLElement>('[data-item-index]')?.dataset.itemIndex);
+    if ((block.kind === 'list' || block.kind === 'checklist') && Number.isInteger(itemIndex)) {
+      const fromHtml = converted?.flatMap((b): PastedItem[] =>
+        b.kind === 'list' || b.kind === 'checklist'
+          ? b.items.map((it) => ({ text: it.text, indent: it.indent, ...('checked' in it ? { checked: it.checked } : {}) }))
+          : b.kind === 'paragraph' || b.kind === 'heading'
+            ? b.text.split('\n').map((t) => ({ text: t }))
+            : [],
+      );
+      const lines =
+        fromHtml && fromHtml.length > 0
+          ? fromHtml
+          : text
+              .replace(/\r\n?/g, '\n')
+              .split('\n')
+              .filter((l) => l.trim() !== '')
+              .map((l) => {
+                const m = l.match(/^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[([ xX])\]\s+)?(.*)$/);
+                return m
+                  ? { text: m[3]!, indent: Math.floor(m[1]!.replace(/\t/g, '  ').length / 2), ...(m[2] ? { checked: m[2] !== ' ' } : {}) }
+                  : { text: l.trim() };
+              });
+      if (lines.length > 1) {
+        e.preventDefault();
+        applyResult(pasteIntoItems(blocks, block.id, itemIndex, selStart, selEnd, lines));
+        return;
+      }
+      if (lines.length === 1 && converted) {
+        e.preventDefault();
+        insertTextAtCaret(field, lines[0]!.text);
+      }
+      return;
+    }
+
+    // Plain text that is Markdown with structure (a list, a heading, a table) becomes blocks.
+    if (!converted && block.kind === 'paragraph' && /\n/.test(text.trim())) {
+      const parsed = parseMarkdownBlocks(text.replace(/\r\n?/g, '\n'));
+      if (parsed.length > 1 || (parsed[0] && parsed[0].kind !== 'paragraph')) converted = parsed;
+    }
+    if (!converted || converted.length === 0) return;
+
+    const onlyText = converted.length === 1 && converted[0]!.kind === 'paragraph';
+    if (onlyText || singleLine) {
+      const flat = onlyText
+        ? (converted[0] as Extract<DocBlock, { kind: 'paragraph' }>).text
+        : serializeMarkdownBlocks(converted).trim();
+      e.preventDefault();
+      insertTextAtCaret(field, singleLine ? flat.replace(/\s*\n+\s*/g, ' ') : flat);
+      return;
+    }
+    if (block.kind === 'paragraph') {
+      e.preventDefault();
+      applyResult(insertPastedBlocks(blocks, block.id, selStart, selEnd, converted));
+      return;
+    }
+    // Quotes, callouts, toggles and locked sections hold Markdown: paste it as Markdown text.
+    e.preventDefault();
+    insertTextAtCaret(field, serializeMarkdownBlocks(converted).trim());
+  };
+
   const focusOrAppendParagraph = () => {
     const last = blocks[blocks.length - 1];
     if (last?.kind === 'paragraph' && last.text.trim() === '') {
@@ -841,15 +985,22 @@ export function LivingCanvas({
         }
       }}
       onPaste={(e) => {
-        if (!onUploadImage) return;
-        const imageItem = Array.from(e.clipboardData?.items ?? []).find((it) =>
-          it.type.startsWith('image/'),
-        );
-        const file = imageItem?.getAsFile();
-        if (file) {
-          e.preventDefault();
-          void handleImageFileForBlock(null, file);
+        const data = e.clipboardData;
+        if (!data) return;
+        const html = data.getData('text/html');
+        const text = data.getData('text/plain');
+        // A copied picture comes alone; a spreadsheet adds a picture of its cells beside the text.
+        if (onUploadImage && !text.trim() && !/<table[\s>]/i.test(html)) {
+          const file = Array.from(data.items ?? [])
+            .find((it) => it.type.startsWith('image/'))
+            ?.getAsFile();
+          if (file) {
+            e.preventDefault();
+            void handleImageFileForBlock(null, file);
+            return;
+          }
         }
+        handleRichPaste(e, html, text);
       }}
     >
       {/* Whisper-Quiet Single-Row Insert Hairline */}
@@ -916,6 +1067,12 @@ export function LivingCanvas({
         )}
       </div>
 
+
+      {pasteNote && (
+        <div role="status" className="mb-2 px-3 py-2 rounded-sm text-xs text-[var(--ink-secondary)] bg-[var(--status-amber-bg)] border border-[var(--status-amber-border)]">
+          {pasteNote}
+        </div>
+      )}
 
       {blocks.map((block, idx) => (
         <div
@@ -1093,7 +1250,8 @@ export function LivingCanvas({
           {block.kind === 'heading' && (
             <textarea
               rows={1}
-              aria-label="Heading text"
+              data-paste="rich"
+                  aria-label="Heading text"
               placeholder={HEADING_PLACEHOLDERS[block.level]}
               value={block.text}
               onChange={(e) =>
@@ -1135,6 +1293,7 @@ export function LivingCanvas({
                       ? `slash-${block.id}-${filteredSlashOptions[slashIndex]!.kind}`
                       : undefined,
                   }}
+                  data-paste="rich"
                   aria-label="Paragraph"
                   value={block.text}
                   placeholder="Start writing, type '/' for blocks, or '[[' to link a page…"
@@ -1242,7 +1401,8 @@ export function LivingCanvas({
                     type="text"
                     value={item.text}
                     placeholder="To-do"
-                    aria-label={`Task ${itemIdx + 1}`}
+                    data-paste="rich"
+                  aria-label={`Task ${itemIdx + 1}`}
                     onChange={(e) =>
                       updateBlock(block.id, (b) => {
                         if (b.kind !== 'checklist') return b;
@@ -1316,7 +1476,8 @@ export function LivingCanvas({
                       type="text"
                       value={item.text}
                       placeholder="List item"
-                      aria-label={`List item ${itemIdx + 1}`}
+                      data-paste="rich"
+                  aria-label={`List item ${itemIdx + 1}`}
                       onChange={(e) =>
                         updateBlock(block.id, (b) => {
                           if (b.kind !== 'list') return b;
@@ -1349,7 +1510,8 @@ export function LivingCanvas({
                               value={head}
                               data-cell={`-1:${colIdx}`}
                               placeholder={`Column ${colIdx + 1}`}
-                              aria-label={`Table header ${colIdx + 1}`}
+                              data-paste="rich"
+                  aria-label={`Table header ${colIdx + 1}`}
                               onChange={(e) =>
                                 updateBlock(block.id, (b) => {
                                   if (b.kind !== 'table') return b;
@@ -1410,7 +1572,8 @@ export function LivingCanvas({
                               type="text"
                               value={row[colIdx] ?? ''}
                               data-cell={`${rowIdx}:${colIdx}`}
-                              aria-label={`Row ${rowIdx + 1} Column ${colIdx + 1}`}
+                              data-paste="rich"
+                  aria-label={`Row ${rowIdx + 1} Column ${colIdx + 1}`}
                               onChange={(e) =>
                                 updateBlock(block.id, (b) => {
                                   if (b.kind !== 'table') return b;
@@ -1494,6 +1657,7 @@ export function LivingCanvas({
                 <LinkableTextarea
                   pages={pages}
                   richFormatting
+                  data-paste="rich"
                   aria-label="Quote"
                   placeholder="Quote"
                   value={block.text}
@@ -1545,6 +1709,7 @@ export function LivingCanvas({
                 <input
                   type="text"
                   value={block.title}
+                  data-paste="rich"
                   aria-label="Callout title"
                   placeholder="Title (optional)"
                   onChange={(e) =>
@@ -1571,6 +1736,7 @@ export function LivingCanvas({
                   pages={pages}
                   richFormatting
                   data-primary-field
+                  data-paste="rich"
                   aria-label={`${CALLOUT_LABELS[block.callout]} callout text`}
                   placeholder="Callout text"
                   value={block.text}
@@ -1622,6 +1788,7 @@ export function LivingCanvas({
                   type="text"
                   data-primary-field
                   value={block.summary}
+                  data-paste="rich"
                   aria-label="Toggle title"
                   placeholder="Toggle title"
                   onChange={(e) =>
@@ -1664,7 +1831,8 @@ export function LivingCanvas({
                     <LinkableTextarea
                       pages={pages}
                       richFormatting
-                      aria-label="Toggle content"
+                      data-paste="rich"
+                  aria-label="Toggle content"
                       placeholder="Content shown when the toggle is open"
                       value={block.text}
                       onFocus={() => onProseFocus(block.id)}
@@ -1778,6 +1946,7 @@ export function LivingCanvas({
                 <LinkableTextarea
                   pages={pages}
                   richFormatting
+                  data-paste="rich"
                   aria-label="Locked section"
                   placeholder="Text AI assistants can't change"
                   value={block.text}
