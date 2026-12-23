@@ -19,3 +19,6 @@ export {
   rewriteIndentedAdmonitions,
   rewriteGitbookBlocks,
 } from './sources/docs-sites.js';
+export { officeSource, readOfficeExport, convertGoogleDocHtml } from './sources/office.js';
+export { convertDocx, unwrapGoogleRedirect } from './docx.js';
+export { parseXml } from './xml.js';

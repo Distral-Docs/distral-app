@@ -11,6 +11,7 @@ This page grows as each importer lands. Today:
 | Notion (Markdown & CSV, or HTML) | The ZIP from **Settings → Export all workspace content**, or a page's **••• → Export** with subpages | Available (command line, API, web app) |
 | Confluence (Cloud or Data Center space export, HTML) | The ZIP from **Space settings → Export space → HTML** | Available (command line, API, web app) |
 | Mintlify, GitBook, Docusaurus, MkDocs | The docs repository as a ZIP (GitHub: **Code → Download ZIP**) or a folder | Available (command line, API, web app) |
+| Google Docs and Word | Google Takeout of Drive (Docs as `.docx`, the default), a folder of `.docx` files, or a Google Doc downloaded as **Web page (.html, zipped)** | Available (command line, API, web app) |
 | Single Markdown or HTML files | Files picked on the **Import** screen | Available (web app) |
 
 ## From the command line
@@ -146,6 +147,23 @@ or `.mdx` pages work either way. MDX `import`/`export` lines are dropped.
 Components with no Distral equivalent keep their text and are reported once
 per page. The site's own settings (logo, colours, redirects, versions,
 OpenAPI files) aren't imported.
+
+## Google Docs and Word
+
+- **Google Drive**: use [Google Takeout](https://takeout.google.com), choose
+  Drive, and keep Docs' format as Microsoft Word (the default). Give the import
+  the Takeout ZIP; Drive's folders become the page tree. Shortcuts (`.gdoc`)
+  hold no content and are reported.
+- **One Google Doc**: **File → Download → Web page (.html, zipped)**. Bold,
+  italics and code, which Google writes as generated styles, are kept, and
+  Google's redirect links (`google.com/url?q=…`) are replaced by the real link.
+- **Word files** (`.docx`): headings by style, numbered and bulleted lists
+  (nested), bold, italics, strikethrough, monospace text as code, links,
+  tables, line breaks and images. The document's title, author, last editor
+  and created and modified dates are kept.
+- Comments and footnotes aren't imported, and tracked changes come in as if
+  accepted; each is reported. `.doc`, `.odt`, `.rtf` and `.pages` files are
+  reported: save them as `.docx` first.
 
 ## What is reported instead
 
