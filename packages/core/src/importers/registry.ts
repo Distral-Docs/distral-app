@@ -3,11 +3,20 @@ import type { ImportedExport, ImportSource, ImportSourceOptions } from './model.
 import { markdownSource } from './sources/markdown.js';
 import { notionSource } from './sources/notion.js';
 import { confluenceSource } from './sources/confluence.js';
+import { docusaurusSource, gitbookSource, mintlifySource, mkdocsSource } from './sources/docs-sites.js';
 import { extname, SourceTree, type SourceFile } from './source-tree.js';
 import { DEFAULT_ZIP_LIMITS, looksLikeZip, readZip, type ZipLimits } from './zip-reader.js';
 
 /** Every importer, most specific first. `auto` picks the one that scores highest. */
-export const IMPORT_SOURCES: readonly ImportSource[] = [confluenceSource, notionSource, markdownSource];
+export const IMPORT_SOURCES: readonly ImportSource[] = [
+  confluenceSource,
+  notionSource,
+  mintlifySource,
+  gitbookSource,
+  docusaurusSource,
+  mkdocsSource,
+  markdownSource,
+];
 
 export function findImportSource(id: string): ImportSource | undefined {
   return IMPORT_SOURCES.find((s) => s.id === id);

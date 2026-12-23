@@ -9,3 +9,13 @@ export { markdownSource, readMarkdownFolder } from './sources/markdown.js';
 export { notionSource, readNotionExport, notionIdOf, notionTitleOf } from './sources/notion.js';
 export { parseCsv } from './csv.js';
 export { confluenceSource, readConfluenceExport } from './sources/confluence.js';
+export {
+  docusaurusSource,
+  gitbookSource,
+  mintlifySource,
+  mkdocsSource,
+  rewriteMdxComponents,
+  rewriteColonAdmonitions,
+  rewriteIndentedAdmonitions,
+  rewriteGitbookBlocks,
+} from './sources/docs-sites.js';

@@ -10,6 +10,7 @@ This page grows as each importer lands. Today:
 | Markdown folder (Obsidian, Logseq, Foam, Bear, Outline, Joplin, a docs folder, a Distral export) | A ZIP or a folder | Available (command line, API, web app) |
 | Notion (Markdown & CSV, or HTML) | The ZIP from **Settings → Export all workspace content**, or a page's **••• → Export** with subpages | Available (command line, API, web app) |
 | Confluence (Cloud or Data Center space export, HTML) | The ZIP from **Space settings → Export space → HTML** | Available (command line, API, web app) |
+| Mintlify, GitBook, Docusaurus, MkDocs | The docs repository as a ZIP (GitHub: **Code → Download ZIP**) or a folder | Available (command line, API, web app) |
 | Single Markdown or HTML files | Files picked on the **Import** screen | Available (web app) |
 
 ## From the command line
@@ -127,6 +128,24 @@ import the ZIP.
   language.
 - Comments, page history and restrictions aren't in Confluence's HTML export,
   so they can't come along. The XML export isn't read yet.
+
+## Docs sites: Mintlify, GitBook, Docusaurus, MkDocs
+
+Give the import the repository the site is built from. The site is recognised
+by its config file, and read like a Markdown folder with these additions:
+
+| Site | Pages | Order and tree | Components |
+| --- | --- | --- | --- |
+| Mintlify | `.mdx`/`.md` beside `docs.json` (or `mint.json`); `snippets/` and repository files like `README.md` are left out | The `navigation` in `docs.json` | `<Note>`, `<Warning>`, `<Tip>`, `<Info>`, `<Check>` become quotes; `<Steps>`/`<Step>` headings; `<Tabs>`/`<Tab>`, `<Accordion>`, `<ParamField>` bold titles; `<Card>` a link line; `<CardGroup>`, `<Frame>`, `<CodeGroup>` are unwrapped |
+| GitBook | The folder `.gitbook.yaml` points to (or the one with `SUMMARY.md`) | `SUMMARY.md`, which also sets each page's parent and title | `{% hint %}` becomes a quote, `{% tabs %}` bold titles, `{% embed %}` and `{% file %}` links, `<figure>` an image with its caption |
+| Docusaurus | `docs/` (images in `static/` are found from `/img/...` links); the blog isn't imported | `sidebar_position` | `:::note`/`:::tip[Title]` admonitions become quotes, `<Tabs>`/`<TabItem>` bold titles |
+| MkDocs | `docs_dir` from `mkdocs.yml` (default `docs/`) | `nav` in `mkdocs.yml`, which also gives titles | `!!! note "Title"` and `??? tip` become quotes, `=== "Tab"` bold titles |
+
+Links from the site root (`/quickstart`, `/img/logo.png`) and links to `.md`
+or `.mdx` pages work either way. MDX `import`/`export` lines are dropped.
+Components with no Distral equivalent keep their text and are reported once
+per page. The site's own settings (logo, colours, redirects, versions,
+OpenAPI files) aren't imported.
 
 ## What is reported instead
 
