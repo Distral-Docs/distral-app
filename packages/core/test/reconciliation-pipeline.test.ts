@@ -891,4 +891,66 @@ describe('ReconciliationPipeline (Stages 1-4 & 6)', () => {
     expect(corrobBlocked.claims[0]?.conflict_id).toBe(conflict.id);
     expect(store.getClaim('eng', lockedId)?.state).toBe('verified');
   });
+
+  it('blocks every out-of-order stale deployment event against the newest active claim', async () => {
+    const { pipeline } = await setup();
+
+    await pipeline.ingestAndReconcile(agentC, {
+      workspace: 'eng',
+      source_kind: 'external_integration',
+      actor: 'deployer',
+      observed_at: '2026-12-15T12:00:00.000Z',
+      claims: [
+        {
+          entity: { canonical_name: 'Checkout API', entity_type: 'service' },
+          predicate: 'runs_in_production_on',
+          predicate_category: 'runtime_state',
+          value: 'Cloud SQL',
+          scope: { env: 'production' },
+          valid_from: '2026-12-15T12:00:00.000Z',
+          evidence: [
+            {
+              evidence_kind: 'deployment_event',
+              origin_kind: 'primary',
+              excerpt: 'Current prod deploy',
+              occurred_at: '2026-12-15T12:00:00.000Z',
+            },
+          ],
+        },
+      ],
+      authorization_basis: basis,
+    });
+
+    for (let day = 1; day <= 4; day += 1) {
+      const ts = `2026-12-0${day}T08:00:00.000Z`;
+      const res = await pipeline.ingestAndReconcile(agentC, {
+        workspace: 'eng',
+        source_kind: 'external_integration',
+        actor: 'deployer',
+        observed_at: ts,
+        claims: [
+          {
+            entity: { canonical_name: 'Checkout API', entity_type: 'service' },
+            predicate: 'runs_in_production_on',
+            predicate_category: 'runtime_state',
+            value: `Legacy-${day}`,
+            scope: { env: 'production' },
+            valid_from: ts,
+            evidence: [
+              {
+                evidence_kind: 'deployment_event',
+                origin_kind: 'primary',
+                excerpt: `Late deploy from day ${day}`,
+                occurred_at: ts,
+              },
+            ],
+          },
+        ],
+        authorization_basis: basis,
+      });
+      expect(res.claims[0]?.policy_id).toBe('pol_stale_evidence_guard');
+      expect(res.claims[0]?.superseded_claim_ids).toEqual([]);
+      expect(res.claims[0]?.state).toBe('proposed');
+    }
+  });
 });
