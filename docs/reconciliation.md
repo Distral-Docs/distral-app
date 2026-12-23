@@ -1,6 +1,6 @@
-# Knowledge Reconciliation Engine (M001–M003 Foundation)
+# Knowledge Reconciliation Engine
 
-This document describes the **canonical knowledge model and persistence layer (M001)**, **ingestion and normalization stages (M002)**, and **entity resolution, claim matching, and deterministic conflict policies (M003)** for Distral's model-agnostic Knowledge Reconciliation Engine. 5D evidence scoring/explainability, Markdown projection workers, MCP tools, and benchmarks follow in M004–M006.
+This document describes Distral's model-agnostic Knowledge Reconciliation Engine across all six milestones: **canonical knowledge model and persistence (M001)**, **ingestion and normalization (M002)**, **entity resolution, claim matching, and deterministic conflict policies (M003)**, **5D evidence scoring, explainability, human governance, and Option A Markdown projection (M004)**, **MCP and authenticated REST integration (M005)**, and **synthetic benchmarking, concurrency, and failure recovery (M006)** — plus the **Facts & Conflicts** Web UI (`/reconciliation`) and PAT-only `evidence:operational` trust boundary shipped in `v0.16.0`.
 
 > **Design decisions:** See [ADR-0001](adr/0001-reconciliation-storage-and-projection.md) (storage & projection) and [ADR-0002](adr/0002-evidence-lineage-and-conservative-reconciliation.md) (evidence lineage & conservative reconciliation).
 
@@ -140,9 +140,9 @@ Implemented in [`evidence-eval.ts`](../packages/core/src/reconciliation/evidence
 
 Implemented in [`apps/server/src/mcp/server.ts`](../apps/server/src/mcp/server.ts), [`apps/server/src/mcp/handler.ts`](../apps/server/src/mcp/handler.ts), [`apps/server/src/web/reconciliation-routes.ts`](../apps/server/src/web/reconciliation-routes.ts), and [`apps/server/src/web/api-routes.ts`](../apps/server/src/web/api-routes.ts).
 
-### 4 Cohesive MCP Tools (total MCP surface: 23 tools)
+### 4 Cohesive MCP Tools (total MCP surface: 25 tools)
 
-All 19 pre-existing MCP tools remain unchanged and backwards-compatible. Human-only governance stays off MCP per ADR-0002.
+All 19 pre-existing MCP tools remain unchanged and backwards-compatible; `v0.16.0` adds 2 voice/mobile tools (`capture_brainstorm`, `extract_actions`) for a total of 25 tools. Human-only governance stays off MCP per ADR-0002.
 
 | Tool | Read-Only Demo | Purpose |
 | --- | --- | --- |
