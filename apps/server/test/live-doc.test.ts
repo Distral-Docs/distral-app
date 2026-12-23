@@ -457,21 +457,35 @@ describe('saving live edits and merging other commits', () => {
     expect((await a.post('save')).status).toBe(409);
   });
 
-  it('lets someone alone throw away live edits, but not while others edit', async () => {
+  it('keeps a shared draft after everyone leaves, shows it to readers, and discards it for everyone', async () => {
     const { app } = await boot();
     const owner = await ownerHeaders(app);
     const ada = personHeaders(app, 'ada@example.com');
     const page = await sectionedPage(app, owner);
     const a = await new LiveClient(app, owner, page.page_id).connect();
     await a.flush();
-    a.doc.getText('body').insert(0, 'Scratch. ');
+    a.doc.getText('body').insert(0, 'Draft. ');
     await a.flush();
+    await a.close();
+    await until(() => app.presence.connectionCount === 0);
+    await app.liveDocs.get(page.page_id)!.flush();
+
+    // A reader sees the draft waiting, and who wrote it; Git still has the saved page.
+    const res = await app.app.request(`/api/live/pages/${page.page_id}/stream`, { headers: ada });
+    const reader = sseReader(res);
+    cleanups.push(() => reader.close().catch(() => undefined));
+    const hello = await reader.next((f) => f.event === 'hello');
+    expect(hello.data.draft.editors).toEqual(['admin']);
+    const git = (await (await app.app.request('/api/page?path=wiki/eng/auth.md', { headers: owner })).json()) as { content_markdown: string };
+    expect(git.content_markdown).not.toContain('Draft.');
+
+    // Editors coming back pick it up; anyone may discard it, for everyone.
     const b = await new LiveClient(app, ada, page.page_id).connect();
-    expect((await a.post('discard')).status).toBe(409);
-    await b.close();
-    await until(() => !app.liveDocs.get(page.page_id)!.hasOthers(a.connId));
-    expect((await a.post('discard')).status).toBe(204);
-    await a.until(() => a.text === SECTIONED);
+    const c = await new LiveClient(app, owner, page.page_id).connect();
+    expect(b.text.startsWith('Draft. ')).toBe(true);
+    expect((await b.post('discard')).status).toBe(204);
+    await c.until(() => c.text === SECTIONED);
+    expect(await app.liveDocs.draftInfo(page.page_id)).toBeNull();
   });
 
   it("won't save for a viewer", async () => {

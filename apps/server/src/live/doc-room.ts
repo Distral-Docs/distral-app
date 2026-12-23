@@ -62,6 +62,19 @@ interface Saved {
   update: Uint8Array;
   base: Base;
   epoch: string;
+  editors: string[];
+  editedAt: number;
+}
+
+/** What a page's shared draft looks like from outside the editor. */
+export interface DraftInfo {
+  /** People who typed into it since the page was last saved. */
+  editors: string[];
+  edited_at: string;
+}
+
+function savedBase(room: LiveDocRoom) {
+  return { ...room.base, epoch: room.epoch, editors: [...room.editorsSinceBase], edited_at: room.lastEditAt };
 }
 
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
@@ -82,6 +95,8 @@ export class LiveDocRoom {
   saving: LiveSnapshot | null = null;
   /** Who has typed into the live text since it last reached Git. */
   readonly editorsSinceBase = new Set<string>();
+  /** When the live text last changed. */
+  lastEditAt = Date.now();
 
   constructor(
     readonly pageId: string,
@@ -101,6 +116,7 @@ export class LiveDocRoom {
       encoding.writeVarUint(encoder, MESSAGE_SYNC);
       syncProtocol.writeUpdate(encoder, update);
       this.broadcast('sync', b64(encoding.toUint8Array(encoder)), origin);
+      this.lastEditAt = Date.now();
       this.schedulePersist();
     });
     this.awareness.on(
@@ -317,6 +333,23 @@ export class LiveDocRegistry {
     return this.rooms.size;
   }
 
+  /**
+   * The page's shared draft: live edits not yet saved to Git, whether or not anyone has the editor
+   * open. Null when there is none.
+   */
+  async draftInfo(pageId: string): Promise<DraftInfo | null> {
+    if (!PAGE_ID.test(pageId)) return null;
+    const room = this.rooms.get(pageId);
+    if (room) {
+      return room.isDirty()
+        ? { editors: [...room.editorsSinceBase], edited_at: new Date(room.lastEditAt).toISOString() }
+        : null;
+    }
+    const saved = await this.readSaved(pageId);
+    if (!saved) return null;
+    return { editors: saved.editors, edited_at: new Date(saved.editedAt).toISOString() };
+  }
+
   /** The room for a page, loading it from disk or Git. Null when the page is gone. */
   async open(pageId: string): Promise<LiveDocRoom | null> {
     if (!PAGE_ID.test(pageId)) return null;
@@ -382,7 +415,7 @@ export class LiveDocRegistry {
           const files = this.files(room.pageId);
           fsSync.mkdirSync(this.dir, { recursive: true });
           fsSync.writeFileSync(files.update, Buffer.from(Y.encodeStateAsUpdate(room.doc)));
-          fsSync.writeFileSync(files.base, JSON.stringify({ ...room.base, epoch: room.epoch }));
+          fsSync.writeFileSync(files.base, JSON.stringify(savedBase(room)));
         }
       } catch (err) {
         logger.warn('live document save failed at shutdown', { err, page_id: room.pageId });
@@ -405,6 +438,8 @@ export class LiveDocRegistry {
         Y.applyUpdate(room.doc, saved.update, 'disk');
         room.base = saved.base;
         room.epoch = saved.epoch;
+        for (const name of saved.editors) room.editorsSinceBase.add(name);
+        room.lastEditAt = saved.editedAt;
       } catch (err) {
         logger.warn('unreadable saved live document; starting from Git', { err, page_id: pageId });
       }
@@ -439,7 +474,7 @@ export class LiveDocRegistry {
     }
     await fs.mkdir(this.dir, { recursive: true });
     await writeAtomic(files.update, Buffer.from(Y.encodeStateAsUpdate(room.doc)));
-    await writeAtomic(files.base, Buffer.from(JSON.stringify({ ...room.base, epoch: room.epoch })));
+    await writeAtomic(files.base, Buffer.from(JSON.stringify(savedBase(room))));
   }
 
   private async readSaved(pageId: string): Promise<Saved | null> {
@@ -448,10 +483,13 @@ export class LiveDocRegistry {
       const [update, base] = await Promise.all([fs.readFile(files.update), fs.readFile(files.base, 'utf8')]);
       const parsed = JSON.parse(base) as Base & { epoch?: string };
       if (typeof parsed?.revision !== 'string' || typeof parsed?.snapshot?.body !== 'string') return null;
+      const extra = parsed as { editors?: unknown; edited_at?: unknown };
       return {
         update: new Uint8Array(update),
         base: { revision: parsed.revision, snapshot: parsed.snapshot },
         epoch: typeof parsed.epoch === 'string' ? parsed.epoch : randomUUID(),
+        editors: Array.isArray(extra.editors) ? extra.editors.map(String).slice(0, 50) : [],
+        editedAt: typeof extra.edited_at === 'number' ? extra.edited_at : Date.now(),
       };
     } catch {
       return null;

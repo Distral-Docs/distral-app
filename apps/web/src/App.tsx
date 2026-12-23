@@ -852,6 +852,15 @@ export function App() {
                   pageId={page.page_id}
                   pagePath={page.page_path}
                   revision={page.revision}
+                  onContinueEditing={
+                    canWrite
+                      ? () =>
+                          runViewTransition(() => {
+                            setEditorMode('edit');
+                            setView('editor');
+                          })
+                      : undefined
+                  }
                   onShowLatest={(latestPath) =>
                     latestPath === page.page_path
                       ? void openPage(latestPath, { keepScroll: true })

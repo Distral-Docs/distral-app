@@ -127,6 +127,8 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
     }
     const connId = me.conn_id;
     const room = wantsDoc ? await deps.docs!.open(pageId).catch(() => null) : null;
+    // Like Confluence's unpublished changes: readers see that a shared draft is waiting.
+    const draft = deps.docs ? await deps.docs.draftInfo(pageId).catch(() => null) : null;
 
     c.header('Cache-Control', 'no-cache, no-transform');
     c.header('X-Accel-Buffering', 'no');
@@ -145,7 +147,7 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
         if (!closed) void stream.write(': keepalive\n\n').catch(() => undefined);
       }, keepaliveMs);
 
-      send('hello', { conn_id: connId, you: me, keepalive_ms: keepaliveMs });
+      send('hello', { conn_id: connId, you: me, keepalive_ms: keepaliveMs, draft });
       send('presence', { members: deps.presence.list(pageId) });
       if (room) {
         const messages = room.join(connId, {
@@ -277,7 +279,10 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
     }
   });
 
-  /** Puts the live text back to what Git has, for someone alone on the page who cancels. */
+  /**
+   * Discards the shared draft: the live text goes back to the saved page, for everyone editing it
+   * (as Confluence's "revert to last published"). The editor asks first, naming who else typed.
+   */
   app.post('/pages/:pageId/discard', async (c) => {
     const principal = deps.getPrincipal(c);
     const pageId = c.req.param('pageId');
@@ -290,9 +295,6 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
     if (!room) return c.body(null, 204);
     if (!room.canWrite(parsed.data.conn_id)) {
       return c.json({ code: 'READ_ONLY', message: 'You can read this page but not edit it.' }, 403);
-    }
-    if (room.hasOthers(parsed.data.conn_id)) {
-      return c.json({ code: 'OTHERS_EDITING', message: 'Others are still editing this page, so the live text stays.' }, 409);
     }
     try {
       const page = await deps.knowledge.readPage(principal, { page_id: pageId });

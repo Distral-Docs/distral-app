@@ -280,20 +280,30 @@ export function PageEditor({
     },
   );
 
-  // With others on the live page, leaving loses nothing: the text stays with them.
-  const editingWithOthers = liveEditor.active && live.others.some((m) => m.state === 'editing');
+  // Live edits are a shared draft kept on the server (as in Confluence): leaving loses nothing, so
+  // there's nothing to warn about. Only Save writes to Git; Discard draft throws the draft away.
+  const liveDraft = mode === 'edit' && liveEditor.active && liveEditor.canEdit;
   useEffect(() => {
-    onDirtyChange?.(dirty && !editingWithOthers);
-  }, [dirty, editingWithOthers, onDirtyChange]);
+    onDirtyChange?.(dirty && !liveDraft);
+  }, [dirty, liveDraft, onDirtyChange]);
+  const editingWithOthers = liveEditor.active && live.others.some((m) => m.state === 'editing');
+  const [discarding, setDiscarding] = useState(false);
 
-  /** Leaving the editor: alone on a live page, Cancel puts the live text back to the saved page. */
-  async function handleCancel() {
-    if (mode === 'edit' && liveEditor.active && liveEditor.canEdit && dirty && live.connection && !editingWithOthers) {
-      if (!window.confirm('You have unsaved changes. Leave without saving?')) return;
-      await live.connection.action('discard').catch(() => undefined);
-      onDirtyChange?.(false);
+  async function discardLiveDraft() {
+    if (!live.connection) return;
+    const others = live.others.filter((m) => m.state === 'editing').map((m) => m.name);
+    const question = others.length
+      ? `Discard the draft for everyone? ${others.join(', ')} ${others.length === 1 ? 'is' : 'are'} editing too, and all unsaved changes go back to the saved page.`
+      : 'Discard the unsaved changes and go back to the saved page?';
+    if (!window.confirm(question)) return;
+    setDiscarding(true);
+    try {
+      const res = await live.connection.action('discard');
+      if (res.status !== 204) setError(res.body?.message ?? 'The draft couldn’t be discarded. Try again in a moment.');
+      else clearDraft(key);
+    } finally {
+      setDiscarding(false);
     }
-    onCancel();
   }
 
   /** Tells the others where the caret is in the visual editor (which block, and where in it). */
@@ -632,7 +642,9 @@ export function PageEditor({
   const stats = wordStats(content);
   const saveState = saving
     ? 'Saving…'
-    : dirty
+    : liveDraft && dirty
+      ? 'Shared draft'
+      : dirty
       ? draftSavedAt
         ? 'Unsaved · kept on this device'
         : 'Unsaved changes'
@@ -731,6 +743,11 @@ export function PageEditor({
           )}
           <PresenceAvatars members={live.others} className="mr-1" />
           <span
+            title={
+              liveDraft && dirty
+                ? 'Everyone editing sees these changes, and they’re kept if you leave. They reach the page’s history, and agents, when someone saves.'
+                : undefined
+            }
             aria-live="polite"
             className={`hidden sm:inline-flex items-center gap-1.5 text-2xs mr-1 ${
               dirty ? 'text-[var(--status-amber)]' : 'text-[var(--ink-muted)]'
@@ -742,9 +759,20 @@ export function PageEditor({
             />
             {saveState}
           </span>
+          {liveDraft && dirty && (
+            <button
+              type="button"
+              onClick={() => void discardLiveDraft()}
+              disabled={discarding}
+              title={editingWithOthers ? 'Throw away the shared draft for everyone' : 'Throw away the unsaved changes'}
+              className="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] rounded-sm transition cursor-pointer disabled:opacity-50"
+            >
+              {discarding ? 'Discarding…' : 'Discard draft'}
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => void handleCancel()}
+            onClick={onCancel}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm transition cursor-pointer"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />

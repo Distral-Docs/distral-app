@@ -9,6 +9,12 @@ export const HEARTBEAT_MS = 20_000;
  */
 export const SEND_BATCH_MS = 150;
 
+/** Live edits not yet saved to Git (like Confluence's unpublished changes). */
+export interface DraftInfo {
+  editors: string[];
+  edited_at: string;
+}
+
 export interface DocInit {
   epoch: string;
   base_revision: string;
@@ -17,7 +23,7 @@ export interface DocInit {
 }
 
 export interface LiveEvents {
-  hello: { conn_id: string; you: PresenceMember };
+  hello: { conn_id: string; you: PresenceMember; draft?: DraftInfo | null };
   presence: { members: PresenceMember[] };
   page_changed: PageChangedMessage;
   doc_init: DocInit;
