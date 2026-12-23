@@ -46,6 +46,9 @@ import {
   type LinkablePage,
   type StoredDraft,
 } from '../ui/editor-logic';
+import { PresenceAvatars } from '../live/PresenceAvatars';
+import { changeAffectsEditor, describePageChange } from '../live/presence-logic';
+import { usePagePresence } from '../live/usePagePresence';
 
 const PAGE_TYPES = [
   'architecture',
@@ -146,6 +149,9 @@ export function PageEditor({
   const [triedSave, setTriedSave] = useState(false);
   const [conflict, setConflict] = useState<PageReadResponse | null>(null);
   const [showTheirs, setShowTheirs] = useState(false);
+  // Who else has this page open, and word when someone saves it while we edit.
+  const live = usePagePresence(mode === 'edit' ? (initialPage?.page_id ?? null) : null, 'editing');
+  const [loadingNewer, setLoadingNewer] = useState(false);
 
   const fields: DraftFields = {
     pagePath,
@@ -364,6 +370,21 @@ export function PageEditor({
     },
     [baseRevision, changeSummary, content, initialPage, keepTitleHeading, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, properties, relations, reviewIntervalDays, status, tagsText, title, titleMissing],
   );
+
+  /** Opens the usual compare-and-choose panel as soon as someone else saves, not at our next save. */
+  async function reviewNewerVersion() {
+    if (!initialPage) return;
+    setLoadingNewer(true);
+    try {
+      setConflict(await api.readPage(initialPage.page_path));
+      setShowTheirs(true);
+      live.dismissChange();
+    } catch {
+      setError('The newer version couldn’t be loaded. Your text is still here; try again in a moment.');
+    } finally {
+      setLoadingNewer(false);
+    }
+  }
 
   function saveMineOnTop() {
     if (!conflict) return;
@@ -623,6 +644,7 @@ export function PageEditor({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <PresenceAvatars members={live.others} className="mr-1" />
           <span
             aria-live="polite"
             className={`hidden sm:inline-flex items-center gap-1.5 text-2xs mr-1 ${
@@ -713,6 +735,39 @@ export function PageEditor({
                   className="px-3 py-1.5 rounded-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                 >
                   Discard
+                </button>
+              </div>
+            )}
+
+            {!conflict && changeAffectsEditor(live.lastChange, baseRevision, saving) && live.lastChange && (
+              <div
+                role="status"
+                data-testid="live-change-notice"
+                className="flex flex-wrap items-center gap-3 p-3.5 rounded-lg text-xs text-[var(--ink-secondary)] bg-[var(--status-amber-bg)] border border-[var(--status-amber-border)]"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 text-[var(--status-amber)]" aria-hidden="true" />
+                <span className="flex-1 min-w-[200px]">
+                  <span className="font-semibold text-[var(--ink-primary)]">{describePageChange(live.lastChange)}</span>{' '}
+                  {live.lastChange.operation === 'delete'
+                    ? 'Your text is still here. Copy anything you want to keep before leaving.'
+                    : 'Your text is still here. Look at their version now, so your save doesn’t overwrite it.'}
+                </span>
+                {live.lastChange.operation !== 'delete' && (
+                  <button
+                    type="button"
+                    onClick={() => void reviewNewerVersion()}
+                    disabled={loadingNewer}
+                    className="px-3 py-1.5 rounded-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+                  >
+                    {loadingNewer ? 'Loading…' : 'Compare versions'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={live.dismissChange}
+                  className="px-3 py-1.5 rounded-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                >
+                  Not now
                 </button>
               </div>
             )}
