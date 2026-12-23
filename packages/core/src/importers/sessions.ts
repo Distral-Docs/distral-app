@@ -447,7 +447,7 @@ export class ImportSessionService {
 }
 
 function escapeCell(text: string): string {
-  return text.replace(/\|/g, '\\|').replace(/\n+/g, ' ');
+  return text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\n+/g, ' ');
 }
 
 function messageOf(err: unknown): string {
