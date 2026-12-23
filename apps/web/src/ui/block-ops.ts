@@ -729,3 +729,45 @@ export function pasteTableGrid(blocks: DocBlock[], id: string, at: CellPos, grid
     focus: { blockId: id, cell: { row: lastRow, col: at.col + (grid[grid.length - 1]!.length - 1) }, offset: 'end' },
   };
 }
+
+// ---------------------------------------------------------------------------
+// Splitting formatted fields (the text before and after the caret, as Markdown)
+// ---------------------------------------------------------------------------
+
+/** Enter in a formatted paragraph: `before` stays, `after` moves to a new paragraph below. */
+export function splitParagraphTexts(blocks: DocBlock[], id: string, before: string, after: string): BlockOpResult | null {
+  const idx = indexOf(blocks, id);
+  const block = blocks[idx];
+  if (!block || block.kind !== 'paragraph') return null;
+  const created = createDefaultBlock('paragraph');
+  if (created.kind !== 'paragraph') return null;
+  created.text = after;
+  const next = [...blocks];
+  next.splice(idx, 1, { ...block, text: before, dirty: true }, created);
+  return { blocks: next, focus: { blockId: created.id, offset: 0 } };
+}
+
+/**
+ * Enter in a formatted list or to-do item. An empty item steps out a level or leaves the list,
+ * as `enterInItem` does; otherwise `before` stays and `after` starts a new item below.
+ */
+export function splitItemTexts(
+  blocks: DocBlock[],
+  id: string,
+  itemIndex: number,
+  before: string,
+  after: string,
+): BlockOpResult | null {
+  const idx = indexOf(blocks, id);
+  const block = blocks[idx];
+  if (!block || (block.kind !== 'list' && block.kind !== 'checklist')) return null;
+  const item = block.items[itemIndex];
+  if (!item) return null;
+  if (item.text === '') return enterInItem(blocks, id, itemIndex, 0);
+  const items: AnyItem[] = [...block.items];
+  items.splice(itemIndex, 1, { ...item, text: before });
+  items.splice(itemIndex + 1, 0, emptyItemLike(block, clampIndent(item.indent), after));
+  const next = [...blocks];
+  next[idx] = withItems(block, items);
+  return { blocks: next, focus: { blockId: id, itemIndex: itemIndex + 1, offset: 0 } };
+}
