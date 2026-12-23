@@ -1,4 +1,5 @@
 import {
+  findHumanLockBlocks,
   validateHumanLocksPreserved,
   type ConflictHunk,
   type MergeNote,
@@ -14,8 +15,6 @@ interface MarkdownSection {
   /** Section lines including its heading line (none for the preamble). */
   lines: string[];
 }
-
-const LOCK_BLOCK_RE = /<!--\s*human:lock\s*-->[\s\S]*?<!--\s*\/human:lock\s*-->/g;
 
 function normalizeNewlines(text: string): string {
   return text.replace(/\r\n?/g, '\n');
@@ -140,7 +139,7 @@ function alignRenames(base: MarkdownSection[], side: MarkdownSection[]): Map<str
 }
 
 function lockBlocks(text: string): string[] {
-  return text.match(LOCK_BLOCK_RE) ?? [];
+  return findHumanLockBlocks(text).map((b) => b.text);
 }
 
 /**

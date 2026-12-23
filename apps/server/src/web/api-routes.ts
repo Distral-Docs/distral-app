@@ -1145,6 +1145,22 @@ export function createWebApiRoutes(deps: {
     }
   });
 
+  app.get('/audit/verify', (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      if (principal.actorType !== 'human' && !principal.scopes.includes('admin')) {
+        throw new AuthorizationError(
+          'INSUFFICIENT_SCOPE',
+          'Verifying the audit chain requires a human user or admin scope.',
+        );
+      }
+      return c.json(knowledge.audit.verifyChain());
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
   app.get('/proposals', async (c) => {
     try {
       const rawStatus = c.req.query('status');

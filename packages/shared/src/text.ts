@@ -174,24 +174,40 @@ export function findWikilinks(markdown: string): WikilinkMatch[] {
   }
 }
 
-const LOCK_OPEN = /<!--\s*human:lock\s*-->/g;
-const LOCK_CLOSE = /<!--\s*\/human:lock\s*-->/g;
+const LOCK_OPEN = /<!--\s*(distral:lock|human:lock)\s*-->/g;
+const LOCK_CLOSE_DISTRAL = /<!--\s*\/distral:lock\s*-->/g;
+const LOCK_CLOSE_HUMAN = /<!--\s*\/human:lock\s*-->/g;
 
 /**
- * Every `human:lock` block, markers included. Same matches as
- * `/<!--\s*human:lock\s*-->([\s\S]*?)<!--\s*\/human:lock\s*-->/g`.
+ * Every `distral:lock` or legacy `human:lock` block, markers included.
+ * Strict tag-name matching ensures `distral:lock` only closes with `/distral:lock`
+ * and `human:lock` only closes with `/human:lock` in linear time.
  */
 export function findHumanLockBlocks(markdown: string): Array<{ index: number; end: number; text: string }> {
   const out: Array<{ index: number; end: number; text: string }> = [];
   let pos = 0;
+  let noCloseDistral = false;
+  let noCloseHuman = false;
   for (;;) {
+    if (noCloseDistral && noCloseHuman) return out;
     LOCK_OPEN.lastIndex = pos;
     const open = LOCK_OPEN.exec(markdown);
     if (!open) return out;
-    LOCK_CLOSE.lastIndex = open.index + open[0].length;
-    const close = LOCK_CLOSE.exec(markdown);
-    // No closing marker after this one means none after any later opening marker either.
-    if (!close) return out;
+    const isDistral = open[1] === 'distral:lock';
+    if ((isDistral && noCloseDistral) || (!isDistral && noCloseHuman)) {
+      pos = open.index + open[0].length;
+      continue;
+    }
+    const closeRe = isDistral ? LOCK_CLOSE_DISTRAL : LOCK_CLOSE_HUMAN;
+    closeRe.lastIndex = open.index + open[0].length;
+    const close = closeRe.exec(markdown);
+    if (!close) {
+      // No closing marker after this position means none after any later opener of the same tag either.
+      if (isDistral) noCloseDistral = true;
+      else noCloseHuman = true;
+      pos = open.index + open[0].length;
+      continue;
+    }
     const end = close.index + close[0].length;
     out.push({ index: open.index, end, text: markdown.slice(open.index, end) });
     pos = end;
