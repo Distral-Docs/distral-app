@@ -98,8 +98,15 @@ export class PolicyEngine {
    * Writes need more than read access: a user granted read-only access to a
    * workspace can see it but not change it.
    */
-  assertWorkspaceWrite(principal: AuthPrincipal, workspace: string): void {
+  assertWorkspaceWrite(principal: AuthPrincipal, workspace: string, options: { proposal?: boolean } = {}): void {
     this.assertWorkspaceAccess(principal, workspace);
+    if (principal.proposeOnly && !options.proposal) {
+      throw new AuthorizationError(
+        'PROPOSALS_ONLY',
+        'This credential can only suggest changes. Use propose_change; a person approves it.',
+        { workspace },
+      );
+    }
     const writable = principal.writeWorkspaces ?? principal.workspaces;
     if (writable.includes('*') || writable.includes(workspace)) return;
     throw new AuthorizationError(
@@ -118,8 +125,9 @@ export class PolicyEngine {
     operation: MutationOperation,
     workspace: string,
     basis?: AuthorizationBasis,
+    options: { proposal?: boolean } = {},
   ): void {
-    this.assertWorkspaceWrite(principal, workspace);
+    this.assertWorkspaceWrite(principal, workspace, options);
     if (!policy.require_mutation_intent) {
       return;
     }

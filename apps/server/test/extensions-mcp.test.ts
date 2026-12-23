@@ -138,7 +138,23 @@ async function startDistral(extra: Record<string, string> = {}) {
     cleanups.push(() => client.close().catch(() => {}));
     return client;
   };
-  return { instance: inst, connect };
+  const connectWithToken = async (token: string) => {
+    const client = new Client({ name: 'ext-callback', version: '0.1.0' });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
+        requestInit: { headers: { Authorization: `Bearer ${token}` } },
+      }),
+    );
+    cleanups.push(() => client.close().catch(() => {}));
+    return client;
+  };
+  const rawMcp = (token: string) =>
+    fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+  return { instance: inst, connect, connectWithToken, rawMcp };
 }
 
 const text = (r: any) => (r.content as Array<{ text: string }>).map((c) => c.text).join('\n');
@@ -260,5 +276,117 @@ describe('extension tools and prompts over MCP', () => {
     expect(res.isError).toBe(true);
     expect(text(res)).toMatch(/may not reach/);
     expect(ext.received.length).toBe(0);
+  });
+});
+
+describe('extension callback tokens', () => {
+  const basis = { mode: 'user_directed', user_intent_summary: 'Save what the user asked for' };
+  const parse = (r: any) => {
+    const t = r.content[0].text as string;
+    try {
+      return { isError: r.isError === true, data: JSON.parse(t) };
+    } catch {
+      return { isError: r.isError === true, data: { code: 'RAW', message: t } };
+    }
+  };
+
+  async function tokenFor(permissions: string[], requested = ['pages:read', 'pages:propose', 'pages:write']) {
+    let secret: string | null = null;
+    const ext = await startExtension(() => secret);
+    const env = await startDistral();
+    env.instance.extensions.install(admin, { ...manifest(ext.baseUrl), permissions: requested });
+    secret = env.instance.extensions.enable(admin, 'acme.words', { permissions, workspaces: ['*'] }).signing_secret;
+    const agent = await env.connect(['knowledge:read', 'knowledge:write']);
+    await agent.callTool({ name: 'acme_words__count_words', arguments: { text: 'a b' } });
+    const context = ext.received.at(-1)!.body.context;
+    return { ...env, context };
+  }
+
+  it('sends no token when no page permission was granted', async () => {
+    const { context } = await tokenFor([], ['pages:read']);
+    expect(context.distral_token).toBeUndefined();
+  });
+
+  it('pages:read lets the extension read but not write', async () => {
+    const { context, connectWithToken } = await tokenFor(['pages:read']);
+    expect(context.distral_token).toBeTruthy();
+    expect(Date.parse(context.distral_token_expires_at) - Date.now()).toBeLessThanOrEqual(600_000);
+    const ext = await connectWithToken(context.distral_token);
+    expect(parse(await ext.callTool({ name: 'list_pages', arguments: {} })).isError).toBe(false);
+    const write = parse(
+      await ext.callTool({
+        name: 'create_page',
+        arguments: { page_path: 'wiki/default/x.md', title: 'X', page_type: 'note', content_markdown: 'x', authorization_basis: basis, actor: 'acme-words', client: 'acme-words' },
+      }),
+    );
+    expect(write.isError).toBe(true);
+    expect(write.data.code).toBe('INSUFFICIENT_SCOPE');
+  });
+
+  it('pages:propose can suggest changes but not write or approve them', async () => {
+    const { context, connectWithToken, instance } = await tokenFor(['pages:propose']);
+    const ext = await connectWithToken(context.distral_token);
+    const direct = parse(
+      await ext.callTool({
+        name: 'create_page',
+        arguments: { page_path: 'wiki/default/x.md', title: 'X', page_type: 'note', content_markdown: 'x', authorization_basis: basis, actor: 'acme-words', client: 'acme-words' },
+      }),
+    );
+    expect(direct.isError).toBe(true);
+    expect(direct.data.code).toBe('PROPOSALS_ONLY');
+
+    const proposed = parse(
+      await ext.callTool({
+        name: 'propose_change',
+        arguments: {
+          operation: 'create',
+          page_path: 'wiki/default/from-extension.md',
+          title: 'From an extension',
+          page_type: 'note',
+          content_markdown: 'Suggested by an extension.',
+          authorization_basis: basis,
+          actor: 'acme-words',
+          client: 'acme-words',
+        },
+      }),
+    );
+    expect(proposed.isError).toBe(false);
+    const id = proposed.data.proposal?.id ?? proposed.data.id;
+    expect(id).toBeTruthy();
+    const resolved = parse(
+      await ext.callTool({ name: 'resolve_proposal', arguments: { proposal_id: id, action: 'approve', actor: 'acme-words', client: 'acme-words' } }),
+    );
+    expect(resolved.isError).toBe(true);
+    expect(resolved.data.code).toBe('PROPOSALS_ONLY');
+    expect(instance.proposals.listProposals(admin, {}).filter((p: any) => p.status === 'pending_review')).toHaveLength(1);
+  });
+
+  it('pages:write can write directly, attributed to the extension', async () => {
+    const { context, connectWithToken, instance } = await tokenFor(['pages:read', 'pages:write']);
+    const ext = await connectWithToken(context.distral_token);
+    const res = parse(
+      await ext.callTool({
+        name: 'create_page',
+        arguments: {
+          page_path: 'wiki/default/written.md',
+          title: 'Written',
+          page_type: 'note',
+          content_markdown: 'Written by an extension.',
+          authorization_basis: basis,
+          actor: 'acme-words',
+          client: 'acme-words',
+        },
+      }),
+    );
+    expect(res.isError).toBe(false);
+    const actors = instance.knowledge.audit.query({}).map((r) => r.subject);
+    expect(actors).toContain('extension:acme.words');
+  });
+
+  it('stops working as soon as the extension is switched off', async () => {
+    const { context, rawMcp, instance } = await tokenFor(['pages:read']);
+    expect((await rawMcp(context.distral_token)).status).toBe(200);
+    instance.extensions.disable(admin, 'acme.words');
+    expect((await rawMcp(context.distral_token)).status).toBe(401);
   });
 });

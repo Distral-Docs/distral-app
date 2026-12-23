@@ -261,6 +261,24 @@ addresses too, which shared hosting such as Distral Cloud should do. The check
 is made on the address each connection actually uses, so a name that resolves
 somewhere else later can't get around it.
 
+## Calling Distral back
+
+When an extension was granted `pages:read`, `pages:propose` or `pages:write`,
+every call to it carries `context.distral_token`: a bearer token that works for
+10 minutes (`context.distral_token_expires_at`) against Distral's MCP endpoint
+(`<distral_url>/mcp`) and its `/api`. It acts as `extension:<id>`, in the
+workspaces the extension is on for, with exactly what was granted:
+
+| Granted | What the token can do |
+| --- | --- |
+| `pages:read` | Search, list and read pages and their history. |
+| `pages:propose` | Suggest changes with `propose_change`. Direct writes fail with `PROPOSALS_ONLY`, and so does approving or rejecting a proposal. |
+| `pages:write` | Create, change, move and link pages directly. Every write is a Git commit and an audit record by `extension:<id>`. |
+
+Writes still need an `authorization_basis`, like any agent's. The token stops
+working the moment the extension is switched off or removed. Don't store it: a
+fresh one comes with every call.
+
 ## Versioning promise
 
 Within `distral.extension/v1`, Distral only adds: new optional manifest fields,

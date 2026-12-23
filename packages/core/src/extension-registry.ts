@@ -447,6 +447,11 @@ export class ExtensionRegistry {
       .filter((ext) => !workspace || ext.workspaces.includes('*') || ext.workspaces.includes(workspace));
   }
 
+  /** True while the extension is installed and switched on. */
+  isEnabled(id: string): boolean {
+    return this.getRow(id)?.enabled === 1;
+  }
+
   /** The signing secret for calls to an enabled extension's runtime, or null. */
   signingSecret(id: string): string | null {
     const row = this.getRow(id);

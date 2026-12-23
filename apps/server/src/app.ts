@@ -42,7 +42,7 @@ import {
 } from './web/security-headers.js';
 import { createBearerAuthMiddleware } from './auth/middleware.js';
 import { ConnectRelayPolicy } from './auth/connect-relay.js';
-import { createPat } from './auth/tokens.js';
+import { createPat, mintExtensionToken } from './auth/tokens.js';
 import { createMcpHandler } from './mcp/handler.js';
 import { createWebApiRoutes, createWebSignInCompleter } from './web/api-routes.js';
 import { createShareRoutes } from './web/share-routes.js';
@@ -364,7 +364,12 @@ export async function createDistralApp(
     );
   }
 
-  const bearerAuth = createBearerAuthMiddleware({ config, store: authStore, relayPolicy });
+  const bearerAuth = createBearerAuthMiddleware({
+    config,
+    store: authStore,
+    relayPolicy,
+    isExtensionEnabled: (id) => extensions.isEnabled(id),
+  });
   app.use('/mcp', bearerAuth);
   app.use('/mcp/*', bearerAuth);
   app.route(
@@ -379,7 +384,11 @@ export async function createDistralApp(
       knowledgeExplainer,
       readOnlyDemo: config.readOnlyDemo,
       metrics,
-      extensions: { registry: extensions, caller: extensionCaller },
+      extensions: {
+        registry: extensions,
+        caller: extensionCaller,
+        issueToken: (ext) => mintExtensionToken(config, ext),
+      },
       ...(options.mcpSseKeepaliveMs ? { sseKeepaliveMs: options.mcpSseKeepaliveMs } : {}),
     }),
   );
