@@ -8,6 +8,7 @@ export * from './reconciler.js';
 export * from './assist-provider.js';
 export * from './proposal-store.js';
 export * from './comment-store.js';
+export * from './notification-store.js';
 export * from './import-triage.js';
 export * from './diff3.js';
 export * from './ontology.js';

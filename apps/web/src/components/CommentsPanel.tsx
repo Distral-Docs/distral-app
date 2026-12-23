@@ -1,6 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Bot, Check, ChevronRight, CornerDownRight, GitMerge, Pencil, RotateCcw, Trash2 } from 'lucide-react';
-import { api, ApiError, type CommentThread, type PageComment, type PageReadResponse } from '../api';
+import { api, ApiError, type CommentThread, type MentionTarget, type PageComment, type PageReadResponse } from '../api';
+import { splitMentions } from '../ui/mentions';
+import { MentionTextarea } from './MentionTextarea';
 import {
   applyCommentChange,
   canDeleteComment,
@@ -72,6 +74,7 @@ export function CommentsPanel({
   canWrite,
   viewer,
   hidden = false,
+  focusThreadId = null,
   onOpenCountChange,
   onCommentMerged,
   onNotify,
@@ -82,6 +85,8 @@ export function CommentsPanel({
   viewer: Omit<CommentViewer, 'canWrite'>;
   /** Kept mounted but hidden while another tab shows, so the open count stays current. */
   hidden?: boolean;
+  /** Scroll to and highlight this thread (from a notification). */
+  focusThreadId?: string | null;
   onOpenCountChange?: (count: number) => void;
   onCommentMerged: () => void;
   onNotify?: (msg: string) => void;
@@ -101,6 +106,25 @@ export function CommentsPanel({
   const [replyBody, setReplyBody] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editBody, setEditBody] = useState('');
+  const [people, setPeople] = useState<MentionTarget[]>([]);
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const workspace = page.frontmatter.workspace;
+  const handles = useMemo(() => new Set(people.map((p) => p.handle.toLowerCase())), [people]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .listPeople(workspace)
+      .then((res) => {
+        if (!cancelled) setPeople(res.people);
+      })
+      .catch(() => {
+        if (!cancelled) setPeople([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspace]);
 
   useEffect(() => {
     let cancelled = false;
@@ -124,6 +148,17 @@ export function CommentsPanel({
 
   const open = threads.filter((t) => t.status === 'open');
   const closed = threads.filter((t) => t.status !== 'open');
+
+  // Bring a thread into view when a notification points at it, once it has loaded.
+  useEffect(() => {
+    if (!focusThreadId || hidden || !threads.some((t) => t.id === focusThreadId)) return;
+    const el = document.getElementById(`comment-thread-${focusThreadId}`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setFlashId(focusThreadId);
+    const t = setTimeout(() => setFlashId(null), 1800);
+    return () => clearTimeout(t);
+  }, [focusThreadId, hidden, threads]);
 
   useEffect(() => {
     onOpenCountChange?.(open.length);
@@ -216,10 +251,12 @@ export function CommentsPanel({
     if (editingId === comment.id) {
       return (
         <form onSubmit={(e) => saveEdit(e, comment.id)} className="space-y-1.5">
-          <textarea
+          <MentionTextarea
+            id={`edit-${comment.id}`}
             aria-label="Edit comment"
             value={editBody}
-            onChange={(e) => setEditBody(e.target.value)}
+            onValueChange={setEditBody}
+            targets={people}
             rows={3}
             autoFocus
             className={inputClass}
@@ -241,7 +278,17 @@ export function CommentsPanel({
     }
     return (
       <div className="group/comment relative">
-        <p className="text-xs text-[var(--ink-body)] leading-relaxed whitespace-pre-wrap break-words">{comment.body}</p>
+        <p className="text-xs text-[var(--ink-body)] leading-relaxed whitespace-pre-wrap break-words">
+          {splitMentions(comment.body, handles).map((part, i) =>
+            part.mention ? (
+              <span key={i} className="font-medium text-[var(--accent)]">
+                {part.text}
+              </span>
+            ) : (
+              <span key={i}>{part.text}</span>
+            ),
+          )}
+        </p>
         {(canEditComment(comment, thread, who) || (comment.parent_id && canDeleteComment(comment, who))) && (
           <div className="absolute -top-1 right-0 hidden group-hover/comment:flex group-focus-within/comment:flex gap-0.5 bg-[var(--bg-card)] rounded-sm">
             {canEditComment(comment, thread, who) && (
@@ -288,11 +335,13 @@ export function CommentsPanel({
               ))}
             </select>
           )}
-          <textarea
+          <MentionTextarea
+            id="new-comment"
             aria-label="New comment"
             value={body}
-            onChange={(e) => setBody(e.target.value)}
-            placeholder="Ask a question or suggest a change…"
+            onValueChange={setBody}
+            targets={people}
+            placeholder="Ask a question or suggest a change. Type @ to mention someone…"
             rows={3}
             required
             className={inputClass}
@@ -331,8 +380,11 @@ export function CommentsPanel({
           {open.map((thread) => (
             <article
               key={thread.id}
+              id={`comment-thread-${thread.id}`}
               aria-label={`Comment thread by ${commentAuthorLabel(thread).name}`}
-              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden"
+              className={`rounded-lg border bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden transition-colors ${
+                flashId === thread.id ? 'border-[var(--accent)] ring-2 ring-[var(--accent-soft)]' : 'border-[var(--border-subtle)]'
+              }`}
             >
               <div className="p-3 space-y-2">
                 <AuthorLine comment={thread} />
@@ -370,10 +422,12 @@ export function CommentsPanel({
 
               {canWrite && replyingTo === thread.id && (
                 <form onSubmit={(e) => sendReply(e, thread.id)} className="px-3 pb-3 space-y-1.5">
-                  <textarea
+                  <MentionTextarea
+                    id={`reply-${thread.id}`}
                     aria-label="Reply"
                     value={replyBody}
-                    onChange={(e) => setReplyBody(e.target.value)}
+                    onValueChange={setReplyBody}
+                    targets={people}
                     placeholder="Reply…"
                     rows={2}
                     autoFocus
@@ -446,14 +500,23 @@ export function CommentsPanel({
       )}
 
       {closed.length > 0 && (
-        <details className="pt-3 border-t border-[var(--border-subtle)] group">
+        <details
+          className="pt-3 border-t border-[var(--border-subtle)] group"
+          open={closed.some((t) => t.id === focusThreadId) || undefined}
+        >
           <summary className="list-none flex items-center justify-between cursor-pointer text-2xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)]">
             <span>Resolved &amp; merged ({closed.length})</span>
             <ChevronRight className="w-3.5 h-3.5 transition-transform group-open:rotate-90" aria-hidden="true" />
           </summary>
           <div className="mt-2.5 space-y-2">
             {closed.map((thread) => (
-              <div key={thread.id} className="p-2.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 space-y-1.5 text-2xs">
+              <div
+                key={thread.id}
+                id={`comment-thread-${thread.id}`}
+                className={`p-2.5 rounded-sm border bg-[var(--bg-subtle)]/50 space-y-1.5 text-2xs ${
+                  flashId === thread.id ? 'border-[var(--accent)]' : 'border-[var(--border-subtle)]'
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <span
                     className={`px-1.5 py-0.2 rounded-full text-2xs font-medium ${

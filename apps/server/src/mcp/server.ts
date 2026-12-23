@@ -36,6 +36,7 @@ import {
 } from '@distral/shared';
 import type {
   CommentService,
+  NotificationStore,
   IngestionService,
   KnowledgeExplainer,
   KnowledgeService,
@@ -49,6 +50,7 @@ import {
   BrainstormSourceClientSchema,
   FollowUpTicketDraftSchema,
   captureBrainstorm,
+  clientRecipient,
   extractPageActions,
 } from '@distral/core';
 
@@ -65,6 +67,7 @@ const SERVER_INSTRUCTIONS = [
   '7. Call get_schema once before writing typed data. Record facts other agents will query (status, owner, dates) as properties, and connections between pages as typed relations (depends_on, implements, decided_in ...). If a write returns ONTOLOGY_VIOLATION, fix the listed fields using the allowed values and retry.',
   '8. Inspect verification_status, status, and superseded_by on search_knowledge and read_page results. If a page is superseded, prefer and read the target of superseded_by. Explicitly tell the user when relying on unverified, expired, or pending_proposal pages, and cite the canonical page_path and Git revision SHA. In voice or mobile sessions, pass compact: true on search_knowledge and read_page to keep payloads concise.',
   '9. For structured cross-agent reconciliation, query reconciled facts with query_knowledge and provenance with explain_claim; submit structured, hybrid, or raw observations via ingest_observation (pass idempotency_key to safely retry); and use reconcile_claims to list conflicts, reconcile normalized observations, or propose resolutions for human review (human governance remains on authenticated REST/Web UI endpoints).',
+  '10. People can @mention you in page comments. Call list_notifications at the start of a session, answer in the thread with add_comment (reply_to), and mark_notifications_read when done.',
 ].join('\n');
 
 function okResult(payload: unknown): CallToolResult {
@@ -133,6 +136,8 @@ export function createDistralMcpServer(deps: {
   proposals: ProposalService;
   /** Page comment threads. When absent the comment tools are not registered. */
   comments?: CommentService;
+  /** In-app notifications. When absent the notification tools are not registered. */
+  notifications?: NotificationStore;
   reconciliation: ReconciliationStore;
   ingestion: IngestionService;
   reconciliationPipeline: ReconciliationPipeline;
@@ -147,6 +152,7 @@ export function createDistralMcpServer(deps: {
     knowledge,
     proposals,
     comments,
+    notifications,
     reconciliation,
     ingestion,
     reconciliationPipeline,
@@ -737,7 +743,7 @@ export function createDistralMcpServer(deps: {
       {
         title: 'Comment on a Page',
         description:
-          'Start a comment thread on a page, or reply to one with reply_to. Use it to ask people a question, explain a change you made, or flag something for review instead of editing the page directly. A reply to a resolved thread opens it again.',
+          'Start a comment thread on a page, or reply to one with reply_to. Use it to ask people a question, explain a change you made, or flag something for review instead of editing the page directly. Mention someone with @ and their handle (usually the part of their email before the @) to notify them. A reply to a resolved thread opens it again.',
         inputSchema: {
           page_path: z.string().min(1).optional().describe('Page to comment on. Required when starting a thread.'),
           reply_to: z.string().min(1).optional().describe('Comment id of the thread to reply to.'),
@@ -790,6 +796,57 @@ export function createDistralMcpServer(deps: {
             client: principal.clientId,
           }),
         ),
+    );
+  }
+
+  // Notifications addressed to this agent: @mentions and replies in threads it wrote in.
+  if (notifications) {
+    const recipients = [clientRecipient(principal.clientId)];
+    const canRead = (ws: string) => principal.workspaces.includes('*') || principal.workspaces.includes(ws);
+    server.registerTool(
+      'list_notifications',
+      {
+        title: 'List Notifications',
+        description:
+          'List notifications for this agent, newest first: comments that @mention it, and replies in comment threads it wrote in. Check them at the start of a session and answer with add_comment, then mark them read.',
+        inputSchema: {
+          unread_only: z.boolean().optional().describe('Only notifications not marked read yet (default true).'),
+          limit: z.number().int().min(1).max(100).optional(),
+        },
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      },
+      async (args) =>
+        runTool(async () => ({
+          notifications: notifications.list(recipients, {
+            unreadOnly: args.unread_only ?? true,
+            limit: args.limit,
+            canRead,
+          }),
+          unread_count: notifications.unreadCount(recipients, canRead),
+        })),
+    );
+
+    server.registerTool(
+      'mark_notifications_read',
+      {
+        title: 'Mark Notifications Read',
+        description: 'Mark notifications read once you have dealt with them: pass their ids, or all: true.',
+        inputSchema: {
+          ids: z.array(z.string().min(1)).max(500).optional(),
+          all: z.boolean().optional(),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      },
+      async (args) =>
+        runTool(async () => {
+          if (!args.all && !(args.ids && args.ids.length > 0)) {
+            throw new ValidationError('Send ids, or all: true.');
+          }
+          return {
+            marked: notifications.markRead(recipients, args.all ? 'all' : args.ids!),
+            unread_count: notifications.unreadCount(recipients, canRead),
+          };
+        }),
     );
   }
 
