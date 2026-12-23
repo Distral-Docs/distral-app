@@ -500,6 +500,30 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   margin-block-end: 0.5rem;
 }
 
+.doc-prose h4,
+.doc-prose h5,
+.doc-prose h6 {
+  color: var(--ink-primary);
+  font-weight: 600;
+  line-height: 1.45;
+  margin-block-start: 1.35rem;
+  margin-block-end: 0.4rem;
+  text-wrap: balance;
+}
+
+.doc-prose h4 {
+  font-size: var(--text-base);
+}
+
+.doc-prose h5 {
+  font-size: var(--text-sm);
+}
+
+.doc-prose h6 {
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+}
+
 .doc-heading-anchor {
   display: inline-flex;
   align-items: center;
@@ -716,6 +740,17 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   padding: 0.65rem 1rem;
   border-bottom: 1px solid var(--border-subtle);
   text-wrap: balance;
+}
+
+/* Column alignment written in the table's separator row (`:---:`, `---:`). */
+.doc-prose th[align='center'],
+.doc-prose td[align='center'] {
+  text-align: center;
+}
+
+.doc-prose th[align='right'],
+.doc-prose td[align='right'] {
+  text-align: end;
 }
 
 .doc-prose td {

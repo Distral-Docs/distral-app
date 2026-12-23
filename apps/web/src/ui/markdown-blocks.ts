@@ -14,6 +14,11 @@ export type DocBlockKind =
 /** Deepest nesting the editor offers: levels 0 to 3, so four levels in all. */
 export const MAX_LIST_INDENT = 3;
 
+export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
+
+/** Column alignment from a GFM table's separator row (`:---`, `:---:`, `---:`); null is the default. */
+export type TableAlign = 'left' | 'center' | 'right' | null;
+
 export interface ChecklistItem {
   checked: boolean;
   text: string;
@@ -31,7 +36,7 @@ export type DocBlock =
   | {
       id: string;
       kind: 'heading';
-      level: 1 | 2 | 3;
+      level: HeadingLevel;
       text: string;
       rawSource?: string;
       dirty?: boolean;
@@ -63,6 +68,8 @@ export type DocBlock =
       kind: 'table';
       headers: string[];
       rows: string[][];
+      /** One entry per column; missing entries mean default alignment. */
+      align?: TableAlign[];
       rawSource?: string;
       dirty?: boolean;
     }
@@ -78,6 +85,8 @@ export type DocBlock =
       kind: 'code';
       language: string;
       code: string;
+      /** The fence the block was written with (```` ``` ````, `~~~`, or longer), kept on save. */
+      fence?: string;
       rawSource?: string;
       dirty?: boolean;
     }
@@ -85,6 +94,7 @@ export type DocBlock =
       id: string;
       kind: 'mermaid';
       chart: string;
+      fence?: string;
       rawSource?: string;
       dirty?: boolean;
     }
@@ -118,34 +128,37 @@ export function genBlockId(): string {
   return `blk_${nextBlockSeq}`;
 }
 
+/**
+ * A new, empty block of a kind. Blocks start blank, with hints shown as placeholders in the
+ * editor, so nothing is saved that the writer didn't type. Diagrams are the exception: an
+ * empty Mermaid source can't be drawn, so they start from a small chart to edit.
+ */
 export function createDefaultBlock(kind: DocBlockKind): DocBlock {
   const id = genBlockId();
   switch (kind) {
     case 'heading':
-      return { id, kind: 'heading', level: 2, text: 'Section Heading', dirty: true };
+      return { id, kind: 'heading', level: 2, text: '', dirty: true };
     case 'paragraph':
       return { id, kind: 'paragraph', text: '', dirty: true };
     case 'checklist':
-      return {
-        id,
-        kind: 'checklist',
-        items: [{ checked: false, text: 'Action item', indent: 0 }],
-        dirty: true,
-      };
+      return { id, kind: 'checklist', items: [{ checked: false, text: '', indent: 0 }], dirty: true };
     case 'list':
-      return { id, kind: 'list', ordered: false, items: [{ text: 'List item', indent: 0 }], dirty: true };
+      return { id, kind: 'list', ordered: false, items: [{ text: '', indent: 0 }], dirty: true };
     case 'table':
       return {
         id,
         kind: 'table',
-        headers: ['Decision', 'Choice', 'Owner'],
-        rows: [['Storage format', 'Canonical Markdown + Git', 'Core team']],
+        headers: ['', '', ''],
+        rows: [
+          ['', '', ''],
+          ['', '', ''],
+        ],
         dirty: true,
       };
     case 'blockquote':
-      return { id, kind: 'blockquote', text: 'Key takeaway or callout.', dirty: true };
+      return { id, kind: 'blockquote', text: '', dirty: true };
     case 'code':
-      return { id, kind: 'code', language: 'ts', code: '// Code snippet', dirty: true };
+      return { id, kind: 'code', language: '', code: '', dirty: true };
     case 'mermaid':
       return {
         id,
@@ -154,12 +167,7 @@ export function createDefaultBlock(kind: DocBlockKind): DocBlock {
         dirty: true,
       };
     case 'human_lock':
-      return {
-        id,
-        kind: 'human_lock',
-        text: 'Protected canonical invariant — assistant proposals cannot overwrite this section.',
-        dirty: true,
-      };
+      return { id, kind: 'human_lock', text: '', dirty: true };
     case 'image':
       return { id, kind: 'image', alt: '', src: '', dirty: true };
     case 'divider':
@@ -225,7 +233,83 @@ function isTableSeparator(line: string): boolean {
   const trimmed = line.trim();
   if (!trimmed.includes('|')) return false;
   const cells = splitTableRow(trimmed);
-  return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+  return cells.length > 0 && cells.every((c) => /^:?-+:?$/.test(c));
+}
+
+/** Reads each column's alignment from a separator row. */
+export function parseTableAlign(separator: string, columns: number): TableAlign[] {
+  const cells = splitTableRow(separator);
+  return Array.from({ length: columns }, (_, i) => {
+    const c = cells[i] ?? '';
+    const left = c.startsWith(':');
+    const right = c.endsWith(':');
+    if (left && right) return 'center';
+    if (right) return 'right';
+    if (left) return 'left';
+    return null;
+  });
+}
+
+function separatorCell(align: TableAlign | undefined): string {
+  switch (align) {
+    case 'left':
+      return ':---';
+    case 'center':
+      return ':---:';
+    case 'right':
+      return '---:';
+    default:
+      return '---';
+  }
+}
+
+/** The next alignment when the column's alignment button is pressed: default, left, center, right. */
+export function nextTableAlign(align: TableAlign | undefined): TableAlign {
+  switch (align ?? null) {
+    case null:
+      return 'left';
+    case 'left':
+      return 'center';
+    case 'center':
+      return 'right';
+    default:
+      return null;
+  }
+}
+
+/**
+ * An opening code fence: three or more backticks or tildes, and for backticks no backtick after.
+ * Any indentation is accepted, as before, so fences nested in list items still read as code.
+ */
+const FENCE_OPEN = /^(\s*)(`{3,}|~{3,})(.*)$/;
+
+export function matchFenceOpen(line: string): { fence: string; info: string } | null {
+  const m = line.match(FENCE_OPEN);
+  if (!m) return null;
+  const fence = m[2]!;
+  const info = m[3]!;
+  if (fence[0] === '`' && info.includes('`')) return null;
+  return { fence, info: info.trim() };
+}
+
+/** True when `line` closes a block opened with `fence`: same character, at least as long, nothing after. */
+export function isFenceClose(line: string, fence: string): boolean {
+  const m = line.match(/^\s*(`{3,}|~{3,})\s*$/);
+  return Boolean(m && m[1]![0] === fence[0] && m[1]!.length >= fence.length);
+}
+
+/**
+ * The fence to write a code block with: the one it was read with when that still works,
+ * otherwise one longer than the longest line in the code that would close it early.
+ */
+export function fenceFor(code: string, preferred = '```'): string {
+  let longest = 0;
+  for (const line of code.split(/\r?\n/)) {
+    const m = line.match(/^\s*(`{3,}|~{3,})\s*$/);
+    if (m && m[1]![0] === preferred[0]) longest = Math.max(longest, m[1]!.length);
+  }
+  if (longest < preferred.length) return preferred;
+  return preferred[0]!.repeat(Math.max(3, longest + 1));
 }
 
 /**
@@ -334,10 +418,10 @@ function startsStructuralBlock(lines: string[], idx: number): boolean {
   const line = lines[idx] ?? '';
   if (!line.trim()) return true;
   if (/^\s*<!--\s*human:lock\s*-->/.test(line)) return true;
-  if (/^\s*```/.test(line)) return true;
+  if (matchFenceOpen(line)) return true;
   if (IMAGE_LINE_REGEX.test(line)) return true;
   if (/^\s*(---+|\*\*\*+)\s*$/.test(line)) return true;
-  if (/^\s*(#{1,3})\s+/.test(line)) return true;
+  if (/^\s*(#{1,6})\s+/.test(line)) return true;
   if (/^\s*[-*]\s+\[([ xX])\]\s*/.test(line)) return true;
   if (/^\s*[-*]\s+/.test(line)) return true;
   if (/^\s*\d+\.\s+/.test(line)) return true;
@@ -383,32 +467,35 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
       continue;
     }
 
-    // 2. Code / Mermaid Fence
-    const fenceMatch = line.match(/^\s*```([^\r\n`]*)$/);
-    if (fenceMatch) {
+    // 2. Code / Mermaid Fence (``` or ~~~, three or more)
+    const fenceOpen = matchFenceOpen(line);
+    if (fenceOpen) {
       const start = i;
-      const lang = (fenceMatch[1] ?? '').trim();
+      const lang = fenceOpen.info.split(/\s+/)[0] ?? '';
       i += 1;
       const bodyLines: string[] = [];
-      while (i < lines.length && !/^\s*```\s*$/.test(lines[i]!)) {
+      while (i < lines.length && !isFenceClose(lines[i]!, fenceOpen.fence)) {
         bodyLines.push(lines[i]!);
         i += 1;
       }
       if (i < lines.length) i += 1;
       const rawSource = lines.slice(start, i).join('\n');
+      const fence = fenceOpen.fence;
       if (lang.toLowerCase() === 'mermaid') {
         blocks.push({
           id: genBlockId(),
           kind: 'mermaid',
           chart: bodyLines.join('\n'),
+          ...(fence !== '```' ? { fence } : {}),
           rawSource,
         });
       } else {
         blocks.push({
           id: genBlockId(),
           kind: 'code',
-          language: lang,
+          language: fenceOpen.info,
           code: bodyLines.join('\n'),
+          ...(fence !== '```' ? { fence } : {}),
           rawSource,
         });
       }
@@ -441,13 +528,13 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
       continue;
     }
 
-    // 4. Headings H1-H3
-    const headingMatch = line.match(/^\s*(#{1,3})\s+(.+?)\s*$/);
+    // 4. Headings H1-H6
+    const headingMatch = line.match(/^\s*(#{1,6})\s+(.+?)\s*$/);
     if (headingMatch) {
       blocks.push({
         id: genBlockId(),
         kind: 'heading',
-        level: headingMatch[1]!.length as 1 | 2 | 3,
+        level: headingMatch[1]!.length as HeadingLevel,
         text: headingMatch[2]!.trim(),
         rawSource: line,
       });
@@ -459,6 +546,7 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
     if (line.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1]!)) {
       const start = i;
       const headers = splitTableRow(line);
+      const align = parseTableAlign(lines[i + 1]!, headers.length);
       i += 2; // skip header + separator
       const rows: string[][] = [];
       while (i < lines.length && lines[i]!.trim().includes('|')) {
@@ -473,6 +561,7 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
         kind: 'table',
         headers,
         rows,
+        ...(align.some((a) => a !== null) ? { align } : {}),
         rawSource: lines.slice(start, i).join('\n'),
       });
       continue;
@@ -572,7 +661,8 @@ export function serializeMarkdownBlocks(blocks: DocBlock[]): string {
 
     switch (block.kind) {
       case 'heading':
-        chunks.push(`${'#'.repeat(block.level)} ${block.text.trim() || 'Heading'}`);
+        // An empty heading is not written, like an empty paragraph.
+        if (block.text.trim()) chunks.push(`${'#'.repeat(block.level)} ${block.text.trim()}`);
         break;
       case 'paragraph':
         if (block.text.trim().length > 0 || blocks.length === 1) {
@@ -580,19 +670,23 @@ export function serializeMarkdownBlocks(blocks: DocBlock[]): string {
         }
         break;
       case 'checklist':
-        chunks.push(
-          block.items
-            .map((it) => `${'  '.repeat(clampIndent(it.indent))}- [${it.checked ? 'x' : ' '}] ${it.text}`)
-            .join('\n'),
-        );
+        if (block.items.some((it) => it.text.trim() || it.checked)) {
+          chunks.push(
+            block.items
+              .map((it) => `${'  '.repeat(clampIndent(it.indent))}- [${it.checked ? 'x' : ' '}] ${it.text}`)
+              .join('\n'),
+          );
+        }
         break;
       case 'list':
-        chunks.push(serializeListItems(block.items, block.ordered));
+        if (block.items.some((it) => it.text.trim())) chunks.push(serializeListItems(block.items, block.ordered));
         break;
       case 'table': {
         const headers = block.headers.length > 0 ? block.headers : ['Column'];
+        const anyText = headers.some((h) => h.trim()) || block.rows.some((r) => r.some((c) => c.trim()));
+        if (!anyText) break;
         const headRow = `| ${headers.map(escapeTableCell).join(' | ')} |`;
-        const sepRow = `| ${headers.map(() => '---').join(' | ')} |`;
+        const sepRow = `| ${headers.map((_, idx) => separatorCell(block.align?.[idx])).join(' | ')} |`;
         const bodyRows = block.rows.map(
           (row) =>
             `| ${headers.map((_, idx) => escapeTableCell(row[idx] ?? '')).join(' | ')} |`,
@@ -601,20 +695,27 @@ export function serializeMarkdownBlocks(blocks: DocBlock[]): string {
         break;
       }
       case 'blockquote':
+        if (!block.text.trim()) break;
         chunks.push(
           block.text
             .split(/\r?\n/)
-            .map((l) => `> ${l}`)
+            .map((l) => (l ? `> ${l}` : '>'))
             .join('\n'),
         );
         break;
-      case 'code':
-        chunks.push(`\`\`\`${block.language}\n${block.code}\n\`\`\``);
+      case 'code': {
+        if (!block.code && !block.language.trim()) break;
+        const fence = fenceFor(block.code, block.fence ?? '```');
+        chunks.push(`${fence}${block.language}\n${block.code}\n${fence}`);
         break;
-      case 'mermaid':
-        chunks.push(`\`\`\`mermaid\n${block.chart}\n\`\`\``);
+      }
+      case 'mermaid': {
+        const fence = fenceFor(block.chart, block.fence ?? '```');
+        chunks.push(`${fence}mermaid\n${block.chart}\n${fence}`);
         break;
+      }
       case 'human_lock':
+        if (!block.text.trim()) break;
         chunks.push(`<!-- human:lock -->\n${block.text}\n<!-- /human:lock -->`);
         break;
       case 'image':

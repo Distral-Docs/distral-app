@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   ArrowDown,
   ArrowUp,
   CheckSquare,
@@ -25,21 +28,29 @@ import {
   clampIndent,
   createDefaultBlock,
   listItemMarkers,
+  nextTableAlign,
   parseMarkdownBlocks,
   serializeMarkdownBlocks,
   type DocBlock,
   type DocBlockKind,
+  type HeadingLevel,
+  type TableAlign,
 } from '../ui/markdown-blocks';
 import {
   adjacentFocusTarget,
+  appendTableColumn,
   appendTableRow,
   backspaceEmptyItem,
+  clearBlockToParagraph,
   deleteTableColumn,
+  enterAtEndOfQuote,
   enterInItem,
+  exitBlockBelow,
   indentItem,
   mergeParagraphIntoPrevious,
   moveBlockTo,
   removeBlockFocusPrevious,
+  setTableColumnAlign,
   splitParagraph,
   tableEnterTarget,
   tableTabTarget,
@@ -125,6 +136,48 @@ function isComposing(e: KeyboardEvent<TextField>): boolean {
 
 function noModifiers(e: KeyboardEvent<TextField>): boolean {
   return !e.metaKey && !e.ctrlKey && !e.altKey;
+}
+
+/** ⌘Enter on a Mac, Ctrl+Enter elsewhere: leave a multi-line block for a new paragraph below. */
+function isExitKey(e: KeyboardEvent<TextField>): boolean {
+  return e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
+}
+
+const HEADING_PLACEHOLDERS: Record<HeadingLevel, string> = {
+  1: 'Heading 1',
+  2: 'Heading 2',
+  3: 'Heading 3',
+  4: 'Heading 4',
+  5: 'Heading 5',
+  6: 'Heading 6',
+};
+
+const HEADING_TEXT_CLASSES: Record<HeadingLevel, string> = {
+  1: 'text-xl tracking-[-0.025em] leading-[1.25]',
+  2: 'text-lg tracking-[-0.02em] leading-[1.3]',
+  3: 'text-base tracking-[-0.01em] leading-[1.35]',
+  4: 'text-base leading-[1.4]',
+  5: 'text-sm leading-[1.45]',
+  6: 'text-sm leading-[1.45] text-[var(--ink-secondary)]',
+};
+
+const ALIGN_LABELS: Record<'default' | 'left' | 'center' | 'right', string> = {
+  default: 'Default alignment',
+  left: 'Aligned left',
+  center: 'Centered',
+  right: 'Aligned right',
+};
+
+function alignClass(align: TableAlign | undefined): string {
+  if (align === 'center') return 'text-center';
+  if (align === 'right') return 'text-right';
+  return 'text-left';
+}
+
+function AlignIcon({ align }: { align: TableAlign | undefined }) {
+  if (align === 'center') return <AlignCenter className="w-3 h-3" aria-hidden="true" />;
+  if (align === 'right') return <AlignRight className="w-3 h-3" aria-hidden="true" />;
+  return <AlignLeft className={`w-3 h-3 ${align === 'left' ? '' : 'opacity-50'}`} aria-hidden="true" />;
 }
 
 export function LivingCanvas({
@@ -339,9 +392,9 @@ export function LivingCanvas({
   };
 
   const tryAutoConvertParagraph = (blockId: string, val: string): boolean => {
-    const headingMatch = val.match(/^(#{1,3}) (.*)$/);
+    const headingMatch = val.match(/^(#{1,6}) (.*)$/);
     if (headingMatch && !val.includes('\n')) {
-      const level = headingMatch[1]!.length as 1 | 2 | 3;
+      const level = headingMatch[1]!.length as HeadingLevel;
       const base = createDefaultBlock('heading');
       if (base.kind === 'heading') {
         replaceBlockWith(blockId, { ...base, level, text: headingMatch[2] ?? '' });
@@ -391,10 +444,11 @@ export function LivingCanvas({
         return true;
       }
     }
-    if (val === '```') {
+    const fenceMatch = val.match(/^(```|~~~)([^\s`]*)$/);
+    if (fenceMatch && fenceMatch[2]!.length === 0) {
       const base = createDefaultBlock('code');
       if (base.kind === 'code') {
-        replaceBlockWith(blockId, { ...base, language: 'ts', code: '' });
+        replaceBlockWith(blockId, { ...base, ...(fenceMatch[1] === '~~~' ? { fence: '~~~' } : {}) });
         return true;
       }
     }
@@ -414,6 +468,36 @@ export function LivingCanvas({
     return false;
   };
 
+  /** Where the caret goes in a block just added: its first item, its first header cell, or its text. */
+  const focusForNewBlock = (created: DocBlock): FocusTarget => {
+    if (created.kind === 'list' || created.kind === 'checklist') {
+      return { blockId: created.id, itemIndex: 0, offset: 'end' };
+    }
+    if (created.kind === 'table') return { blockId: created.id, cell: { row: -1, col: 0 }, offset: 0 };
+    return { blockId: created.id, offset: 'end' };
+  };
+
+  /**
+   * Keys shared by multi-line blocks (quote, locked section, code): ⌘/Ctrl+Enter leaves for a
+   * new paragraph, and Backspace in an empty block turns it into a paragraph. True when used.
+   */
+  const handleMultilineBlockKey = (e: KeyboardEvent<TextField>, blockId: string): boolean => {
+    if (isComposing(e)) return false;
+    if (isExitKey(e)) {
+      e.preventDefault();
+      applyResult(exitBlockBelow(blocks, blockId));
+      return true;
+    }
+    const el = e.currentTarget;
+    if (e.key === 'Backspace' && noModifiers(e) && el.selectionStart === 0 && el.selectionEnd === 0) {
+      if (applyResult(clearBlockToParagraph(blocks, blockId))) {
+        e.preventDefault();
+        return true;
+      }
+    }
+    return false;
+  };
+
   const insertBlockAt = (anchorId: string, kind: DocBlockKind, mode: 'replace' | 'insert_after') => {
     const created = createDefaultBlock(kind);
     const next = [...blocks];
@@ -427,7 +511,8 @@ export function LivingCanvas({
     }
     setSlashTarget(null);
     setSlashIndex(0);
-    commitBlocks(next, { focus: { blockId: created.id, offset: 'end', ...(created.kind === 'list' || created.kind === 'checklist' ? { itemIndex: 0 } : {}) } });
+    if (created.kind === 'mermaid') setEditingMermaidId(created.id);
+    commitBlocks(next, { focus: focusForNewBlock(created) });
   };
 
   /**
@@ -625,13 +710,8 @@ export function LivingCanvas({
 
   const appendBlock = (kind: DocBlockKind) => {
     const created = createDefaultBlock(kind);
-    commitBlocks([...blocks, created], {
-      focus: {
-        blockId: created.id,
-        offset: 'end',
-        ...(created.kind === 'list' || created.kind === 'checklist' ? { itemIndex: 0 } : {}),
-      },
-    });
+    if (created.kind === 'mermaid') setEditingMermaidId(created.id);
+    commitBlocks([...blocks, created], { focus: focusForNewBlock(created) });
   };
 
   const focusOrAppendParagraph = () => {
@@ -834,7 +914,7 @@ export function LivingCanvas({
             <div className="absolute -top-3.5 right-2 z-10 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity">
               {block.kind === 'heading' ? (
                 <div role="group" aria-label="Heading level" className="inline-flex items-center gap-0.5 mr-0.5">
-                  {([1, 2, 3] as const).map((lvl) => (
+                  {(block.level > 4 ? ([1, 2, 3, 4, block.level] as const) : ([1, 2, 3, 4] as const)).map((lvl) => (
                     <button
                       key={lvl}
                       type="button"
@@ -842,7 +922,7 @@ export function LivingCanvas({
                       onClick={() =>
                         updateBlock(
                           block.id,
-                          (b) => (b.kind === 'heading' ? { ...b, level: lvl } : b),
+                          (b) => (b.kind === 'heading' ? { ...b, level: lvl as HeadingLevel } : b),
                           false,
                         )
                       }
@@ -897,7 +977,7 @@ export function LivingCanvas({
             <textarea
               rows={1}
               aria-label="Heading text"
-              placeholder={block.level === 1 ? 'Heading 1' : block.level === 2 ? 'Section heading' : 'Subsection heading'}
+              placeholder={HEADING_PLACEHOLDERS[block.level]}
               value={block.text}
               onChange={(e) =>
                 updateBlock(block.id, (b) =>
@@ -909,20 +989,15 @@ export function LivingCanvas({
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   insertBlockAt(block.id, 'paragraph', 'insert_after');
-                } else if (e.key === 'Backspace' && !block.text && blocks.length > 1) {
+                } else if (e.key === 'Backspace' && !block.text && noModifiers(e)) {
+                  // An empty heading becomes a paragraph first, as in Notion; Backspace again removes it.
                   e.preventDefault();
-                  removeBlock(block.id, true);
+                  applyResult(clearBlockToParagraph(blocks, block.id));
                 } else {
                   handleArrowNav(e, block.id);
                 }
               }}
-              className={`field-compact w-full bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] font-semibold focus:outline-none resize-none overflow-hidden ${
-                block.level === 1
-                  ? 'text-xl tracking-[-0.025em] leading-[1.25]'
-                  : block.level === 2
-                    ? 'text-lg tracking-[-0.02em] leading-[1.3]'
-                    : 'text-base tracking-[-0.01em] leading-[1.35]'
-              }`}
+              className={`field-compact w-full bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] font-semibold focus:outline-none resize-none overflow-hidden ${HEADING_TEXT_CLASSES[block.level]}`}
             />
           )}
 
@@ -1042,7 +1117,7 @@ export function LivingCanvas({
                   <input
                     type="text"
                     value={item.text}
-                    placeholder="Task item…"
+                    placeholder="To-do"
                     aria-label={`Task ${itemIdx + 1}`}
                     onChange={(e) =>
                       updateBlock(block.id, (b) => {
@@ -1056,7 +1131,7 @@ export function LivingCanvas({
                     onKeyDown={(e) => handleItemKeyDown(e, block, itemIdx)}
                     className={`w-full bg-transparent text-base focus:outline-none ${
                       item.checked ? 'line-through text-[var(--ink-muted)]' : 'text-[var(--ink-body)]'
-                    }`}
+                    } placeholder:text-[var(--ink-faint)]`}
                   />
                 </div>
               ))}
@@ -1116,6 +1191,7 @@ export function LivingCanvas({
                     <input
                       type="text"
                       value={item.text}
+                      placeholder="List item"
                       aria-label={`List item ${itemIdx + 1}`}
                       onChange={(e) =>
                         updateBlock(block.id, (b) => {
@@ -1127,7 +1203,7 @@ export function LivingCanvas({
                         })
                       }
                       onKeyDown={(e) => handleItemKeyDown(e, block, itemIdx)}
-                      className="w-full bg-transparent text-base text-[var(--ink-body)] focus:outline-none"
+                      className="w-full bg-transparent text-base text-[var(--ink-body)] placeholder:text-[var(--ink-faint)] focus:outline-none"
                     />
                   </div>
                 ));
@@ -1148,6 +1224,7 @@ export function LivingCanvas({
                               type="text"
                               value={head}
                               data-cell={`-1:${colIdx}`}
+                              placeholder={`Column ${colIdx + 1}`}
                               aria-label={`Table header ${colIdx + 1}`}
                               onChange={(e) =>
                                 updateBlock(block.id, (b) => {
@@ -1159,8 +1236,27 @@ export function LivingCanvas({
                                 })
                               }
                               onKeyDown={(e) => handleCellKeyDown(e, block, { row: -1, col: colIdx })}
-                              className="w-full bg-transparent font-semibold text-[var(--ink-secondary)] focus:outline-none"
+                              className={`w-full bg-transparent font-semibold text-[var(--ink-secondary)] placeholder:text-[var(--ink-faint)] placeholder:font-normal focus:outline-none ${alignClass(block.align?.[colIdx])}`}
                             />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = setTableColumnAlign(
+                                  blocks,
+                                  block.id,
+                                  colIdx,
+                                  nextTableAlign(block.align?.[colIdx]),
+                                );
+                                if (next) commitBlocks(next);
+                              }}
+                              title={`${ALIGN_LABELS[block.align?.[colIdx] ?? 'default']} · click to change`}
+                              aria-label={`Column ${colIdx + 1} alignment: ${ALIGN_LABELS[block.align?.[colIdx] ?? 'default']}`}
+                              className={`p-0.5 rounded-sm text-[var(--ink-faint)] hover:text-[var(--ink-primary)] cursor-pointer ${
+                                block.align?.[colIdx] ? 'opacity-100' : 'opacity-0 group-hover/col:opacity-100 focus:opacity-100'
+                              }`}
+                            >
+                              <AlignIcon align={block.align?.[colIdx]} />
+                            </button>
                             {block.headers.length > 1 && (
                               <button
                                 type="button"
@@ -1203,7 +1299,7 @@ export function LivingCanvas({
                                 })
                               }
                               onKeyDown={(e) => handleCellKeyDown(e, block, { row: rowIdx, col: colIdx })}
-                              className="w-full bg-transparent text-[var(--ink-body)] focus:outline-none"
+                              className={`w-full bg-transparent text-[var(--ink-body)] focus:outline-none ${alignClass(block.align?.[colIdx])}`}
                             />
                           </td>
                         ))}
@@ -1247,20 +1343,14 @@ export function LivingCanvas({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    updateBlock(
-                      block.id,
-                      (b) =>
-                        b.kind === 'table'
-                          ? {
-                              ...b,
-                              headers: [...b.headers, `Column ${b.headers.length + 1}`],
-                              rows: b.rows.map((r) => [...r, '']),
-                            }
-                          : b,
-                      false,
-                    )
-                  }
+                  onClick={() => {
+                    const next = appendTableColumn(blocks, block.id);
+                    if (next) {
+                      commitBlocks(next, {
+                        focus: { blockId: block.id, cell: { row: -1, col: block.headers.length }, offset: 0 },
+                      });
+                    }
+                  }}
                   className="hover:text-[var(--accent)] cursor-pointer"
                 >
                   + Add column
@@ -1280,7 +1370,8 @@ export function LivingCanvas({
                 <LinkableTextarea
                   pages={pages}
                   richFormatting
-                  aria-label="Callout quote"
+                  aria-label="Quote"
+                  placeholder="Quote"
                   value={block.text}
                   onFocus={() => onProseFocus(block.id)}
                   onBlur={() => onProseBlur(block.id)}
@@ -1290,6 +1381,14 @@ export function LivingCanvas({
                     )
                   }
                   onKeyDown={(e) => {
+                    if (handleMultilineBlockKey(e, block.id)) return;
+                    if (e.key === 'Enter' && !e.shiftKey && noModifiers(e) && !isComposing(e)) {
+                      // Enter on the empty last line leaves the quote; elsewhere it adds a line.
+                      if (applyResult(enterAtEndOfQuote(blocks, block.id, e.currentTarget.selectionStart ?? 0))) {
+                        e.preventDefault();
+                        return;
+                      }
+                    }
                     handleArrowNav(e, block.id);
                   }}
                   className="field-compact app-scroll bg-transparent text-base text-[var(--ink-secondary)] focus:outline-none resize-none"
@@ -1305,7 +1404,8 @@ export function LivingCanvas({
                 <input
                   type="text"
                   value={block.language}
-                  placeholder="ts"
+                  aria-label="Code language"
+                  placeholder="plain text"
                   onChange={(e) =>
                     updateBlock(block.id, (b) =>
                       b.kind === 'code' ? { ...b, language: e.target.value } : b,
@@ -1316,6 +1416,8 @@ export function LivingCanvas({
               </div>
               <textarea
                 aria-label="Code"
+                placeholder="Code"
+                spellCheck={false}
                 value={block.code}
                 onChange={(e) =>
                   updateBlock(block.id, (b) =>
@@ -1323,9 +1425,10 @@ export function LivingCanvas({
                   )
                 }
                 onKeyDown={(e) => {
+                  if (handleMultilineBlockKey(e, block.id)) return;
                   handleArrowNav(e, block.id);
                 }}
-                className="field-compact app-scroll p-3.5 text-sm font-mono bg-transparent text-[var(--code-ink)] focus:outline-none resize-none"
+                className="field-compact app-scroll p-3.5 text-sm font-mono bg-transparent text-[var(--code-ink)] placeholder:text-[#6B7280] focus:outline-none resize-none"
               />
             </div>
           )}
@@ -1378,6 +1481,7 @@ export function LivingCanvas({
                   pages={pages}
                   richFormatting
                   aria-label="Locked section"
+                  placeholder="Text AI assistants can't change"
                   value={block.text}
                   onFocus={() => onProseFocus(block.id)}
                   onBlur={() => onProseBlur(block.id)}
@@ -1387,6 +1491,13 @@ export function LivingCanvas({
                     )
                   }
                   onKeyDown={(e) => {
+                    if (handleMultilineBlockKey(e, block.id)) return;
+                    if (e.key === 'Enter' && !e.shiftKey && noModifiers(e) && !isComposing(e)) {
+                      if (applyResult(enterAtEndOfQuote(blocks, block.id, e.currentTarget.selectionStart ?? 0))) {
+                        e.preventDefault();
+                        return;
+                      }
+                    }
                     handleArrowNav(e, block.id);
                   }}
                   className="field-compact app-scroll bg-transparent text-base text-[var(--ink-body)] focus:outline-none resize-none"
