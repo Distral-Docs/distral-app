@@ -37,6 +37,15 @@ const agent: AuthPrincipal = {
   authType: 'pat',
   actorType: 'agent',
 };
+const opsAgent: AuthPrincipal = {
+  subject: 'deploy-bot@local',
+  clientId: 'github-actions',
+  scopes: ['knowledge:read', 'knowledge:write', 'evidence:operational'],
+  workspaces: ['eng'],
+  writeWorkspaces: ['eng'],
+  authType: 'pat',
+  actorType: 'agent',
+};
 const basis = { mode: 'user_directed' as const, user_intent_summary: 'Record a fact' };
 
 async function setup() {
@@ -79,7 +88,7 @@ describe('facts a person verified', () => {
     const fact = await submit(human, { predicate: 'runs_on', value: 'cloud-sql', evidence: confirmed });
     expect(fact.state).toBe('verified');
 
-    const first = await submit(agent, { predicate: 'runs_on', value: 'sqlite', evidence: deployment });
+    const first = await submit(opsAgent, { predicate: 'runs_on', value: 'sqlite', evidence: deployment });
     expect(first).toMatchObject({
       outcome: 'disputed',
       state: 'proposed',
@@ -89,10 +98,10 @@ describe('facts a person verified', () => {
     expect(first.conflict_id).toBeTruthy();
 
     // Repeating the value takes the corroboration path; a third value meets the now-disputed fact.
-    const again = await submit(agent, { predicate: 'runs_on', value: 'sqlite', evidence: deployment });
+    const again = await submit(opsAgent, { predicate: 'runs_on', value: 'sqlite', evidence: deployment });
     expect(again).toMatchObject({ outcome: 'corroborated', policy_id: 'pol_human_verified_guard' });
     expect(again.state).not.toBe('verified');
-    const other = await submit(agent, { predicate: 'runs_on', value: 'mysql', evidence: deployment });
+    const other = await submit(opsAgent, { predicate: 'runs_on', value: 'mysql', evidence: deployment });
     expect(other.superseded_claim_ids).toEqual([]);
 
     expect(store.getClaim('eng', fact.claim_id)!.state).toBe('disputed');
@@ -118,7 +127,7 @@ describe('facts a person verified', () => {
     });
     expect(store.isClaimHumanVerified('eng', claim.claim_id)).toBe(true);
 
-    const rival = await submit(agent, { predicate: 'runs_on', value: 'sqlite', evidence: deployment });
+    const rival = await submit(opsAgent, { predicate: 'runs_on', value: 'sqlite', evidence: deployment });
     store.transitionConflictState({
       workspace: 'eng',
       conflictId: rival.conflict_id!,
@@ -128,7 +137,7 @@ describe('facts a person verified', () => {
       subject: human.subject,
       client: 'web',
     });
-    const retry = await submit(agent, { predicate: 'runs_on', value: 'sqlite', evidence: deployment });
+    const retry = await submit(opsAgent, { predicate: 'runs_on', value: 'sqlite', evidence: deployment });
     expect(retry.state).not.toBe('verified');
     expect(store.getClaim('eng', claim.claim_id)!.state).not.toBe('superseded');
   });
@@ -165,14 +174,50 @@ describe('agent-declared categories', () => {
     expect(store.getClaim('eng', res.claim_id)!.predicate_category).toBe('ownership');
   });
 
-  it('record the signed-in agent as verifier, not the label it sent', async () => {
+  it('record the signed-in integration as verifier, not the label it sent', async () => {
     const { store, submit } = await setup();
-    const res = await submit(agent, { predicate: 'runs_on', value: 'cloud-sql', evidence: deployment });
+    const res = await submit(opsAgent, { predicate: 'runs_on', value: 'cloud-sql', evidence: deployment });
     expect(res.state).toBe('verified');
-    expect(store.getClaim('eng', res.claim_id)!.verified_by).toBe('agent@local');
+    expect(store.getClaim('eng', res.claim_id)!.verified_by).toBe('deploy-bot@local');
 
-    // Among facts no person verified, operational evidence still moves the record forward.
-    const next = await submit(agent, { predicate: 'runs_on', value: 'alloydb', evidence: deployment });
+    // Among facts no person verified, trusted operational evidence still moves the record forward.
+    const next = await submit(opsAgent, { predicate: 'runs_on', value: 'alloydb', evidence: deployment });
     expect(next.outcome).toBe('superseded_existing');
+  });
+
+  it('refuse operational auto-verification and supersession from callers without evidence:operational', async () => {
+    const { store, submit } = await setup();
+    const initial = await submit(agent, { predicate: 'runs_on', value: 'cloud-sql', evidence: deployment });
+    expect(initial).toMatchObject({
+      state: 'proposed',
+      policy_id: 'pol_untrusted_operational_evidence',
+    });
+
+    // Corroborating with another self-declared deployment event still stays proposed.
+    const corrob = await submit(agent, { predicate: 'runs_on', value: 'cloud-sql', evidence: deployment });
+    expect(corrob).toMatchObject({
+      outcome: 'corroborated',
+      state: 'proposed',
+      policy_id: 'pol_untrusted_operational_evidence',
+    });
+
+    // Competing value with self-declared deployment event opens a conflict rather than superseding.
+    const rival = await submit(agent, { predicate: 'runs_on', value: 'sqlite', evidence: deployment });
+    expect(rival).toMatchObject({
+      outcome: 'disputed',
+      state: 'proposed',
+      policy_id: 'pol_untrusted_operational_evidence',
+      superseded_claim_ids: [],
+    });
+    expect(rival.conflict_id).toBeTruthy();
+    expect(store.getClaim('eng', initial.claim_id)!.state).toBe('disputed');
+
+    // Trusted operational integration can still verify and supersede non-human-verified claims.
+    const trusted = await submit(opsAgent, { predicate: 'runs_on', value: 'alloydb', evidence: deployment });
+    expect(trusted).toMatchObject({
+      outcome: 'superseded_existing',
+      state: 'verified',
+    });
+    expect(trusted.superseded_claim_ids).toContain(initial.claim_id);
   });
 });

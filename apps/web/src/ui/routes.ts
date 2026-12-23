@@ -12,6 +12,7 @@ export type Route =
   | { kind: 'home' }
   | { kind: 'page'; path: string }
   | { kind: 'activity' }
+  | { kind: 'reconciliation'; claimId?: string; entityId?: string }
   | { kind: 'graph'; focus?: string }
   | { kind: 'import' }
   | { kind: 'new'; prefix?: string }
@@ -33,6 +34,13 @@ export function routeToUrl(route: Route): string {
       return '/';
     case 'activity':
       return '/activity';
+    case 'reconciliation': {
+      const qs = new URLSearchParams();
+      if (route.claimId) qs.set('claim', route.claimId);
+      if (route.entityId) qs.set('entity', route.entityId);
+      const q = qs.toString();
+      return q ? `/reconciliation?${q}` : '/reconciliation';
+    }
     case 'import':
       return '/import';
     case 'graph':
@@ -65,6 +73,11 @@ export function parseUrl(pathname: string, search: string): Route {
     return { kind: 'home' };
   }
   if (clean === '/activity') return { kind: 'activity' };
+  if (clean === '/reconciliation') {
+    const claimId = params.get('claim')?.trim() || undefined;
+    const entityId = params.get('entity')?.trim() || undefined;
+    return { kind: 'reconciliation', ...(claimId ? { claimId } : {}), ...(entityId ? { entityId } : {}) };
+  }
   if (clean === '/import') return { kind: 'import' };
   if (clean === '/graph') {
     const focus = params.get('focus');

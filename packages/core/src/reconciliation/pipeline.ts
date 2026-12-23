@@ -304,6 +304,11 @@ export class ReconciliationPipeline {
         }
       }
 
+      const hasOperationalAuthority =
+        isHuman ||
+        principal.scopes.includes('evidence:operational') ||
+        principal.scopes.includes('admin');
+
       // Stages 4 & 6: Claim matching and deterministic conflict resolution
       for (const submittedClaim of normalized.claims) {
         const claimCandidate: NormalizedClaimCandidate = isHuman
@@ -341,6 +346,7 @@ export class ReconciliationPipeline {
             predicateCategory: claimCandidate.predicate_category,
             evidenceList,
             isHuman,
+            hasOperationalAuthority,
           });
           const created = this.store.createClaim({
             workspace,
@@ -401,6 +407,7 @@ export class ReconciliationPipeline {
             existing: target,
             evidenceList,
             isHuman,
+            hasOperationalAuthority,
           });
 
           const supersededClaimIds: string[] = [];
@@ -475,6 +482,7 @@ export class ReconciliationPipeline {
                   claimCandidate,
                   evidenceList,
                   isHuman,
+                  hasOperationalAuthority,
                   observationId: observation.id,
                   actorCtx,
                   now,
@@ -595,6 +603,7 @@ export class ReconciliationPipeline {
             candidate: claimCandidate,
             evidenceList,
             isHuman,
+            hasOperationalAuthority,
             existingHumanVerified: this.store.isClaimHumanVerified(workspace, target.id),
           }),
         }));
@@ -640,6 +649,7 @@ export class ReconciliationPipeline {
               candidate: claimCandidate,
               evidenceList,
               isHuman,
+              hasOperationalAuthority,
               existingHumanVerified: this.store.isClaimHumanVerified(workspace, target.id),
             });
             if (targetDecision.action !== 'supersede') continue;
@@ -931,6 +941,7 @@ export class ReconciliationPipeline {
     claimCandidate: NormalizedClaimCandidate;
     evidenceList: Evidence[];
     isHuman: boolean;
+    hasOperationalAuthority: boolean;
     observationId: string;
     actorCtx: { actor: string; subject: string; client: string };
     now: string;
@@ -950,6 +961,7 @@ export class ReconciliationPipeline {
         candidate: params.claimCandidate,
         evidenceList: params.evidenceList,
         isHuman: params.isHuman,
+        hasOperationalAuthority: params.hasOperationalAuthority,
         existingHumanVerified: this.store.isClaimHumanVerified(params.workspace, competitor.id),
       });
       if (decision.action !== 'supersede') {

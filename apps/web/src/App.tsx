@@ -33,6 +33,7 @@ import { BrandMark } from './components/BrandMark';
 import { ContextDrawer } from './components/ContextDrawer';
 import { ImportTriage } from './components/ImportTriage';
 import { GraphView } from './components/GraphView';
+import { ReconciliationView } from './components/ReconciliationView';
 import { LoginScreen } from './components/LoginScreen';
 import { extractHeadings, MarkdownRenderer } from './components/MarkdownRenderer';
 import { PageEditor } from './components/PageEditor';
@@ -140,10 +141,17 @@ export function App() {
   const [proposals, setProposals] = useState<ChangeProposal[]>([]);
   const [activity, setActivity] = useState<AuditRecord[]>([]);
   const [freshnessReport, setFreshnessReport] = useState<FreshnessReportResponse | null>(null);
+  const [conflictCount, setConflictCount] = useState(0);
+  const [reconciliationRoute, setReconciliationRoute] = useState<{
+    claimId?: string;
+    entityId?: string;
+  }>({});
   const [verifyingPage, setVerifyingPage] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState<'reader' | 'editor' | 'activity' | 'import' | 'graph'>('reader');
+  const [view, setView] = useState<
+    'reader' | 'editor' | 'activity' | 'reconciliation' | 'import' | 'graph'
+  >('reader');
   const [graphFocus, setGraphFocus] = useState<string | undefined>(undefined);
   const [editorMode, setEditorMode] = useState<'create' | 'edit'>('edit');
   const [createPrefix, setCreatePrefix] = useState<string | undefined>(undefined);
@@ -210,17 +218,25 @@ export function App() {
   /** Reloads the page tree, proposals and activity log. Returns the tree, or null on failure. */
   const refreshLists = useCallback(async (): Promise<PageTreeNode[] | null> => {
     try {
-      const [treeRes, propRes, actRes, freshRes] = await Promise.all([
+      const [treeRes, propRes, actRes, freshRes, conflictRes] = await Promise.all([
         api.tree(),
         api.proposals(),
         api.activity(40),
         api.freshness().catch(() => null),
+        api.listReconciliationConflicts({ limit: 200 }).catch(() => null),
       ]);
       treeRef.current = treeRes.pages;
       setTree(treeRes.pages);
       setProposals(propRes.proposals);
       setActivity(actRes.entries);
       setFreshnessReport(freshRes);
+      if (conflictRes) {
+        setConflictCount(
+          conflictRes.conflicts.filter(
+            (c) => c.status === 'open' || c.status === 'under_review' || c.status === 'reopened',
+          ).length,
+        );
+      }
       setListsError(null);
       setListsLoaded(true);
       return treeRes.pages;
@@ -296,6 +312,11 @@ export function App() {
         case 'activity':
           setPageProblem(null);
           runViewTransition(() => setView('activity'), 'activity-heading');
+          return;
+        case 'reconciliation':
+          setPageProblem(null);
+          setReconciliationRoute({ claimId: route.claimId, entityId: route.entityId });
+          runViewTransition(() => setView('reconciliation'), 'reconciliation-heading');
           return;
         case 'import':
           setPageProblem(null);
@@ -417,6 +438,7 @@ export function App() {
     const base = 'Distral Docs';
     let title = base;
     if (view === 'activity') title = `Review & Activity · ${base}`;
+    else if (view === 'reconciliation') title = `Facts & Reconciliation · ${base}`;
     else if (view === 'import') title = `Import & Triage · ${base}`;
     else if (view === 'graph') title = `Knowledge Graph · ${base}`;
     else if (view === 'editor')
@@ -658,6 +680,7 @@ export function App() {
         activePath={view === 'reader' || (view === 'editor' && editorMode === 'edit') ? activePath : null}
         pendingCount={pendingCount}
         staleCount={staleCount}
+        conflictCount={conflictCount}
         view={view}
         theme={theme}
         openMobile={mobileNavOpen}
@@ -667,6 +690,9 @@ export function App() {
         onOpenActivity={() => {
           navigate({ kind: 'activity' });
           void refreshLists();
+        }}
+        onOpenReconciliation={() => {
+          navigate({ kind: 'reconciliation' });
         }}
         onOpenImport={isDemo ? undefined : () => navigate({ kind: 'import' })}
         onOpenGraph={() => navigate({ kind: 'graph' })}
@@ -771,6 +797,14 @@ export function App() {
                   <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
                   <span className="text-[var(--ink-primary)] font-medium truncate">
                     Review &amp; Activity
+                  </span>
+                </>
+              ) : view === 'reconciliation' ? (
+                <>
+                  <span className="hidden sm:inline">Workspace</span>
+                  <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
+                  <span className="text-[var(--ink-primary)] font-medium truncate">
+                    Facts &amp; Reconciliation
                   </span>
                 </>
               ) : view === 'graph' ? (
@@ -1105,6 +1139,17 @@ export function App() {
                 onOpenPage={selectPage}
                 onVerifyPage={(pagePath, revision) => handleVerifyPage(pagePath, revision)}
                 onRefresh={() => refreshLists()}
+              />
+            )}
+
+            {view === 'reconciliation' && (
+              <ReconciliationView
+                canWrite={canWrite}
+                initialClaimId={reconciliationRoute.claimId}
+                initialEntityId={reconciliationRoute.entityId}
+                onOpenPage={selectPage}
+                onConflictsChanged={(count) => setConflictCount(count)}
+                onNotify={notify}
               />
             )}
 

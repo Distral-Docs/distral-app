@@ -48,6 +48,7 @@ export function TokensModal({
   const [label, setLabel] = useState('claude-code');
   const [workspaces, setWorkspaces] = useState('*');
   const [writeScope, setWriteScope] = useState(true);
+  const [operationalScope, setOperationalScope] = useState(false);
   const [taskPolicy, setTaskPolicy] = useState('coding-agent-docs');
   const [newToken, setNewToken] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
@@ -84,13 +85,18 @@ export function TokensModal({
       setCopiedEndpoint(false);
       setCopiedSnippet(false);
       setRebuildInfo(null);
+      setOperationalScope(false);
       if (!readOnlyDemo) refresh();
     }
   }, [open, readOnlyDemo]);
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
-    const scopes = writeScope ? ['knowledge:read', 'knowledge:write'] : ['knowledge:read'];
+    const scopes = writeScope
+      ? operationalScope
+        ? ['knowledge:read', 'knowledge:write', 'evidence:operational']
+        : ['knowledge:read', 'knowledge:write']
+      : ['knowledge:read'];
     const ws = workspaces
       .split(',')
       .map((s) => s.trim())
@@ -363,24 +369,46 @@ export function TokensModal({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <label className="flex items-center gap-2 cursor-pointer text-[var(--ink-secondary)]">
-              <input
-                type="checkbox"
-                checked={writeScope}
-                onChange={(e) => setWriteScope(e.target.checked)}
-                className="accent-[var(--accent)]"
-              />
-              <span>
-                Grant <code>knowledge:write</code> (uncheck for read-only)
-              </span>
-            </label>
-            <button
-              type="submit"
-              className="px-3.5 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] font-medium rounded-sm shadow-[var(--shadow-xs)] cursor-pointer transition"
-            >
-              Create Token
-            </button>
+          <div className="space-y-2.5 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 cursor-pointer text-[var(--ink-secondary)]">
+                <input
+                  type="checkbox"
+                  checked={writeScope}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setWriteScope(checked);
+                    if (!checked) setOperationalScope(false);
+                  }}
+                  className="accent-[var(--accent)]"
+                />
+                <span>
+                  Grant <code>knowledge:write</code> (uncheck for read-only)
+                </span>
+              </label>
+              <button
+                type="submit"
+                className="px-3.5 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] font-medium rounded-sm shadow-[var(--shadow-xs)] cursor-pointer transition"
+              >
+                Create Token
+              </button>
+            </div>
+            {writeScope && (
+              <label className="flex items-start gap-2 cursor-pointer text-[var(--ink-secondary)]">
+                <input
+                  type="checkbox"
+                  checked={operationalScope}
+                  onChange={(e) => setOperationalScope(e.target.checked)}
+                  className="accent-[var(--accent)] mt-0.5"
+                />
+                <span>
+                  Trusted operational evidence (<code>evidence:operational</code>)
+                  <span className="block text-2xs text-[var(--ink-muted)]">
+                    Only for CI/CD or deploy webhooks that should auto-verify runtime state. Leave off for AI assistants.
+                  </span>
+                </span>
+              </label>
+            )}
           </div>
         </form>
 

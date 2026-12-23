@@ -515,6 +515,179 @@ export interface SharedPageResponse {
   expires_at: string | null;
 }
 
+export type ReconciliationClaimState =
+  | 'proposed'
+  | 'verified'
+  | 'disputed'
+  | 'superseded'
+  | 'obsolete'
+  | 'unknown';
+
+export type ReconciliationConflictState =
+  | 'open'
+  | 'under_review'
+  | 'resolved'
+  | 'dismissed'
+  | 'reopened';
+
+export interface ReconciliationEntity {
+  id: string;
+  workspace: string;
+  entity_type: string;
+  canonical_name: string;
+  external_key: string | null;
+  description: string;
+  wiki_page_path: string | null;
+  metadata: Record<string, unknown>;
+  status: string;
+  merged_into_entity_id: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReconciliationClaim {
+  id: string;
+  workspace: string;
+  entity_id: string;
+  predicate: string;
+  predicate_category: string;
+  cardinality: 'single_valued' | 'multi_valued';
+  value: unknown;
+  value_hash: string;
+  scope_key: string;
+  scope: Record<string, string>;
+  state: ReconciliationClaimState;
+  valid_from: string | null;
+  valid_until: string | null;
+  recorded_at: string;
+  superseded_at: string | null;
+  superseded_by_claim_id: string | null;
+  human_locked: boolean;
+  locked_by: string | null;
+  locked_at: string | null;
+  lock_reason: string | null;
+  verified_by: string | null;
+  verified_at: string | null;
+  version: number;
+  updated_at: string;
+}
+
+export interface ReconciliationConflict {
+  id: string;
+  workspace: string;
+  conflict_kind: 'contradiction' | 'ambiguous_entity' | 'human_lock_blocked' | 'temporal_overlap';
+  entity_id: string | null;
+  predicate: string | null;
+  scope_key: string | null;
+  claim_ids: string[];
+  candidate_entity_ids: string[];
+  status: ReconciliationConflictState;
+  policy_id: string | null;
+  proposal_id: string | null;
+  resolution_summary: string | null;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReconciliationEvidenceDimensions {
+  authority: 'authoritative' | 'high' | 'medium' | 'low';
+  directness: 'direct' | 'indirect' | 'inferred';
+  recency: { bucket: 'fresh' | 'aging' | 'stale'; age_days: number | null };
+  corroboration: { independent_lineages: number; distinct_actors: number; distinct_clients: number };
+  integrity: { status: 'verified_hash' | 'signed' | 'unverified'; has_external_ref: boolean };
+}
+
+export interface ReconciliationEvidenceItem {
+  evidence: {
+    id: string;
+    workspace: string;
+    observation_id: string | null;
+    derived_from_evidence_id: string | null;
+    root_source_hash: string;
+    origin_kind: 'primary' | 'secondary' | 'derived' | 'agent_restatement';
+    evidence_kind: string;
+    excerpt: string;
+    actor: string;
+    subject: string;
+    client: string;
+    occurred_at: string | null;
+    recorded_at: string;
+    integrity_status: 'verified_hash' | 'signed' | 'unverified';
+  };
+  stance: 'supports' | 'contradicts' | 'contextualizes';
+  linked_at: string;
+  dimensions: ReconciliationEvidenceDimensions;
+}
+
+export interface SupersessionLinkSummary {
+  claim_id: string;
+  value: unknown;
+  state: ReconciliationClaimState;
+  valid_from: string | null;
+  valid_until: string | null;
+  superseded_at: string | null;
+  policy_id: string | null;
+  reason: string | null;
+}
+
+export interface ExplainClaimResponse {
+  claim: ReconciliationClaim;
+  entity: ReconciliationEntity;
+  entity_aliases: Array<{ id: string; alias: string; alias_kind: string }>;
+  summary: string;
+  evidence_profile: {
+    supporting_total: number;
+    supporting_independent_lineages: number;
+    supporting_distinct_actors: number;
+    supporting_distinct_clients: number;
+    contradicting_total: number;
+    contradicting_independent_lineages: number;
+    contextualizing_total: number;
+    highest_supporting_authority: 'authoritative' | 'high' | 'medium' | 'low' | null;
+    has_direct_authoritative_support: boolean;
+    has_echo_chamber_warning: boolean;
+    items: ReconciliationEvidenceItem[];
+  };
+  supersession_chain: {
+    previous_claims: SupersessionLinkSummary[];
+    superseded_by: SupersessionLinkSummary | null;
+  };
+  policies_applied: Array<{
+    seq: number;
+    event_type: string;
+    policy_id: string;
+    from_state: string | null;
+    to_state: string | null;
+    actor: string;
+    recorded_at: string;
+  }>;
+  human_governance: {
+    human_locked: boolean;
+    locked_by: string | null;
+    locked_at: string | null;
+    lock_reason: string | null;
+    verified_by: string | null;
+    verified_at: string | null;
+    human_approved: boolean;
+  };
+  uncertainties: {
+    open_conflicts: ReconciliationConflict[];
+    warnings: string[];
+  };
+}
+
+export interface ProjectionOutcomeResponse {
+  entity_id: string;
+  workspace: string;
+  wiki_page_path: string | null;
+  action: 'created' | 'updated' | 'unchanged' | 'skipped_unlinked' | 'skipped_missing_page';
+  commit_sha: string | null;
+  reason?: string;
+}
+
 export const api = {
   me: () => apiFetch<AuthMeResponse>('/api/auth/me'),
   setup: (body: { username: string; password: string; token?: string }) =>
@@ -784,6 +957,138 @@ export const api = {
     }),
   executeImport: (body: { workspace: string; items: ImportExecuteItem[] }) =>
     apiFetch<ImportExecuteResult>('/api/import/execute', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  listReconciliationEntities: (params?: { workspace?: string; q?: string; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.workspace) qs.set('workspace', params.workspace);
+    if (params?.q) qs.set('q', params.q);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const q = qs.toString();
+    return apiFetch<{
+      entities: ReconciliationEntity[];
+      aliases_by_entity_id: Record<string, string[]>;
+      total: number;
+    }>(`/api/reconciliation/entities${q ? `?${q}` : ''}`);
+  },
+  getReconciliationEntity: (entityId: string, workspace?: string) => {
+    const qs = workspace ? `?workspace=${encodeURIComponent(workspace)}` : '';
+    return apiFetch<Record<string, unknown>>(
+      `/api/reconciliation/entities/${encodeURIComponent(entityId)}${qs}`,
+    );
+  },
+  listReconciliationClaims: (params?: {
+    workspace?: string;
+    entity_id?: string;
+    state?: ReconciliationClaimState;
+    include_superseded?: boolean;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.workspace) qs.set('workspace', params.workspace);
+    if (params?.entity_id) qs.set('entity_id', params.entity_id);
+    if (params?.state) qs.set('state', params.state);
+    if (params?.include_superseded) qs.set('include_superseded', 'true');
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const q = qs.toString();
+    return apiFetch<{ claims: ReconciliationClaim[]; total: number }>(
+      `/api/reconciliation/claims${q ? `?${q}` : ''}`,
+    );
+  },
+  explainReconciliationClaim: (claimId: string, workspace?: string) => {
+    const qs = workspace ? `?workspace=${encodeURIComponent(workspace)}` : '';
+    return apiFetch<ExplainClaimResponse>(
+      `/api/reconciliation/claims/${encodeURIComponent(claimId)}/explain${qs}`,
+    );
+  },
+  listReconciliationConflicts: (params?: {
+    workspace?: string;
+    status?: ReconciliationConflictState;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.workspace) qs.set('workspace', params.workspace);
+    if (params?.status) qs.set('status', params.status);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const q = qs.toString();
+    return apiFetch<{ conflicts: ReconciliationConflict[]; total: number }>(
+      `/api/reconciliation/conflicts${q ? `?${q}` : ''}`,
+    );
+  },
+  verifyReconciliationClaim: (
+    claimId: string,
+    body: {
+      workspace?: string;
+      expected_version: number;
+      note?: string;
+      supersede_competitors?: boolean;
+    },
+  ) =>
+    apiFetch<{
+      claim: ReconciliationClaim;
+      superseded_claim_ids: string[];
+      resolved_conflict_ids: string[];
+    }>(`/api/reconciliation/claims/${encodeURIComponent(claimId)}/verify`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  lockReconciliationClaim: (
+    claimId: string,
+    body: { workspace?: string; expected_version: number; reason?: string },
+  ) =>
+    apiFetch<{ claim: ReconciliationClaim }>(
+      `/api/reconciliation/claims/${encodeURIComponent(claimId)}/lock`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  unlockReconciliationClaim: (
+    claimId: string,
+    body: { workspace?: string; expected_version: number },
+  ) =>
+    apiFetch<{ claim: ReconciliationClaim }>(
+      `/api/reconciliation/claims/${encodeURIComponent(claimId)}/unlock`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  rejectReconciliationClaim: (
+    claimId: string,
+    body: { workspace?: string; expected_version: number; reason: string },
+  ) =>
+    apiFetch<{ claim: ReconciliationClaim }>(
+      `/api/reconciliation/claims/${encodeURIComponent(claimId)}/reject`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  resolveReconciliationConflict: (
+    conflictId: string,
+    body: {
+      workspace?: string;
+      action: 'resolve' | 'dismiss';
+      winning_claim_id?: string;
+      resolution_summary: string;
+    },
+  ) =>
+    apiFetch<{
+      conflict: ReconciliationConflict;
+      winning_claim: ReconciliationClaim | null;
+      superseded_claim_ids: string[];
+    }>(`/api/reconciliation/conflicts/${encodeURIComponent(conflictId)}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  linkReconciliationEntityWiki: (
+    entityId: string,
+    body: { workspace?: string; expected_version: number; wiki_page_path: string | null },
+  ) =>
+    apiFetch<{ entity: ReconciliationEntity }>(
+      `/api/reconciliation/entities/${encodeURIComponent(entityId)}/wiki-link`,
+      { method: 'PUT', body: JSON.stringify(body) },
+    ),
+  projectReconciliationEntity: (body: {
+    workspace?: string;
+    entity_id?: string;
+    rebuild?: boolean;
+    allow_auto_create?: boolean;
+  }) =>
+    apiFetch<{ outcome?: ProjectionOutcomeResponse }>('/api/reconciliation/project', {
       method: 'POST',
       body: JSON.stringify(body),
     }),

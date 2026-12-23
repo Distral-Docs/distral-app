@@ -59,17 +59,23 @@ export function decideInitialClaimState(params: {
   predicateCategory: PredicateCategory;
   evidenceList: Array<Pick<Evidence, 'evidence_kind' | 'origin_kind'>>;
   isHuman: boolean;
+  /** True when the caller holds `evidence:operational` (or `admin`). Defaults to false for untrusted agents. */
+  hasOperationalAuthority?: boolean;
 }): { state: 'proposed' | 'verified'; policy_id: string } {
   const hasHumanConfirmation =
     params.isHuman && params.evidenceList.some((ev) => ev.evidence_kind === 'human_confirmation');
-  const hasDirectAuthority = params.evidenceList.some((ev) =>
-    isDirectAuthoritativeEvidence(params.predicateCategory, ev),
-  );
-
   if (hasHumanConfirmation) {
     return { state: 'verified', policy_id: 'pol_human_confirmation_verified' };
   }
+
+  const hasDirectAuthority = params.evidenceList.some((ev) =>
+    isDirectAuthoritativeEvidence(params.predicateCategory, ev),
+  );
   if (hasDirectAuthority) {
+    const operationalTrusted = Boolean(params.isHuman || params.hasOperationalAuthority);
+    if (!operationalTrusted) {
+      return { state: 'proposed', policy_id: 'pol_untrusted_operational_evidence' };
+    }
     return { state: 'verified', policy_id: 'pol_authoritative_primary_verified' };
   }
   return { state: 'proposed', policy_id: 'pol_default_proposed' };
@@ -79,6 +85,8 @@ export function decideCorroborationAction(params: {
   existing: Pick<Claim, 'state' | 'predicate_category'>;
   evidenceList: Array<Pick<Evidence, 'evidence_kind' | 'origin_kind'>>;
   isHuman: boolean;
+  /** True when the caller holds `evidence:operational` (or `admin`). Defaults to false for untrusted agents. */
+  hasOperationalAuthority?: boolean;
   /** Disabled by default per ADR-0002 to avoid shared-hallucination auto-verification. */
   autoVerifyOnCorroboration?: boolean;
 }): { action: 'keep' | 'promote_verified'; policy_id: string } {
@@ -96,6 +104,10 @@ export function decideCorroborationAction(params: {
       isDirectAuthoritativeEvidence(params.existing.predicate_category, ev),
     );
     if (hasDirectAuthority) {
+      const operationalTrusted = Boolean(params.isHuman || params.hasOperationalAuthority);
+      if (!operationalTrusted) {
+        return { action: 'keep', policy_id: 'pol_untrusted_operational_evidence' };
+      }
       return { action: 'promote_verified', policy_id: 'pol_authoritative_promotion' };
     }
   }
@@ -129,10 +141,13 @@ export function decideCompetingValueAction(params: {
   candidate: Pick<NormalizedClaimCandidate, 'predicate_category' | 'valid_from'>;
   evidenceList: Array<Pick<Evidence, 'evidence_kind' | 'origin_kind' | 'occurred_at' | 'recorded_at'>>;
   isHuman: boolean;
+  /** True when the caller holds `evidence:operational` (or `admin`). Defaults to false for untrusted agents. */
+  hasOperationalAuthority?: boolean;
   /** True when a person confirmed the existing claim (see `ReconciliationStore.isClaimHumanVerified`). */
   existingHumanVerified: boolean;
 }): CompetingValueDecision {
   const { existing, candidate, evidenceList, isHuman, existingHumanVerified } = params;
+  const operationalTrusted = Boolean(isHuman || params.hasOperationalAuthority);
 
   if (existing.human_locked && !isHuman) {
     return {
@@ -158,7 +173,7 @@ export function decideCompetingValueAction(params: {
   // The existing claim's category counts too, so relabelling a fact can't change who may replace it.
   const existingAllowsOperationalEvidence =
     existing.predicate_category === 'general' || OPERATIONAL_CATEGORIES.has(existing.predicate_category);
-  const hasDirectAuthority =
+  const hasOperationalEvidence =
     existingAllowsOperationalEvidence &&
     evidenceList.some((ev) => isDirectAuthoritativeEvidence(candidate.predicate_category, ev));
 
@@ -181,6 +196,17 @@ export function decideCompetingValueAction(params: {
       reason: 'Incoming evidence predates the existing claim and cannot automatically supersede it.',
     };
   }
+
+  if (!hasHumanConfirmation && hasOperationalEvidence && !operationalTrusted) {
+    return {
+      action: 'dispute',
+      incomingState: 'proposed',
+      policy_id: 'pol_untrusted_operational_evidence',
+      reason: 'Caller lacks evidence:operational scope; operational evidence recorded as proposed and disputed for review.',
+    };
+  }
+
+  const hasDirectAuthority = operationalTrusted && hasOperationalEvidence;
 
   if (hasHumanConfirmation || hasDirectAuthority) {
     if (existing.state === 'proposed' || existing.state === 'unknown') {

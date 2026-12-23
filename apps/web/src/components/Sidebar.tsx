@@ -16,6 +16,7 @@ import {
   Sun,
   Trash2,
   Network,
+  Scale,
   Upload,
   X,
 } from 'lucide-react';
@@ -196,6 +197,7 @@ export function Sidebar({
   activePath,
   pendingCount,
   staleCount = 0,
+  conflictCount = 0,
   view,
   theme,
   openMobile,
@@ -204,6 +206,7 @@ export function Sidebar({
   onGoHome,
   onOpenSearch,
   onOpenActivity,
+  onOpenReconciliation,
   onOpenImport,
   onOpenGraph,
   onOpenNewPage,
@@ -224,7 +227,8 @@ export function Sidebar({
   activePath: string | null;
   pendingCount: number;
   staleCount?: number;
-  view: 'reader' | 'editor' | 'activity' | 'import' | 'graph';
+  conflictCount?: number;
+  view: 'reader' | 'editor' | 'activity' | 'reconciliation' | 'import' | 'graph';
   theme: ThemeMode;
   openMobile: boolean;
   onCloseMobile: () => void;
@@ -233,6 +237,7 @@ export function Sidebar({
   onGoHome?: () => void;
   onOpenSearch: () => void;
   onOpenActivity: () => void;
+  onOpenReconciliation: () => void;
   onOpenImport?: () => void;
   onOpenGraph: () => void;
   onOpenNewPage?: () => void;
@@ -349,6 +354,43 @@ export function Sidebar({
                 </span>
               )}
               {view === 'activity' && (
+                <span
+                  aria-hidden="true"
+                  className="glow-dot"
+                />
+              )}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenReconciliation}
+            aria-current={view === 'reconciliation' ? 'page' : undefined}
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-sm rounded-sm transition-all cursor-pointer border ${
+              view === 'reconciliation'
+                ? 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium shadow-[var(--shadow-xs)]'
+                : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Scale
+                className={`w-4 h-4 ${
+                  view === 'reconciliation' ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-faint)]'
+                }`}
+                aria-hidden="true"
+              />
+              <span>Facts &amp; Conflicts</span>
+            </span>
+            <span className="flex items-center gap-1.5">
+              {conflictCount > 0 && (
+                <span
+                  title={`${conflictCount} open fact conflict${conflictCount === 1 ? '' : 's'}`}
+                  className="tabular px-1.5 py-0.5 text-2xs font-semibold bg-[var(--status-amber-bg)] text-[var(--status-amber)] border border-[var(--status-amber-border)] rounded-full leading-none"
+                >
+                  {conflictCount}
+                </span>
+              )}
+              {view === 'reconciliation' && (
                 <span
                   aria-hidden="true"
                   className="glow-dot"
