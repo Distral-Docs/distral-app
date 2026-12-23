@@ -96,6 +96,27 @@ function wikilinkQuery(state: EditorState): { from: number; query: string } | nu
   return { from: $from.start() + open, query };
 }
 
+/**
+ * A transaction that turns the field's document into `next` by replacing only the range
+ * where they differ, or null when they're the same. Selection maps through it, so a caret
+ * before or after the change keeps its place.
+ */
+export function replaceChangedRange(state: EditorState, next: PMNode): Transaction | null {
+  const cur = state.doc;
+  const start = cur.content.findDiffStart(next.content);
+  if (start === null) return null;
+  const end = cur.content.findDiffEnd(next.content);
+  let endA = end?.a ?? cur.content.size;
+  let endB = end?.b ?? next.content.size;
+  // When the change is a repeat of text next to it, findDiffEnd can overlap the start.
+  const overlap = start - Math.min(endA, endB);
+  if (overlap > 0) {
+    endA += overlap;
+    endB += overlap;
+  }
+  return state.tr.replace(start, endA, next.slice(start, endB));
+}
+
 export function RichTextField({
   value,
   onChange,
@@ -286,7 +307,7 @@ export function RichTextField({
       dispatchTransaction(tr: Transaction) {
         const next = view.state.apply(tr);
         view.updateState(next);
-        if (tr.docChanged) {
+        if (tr.docChanged && !tr.getMeta('fromOutside')) {
           const md = serializeInline(next.doc);
           if (md !== lastEmitted.current) {
             lastEmitted.current = md;
@@ -400,16 +421,16 @@ export function RichTextField({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A value from outside (undo, a paste handled by the canvas, a draft restored) replaces the text.
+  // A value from outside (undo, a paste handled by the canvas, a draft restored, someone
+  // else typing in the same field) replaces only the part that changed, so the caret and
+  // selection stay where they were in the text around it.
   useEffect(() => {
     const view = viewRef.current;
     if (!view || value === lastEmitted.current) return;
     lastEmitted.current = value;
     const doc = parseInline(value);
-    const { from } = view.state.selection;
-    const state = EditorState.create({ doc, plugins: view.state.plugins });
-    const pos = Math.min(from, 1 + doc.firstChild!.content.size);
-    view.updateState(state.apply(state.tr.setSelection(TextSelection.create(doc, Math.max(1, pos)))));
+    const tr = replaceChangedRange(view.state, doc);
+    if (tr) view.dispatch(tr.setMeta('fromOutside', true).setMeta('addToHistory', false));
     mountRef.current?.classList.toggle('rt-empty', doc.firstChild!.content.size === 0);
   }, [value]);
 
