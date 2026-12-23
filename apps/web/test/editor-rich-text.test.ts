@@ -114,3 +114,14 @@ describe('Enter in formatted fields', () => {
     expect((out.blocks[0] as Extract<DocBlock, { kind: 'list' }>).items[1]!.indent).toBe(0);
   });
 });
+
+describe('link titles with quotes and backslashes', () => {
+  it('writes a title back so it reads the same', async () => {
+    const { parseInline, serializeInline } = await import('../src/ui/inline-markdown');
+    for (const md of ['[a](/x "say \\"hi\\"")', '[a](/x "C:\\\\temp")', '[a](/x "end\\\\")']) {
+      const doc = parseInline(md);
+      const out = serializeInline(doc);
+      expect(parseInline(out).eq(doc)).toBe(true);
+    }
+  });
+});

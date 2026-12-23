@@ -263,7 +263,7 @@ function closeMark(mark: Mark, linkText: string): string {
       if (mark.attrs.form === 'angle') return '>';
       if (mark.attrs.form === 'bare') return '';
       if (mark.attrs.form === 'wiki') return mark.attrs.labelled ? `]]` : ']]';
-      const title = mark.attrs.title ? ` "${(mark.attrs.title as string).replace(/"/g, '\\"')}"` : '';
+      const title = mark.attrs.title ? ` "${(mark.attrs.title as string).replace(/[\\"]/g, '\\$&')}"` : '';
       const target = /[\s()<>]/.test(href) ? `<${href}>` : href;
       void linkText;
       return `](${target}${title})`;
