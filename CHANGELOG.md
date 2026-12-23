@@ -5,6 +5,31 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.15.0](https://github.com/Distral-Docs/distral-app/compare/v0.14.0...v0.15.0) (2026-12-23)
+
+
+### Features
+
+* **reconciliation:** add M002 ingestion, normalization, and evidence blob store ([f90180b](https://github.com/Distral-Docs/distral-app/commit/f90180b2f8d3ddef89a264500c32d2507fff419e5e2529246e65cfca620c61eb))
+* **reconciliation:** add M002 ingestion, normalization, and evidence blob store ([08195d9](https://github.com/Distral-Docs/distral-app/commit/08195d99c65fd04c9705532c143743141ba068d6b94364bb9796395e1f87f6d0))
+* **reconciliation:** add M003 entity resolution, claim matching, and conflict policies ([076c650](https://github.com/Distral-Docs/distral-app/commit/076c65050f8a85100d3c43cef941b984519b7434eb78abfab0b2a21da5eb01d6))
+* **reconciliation:** add M003 entity resolution, claim matching, and conflict policies ([90dd3e6](https://github.com/Distral-Docs/distral-app/commit/90dd3e60d76f7c01f119b77edc1e346f81da6f8a00714bdb64e18d189efadcf5))
+* **reconciliation:** add M004 5D evidence evaluation, explainability, governance, and Option A projection ([530b5d1](https://github.com/Distral-Docs/distral-app/commit/530b5d105d82f60b8a0e883e88921a9d5e4057ea01fe84ff89bab4c634701e15))
+* **reconciliation:** add M004 5D evidence evaluation, explainability, governance, and Option A projection ([d4ee0fd](https://github.com/Distral-Docs/distral-app/commit/d4ee0fdfa1c72cc6cf18b2d5d865a2d7c4759c53b117932c982f62a570d033ad))
+* **reconciliation:** add M005 MCP tools and authenticated reconciliation REST API ([880f5bd](https://github.com/Distral-Docs/distral-app/commit/880f5bdf0c30ff4ad12ca36a9b0ab532dbff279bf3c8fb6839c206bcfebb6b65))
+* **reconciliation:** add M005 MCP tools and authenticated reconciliation REST API ([b6c9012](https://github.com/Distral-Docs/distral-app/commit/b6c9012f89d0470223ce66afe1cfa5c5ea6a73f195f5755ecf4cfab95c9e8e1e))
+* **reconciliation:** add M006 synthetic benchmark, concurrency, and failure-recovery suite ([d44a5cc](https://github.com/Distral-Docs/distral-app/commit/d44a5cc0a411ccbacb1f2d87ff943eafdd2e0fc28ddba20b89cd7a26329df94c))
+* **reconciliation:** add M006 synthetic benchmark, concurrency, and failure-recovery suite ([32b9e98](https://github.com/Distral-Docs/distral-app/commit/32b9e98d0b843b508e4e0e9ca90c1d0d6161ed47ceb7fe01093209445f45570c))
+
+
+### Bug fixes
+
+* **reconciliation:** escape HTML comment --!&gt; and backslashes in projector ([e0c1bf9](https://github.com/Distral-Docs/distral-app/commit/e0c1bf909af622817e205b27e2514b0653d0c7754d72baaefe7e006f7f390474))
+* **reconciliation:** harden M003 disputed promotion, conflict membership, and lock guards ([82874e8](https://github.com/Distral-Docs/distral-app/commit/82874e8b53f3312998423a800918a277f7c095da7e7a523ed0c7afbee0403a0b))
+* **reconciliation:** throw VersionConflictError directly in verifyClaim ([c9ebcb6](https://github.com/Distral-Docs/distral-app/commit/c9ebcb6a480fd268e7511294a5ca6d8ec14dc2fd0b780e27b8e416f36bf208e4))
+* **reconciliation:** use linear-time trimChar in normalizePredicateName ([0e65c5d](https://github.com/Distral-Docs/distral-app/commit/0e65c5d1c4238fd1cf12c3e8745d8de9277b73f9bfd481a710efdb523b38f69e))
+* **reconciliation:** validate ISO datetime query params on reconciliation REST routes ([4e7153f](https://github.com/Distral-Docs/distral-app/commit/4e7153f3110eedcaa498483a87e0a79892feb1bcf0eebbb05347c332268fcc76))
+
 ## [0.14.0](https://github.com/Distral-Docs/distral-app/compare/v0.13.0...v0.14.0) (2026-12-22)
 
 
