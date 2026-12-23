@@ -159,7 +159,8 @@ export function createReconciliationRoutes(deps: {
       const principal = getPrincipal(c);
       const workspace = await resolveWorkspace(c.req.query('workspace'));
       const includeSuperseded = c.req.query('include_superseded') === 'true';
-      const asOf = c.req.query('as_of') || undefined;
+      const asOfRaw = c.req.query('as_of') || undefined;
+      const asOf = asOfRaw ? z.string().datetime().parse(asOfRaw) : undefined;
       return c.json(
         knowledgeExplainer.explainEntity(principal, {
           workspace,
@@ -182,8 +183,12 @@ export function createReconciliationRoutes(deps: {
       const predicate = c.req.query('predicate') || undefined;
       const scopeKey = c.req.query('scope_key') || undefined;
       const includeSuperseded = c.req.query('include_superseded') === 'true';
-      const asOfRecorded = c.req.query('as_of_recorded') || undefined;
-      const asOfValid = c.req.query('as_of_valid') || undefined;
+      const asOfRecordedRaw = c.req.query('as_of_recorded') || undefined;
+      const asOfRecorded = asOfRecordedRaw
+        ? z.string().datetime().parse(asOfRecordedRaw)
+        : undefined;
+      const asOfValidRaw = c.req.query('as_of_valid') || undefined;
+      const asOfValid = asOfValidRaw ? z.string().datetime().parse(asOfValidRaw) : undefined;
 
       if (asOfRecorded) {
         const workspace = await resolveWorkspace(workspaceParam);
@@ -235,7 +240,8 @@ export function createReconciliationRoutes(deps: {
     try {
       const principal = getPrincipal(c);
       const workspace = await resolveWorkspace(c.req.query('workspace'));
-      const asOf = c.req.query('as_of') || undefined;
+      const asOfRaw = c.req.query('as_of') || undefined;
+      const asOf = asOfRaw ? z.string().datetime().parse(asOfRaw) : undefined;
       return c.json(
         knowledgeExplainer.explainClaim(principal, {
           workspace,
