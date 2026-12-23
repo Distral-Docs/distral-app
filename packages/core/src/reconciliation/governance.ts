@@ -2,6 +2,7 @@ import {
   NotFoundError,
   PolicyError,
   ValidationError,
+  VersionConflictError,
   inferWorkspaceFromPath,
   normalizeWikiPath,
   type AuthPrincipal,
@@ -136,19 +137,14 @@ export class ReconciliationGovernanceService {
         });
       }
       if (current.version !== input.expectedVersion) {
-        // Trigger VersionConflictError consistently through transitionClaimState if needed,
-        // or guard here before inserting evidence.
-        this.store.transitionClaimState({
-          workspace: input.workspace,
-          claimId: current.id,
-          expectedVersion: input.expectedVersion,
-          toState: 'verified',
-          isHuman: true,
-          actor: principal.subject,
-          subject: principal.subject,
-          client: principal.clientId,
-          recordedAt: now,
-        });
+        throw new VersionConflictError(
+          `Claim "${current.id}" version conflict: expected ${input.expectedVersion}, current ${current.version}.`,
+          {
+            claim_id: current.id,
+            expected_version: input.expectedVersion,
+            current_version: current.version,
+          },
+        );
       }
 
       const evidence = this.attachHumanConfirmationEvidence({
