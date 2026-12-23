@@ -5,6 +5,25 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.16.0](https://github.com/Distral-Docs/distral-app/compare/v0.15.0...v0.16.0) (2026-12-23)
+
+
+### Features
+
+* add Mermaid/C4 validation, hash-chained audit receipts, and distral:lock ([92cdb03](https://github.com/Distral-Docs/distral-app/commit/92cdb035a463ac76be85586c22e32a00fbe77c0d6495b8ec0c041f68268a7688))
+* add Mermaid/C4 validation, hash-chained audit receipts, and distral:lock ([9b25e3a](https://github.com/Distral-Docs/distral-app/commit/9b25e3a7625c9c7a82a43ace2f0be4809c987553b85bbf889de7471f60e0ef8e))
+* **reconciliation:** add Facts & Conflicts UI and evidence:operational scope ([3e324df](https://github.com/Distral-Docs/distral-app/commit/3e324df38f9fe2bc730c52b42acdb307f28934c4d6aaac571227da3ca3396a24))
+* **reconciliation:** add Facts & Conflicts UI and evidence:operational scope ([ad311af](https://github.com/Distral-Docs/distral-app/commit/ad311afc88f531071c2e7f45010c6b0798e438d5e42b422d0045eb032ecbd68b))
+* **voice:** add capture_brainstorm, extract_actions, and PWA Voice Capture UI (ATR-124) ([c14eec2](https://github.com/Distral-Docs/distral-app/commit/c14eec28162a118c6366a84ac42fecd4098ab53fff8739ac050b388741048380))
+* **voice:** add capture_brainstorm, extract_actions, and PWA Voice Capture UI (ATR-124) ([1021900](https://github.com/Distral-Docs/distral-app/commit/10219006e6a848aa57eaabc93e43271014a318693baf3fd75109565cfa4d003b))
+* **web:** cleaner cards and a white-tile favicon ([2ee27f5](https://github.com/Distral-Docs/distral-app/commit/2ee27f5a4e800ea572ed5fbe4f6a2b22613d3d62c5a816b51a4c45053f9629a6))
+* **web:** cleaner cards and a white-tile favicon ([8376a28](https://github.com/Distral-Docs/distral-app/commit/8376a28308bbd40c8c41e9231cb6bf7a9d89674667d37858759a25442d05fea4))
+
+
+### Bug fixes
+
+* protect human-verified facts, first-run setup and HTML imports ([cfb4cff](https://github.com/Distral-Docs/distral-app/commit/cfb4cff4ac59d1a3e9bfc800abc27649c0ed4ac0a35b42454cebe70b5787b8a3))
+
 ## [0.15.0](https://github.com/Distral-Docs/distral-app/compare/v0.14.0...v0.15.0) (2026-12-23)
 
 
