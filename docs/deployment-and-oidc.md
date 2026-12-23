@@ -109,6 +109,20 @@ Distral keeps itself out of search results: every response carries `X-Robots-Tag
 
 For an issuer with a path, OAuth clients look for metadata at `/.well-known/oauth-authorization-server/wiki` and `/.well-known/oauth-protected-resource/wiki/mcp` on the host (RFC 8414, RFC 9728). Distral answers those too, so forward them to it as well. `/health` also answers at the host's root, for container health checks.
 
+### Notification emails (off by default)
+
+Distral can email people about @mentions, replies, review requests and pages they watch (see [comments.md](comments.md#email)). It sends nothing until you choose a transport:
+
+```env
+EMAIL_TRANSPORT=smtp        # none (default) | log | file | smtp
+EMAIL_FROM="Distral <notifications@docs.example.com>"
+SMTP_URL=smtps://user:password@smtp.example.com:465
+```
+
+`smtps://` speaks TLS from the start; `smtp://` must offer STARTTLS, and Distral refuses to send in the clear unless `SMTP_ALLOW_INSECURE=true` (only for a relay on the same machine or a private network). Any provider with SMTP works (Postmark, Amazon SES, Resend, Mailgun, your own relay). To try it without sending anything, use `EMAIL_TRANSPORT=log` (emails go to the server log) or `EMAIL_TRANSPORT=file` (one `.eml` file each in `DATA_DIR/outbox`). Each person picks what they get under **Notifications → Email settings**, where **Send me a test email** checks the setup.
+
+---
+
 ## 3. Optional Server-Side LLM Assistance (Off by Default)
 
 Normal reads and writes do **not** call any server-side LLM. If you explicitly want optional server-side reconciliation or reviewable Mermaid diagram suggestions:

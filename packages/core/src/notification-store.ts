@@ -302,6 +302,20 @@ export class NotificationStore {
     return null;
   }
 
+  /** Notifications by id, in no particular order; missing ids are skipped. */
+  getMany(ids: string[]): Notification[] {
+    if (ids.length === 0) return [];
+    const out: Notification[] = [];
+    for (let i = 0; i < ids.length; i += 200) {
+      const chunk = ids.slice(i, i + 200);
+      const rows = this.db
+        .prepare(`SELECT * FROM notifications WHERE id IN (${chunk.map(() => '?').join(', ')})`)
+        .all(...chunk) as Record<string, unknown>[];
+      out.push(...rows.map(rowToNotification));
+    }
+    return out;
+  }
+
   /** Removes notifications that point at a deleted comment or thread. */
   forgetComment(commentId: string): void {
     this.db.prepare('DELETE FROM notifications WHERE comment_id = ? OR thread_id = ?').run(commentId, commentId);
