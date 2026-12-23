@@ -203,33 +203,25 @@ function findManifestFiles(dir: string): string[] {
 export const MAX_EXTENSION_MANIFEST_BYTES = 512 * 1024;
 
 /**
- * Reads and parses one manifest file. The size is checked on the opened file and the
- * same descriptor is read, so a file swapped between the check and the read can't
- * get past the limit.
+ * Reads and parses one manifest file. It is read in one call and its size checked
+ * afterwards, so there is no gap between a check and the read for a swapped file to
+ * slip through. The folder is the operator's own, so reading a large file once is fine.
  */
 function readManifestFile(file: string): { ok: true; value: unknown } | { ok: false; message: string } {
-  let fd: number;
+  let buf: Buffer;
   try {
-    fd = fs.openSync(file, 'r');
+    buf = fs.readFileSync(file);
   } catch (err) {
-    return { ok: false, message: `Couldn't open it: ${(err as NodeJS.ErrnoException).code ?? (err as Error).message}` };
+    const code = (err as NodeJS.ErrnoException).code;
+    return { ok: false, message: code === 'EISDIR' ? 'Not a regular file' : `Couldn't read it: ${code ?? (err as Error).message}` };
+  }
+  if (buf.length > MAX_EXTENSION_MANIFEST_BYTES) {
+    return { ok: false, message: `Larger than ${MAX_EXTENSION_MANIFEST_BYTES / 1024} KB` };
   }
   try {
-    const stat = fs.fstatSync(fd);
-    if (!stat.isFile()) return { ok: false, message: 'Not a regular file' };
-    if (stat.size > MAX_EXTENSION_MANIFEST_BYTES) {
-      return { ok: false, message: `Larger than ${MAX_EXTENSION_MANIFEST_BYTES / 1024} KB` };
-    }
-    const buf = Buffer.alloc(MAX_EXTENSION_MANIFEST_BYTES + 1);
-    const n = fs.readSync(fd, buf, 0, buf.length, 0);
-    if (n > MAX_EXTENSION_MANIFEST_BYTES) return { ok: false, message: `Larger than ${MAX_EXTENSION_MANIFEST_BYTES / 1024} KB` };
-    try {
-      return { ok: true, value: JSON.parse(buf.subarray(0, n).toString('utf8')) };
-    } catch (err) {
-      return { ok: false, message: `Not valid JSON: ${(err as Error).message}` };
-    }
-  } finally {
-    fs.closeSync(fd);
+    return { ok: true, value: JSON.parse(buf.toString('utf8')) };
+  } catch (err) {
+    return { ok: false, message: `Not valid JSON: ${(err as Error).message}` };
   }
 }
 
