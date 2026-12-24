@@ -29,6 +29,7 @@ import {
   extractPageActions,
   importers,
   type CommentService,
+  type ExtensionRegistry,
   type Notification,
   type NotificationStore,
   type WatchStore,
@@ -49,6 +50,7 @@ import {
   type ReconciliationStore,
 } from '@distral/core';
 import { createReconciliationRoutes } from './reconciliation-routes.js';
+import { createExtensionRoutes } from './extension-routes.js';
 import { createNameResolver, withAuthorNames, type NameResolver } from './people.js';
 import { mentionDirectory, recipientFor, requestReviewers } from '../collaboration.js';
 import { checkUnsubscribeToken, type EmailNotifier } from '../email/notifier.js';
@@ -349,6 +351,8 @@ export function createWebApiRoutes(deps: {
   knowledgeExplainer?: KnowledgeExplainer;
   reconciliationGovernance?: ReconciliationGovernanceService;
   knowledgeProjector?: KnowledgeProjector;
+  /** Installed extensions and their grants; admin routes under /admin/extensions. */
+  extensions?: ExtensionRegistry;
   /** Presence and page-change streams under /api/live. Off when not given. */
   live?: Pick<LiveDeps, 'presence' | 'events' | 'docs' | 'keepaliveMs'>;
 }): Hono {
@@ -2277,6 +2281,13 @@ export function createWebApiRoutes(deps: {
       return handleApiError(c, err);
     }
   });
+
+  if (deps.extensions) {
+    app.route(
+      '/',
+      createExtensionRoutes({ registry: deps.extensions, knowledge, extensionsDir: config.extensionsDir, getPrincipal, handleApiError }),
+    );
+  }
 
   if (
     deps.reconciliation &&

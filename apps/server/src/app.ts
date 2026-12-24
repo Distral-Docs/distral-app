@@ -7,6 +7,7 @@ import {
   AuditStore,
   CommentService,
   EvidenceBlobStore,
+  ExtensionRegistry,
   GitKnowledgeStore,
   IngestionService,
   KnowledgeExplainer,
@@ -86,6 +87,7 @@ export interface DistralAppInstance {
   searchIndex: SqliteSearchIndex;
   metrics: DistralMetrics;
   features: FeatureSet;
+  extensions: ExtensionRegistry;
   /** Every committed page change (web, MCP, proposals, imports). Subscribe to react to writes. */
   pageEvents: PageEventBus;
   /** Who has each page open right now. */
@@ -322,6 +324,23 @@ export async function createDistralApp(
     audit: auditStore,
   });
 
+  // Extensions never run in this process: the registry only records what an admin
+  // enabled and granted. Manifests in EXTENSIONS_DIR are read at startup.
+  const extensions = new ExtensionRegistry({
+    db: stateDb,
+    audit: auditStore,
+    distralVersion: DISTRAL_VERSION,
+    secretKeyMaterial: config.jwtSecret,
+  });
+  extensions.init();
+  const extensionLoad = extensions.loadDirectory(config.extensionsDir);
+  if (extensionLoad.loaded.length || extensionLoad.removed.length) {
+    logger.info('extensions folder read', { loaded: extensionLoad.loaded, removed: extensionLoad.removed });
+  }
+  for (const problem of extensionLoad.problems) {
+    logger.warn('extension manifest not loaded', { file: problem.file, issues: problem.issues });
+  }
+
   const legacy = importLegacyStateFromIndex(stateDb, config.indexDbPath);
   if (legacy.imported) {
     logger.info("moved audit log, proposals and comments from index.db to state.db", { rows: legacy.rows });
@@ -500,6 +519,7 @@ export async function createDistralApp(
       knowledgeExplainer,
       reconciliationGovernance,
       knowledgeProjector,
+      extensions,
       live: { presence, events: pageEvents, docs: liveDocs, ...(options.liveKeepaliveMs ? { keepaliveMs: options.liveKeepaliveMs } : {}) },
     }),
   );
@@ -612,6 +632,7 @@ export async function createDistralApp(
     searchIndex,
     metrics,
     features,
+    extensions,
     pageEvents,
     presence,
     liveDocs,
