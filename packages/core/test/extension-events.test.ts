@@ -146,6 +146,8 @@ describe('auditRecordToEvent', () => {
     });
     expect(auditRecordToEvent(rec({ operation: 'supersede' }))!.type).toBe('page.linked');
     expect(auditRecordToEvent(rec({ subject: 'extension:acme.x', client: 'ext:acme.x' }))!.actor.type).toBe('agent');
+    expect(auditRecordToEvent(rec({ subject: 'ada@example.com', client: 'distral-web-ui' }))!.actor.type).toBe('human');
+    expect(auditRecordToEvent(rec({ subject: 'ada@example.com', client: 'claude-code' }))!.actor.type).toBe('agent');
     expect(auditRecordToEvent(rec({ outcome: 'rejected' }))).toBeNull();
     expect(auditRecordToEvent(rec({ operation: 'mcp:search_knowledge', outcome: 'read' }))).toBeNull();
     expect(auditRecordToEvent(rec({ operation: 'asset_upload' }))).toBeNull();

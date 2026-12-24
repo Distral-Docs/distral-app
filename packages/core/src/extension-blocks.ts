@@ -1,4 +1,4 @@
-import { blockFenceInfo, type AuthPrincipal } from '@distral/shared';
+import { ValidationError, blockFenceInfo, type AuthPrincipal } from '@distral/shared';
 import type { ExtensionRegistry } from './extension-registry.js';
 
 /**
@@ -32,7 +32,11 @@ function canSee(principal: AuthPrincipal, workspaces: string[]): boolean {
 
 export function blockUrl(baseUrl: string, renderPath: string): string {
   const base = new URL(baseUrl);
-  return new URL(base.pathname.replace(/\/$/, '') + renderPath, base).toString();
+  const url = new URL(base.pathname.replace(/\/$/, '') + renderPath, base);
+  if (url.origin !== base.origin) {
+    throw new ValidationError("The block's render path leaves the extension's service");
+  }
+  return url.toString();
 }
 
 /** Blocks of enabled extensions this person can see. */

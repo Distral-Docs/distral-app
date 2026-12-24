@@ -127,6 +127,28 @@ describe('live presence over SSE', () => {
     await until(() => app.presence.connectionCount === 1);
   });
 
+  it('clamps editing presence to viewing without workspace write access', async () => {
+    const app = await boot();
+    const owner = await ownerHeaders(app);
+    const page = await createPage(app, owner, 'wiki/eng/acl.md');
+    const other = personHeaders(app, 'other@example.com', { displayName: 'Other', workspaces: ['eng', 'handbook'] });
+    // Read-only grant on eng while keeping write access via another workspace.
+    const user = app.authStore.users.list().find((u) => u.subject === 'other@example.com')!;
+    app.authStore.users.setGrants(user.id, [
+      { workspace: 'eng', access: 'read' },
+      { workspace: 'handbook', access: 'write' },
+    ]);
+    const conn = await open(app, other, page.page_id, 'editing');
+    expect(conn.hello.data.you.state).toBe('viewing');
+    const touched = await app.app.request(`/api/live/pages/${page.page_id}/presence`, {
+      method: 'POST',
+      headers: other,
+      body: JSON.stringify({ conn_id: conn.connId, state: 'editing' }),
+    });
+    expect(touched.status).toBe(204);
+    expect(app.presence.list(page.page_id)[0]?.state).toBe('viewing');
+  });
+
   it('keeps the stream alive with comments', async () => {
     const app = await boot();
     const owner = await ownerHeaders(app);

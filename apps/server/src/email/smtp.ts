@@ -1,6 +1,6 @@
 import net from 'node:net';
 import tls from 'node:tls';
-import { addressOf, buildMime, type EmailMessage } from './message.js';
+import { addressOf, buildMime, isPlainAddress, type EmailMessage } from './message.js';
 
 /**
  * A small SMTP client: one connection per message, TLS from the start (smtps://) or STARTTLS
@@ -105,17 +105,19 @@ class Conversation {
 }
 
 function connect(host: string, port: number, secure: boolean, options: SmtpOptions): Promise<net.Socket> {
+  const sni = net.isIP(host.replace(/^\[|\]$/g, '')) ? undefined : host;
   return new Promise((resolve, reject) => {
     const socket = secure
-      ? tls.connect({ host, port, servername: host, ...options.tls }, () => resolve(socket))
+      ? tls.connect({ host, port, ...(sni ? { servername: sni } : {}), ...options.tls }, () => resolve(socket))
       : net.connect({ host, port }, () => resolve(socket));
     socket.once('error', reject);
   });
 }
 
 function upgrade(socket: net.Socket, host: string, options: SmtpOptions): Promise<tls.TLSSocket> {
+  const sni = net.isIP(host.replace(/^\[|\]$/g, '')) ? undefined : host;
   return new Promise((resolve, reject) => {
-    const secured = tls.connect({ socket, servername: host, ...options.tls }, () => resolve(secured));
+    const secured = tls.connect({ socket, ...(sni ? { servername: sni } : {}), ...options.tls }, () => resolve(secured));
     secured.once('error', reject);
   });
 }
@@ -130,6 +132,14 @@ function dotStuff(mime: string): string {
 }
 
 export async function sendSmtp(options: SmtpOptions, from: string, msg: EmailMessage): Promise<void> {
+  if (/[\r\n]/.test(from) || /[\r\n]/.test(msg.to)) {
+    throw new SmtpError('Invalid email address');
+  }
+  const fromAddr = addressOf(from);
+  const toAddr = addressOf(msg.to);
+  if (!isPlainAddress(fromAddr) || !isPlainAddress(toAddr)) {
+    throw new SmtpError('Invalid email address');
+  }
   const url = new URL(options.url);
   const secure = url.protocol === 'smtps:';
   const host = url.hostname;
@@ -168,8 +178,8 @@ export async function sendSmtp(options: SmtpOptions, from: string, msg: EmailMes
         await talk.command(Buffer.from(pass, 'utf8').toString('base64'), [235], 'the sign-in');
       }
     }
-    await talk.command(`MAIL FROM:<${addressOf(from)}>`, [250]);
-    await talk.command(`RCPT TO:<${addressOf(msg.to)}>`, [250, 251]);
+    await talk.command(`MAIL FROM:<${fromAddr}>`, [250]);
+    await talk.command(`RCPT TO:<${toAddr}>`, [250, 251]);
     await talk.command('DATA', [354]);
     talk.socket.write(dotStuff(buildMime(from, msg)));
     await talk.command('.', [250], 'the message');

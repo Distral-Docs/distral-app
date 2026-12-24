@@ -109,9 +109,9 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
     } catch (err) {
       return errorResponse(c, err);
     }
-    if (state === 'editing' && !principal.scopes.includes('knowledge:write')) state = 'viewing';
     // Live edits are people's. Agents write through MCP, where human locks are enforced.
     const canEditLive = principal.scopes.includes('knowledge:write') && principal.actorType !== 'agent' && canWriteWorkspace(deps, principal, workspace);
+    if (state === 'editing' && !canEditLive) state = 'viewing';
     const wantsDoc = c.req.query('doc') === '1' && Boolean(deps.docs);
 
     let me;
@@ -121,6 +121,7 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
         name: deps.displayName(principal.subject) ?? shortName(principal.subject),
         kind: principal.actorType === 'agent' ? 'agent' : 'human',
         state,
+        canEdit: canEditLive,
       });
     } catch (err) {
       return errorResponse(c, err);

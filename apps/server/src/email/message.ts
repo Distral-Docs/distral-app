@@ -13,7 +13,7 @@ export interface EmailMessage {
 /** The address inside "Name <addr@example.com>", or the string itself. */
 export function addressOf(mailbox: string): string {
   const m = mailbox.match(/<([^<>\s]+@[^<>\s]+)>\s*$/);
-  return (m ? m[1]! : mailbox).trim();
+  return (m ? m[1]! : mailbox).replace(/[\r\n]+/g, '').trim();
 }
 
 const EMAIL_PATTERN = /^[^\s@<>()",;:\\[\]]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;

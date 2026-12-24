@@ -123,6 +123,18 @@ describe('SMTP client', () => {
     expect(fake.received.commands.some((c) => c.startsWith('AUTH'))).toBe(false);
   });
 
+  it('refuses invalid or CRLF envelope addresses before connecting', async () => {
+    await expect(
+      sendSmtp({ url: 'smtp://127.0.0.1:1', allowInsecure: true }, 'n@example.com\r\nDATA', msg),
+    ).rejects.toThrow(/Invalid email address/);
+    await expect(
+      sendSmtp({ url: 'smtp://127.0.0.1:1', allowInsecure: true }, 'n@example.com', {
+        ...msg,
+        to: 'maya@example.com\r\nRCPT TO:<evil@example.com>',
+      }),
+    ).rejects.toThrow(/Invalid email address/);
+  });
+
   it('reports a refused sign-in', async () => {
     const fake = await fakeSmtp({ auth: '\u0000u\u0000right' });
     closers.push(fake.close);
