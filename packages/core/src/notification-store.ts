@@ -54,6 +54,10 @@ export const NOTIFICATION_KINDS = [
   'reply',
   /** A thread the recipient started was resolved or merged into the page. */
   'thread_resolved',
+  /** Someone started a comment thread on a page the recipient watches. */
+  'page_comment',
+  /** Someone changed, moved, deleted or restored a page the recipient watches. */
+  'page_updated',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -269,6 +273,25 @@ export class NotificationStore {
         )
         .run(now, ...recipients, ...ids).changes,
     );
+  }
+
+  /**
+   * Like `add` for one recipient, but folds repeats: when the recipient already has an unread
+   * notification of this kind about this page from this actor, it is refreshed (moved to the
+   * top with the new excerpt) instead of adding another. Keeps a burst of saves to one line.
+   */
+  addOrRefresh(recipient: string, input: NewNotification): Notification | null {
+    const existing = this.db
+      .prepare(
+        `SELECT id FROM notifications WHERE recipient = ? AND kind = ? AND page_path IS ? AND actor = ? AND read_at IS NULL
+         ORDER BY created_at DESC LIMIT 1`,
+      )
+      .get(recipient, input.kind, input.page_path ?? null, input.actor) as { id: string } | undefined;
+    if (!existing) return this.add([recipient], input)[0] ?? null;
+    this.db
+      .prepare('UPDATE notifications SET created_at = ?, excerpt = ?, workspace = ? WHERE id = ?')
+      .run(new Date().toISOString(), notificationExcerpt(input.excerpt ?? ''), input.workspace, existing.id);
+    return null;
   }
 
   /** Removes notifications that point at a deleted comment or thread. */

@@ -15,6 +15,7 @@ import {
   LlmAssistProvider,
   NotificationStore,
   PageShareService,
+  WatchStore,
   ProposalService,
   ReconciliationGovernanceService,
   ReconciliationPipeline,
@@ -32,7 +33,7 @@ import { OidcBridge } from './auth/oidc.js';
 import { ClientMetadataResolver, type ClientMetadataFetcher } from './auth/client-metadata.js';
 import { createOAuthRoutes } from './auth/routes.js';
 import { ensureLocalAdminUser } from './auth/users.js';
-import { wireCommentNotifications } from './collaboration.js';
+import { wireCommentNotifications, wirePageWatching } from './collaboration.js';
 import {
   BASELINE_SECURITY_HEADERS,
   ROBOTS_TXT,
@@ -64,6 +65,7 @@ export interface DistralAppInstance {
   proposals: ProposalService;
   comments: CommentService;
   notifications: NotificationStore;
+  watches: WatchStore;
   shares: PageShareService;
   reconciliation: ReconciliationStore;
   ingestion: IngestionService;
@@ -260,6 +262,9 @@ export async function createDistralApp(
   const notifications = new NotificationStore(stateDb);
   notifications.init();
   knowledge.onPageMoved(({ from, to, workspace }) => notifications.followMovedPage(from, to, workspace));
+  const watches = new WatchStore(stateDb);
+  watches.init();
+  knowledge.onPageMoved(({ from, to, workspace }) => watches.followMovedPage(from, to, workspace));
 
   const shares = new PageShareService({ db: stateDb, knowledge });
   shares.init();
@@ -312,7 +317,8 @@ export async function createDistralApp(
   const authStore = new AuthStore(config.authDbPath);
   authStore.init();
   const localCredentials = new LocalCredentials({ config, authStore });
-  wireCommentNotifications({ comments, notifications, authStore });
+  wireCommentNotifications({ comments, notifications, authStore, watches });
+  wirePageWatching({ audit: auditStore, watches, notifications, authStore });
   // In local mode the built-in admin account is the first owner (once claimed or configured).
   if (config.authMode === 'local' && !localCredentials.isSetupRequired()) {
     ensureLocalAdminUser(authStore, localCredentials.getUsername());
@@ -451,6 +457,7 @@ export async function createDistralApp(
       proposals,
       comments,
       notifications,
+      watches,
       assist,
       failedSignIns,
       features,
@@ -559,6 +566,7 @@ export async function createDistralApp(
     proposals,
     comments,
     notifications,
+    watches,
     shares,
     reconciliation,
     ingestion,

@@ -289,7 +289,7 @@ export interface MentionTarget {
 
 export interface AppNotification {
   id: string;
-  kind: 'mention' | 'reply' | 'thread_resolved';
+  kind: 'mention' | 'reply' | 'thread_resolved' | 'page_comment' | 'page_updated';
   actor: string;
   actor_name: string;
   actor_type: 'human' | 'agent';
@@ -1058,6 +1058,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  getWatch: (pagePath: string) =>
+    apiFetch<{ page_path: string; watching: boolean; reason: string | null; watchers: number }>(
+      `/api/watch?path=${encodeURIComponent(pagePath)}`,
+    ),
+  setWatch: (pagePath: string, watching: boolean) =>
+    apiFetch<{ page_path: string; watching: boolean; reason: string | null; watchers: number }>('/api/watch', {
+      method: 'PUT',
+      body: JSON.stringify({ page_path: pagePath, watching }),
+    }),
+  watchedActivity: (limit = 40) =>
+    apiFetch<{ entries: AuditRecord[] }>(`/api/activity?watching=1&limit=${limit}`),
   listPeople: (workspace?: string) =>
     apiFetch<{ people: MentionTarget[] }>(
       `/api/people${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ''}`,

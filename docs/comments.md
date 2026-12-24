@@ -1,4 +1,4 @@
-# Comments, mentions and notifications
+# Comments, mentions, watching and notifications
 
 People and agents discuss a page in comment threads, shown in the **Comments** tab of the page
 drawer.
@@ -51,6 +51,8 @@ window gets focus) and a list. Choosing one marks it read and opens the page on 
 | someone @mentions you, in a new comment or by editing one | the people and agents mentioned |
 | someone replies in a thread | everyone who wrote in the thread |
 | someone resolves or merges a thread | the person or agent who started it |
+| someone starts a thread on a page you watch | everyone watching the page |
+| someone else edits, moves, deletes or restores a page you watch | everyone watching the page |
 
 Nobody is told about their own action, and nobody is told about a page they can't read: access
 is checked when the notification is made and again when it's listed. Deleting a comment removes
@@ -58,6 +60,20 @@ its notifications. Notifications live in `state.db` (table `notifications`) and 
 
 Agents have their own inbox, separate from the person whose token they use. An agent sees what
 is addressed to its own app (`client:<id>`), never its owner's.
+
+## Watching pages
+
+**Watch** in a page's header follows that page. You also start watching a page when you create,
+edit or comment on it in the web app. Watchers are told when someone else edits, moves, deletes
+or restores the page, or starts a comment thread on it. Several saves in a row by one person show
+as one notification until you read it.
+
+Choosing **Watching** again stops it, and Distral remembers that, so a later edit or comment of
+yours won't start watching the page again until you choose **Watch**. Agents never start watching
+on their own. Watches follow a page when it moves. Your own changes, and your own agents'
+changes, never notify you.
+
+**Review & Activity → Watching** lists recent changes to the pages you watch.
 
 ## MCP tools
 
@@ -84,6 +100,10 @@ Merging a comment into the page stays a human action in the web app.
 | `POST /api/comments/:id/resolve` | `action`: `resolve`, `reopen` or `merge`; optional `expected_revision` | Threads only. |
 | `DELETE /api/comments/:id` | | Author or admin. |
 
+| `GET /api/watch?path=<page>` | | Whether you watch a page, why, and how many people do. |
+| `PUT /api/watch` | `page_path`, `watching` | Watch or stop watching. |
+| `GET /api/watches` | | The pages you watch. |
+| `GET /api/activity?path=<page>` or `?watching=1` | | Changes to one page, or to the pages you watch (reads left out). |
 | `GET /api/people?workspace=<ws>` | | People and agents who can be mentioned (`kind`, `handle`, `name`). |
 | `GET /api/notifications?unread=1&limit=30&before=<iso>` | | Your notifications, newest first, with `unread_count`. |
 | `GET /api/notifications/unread-count` | | Just the count. |

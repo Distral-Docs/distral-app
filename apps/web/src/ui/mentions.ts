@@ -73,6 +73,10 @@ export function describeNotification(n: Pick<AppNotification, 'kind' | 'actor_na
       return `${who} replied in a thread you're in`;
     case 'thread_resolved':
       return `${who} resolved your thread`;
+    case 'page_comment':
+      return `${who} commented on a page you watch`;
+    case 'page_updated':
+      return `${who} changed a page you watch`;
     default:
       return who;
   }

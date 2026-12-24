@@ -42,6 +42,7 @@ import { LivePageStatus } from './live/LivePageStatus';
 import { SearchModal } from './components/SearchModal';
 import { Sidebar } from './components/Sidebar';
 import { NotificationsMenu } from './components/NotificationsMenu';
+import { WatchButton } from './components/WatchButton';
 import { SourceDrawer } from './components/SourceDrawer';
 import { MiniTransitTrack, TimeScrubBar } from './components/TimeScrubBar';
 import {
@@ -906,6 +907,8 @@ export function App() {
                   <span className="tabular text-2xs opacity-80">({revisionCount})</span>
                 </button>
               )}
+
+              {!isDemo && <WatchButton pagePath={page.page_path} onNotify={notify} />}
 
               {canWrite && (
                 <button

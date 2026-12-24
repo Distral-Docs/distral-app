@@ -52,5 +52,7 @@ describe('showing mentions', () => {
       "Claude Code replied in a thread you're in",
     );
     expect(describeNotification({ ...base, kind: 'thread_resolved' })).toBe('Bob Ito resolved your thread');
+    expect(describeNotification({ ...base, kind: 'page_updated' })).toBe('Bob Ito changed a page you watch');
+    expect(describeNotification({ ...base, kind: 'page_comment' })).toBe('Bob Ito commented on a page you watch');
   });
 });
