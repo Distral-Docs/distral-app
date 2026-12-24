@@ -497,6 +497,97 @@ describe('saving live edits and merging other commits', () => {
     expect((await v.post('save')).status).toBe(403);
     expect((await v.post('discard')).status).toBe(403);
   });
+
+  it('serializes concurrent persists and flushes without temp-file collisions or stale drafts', async () => {
+    const { app, dataDir } = await boot();
+    const owner = await ownerHeaders(app);
+    const page = await sectionedPage(app, owner);
+    const a = await new LiveClient(app, owner, page.page_id).connect();
+    await a.flush();
+    a.doc.getText('body').insert(0, 'Concurrent draft. ');
+    await a.flush();
+
+    const room = app.liveDocs.get(page.page_id)!;
+    await Promise.all(Array.from({ length: 12 }, () => room.flush()));
+
+    const entries = (await fs.readdir(dataDir, { recursive: true })) as string[];
+    expect(entries.filter((name) => name.endsWith('.tmp'))).toEqual([]);
+    expect((await app.liveDocs.draftInfo(page.page_id))?.editors).toEqual(['admin']);
+
+    // Verify persisted draft survives a fresh server reload
+    await a.close();
+    app.close();
+    const { app: reloaded } = await boot(dataDir);
+    const reloadedOwner = await ownerHeaders(reloaded);
+    const b = await new LiveClient(reloaded, reloadedOwner, page.page_id).connect();
+    expect(b.text.startsWith('Concurrent draft. ')).toBe(true);
+
+    // Concurrent dirty flush followed by resetTo + flush must not leave a stale draft on disk
+    const reloadedRoom = reloaded.liveDocs.get(page.page_id)!;
+    const dirtyFlush = reloadedRoom.flush();
+    const current = await reloaded.knowledge.readPage(agent as any, { page_id: page.page_id });
+    reloadedRoom.resetTo(current.revision, snapshotFromPage(current));
+    await Promise.all([dirtyFlush, reloadedRoom.flush()]);
+    expect(await reloaded.liveDocs.draftInfo(page.page_id)).toBeNull();
+    const afterEntries = (await fs.readdir(dataDir, { recursive: true })) as string[];
+    expect(afterEntries.filter((name) => name.endsWith('.ydoc') || name.endsWith('.base.json'))).toEqual([]);
+  });
+
+  it('rejects concurrent /save with 409 without clearing the in-flight saving guard', async () => {
+    const { app } = await boot();
+    const owner = await ownerHeaders(app);
+    const ada = personHeaders(app, 'ada@example.com');
+    const page = await sectionedPage(app, owner);
+    const a = await new LiveClient(app, owner, page.page_id).connect();
+    const b = await new LiveClient(app, ada, page.page_id).connect();
+    await a.flush();
+    a.doc.getText('body').insert(0, 'Co-edit. ');
+    await a.flush();
+
+    const room = app.liveDocs.get(page.page_id)!;
+    const origUpdate = app.knowledge.updatePage.bind(app.knowledge);
+    let markEntered!: () => void;
+    let release!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      markEntered = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    app.knowledge.updatePage = async (...args) => {
+      calls += 1;
+      if (calls === 1) {
+        markEntered();
+        await gate;
+      }
+      return origUpdate(...args);
+    };
+
+    try {
+      const firstSave = a.post('save');
+      await entered;
+      const inFlightGuard = room.saving;
+      expect(inFlightGuard).not.toBeNull();
+
+      const secondSave = await b.post('save');
+      expect(secondSave.status).toBe(409);
+      const secondBody = (await secondSave.json()) as { code: string };
+      expect(secondBody.code).toBe('CONFLICT');
+      expect(room.saving).toBe(inFlightGuard);
+
+      release();
+      const firstRes = await firstSave;
+      expect(firstRes.status).toBe(200);
+      const savedBody = (await firstRes.json()) as { revision: string };
+      expect(room.saving).toBeNull();
+      expect(room.base.revision).toBe(savedBody.revision);
+      expect(calls).toBe(1);
+    } finally {
+      release();
+      app.knowledge.updatePage = origUpdate;
+    }
+  });
 });
 
 const until = async (check: () => boolean, ms = 2000) => {
