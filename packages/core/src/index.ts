@@ -30,4 +30,5 @@ export * from './extension-caller.js';
 export * from './extension-mcp.js';
 export * from './extension-events.js';
 export * from './extension-importers.js';
+export * from './extension-blocks.js';
 export * as importers from './importers/index.js';

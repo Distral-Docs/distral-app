@@ -8,6 +8,8 @@ import { parseLocation } from '../ui/routes';
 import { BASE_PATH, withBase } from '../ui/base-path';
 import { useModeCopy } from './DeveloperMode';
 import { isFenceClose, matchFenceOpen } from '../ui/markdown-blocks';
+import { findBlock, useExtensionBlocks } from '../ui/extension-blocks';
+import { ExtensionBlockFrame } from './ExtensionBlockFrame';
 
 let lastMermaidTheme: ThemeMode | null = null;
 let renderSequence = 0;
@@ -396,8 +398,11 @@ export function MarkdownRenderer({
   onWikilinkClick,
   onOpenSourceIndex,
   onNotify,
+  workspace,
 }: {
   markdown: string;
+  /** Workspace of the page, so extension blocks show only where their extension is allowed. */
+  workspace?: string;
   pageTitle?: string;
   /** Page path to title, so `[[path]]` links show titles. */
   pageTitles?: ReadonlyMap<string, string>;
@@ -407,6 +412,7 @@ export function MarkdownRenderer({
   onNotify?: (message: string) => void;
 }) {
   const copy = useModeCopy();
+  const extensionBlocks = useExtensionBlocks();
   const segments = useMemo(() => {
     const body = stripLeadingMatchingH1(markdown, pageTitle);
     const linked = linkifyWikilinks(body, pageTitles);
@@ -462,6 +468,8 @@ export function MarkdownRenderer({
           return <MermaidBlock key={i} chart={seg.chart} theme={theme} onNotify={onNotify} />;
         }
         if (seg.kind === 'code') {
+          const extBlock = seg.language.startsWith('ext:') ? findBlock(extensionBlocks, seg.language, workspace) : null;
+          if (extBlock) return <ExtensionBlockFrame key={i} block={extBlock} source={seg.code} theme={theme} />;
           return (
             <CodeBlock
               key={i}

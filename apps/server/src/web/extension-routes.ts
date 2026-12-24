@@ -4,6 +4,7 @@ import { EXTENSION_API_VERSION, ValidationError, type AuthPrincipal } from '@dis
 import {
   MAX_EXTENSION_MANIFEST_BYTES,
   describeExtensionPermissions,
+  listExtensionBlocks,
   type ExtensionEventDispatcher,
   type ExtensionRegistry,
   type KnowledgeService,
@@ -69,6 +70,17 @@ export function createExtensionRoutes(deps: {
       requireAdmin(c);
       const res = registry.loadDirectory(deps.extensionsDir);
       return c.json({ ...overview(), loaded: res.loaded, removed: res.removed });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  /** Editor blocks the signed-in person can see, for the reader and the editor. */
+  app.get('/extensions/blocks', (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      return c.json({ api_version: EXTENSION_API_VERSION, blocks: listExtensionBlocks(registry, principal) });
     } catch (err) {
       return handleApiError(c, err);
     }

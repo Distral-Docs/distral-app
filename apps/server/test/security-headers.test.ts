@@ -59,6 +59,32 @@ describe('web app security headers', () => {
     }
   });
 
+  it('lets the app page frame the editor blocks of enabled extensions, and nothing else', async () => {
+    const app = await boot();
+    const frameSrc = async () =>
+      ((await app.app.request('/')).headers.get('content-security-policy') ?? '').split('; ').find((d) => d.startsWith('frame-src'));
+    expect(await frameSrc()).toBe("frame-src 'self'");
+
+    const admin = { subject: 'admin', clientId: 'web', scopes: ['admin'], workspaces: ['*'], authType: 'pat' } as const;
+    app.extensions.install(admin, {
+      api_version: 'distral.extension/v1',
+      id: 'acme.chart',
+      name: 'Charts',
+      version: '1.0.0',
+      description: 'Draws charts.',
+      publisher: { name: 'Acme' },
+      engines: { distral: '*' },
+      permissions: [],
+      runtime: { type: 'http', base_url: 'https://chart.example.com/svc' },
+      contributes: { blocks: [{ name: 'bar', title: 'Bar chart', render_path: '/blocks/bar' }] },
+    });
+    expect(await frameSrc()).toBe("frame-src 'self'");
+    app.extensions.enable(admin, 'acme.chart', { permissions: [], workspaces: ['*'] });
+    expect(await frameSrc()).toBe("frame-src 'self' https://chart.example.com");
+    app.extensions.disable(admin, 'acme.chart');
+    expect(await frameSrc()).toBe("frame-src 'self'");
+  });
+
   it('sends nosniff and Referrer-Policy on API responses and keeps the OAuth pages own CSP', async () => {
     const app = await boot();
     const health = await app.app.request('/health');
