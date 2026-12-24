@@ -246,6 +246,12 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
     const summary =
       parsed.data.change_summary?.trim() ||
       (others.length > 0 ? `Edited live with ${others.join(', ')}` : 'Edited live in the web editor');
+    if (room.saving) {
+      return c.json(
+        { code: 'CONFLICT', message: 'Another editor is already saving this page. Try again in a moment.' },
+        409,
+      );
+    }
     room.saving = snapshot;
     try {
       const page = await deps.knowledge.readPage(principal, { page_id: pageId });
@@ -276,7 +282,7 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
       }
       return errorResponse(c, err);
     } finally {
-      room.saving = null;
+      if (room.saving === snapshot) room.saving = null;
     }
   });
 
