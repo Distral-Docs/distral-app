@@ -236,4 +236,9 @@ export interface AuthPrincipal {
   authType: 'oauth' | 'pat';
   taskPolicyId?: string;
   actorType?: 'agent' | 'human';
+  /**
+   * Set for credentials that may only suggest changes (an extension granted
+   * pages:propose but not pages:write): direct writes are refused, proposals allowed.
+   */
+  proposeOnly?: boolean;
 }

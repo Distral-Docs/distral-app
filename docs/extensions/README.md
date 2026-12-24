@@ -6,8 +6,9 @@ file formats, notifications and sync targets, and custom editor blocks.
 
 > **Status:** this page describes the extension API, `distral.extension/v1`.
 > The contract (manifest, permissions, events and runtime calls) is in place,
-> but the server doesn't load extensions yet, so nothing here changes how
-> Distral runs today.
+> and admins can install, enable and grant extensions. MCP tools, prompts and
+> page events are live. Templates, ontology additions, importers and editor
+> blocks are accepted in manifests and switched on in the next milestones.
 
 ## How extensions run
 
@@ -25,6 +26,33 @@ and every Distral Cloud workspace safe from code nobody reviewed.
 An admin enables an extension for chosen workspaces and grants it permissions.
 An extension only ever gets what was granted, and anything that needs a
 permission it wasn't granted stays off.
+
+## Installing and enabling
+
+Admins and owners manage extensions under **Extensions** in the sidebar.
+
+- **Add one** by pasting its `distral-extension.json`, or by putting the file
+  in the server's extensions folder as `<name>/distral-extension.json` or
+  `<name>.distral-extension.json`. The folder is `$DATA_DIR/extensions` unless
+  `EXTENSIONS_DIR` says otherwise; it is read at startup and when you press
+  **Read the folder again**. Files that don't validate are listed with the
+  reason and not loaded.
+- **Turn it on** for every workspace or a list of them, and tick the
+  permissions to grant. Direct page writes (`pages:write`) start unticked.
+  Anything that needs a permission you didn't grant stays off.
+- **Signing secret:** an extension with its own service gets one when it is
+  first turned on. It is shown once; give it to the extension so it can check
+  that calls come from Distral. **New signing secret** replaces it at once.
+  Distral keeps it encrypted.
+- **Updates** keep the grant, minus permissions the new version no longer asks
+  for. New permissions wait for an admin. If the service moves to another host,
+  the extension is switched off until an admin turns it on again.
+
+Every change is in the audit log (`extension:install`, `extension:enable`,
+`extension:disable`, `extension:rotate-secret`, `extension:update`,
+`extension:remove`). The same actions are in the API under
+`/api/admin/extensions`, and `POST /api/extensions/validate` checks a manifest
+for any signed-in user without installing it.
 
 ## The manifest
 
@@ -125,6 +153,12 @@ object at the top. `annotations` (`read_only`, `destructive`, `idempotent`,
 `open_world`) become MCP tool hints; a tool is treated as writing unless it
 says `read_only`.
 
+Who sees them: a caller sees an extension's tools and prompts when the
+extension is on for a workspace the caller can read, or for every workspace.
+Tools that aren't `read_only` also need the caller's write scope. Distral checks
+the arguments against `input_schema` before calling, so a bad call never
+reaches your service.
+
 Distral POSTs a `ToolCallRequest` to the tool's `endpoint` and expects a
 `ToolCallResponse`:
 
@@ -139,6 +173,12 @@ Distral POSTs a `ToolCallRequest` to the tool's `endpoint` and expects a
 ```json
 { "content": [{ "type": "text", "text": "Created ACME-42" }], "is_error": false }
 ```
+
+`context.workspace` is the extension's workspace when it is on for exactly
+one, and `*` when it covers several. Every call is in the audit log as
+`mcp:<listed name>`. A failed call (an error status, a timeout, a redirect, an
+answer in the wrong shape) reaches the assistant as a tool error with the
+request id, never as a crash.
 
 ### Importers
 
@@ -169,7 +209,28 @@ Each delivery is an `ExtensionEvent`:
 
 Deliveries can repeat, so skip event ids you've already handled. `markdown` is
 only included for handlers with `include_content` that were granted
-`events:content`.
+`events:content`. `title` and `markdown` are read when the event is sent, so
+after a retry they show the page as it is then.
+
+Distral sends the `page.*` events today, from every committed write (the web
+app, MCP clients, imports and other extensions alike). `proposal.*` and
+`comment.*` are in the catalog and will be sent once those features record
+their changes the same way.
+
+How delivery works:
+
+- Each matching handler gets its own delivery, kept in Distral's state
+  database, so restarts don't lose events.
+- Any 2xx answer counts as delivered. Anything else, a timeout or an unreachable
+  service is retried after 1 minute, 5 minutes, 30 minutes, 2 hours and 6
+  hours, then marked failed.
+- An extension never hears about its own writes, so a sync can't loop on
+  itself. Deliveries for an extension that was switched off, or lost the
+  permission, are skipped.
+- Admins see the recent deliveries of each extension under **Extensions**, with
+  the error of any that didn't go through, and can send a failed one again.
+- With a page permission granted, events also carry `distral_url` and a
+  `distral_token` for calling Distral back, as tool calls do.
 
 ### Editor blocks
 
@@ -209,6 +270,42 @@ Every request to a runtime carries:
 
 Check the signature against the raw body before parsing it, compare in
 constant time, and reject timestamps more than 300 seconds from now.
+`verifyExtensionSignature(secret, rawBody, header)` in `@distral/core` does
+exactly this, if your service is in TypeScript.
+
+Distral's requests are kept narrow: they time out after 15 seconds, don't
+follow redirects, and stop reading an answer past 1 MB. They never connect to
+cloud metadata or other link-local addresses. Set
+`EXTENSIONS_BLOCK_PRIVATE_NETWORK=true` to refuse loopback and private
+addresses too, which shared hosting such as Distral Cloud should do. The check
+is made on the address each connection actually uses, so a name that resolves
+somewhere else later can't get around it.
+
+## Building one with the SDK
+
+[`@distral/extension-sdk`](../../sdk/extension-sdk/README.md) (in this
+repository under `sdk/extension-sdk`, not yet on npm) types your manifest,
+serves your tools, event handlers, importers and blocks with signature checks
+built in, and gives you a client for calling Distral back. It runs on Node 18+,
+Bun, Deno and edge runtimes.
+
+## Calling Distral back
+
+When an extension was granted `pages:read`, `pages:propose` or `pages:write`,
+every call to it carries `context.distral_token`: a bearer token that works for
+10 minutes (`context.distral_token_expires_at`) against Distral's MCP endpoint
+(`<distral_url>/mcp`) and its `/api`. It acts as `extension:<id>`, in the
+workspaces the extension is on for, with exactly what was granted:
+
+| Granted | What the token can do |
+| --- | --- |
+| `pages:read` | Search, list and read pages and their history. |
+| `pages:propose` | Suggest changes with `propose_change`. Direct writes fail with `PROPOSALS_ONLY`, and so does approving or rejecting a proposal. |
+| `pages:write` | Create, change, move and link pages directly. Every write is a Git commit and an audit record by `extension:<id>`. |
+
+Writes still need an `authorization_basis`, like any agent's. The token stops
+working the moment the extension is switched off or removed. Don't store it: a
+fresh one comes with every call.
 
 ## Versioning promise
 

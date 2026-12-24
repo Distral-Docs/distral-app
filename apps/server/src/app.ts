@@ -7,6 +7,9 @@ import {
   AuditStore,
   CommentService,
   EvidenceBlobStore,
+  ExtensionCaller,
+  ExtensionEventDispatcher,
+  ExtensionRegistry,
   GitKnowledgeStore,
   IngestionService,
   KnowledgeExplainer,
@@ -48,7 +51,7 @@ import {
 } from './web/security-headers.js';
 import { createBearerAuthMiddleware } from './auth/middleware.js';
 import { ConnectRelayPolicy } from './auth/connect-relay.js';
-import { createPat } from './auth/tokens.js';
+import { createPat, mintExtensionToken } from './auth/tokens.js';
 import { createMcpHandler } from './mcp/handler.js';
 import { createWebApiRoutes, createWebSignInCompleter } from './web/api-routes.js';
 import { PageEventBus } from './live/events.js';
@@ -86,6 +89,8 @@ export interface DistralAppInstance {
   searchIndex: SqliteSearchIndex;
   metrics: DistralMetrics;
   features: FeatureSet;
+  extensions: ExtensionRegistry;
+  extensionEvents: ExtensionEventDispatcher;
   /** Every committed page change (web, MCP, proposals, imports). Subscribe to react to writes. */
   pageEvents: PageEventBus;
   /** Who has each page open right now. */
@@ -322,6 +327,41 @@ export async function createDistralApp(
     audit: auditStore,
   });
 
+  // Extensions never run in this process: the registry only records what an admin
+  // enabled and granted. Manifests in EXTENSIONS_DIR are read at startup.
+  const extensions = new ExtensionRegistry({
+    db: stateDb,
+    audit: auditStore,
+    distralVersion: DISTRAL_VERSION,
+    secretKeyMaterial: config.jwtSecret,
+  });
+  extensions.init();
+  const extensionCaller = new ExtensionCaller({ blockPrivateNetwork: config.extensionsBlockPrivateNetwork });
+  // Events reach extensions through a queue in state.db, fed by the audit log.
+  const extensionEvents = new ExtensionEventDispatcher({
+    db: stateDb,
+    registry: extensions,
+    caller: extensionCaller,
+    distralUrl: config.baseUrl,
+    readPage: async (pagePath) => {
+      const page = await gitStore.readPageFile(pagePath);
+      return { title: page.frontmatter.title, markdown: page.body };
+    },
+    issueToken: (ext) => mintExtensionToken(config, ext),
+  });
+  extensionEvents.init();
+  if (!config.readOnlyDemo) {
+    extensionEvents.attach(auditStore);
+    extensionEvents.start();
+  }
+  const extensionLoad = extensions.loadDirectory(config.extensionsDir);
+  if (extensionLoad.loaded.length || extensionLoad.removed.length) {
+    logger.info('extensions folder read', { loaded: extensionLoad.loaded, removed: extensionLoad.removed });
+  }
+  for (const problem of extensionLoad.problems) {
+    logger.warn('extension manifest not loaded', { file: problem.file, issues: problem.issues });
+  }
+
   const legacy = importLegacyStateFromIndex(stateDb, config.indexDbPath);
   if (legacy.imported) {
     logger.info("moved audit log, proposals and comments from index.db to state.db", { rows: legacy.rows });
@@ -452,7 +492,12 @@ export async function createDistralApp(
     );
   }
 
-  const bearerAuth = createBearerAuthMiddleware({ config, store: authStore, relayPolicy });
+  const bearerAuth = createBearerAuthMiddleware({
+    config,
+    store: authStore,
+    relayPolicy,
+    isExtensionEnabled: (id) => extensions.isEnabled(id),
+  });
   app.use('/mcp', bearerAuth);
   app.use('/mcp/*', bearerAuth);
   app.route(
@@ -470,6 +515,11 @@ export async function createDistralApp(
       imports,
       readOnlyDemo: config.readOnlyDemo,
       metrics,
+      extensions: {
+        registry: extensions,
+        caller: extensionCaller,
+        issueToken: (ext) => mintExtensionToken(config, ext),
+      },
       ...(options.mcpSseKeepaliveMs ? { sseKeepaliveMs: options.mcpSseKeepaliveMs } : {}),
     }),
   );
@@ -501,6 +551,8 @@ export async function createDistralApp(
       knowledgeExplainer,
       reconciliationGovernance,
       knowledgeProjector,
+      extensions,
+      extensionEvents,
       live: { presence, events: pageEvents, docs: liveDocs, ...(options.liveKeepaliveMs ? { keepaliveMs: options.liveKeepaliveMs } : {}) },
     }),
   );
@@ -613,10 +665,13 @@ export async function createDistralApp(
     searchIndex,
     metrics,
     features,
+    extensions,
+    extensionEvents,
     pageEvents,
     presence,
     liveDocs,
     close() {
+      extensionEvents.stop();
       emailNotifier.stop();
       presence.close();
       liveDocs.closeAll();
