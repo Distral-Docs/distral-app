@@ -41,6 +41,8 @@ import { PageEditor } from './components/PageEditor';
 import { LivePageStatus } from './live/LivePageStatus';
 import { SearchModal } from './components/SearchModal';
 import { Sidebar } from './components/Sidebar';
+import { NotificationsMenu } from './components/NotificationsMenu';
+import { WatchButton } from './components/WatchButton';
 import { SourceDrawer } from './components/SourceDrawer';
 import { MiniTransitTrack, TimeScrubBar } from './components/TimeScrubBar';
 import {
@@ -160,6 +162,8 @@ export function App() {
   const [editorMode, setEditorMode] = useState<'create' | 'edit'>('edit');
   const [createPrefix, setCreatePrefix] = useState<string | undefined>(undefined);
   const [drawerOpen, setDrawerOpen] = useState(true);
+  // The comment thread a notification pointed at, so the drawer can open on it.
+  const [focusThread, setFocusThread] = useState<{ path: string; threadId: string } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [selectedRevSha, setSelectedRevSha] = useState<string | null>(null);
   const [activeSource, setActiveSource] = useState<{
@@ -685,6 +689,20 @@ export function App() {
         onGoHome={() => navigate({ kind: 'home' })}
         activePath={view === 'reader' || (view === 'editor' && editorMode === 'edit') ? activePath : null}
         pendingCount={pendingCount}
+        notifications={
+          isDemo ? undefined : (
+            <NotificationsMenu
+              pageTitles={pageTitles}
+              onOpenThread={(pagePath, threadId) => {
+                setFocusThread(threadId ? { path: pagePath, threadId } : null);
+                setDrawerOpen(true);
+                selectPage(pagePath);
+              }}
+              onOpenReviews={() => navigate({ kind: 'activity' })}
+              onNavigate={() => setMobileNavOpen(false)}
+            />
+          )
+        }
         staleCount={staleCount}
         conflictCount={conflictCount}
         view={view}
@@ -900,6 +918,8 @@ export function App() {
                   <span className="tabular text-2xs opacity-80">({revisionCount})</span>
                 </button>
               )}
+
+              {!isDemo && <WatchButton pagePath={page.page_path} onNotify={notify} />}
 
               {canWrite && (
                 <button
@@ -1505,6 +1525,11 @@ export function App() {
               onCopyMarkdown={handleCopyMarkdown}
               onCommentMerged={handleCommentMerged}
               onNotify={notify}
+              focusThreadId={focusThread && focusThread.path === page.page_path ? focusThread.threadId : null}
+              viewer={{
+                subject: auth.principal.subject,
+                isAdmin: auth.principal.scopes.includes('admin'),
+              }}
             />
           )}
         </div>

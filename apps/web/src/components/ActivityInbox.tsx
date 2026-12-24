@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -20,6 +20,7 @@ import { formatSpaceName, type ThemeMode } from '../ui/platform';
 import { countChanges, parseUnifiedDiff } from '../ui/diff';
 import { DiffViewer } from './DiffViewer';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { ProposalReviewPanel } from './ProposalReviewPanel';
 import { useModeCopy } from './DeveloperMode';
 
 const OPERATION_LABEL: Record<string, string> = {
@@ -34,7 +35,7 @@ const CONFLICT_REASON: Record<string, string> = {
   human_lock_violation: 'locked, so an agent can’t change it',
 };
 
-type ActivityFilter = 'all' | 'freshness' | 'pending' | 'resolved' | 'audit';
+type ActivityFilter = 'all' | 'freshness' | 'pending' | 'resolved' | 'audit' | 'watching';
 
 export function ActivityInbox({
   proposals,
@@ -58,7 +59,26 @@ export function ActivityInbox({
 }) {
   const copy = useModeCopy();
   const [filter, setFilter] = useState<ActivityFilter>('all');
+  // Changes to the pages this person watches, loaded when that filter is chosen.
+  const [watched, setWatched] = useState<AuditRecord[] | null>(null);
+  useEffect(() => {
+    if (filter !== 'watching') return;
+    let cancelled = false;
+    api
+      .watchedActivity(40)
+      .then((res) => {
+        if (!cancelled) setWatched(res.entries);
+      })
+      .catch(() => {
+        if (!cancelled) setWatched([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [filter, activity]);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // Notes for the proposer, by proposal id, sent with approve or keep-current.
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [verifyingPath, setVerifyingPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [flashId, setFlashId] = useState<string | null>(null);
@@ -76,7 +96,8 @@ export function ActivityInbox({
     setError(null);
     setBusyId(id);
     try {
-      const updated = await api.resolveProposal(id, { action });
+      const note = notes[id]?.trim();
+      const updated = await api.resolveProposal(id, { action, ...(note ? { resolution_note: note } : {}) });
       if (action === 'approve') {
         setFlashId(updated.id);
         setTimeout(() => setFlashId(null), 1300);
@@ -92,7 +113,8 @@ export function ActivityInbox({
   const showFreshness = filter === 'all' || filter === 'freshness';
   const showPending = filter === 'all' || filter === 'pending';
   const showResolved = filter === 'all' || filter === 'resolved';
-  const showAudit = filter === 'all' || filter === 'audit';
+  const showAudit = filter === 'all' || filter === 'audit' || filter === 'watching';
+  const auditEntries = filter === 'watching' ? (watched ?? []) : activity;
 
   async function verifyNow(pagePath: string, expectedRevision?: string) {
     if (!onVerifyPage) return;
@@ -142,6 +164,7 @@ export function ActivityInbox({
                 ['pending', copy.filterPending(pending.length)],
                 ['resolved', copy.filterResolved(resolved.length)],
                 ['audit', copy.filterAudit(activity.length)],
+                ['watching', 'Watching'],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -463,6 +486,14 @@ export function ActivityInbox({
                       <DiffViewer diff={prop.unified_diff} flush />
                     </div>
 
+                    <ProposalReviewPanel
+                      proposalId={prop.id}
+                      workspace={prop.workspace}
+                      canWrite={canWrite}
+                      note={notes[prop.id] ?? ''}
+                      onNoteChange={(text) => setNotes((prev) => ({ ...prev, [prop.id]: text }))}
+                    />
+
                     {canWrite && (
                       <div className="px-5 py-3 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
                         <button
@@ -544,14 +575,20 @@ export function ActivityInbox({
       {showAudit && (
         <section className="space-y-3">
           <h2 className="text-xs font-semibold text-[var(--ink-secondary)]">
-            {copy.mode === 'simple'
-              ? `Recent activity (${activity.length})`
-              : `Mutation timetable (${activity.length})`}
+            {filter === 'watching'
+              ? `Changes to pages you watch (${auditEntries.length})`
+              : copy.mode === 'simple'
+                ? `Recent activity (${activity.length})`
+                : `Mutation timetable (${activity.length})`}
           </h2>
 
-          {activity.length === 0 ? (
+          {auditEntries.length === 0 ? (
             <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-xs text-[var(--ink-muted)]">
-              No recorded mutations yet.
+              {filter === 'watching'
+                ? watched === null
+                  ? 'Loading…'
+                  : 'No changes yet to pages you watch. Use Watch on a page to follow it.'
+                : 'No recorded mutations yet.'}
             </div>
           ) : (
             <div className="overflow-x-auto border border-[var(--border-subtle)] rounded-lg bg-[var(--bg-card)] shadow-[var(--shadow-xs)]">
@@ -566,7 +603,7 @@ export function ActivityInbox({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {activity.map((entry) => (
+                  {auditEntries.map((entry) => (
                     <tr key={entry.id} className="hover:bg-[var(--bg-hover)] transition-colors">
                       <td className="py-3 px-4 font-mono text-2xs text-[var(--ink-muted)] tabular whitespace-nowrap">
                         {new Date(entry.timestamp).toLocaleTimeString([], {
