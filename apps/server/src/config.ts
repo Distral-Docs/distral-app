@@ -62,6 +62,8 @@ const EnvSchema = z.object({
   WEB_DIST_DIR: z.string().optional(),
   /** Folder of extension manifests, read at startup. Defaults to DATA_DIR/extensions. */
   EXTENSIONS_DIR: z.string().min(1).optional(),
+  /** Largest export (ZIP) an import accepts, in MB. */
+  IMPORT_MAX_MB: z.coerce.number().int().min(1).max(4096).default(512),
   READ_ONLY_DEMO: z.enum(['true', 'false']).default('false'),
   METRICS_ENABLED: z.enum(['true', 'false']).optional(),
   METRICS_TOKEN: z.string().min(16, 'METRICS_TOKEN must be at least 16 characters').optional(),
@@ -130,6 +132,8 @@ export interface ServerConfig {
   webDistDir?: string;
   /** Folder of extension manifests (`<name>/distral-extension.json` or `<name>.distral-extension.json`). */
   extensionsDir: string;
+  /** Largest export (ZIP) an import accepts, in bytes. From IMPORT_MAX_MB. */
+  importMaxBytes: number;
   /** Public read-only live preview: no auth needed for reads, all mutations and OAuth disabled. */
   readOnlyDemo: boolean;
   metrics: {
@@ -258,6 +262,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     },
     webDistDir: parsed.WEB_DIST_DIR ? path.resolve(parsed.WEB_DIST_DIR) : undefined,
     extensionsDir: parsed.EXTENSIONS_DIR ? path.resolve(parsed.EXTENSIONS_DIR) : path.join(dataDir, 'extensions'),
+    importMaxBytes: parsed.IMPORT_MAX_MB * 1024 * 1024,
     readOnlyDemo: parsed.READ_ONLY_DEMO === 'true',
     metrics: {
       enabled: parsed.METRICS_ENABLED === 'true' || Boolean(parsed.METRICS_TOKEN),

@@ -9,10 +9,21 @@ export type DocBlockKind =
   | 'mermaid'
   | 'human_lock'
   | 'image'
-  | 'divider';
+  | 'divider'
+  | 'callout'
+  | 'toggle';
+
+/** GitHub alert kinds, the same five the reader draws as callouts. */
+export const CALLOUT_BLOCK_KINDS = ['note', 'tip', 'important', 'warning', 'caution'] as const;
+export type CalloutBlockKind = (typeof CALLOUT_BLOCK_KINDS)[number];
 
 /** Deepest nesting the editor offers: levels 0 to 3, so four levels in all. */
 export const MAX_LIST_INDENT = 3;
+
+export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
+
+/** Column alignment from a GFM table's separator row (`:---`, `:---:`, `---:`); null is the default. */
+export type TableAlign = 'left' | 'center' | 'right' | null;
 
 export interface ChecklistItem {
   checked: boolean;
@@ -31,7 +42,7 @@ export type DocBlock =
   | {
       id: string;
       kind: 'heading';
-      level: 1 | 2 | 3;
+      level: HeadingLevel;
       text: string;
       rawSource?: string;
       dirty?: boolean;
@@ -63,6 +74,8 @@ export type DocBlock =
       kind: 'table';
       headers: string[];
       rows: string[][];
+      /** One entry per column; missing entries mean default alignment. */
+      align?: TableAlign[];
       rawSource?: string;
       dirty?: boolean;
     }
@@ -78,6 +91,8 @@ export type DocBlock =
       kind: 'code';
       language: string;
       code: string;
+      /** The fence the block was written with (```` ``` ````, `~~~`, or longer), kept on save. */
+      fence?: string;
       rawSource?: string;
       dirty?: boolean;
     }
@@ -85,6 +100,7 @@ export type DocBlock =
       id: string;
       kind: 'mermaid';
       chart: string;
+      fence?: string;
       rawSource?: string;
       dirty?: boolean;
     }
@@ -102,12 +118,38 @@ export type DocBlock =
       src: string;
       /** Optional Markdown image title (`![alt](src "title")`), shown on hover. */
       title?: string;
+      /**
+       * Display width in pixels. Markdown has no image size, so a sized image is written as
+       * an HTML `<img>` line, which GitHub and most Markdown readers also show at that size.
+       */
+      width?: number;
       rawSource?: string;
       dirty?: boolean;
     }
   | {
       id: string;
       kind: 'divider';
+      rawSource?: string;
+      dirty?: boolean;
+    }
+  | {
+      id: string;
+      kind: 'callout';
+      /** Which alert: `> [!NOTE]`, `> [!TIP]` and so on. */
+      callout: CalloutBlockKind;
+      /** Text after the marker on its line (Obsidian-style title); empty uses the kind's name. */
+      title: string;
+      text: string;
+      rawSource?: string;
+      dirty?: boolean;
+    }
+  | {
+      id: string;
+      kind: 'toggle';
+      /** The always-visible line (`<summary>`), as plain text. */
+      summary: string;
+      /** Markdown shown when the toggle is open. */
+      text: string;
       rawSource?: string;
       dirty?: boolean;
     };
@@ -118,34 +160,37 @@ export function genBlockId(): string {
   return `blk_${nextBlockSeq}`;
 }
 
+/**
+ * A new, empty block of a kind. Blocks start blank, with hints shown as placeholders in the
+ * editor, so nothing is saved that the writer didn't type. Diagrams are the exception: an
+ * empty Mermaid source can't be drawn, so they start from a small chart to edit.
+ */
 export function createDefaultBlock(kind: DocBlockKind): DocBlock {
   const id = genBlockId();
   switch (kind) {
     case 'heading':
-      return { id, kind: 'heading', level: 2, text: 'Section Heading', dirty: true };
+      return { id, kind: 'heading', level: 2, text: '', dirty: true };
     case 'paragraph':
       return { id, kind: 'paragraph', text: '', dirty: true };
     case 'checklist':
-      return {
-        id,
-        kind: 'checklist',
-        items: [{ checked: false, text: 'Action item', indent: 0 }],
-        dirty: true,
-      };
+      return { id, kind: 'checklist', items: [{ checked: false, text: '', indent: 0 }], dirty: true };
     case 'list':
-      return { id, kind: 'list', ordered: false, items: [{ text: 'List item', indent: 0 }], dirty: true };
+      return { id, kind: 'list', ordered: false, items: [{ text: '', indent: 0 }], dirty: true };
     case 'table':
       return {
         id,
         kind: 'table',
-        headers: ['Decision', 'Choice', 'Owner'],
-        rows: [['Storage format', 'Canonical Markdown + Git', 'Core team']],
+        headers: ['', '', ''],
+        rows: [
+          ['', '', ''],
+          ['', '', ''],
+        ],
         dirty: true,
       };
     case 'blockquote':
-      return { id, kind: 'blockquote', text: 'Key takeaway or callout.', dirty: true };
+      return { id, kind: 'blockquote', text: '', dirty: true };
     case 'code':
-      return { id, kind: 'code', language: 'ts', code: '// Code snippet', dirty: true };
+      return { id, kind: 'code', language: '', code: '', dirty: true };
     case 'mermaid':
       return {
         id,
@@ -154,18 +199,49 @@ export function createDefaultBlock(kind: DocBlockKind): DocBlock {
         dirty: true,
       };
     case 'human_lock':
-      return {
-        id,
-        kind: 'human_lock',
-        text: 'Protected canonical invariant — assistant proposals cannot overwrite this section.',
-        dirty: true,
-      };
+      return { id, kind: 'human_lock', text: '', dirty: true };
     case 'image':
       return { id, kind: 'image', alt: '', src: '', dirty: true };
     case 'divider':
       return { id, kind: 'divider', dirty: true };
+    case 'callout':
+      return { id, kind: 'callout', callout: 'note', title: '', text: '', dirty: true };
+    case 'toggle':
+      return { id, kind: 'toggle', summary: '', text: '', dirty: true };
   }
 }
+
+const CALLOUT_LINE = /^\[!(note|tip|important|warning|caution)\][ \t]*(.*)$/i;
+
+/** Reads `[!NOTE] Title` from a quote's first line. */
+export function matchCalloutLine(line: string): { callout: CalloutBlockKind; title: string } | null {
+  const m = line.match(CALLOUT_LINE);
+  if (!m) return null;
+  return { callout: m[1]!.toLowerCase() as CalloutBlockKind, title: m[2]!.trim() };
+}
+
+function escapeSummary(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r?\n/g, ' ');
+}
+
+const SUMMARY_ENTITIES: Record<string, string> = { lt: '<', gt: '>', quot: '"', '#39': "'", amp: '&' };
+
+/**
+ * A `<summary>`'s text as the editor shows it: tags removed until none are left (so a
+ * nested `<scr<b>ipt>` can't reassemble one), then entities decoded in a single pass. The
+ * result is only ever shown as plain text and escaped again when written back.
+ */
+function unescapeSummary(html: string): string {
+  let text = html;
+  for (let prev = ''; prev !== text; ) {
+    prev = text;
+    text = text.replace(/<[^>]*>/g, '');
+  }
+  return text.replace(/&(lt|gt|quot|#39|amp);/g, (_, name: string) => SUMMARY_ENTITIES[name] ?? '');
+}
+
+const DETAILS_OPEN = /^\s*<details(\s[^>]*)?>\s*(.*)$/i;
+const DETAILS_CLOSE = /<\/details>\s*$/i;
 
 /**
  * Splits a GFM table row into cell texts. A `|` after an odd number of backslashes is part of the
@@ -225,7 +301,83 @@ function isTableSeparator(line: string): boolean {
   const trimmed = line.trim();
   if (!trimmed.includes('|')) return false;
   const cells = splitTableRow(trimmed);
-  return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+  return cells.length > 0 && cells.every((c) => /^:?-+:?$/.test(c));
+}
+
+/** Reads each column's alignment from a separator row. */
+export function parseTableAlign(separator: string, columns: number): TableAlign[] {
+  const cells = splitTableRow(separator);
+  return Array.from({ length: columns }, (_, i) => {
+    const c = cells[i] ?? '';
+    const left = c.startsWith(':');
+    const right = c.endsWith(':');
+    if (left && right) return 'center';
+    if (right) return 'right';
+    if (left) return 'left';
+    return null;
+  });
+}
+
+function separatorCell(align: TableAlign | undefined): string {
+  switch (align) {
+    case 'left':
+      return ':---';
+    case 'center':
+      return ':---:';
+    case 'right':
+      return '---:';
+    default:
+      return '---';
+  }
+}
+
+/** The next alignment when the column's alignment button is pressed: default, left, center, right. */
+export function nextTableAlign(align: TableAlign | undefined): TableAlign {
+  switch (align ?? null) {
+    case null:
+      return 'left';
+    case 'left':
+      return 'center';
+    case 'center':
+      return 'right';
+    default:
+      return null;
+  }
+}
+
+/**
+ * An opening code fence: three or more backticks or tildes, and for backticks no backtick after.
+ * Any indentation is accepted, as before, so fences nested in list items still read as code.
+ */
+const FENCE_OPEN = /^(\s*)(`{3,}|~{3,})(.*)$/;
+
+export function matchFenceOpen(line: string): { fence: string; info: string } | null {
+  const m = line.match(FENCE_OPEN);
+  if (!m) return null;
+  const fence = m[2]!;
+  const info = m[3]!;
+  if (fence[0] === '`' && info.includes('`')) return null;
+  return { fence, info: info.trim() };
+}
+
+/** True when `line` closes a block opened with `fence`: same character, at least as long, nothing after. */
+export function isFenceClose(line: string, fence: string): boolean {
+  const m = line.match(/^\s*(`{3,}|~{3,})\s*$/);
+  return Boolean(m && m[1]![0] === fence[0] && m[1]!.length >= fence.length);
+}
+
+/**
+ * The fence to write a code block with: the one it was read with when that still works,
+ * otherwise one longer than the longest line in the code that would close it early.
+ */
+export function fenceFor(code: string, preferred = '```'): string {
+  let longest = 0;
+  for (const line of code.split(/\r?\n/)) {
+    const m = line.match(/^\s*(`{3,}|~{3,})\s*$/);
+    if (m && m[1]![0] === preferred[0]) longest = Math.max(longest, m[1]!.length);
+  }
+  if (longest < preferred.length) return preferred;
+  return preferred[0]!.repeat(Math.max(3, longest + 1));
 }
 
 /**
@@ -251,11 +403,58 @@ function formatImageSrc(src: string): string {
   return /[\s()<>]/.test(src) ? `<${src.replace(/[<>]/g, encodeURIComponent)}>` : src;
 }
 
+/** Widths the image size menu offers, in pixels. Full width is no width at all. */
+export const IMAGE_WIDTHS = [240, 400, 640] as const;
+
+const HTML_IMAGE_LINE_REGEX = /^\s*<img((?:\s+[a-zA-Z-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*\/?>\s*$/;
+const HTML_ATTR_REGEX = /([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+
+function decodeHtmlAttr(value: string): string {
+  return value.replace(/&(amp|quot|lt|gt|#39|apos);/g, (_, name: string) =>
+    ({ amp: '&', quot: '"', lt: '<', gt: '>', '#39': "'", apos: "'" })[name] ?? _,
+  );
+}
+
+function encodeHtmlAttr(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/**
+ * A standalone `<img>` line the editor can own: only src, alt, title and a pixel width,
+ * so nothing it doesn't show (a height, a class, a style) is lost when it is rewritten.
+ * Anything else stays as written in a paragraph.
+ */
+export function parseHtmlImageLine(line: string): { src: string; alt: string; title?: string; width?: number } | null {
+  const match = HTML_IMAGE_LINE_REGEX.exec(line);
+  if (!match) return null;
+  const attrs = new Map<string, string>();
+  for (const m of (match[1] ?? '').matchAll(HTML_ATTR_REGEX)) {
+    const name = (m[1] ?? '').toLowerCase();
+    if (attrs.has(name)) return null;
+    attrs.set(name, decodeHtmlAttr(m[2] ?? m[3] ?? ''));
+  }
+  for (const name of attrs.keys()) if (!['src', 'alt', 'title', 'width'].includes(name)) return null;
+  const src = attrs.get('src');
+  if (!src) return null;
+  const widthText = attrs.get('width');
+  if (widthText !== undefined && !/^[1-9]\d{0,4}$/.test(widthText)) return null;
+  return {
+    src,
+    alt: attrs.get('alt') ?? '',
+    ...(attrs.has('title') ? { title: attrs.get('title') } : {}),
+    ...(widthText !== undefined ? { width: Number(widthText) } : {}),
+  };
+}
+
 /** Serializes an image block, keeping its title and any alt text typed before an image was chosen. */
-export function serializeImageMarkdown(block: { alt: string; src: string; title?: string }): string {
+export function serializeImageMarkdown(block: { alt: string; src: string; title?: string; width?: number }): string {
   const src = block.src.trim();
   const title = block.title?.trim() ?? '';
   if (!src && !block.alt.trim() && !title) return '';
+  if (src && block.width && block.width > 0) {
+    const titleAttr = title ? ` title="${encodeHtmlAttr(title)}"` : '';
+    return `<img src="${encodeHtmlAttr(src)}" alt="${encodeHtmlAttr(block.alt.replace(/\r?\n/g, ' '))}"${titleAttr} width="${Math.round(block.width)}">`;
+  }
   const titlePart = title ? ` "${escapeImageTitle(title)}"` : '';
   return `![${escapeImageAlt(block.alt)}](${formatImageSrc(src)}${titlePart})`;
 }
@@ -334,10 +533,11 @@ function startsStructuralBlock(lines: string[], idx: number): boolean {
   const line = lines[idx] ?? '';
   if (!line.trim()) return true;
   if (/^\s*<!--\s*human:lock\s*-->/.test(line)) return true;
-  if (/^\s*```/.test(line)) return true;
+  if (DETAILS_OPEN.test(line)) return true;
+  if (matchFenceOpen(line)) return true;
   if (IMAGE_LINE_REGEX.test(line)) return true;
   if (/^\s*(---+|\*\*\*+)\s*$/.test(line)) return true;
-  if (/^\s*(#{1,3})\s+/.test(line)) return true;
+  if (/^\s*(#{1,6})\s+/.test(line)) return true;
   if (/^\s*[-*]\s+\[([ xX])\]\s*/.test(line)) return true;
   if (/^\s*[-*]\s+/.test(line)) return true;
   if (/^\s*\d+\.\s+/.test(line)) return true;
@@ -383,32 +583,68 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
       continue;
     }
 
-    // 2. Code / Mermaid Fence
-    const fenceMatch = line.match(/^\s*```([^\r\n`]*)$/);
-    if (fenceMatch) {
+    // 1.5 Toggle: <details><summary>…</summary> … </details>, nested toggles kept inside
+    const detailsOpen = line.match(DETAILS_OPEN);
+    if (detailsOpen) {
       const start = i;
-      const lang = (fenceMatch[1] ?? '').trim();
+      let depth = 0;
+      let end = -1;
+      for (let k = i; k < lines.length; k += 1) {
+        const l = lines[k]!;
+        depth += (l.match(/<details[\s>]/gi) ?? []).length;
+        depth -= (l.match(/<\/details>/gi) ?? []).length;
+        if (depth <= 0) {
+          end = k;
+          break;
+        }
+      }
+      if (end !== -1 && DETAILS_CLOSE.test(lines[end]!)) {
+        let inner = lines.slice(start, end + 1).join('\n');
+        inner = inner.replace(/^\s*<details(\s[^>]*)?>/i, '').replace(/<\/details>\s*$/i, '');
+        const sm = inner.match(/^\s*<summary(?:\s[^>]*)?>([\s\S]*?)<\/summary>/i);
+        const summary = sm ? unescapeSummary(sm[1]!).trim() : '';
+        const body = (sm ? inner.slice(sm[0].length) : inner).replace(/^\s*\n/, '').replace(/\n\s*$/, '');
+        blocks.push({
+          id: genBlockId(),
+          kind: 'toggle',
+          summary,
+          text: body.replace(/^\n+/, '').replace(/\n+$/, ''),
+          rawSource: lines.slice(start, end + 1).join('\n'),
+        });
+        i = end + 1;
+        continue;
+      }
+    }
+
+    // 2. Code / Mermaid Fence (``` or ~~~, three or more)
+    const fenceOpen = matchFenceOpen(line);
+    if (fenceOpen) {
+      const start = i;
+      const lang = fenceOpen.info.split(/\s+/)[0] ?? '';
       i += 1;
       const bodyLines: string[] = [];
-      while (i < lines.length && !/^\s*```\s*$/.test(lines[i]!)) {
+      while (i < lines.length && !isFenceClose(lines[i]!, fenceOpen.fence)) {
         bodyLines.push(lines[i]!);
         i += 1;
       }
       if (i < lines.length) i += 1;
       const rawSource = lines.slice(start, i).join('\n');
+      const fence = fenceOpen.fence;
       if (lang.toLowerCase() === 'mermaid') {
         blocks.push({
           id: genBlockId(),
           kind: 'mermaid',
           chart: bodyLines.join('\n'),
+          ...(fence !== '```' ? { fence } : {}),
           rawSource,
         });
       } else {
         blocks.push({
           id: genBlockId(),
           kind: 'code',
-          language: lang,
+          language: fenceOpen.info,
           code: bodyLines.join('\n'),
+          ...(fence !== '```' ? { fence } : {}),
           rawSource,
         });
       }
@@ -441,13 +677,21 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
       continue;
     }
 
-    // 4. Headings H1-H3
-    const headingMatch = line.match(/^\s*(#{1,3})\s+(.+?)\s*$/);
+    // 3.6 Standalone sized image written as HTML
+    const htmlImage = parseHtmlImageLine(line);
+    if (htmlImage) {
+      blocks.push({ id: genBlockId(), kind: 'image', ...htmlImage, rawSource: line });
+      i += 1;
+      continue;
+    }
+
+    // 4. Headings H1-H6
+    const headingMatch = line.match(/^\s*(#{1,6})\s+(.+?)\s*$/);
     if (headingMatch) {
       blocks.push({
         id: genBlockId(),
         kind: 'heading',
-        level: headingMatch[1]!.length as 1 | 2 | 3,
+        level: headingMatch[1]!.length as HeadingLevel,
         text: headingMatch[2]!.trim(),
         rawSource: line,
       });
@@ -459,6 +703,7 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
     if (line.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1]!)) {
       const start = i;
       const headers = splitTableRow(line);
+      const align = parseTableAlign(lines[i + 1]!, headers.length);
       i += 2; // skip header + separator
       const rows: string[][] = [];
       while (i < lines.length && lines[i]!.trim().includes('|')) {
@@ -473,6 +718,7 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
         kind: 'table',
         headers,
         rows,
+        ...(align.some((a) => a !== null) ? { align } : {}),
         rawSource: lines.slice(start, i).join('\n'),
       });
       continue;
@@ -532,6 +778,18 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
         quoteLines.push(lines[i]!.replace(/^\s*>\s?/, ''));
         i += 1;
       }
+      const marker = matchCalloutLine(quoteLines[0] ?? '');
+      if (marker) {
+        blocks.push({
+          id: genBlockId(),
+          kind: 'callout',
+          callout: marker.callout,
+          title: marker.title,
+          text: quoteLines.slice(1).join('\n'),
+          rawSource: lines.slice(start, i).join('\n'),
+        });
+        continue;
+      }
       blocks.push({
         id: genBlockId(),
         kind: 'blockquote',
@@ -572,7 +830,8 @@ export function serializeMarkdownBlocks(blocks: DocBlock[]): string {
 
     switch (block.kind) {
       case 'heading':
-        chunks.push(`${'#'.repeat(block.level)} ${block.text.trim() || 'Heading'}`);
+        // An empty heading is not written, like an empty paragraph.
+        if (block.text.trim()) chunks.push(`${'#'.repeat(block.level)} ${block.text.trim()}`);
         break;
       case 'paragraph':
         if (block.text.trim().length > 0 || blocks.length === 1) {
@@ -580,19 +839,23 @@ export function serializeMarkdownBlocks(blocks: DocBlock[]): string {
         }
         break;
       case 'checklist':
-        chunks.push(
-          block.items
-            .map((it) => `${'  '.repeat(clampIndent(it.indent))}- [${it.checked ? 'x' : ' '}] ${it.text}`)
-            .join('\n'),
-        );
+        if (block.items.some((it) => it.text.trim() || it.checked)) {
+          chunks.push(
+            block.items
+              .map((it) => `${'  '.repeat(clampIndent(it.indent))}- [${it.checked ? 'x' : ' '}] ${it.text}`)
+              .join('\n'),
+          );
+        }
         break;
       case 'list':
-        chunks.push(serializeListItems(block.items, block.ordered));
+        if (block.items.some((it) => it.text.trim())) chunks.push(serializeListItems(block.items, block.ordered));
         break;
       case 'table': {
         const headers = block.headers.length > 0 ? block.headers : ['Column'];
+        const anyText = headers.some((h) => h.trim()) || block.rows.some((r) => r.some((c) => c.trim()));
+        if (!anyText) break;
         const headRow = `| ${headers.map(escapeTableCell).join(' | ')} |`;
-        const sepRow = `| ${headers.map(() => '---').join(' | ')} |`;
+        const sepRow = `| ${headers.map((_, idx) => separatorCell(block.align?.[idx])).join(' | ')} |`;
         const bodyRows = block.rows.map(
           (row) =>
             `| ${headers.map((_, idx) => escapeTableCell(row[idx] ?? '')).join(' | ')} |`,
@@ -601,20 +864,27 @@ export function serializeMarkdownBlocks(blocks: DocBlock[]): string {
         break;
       }
       case 'blockquote':
+        if (!block.text.trim()) break;
         chunks.push(
           block.text
             .split(/\r?\n/)
-            .map((l) => `> ${l}`)
+            .map((l) => (l ? `> ${l}` : '>'))
             .join('\n'),
         );
         break;
-      case 'code':
-        chunks.push(`\`\`\`${block.language}\n${block.code}\n\`\`\``);
+      case 'code': {
+        if (!block.code && !block.language.trim()) break;
+        const fence = fenceFor(block.code, block.fence ?? '```');
+        chunks.push(`${fence}${block.language}\n${block.code}\n${fence}`);
         break;
-      case 'mermaid':
-        chunks.push(`\`\`\`mermaid\n${block.chart}\n\`\`\``);
+      }
+      case 'mermaid': {
+        const fence = fenceFor(block.chart, block.fence ?? '```');
+        chunks.push(`${fence}mermaid\n${block.chart}\n${fence}`);
         break;
+      }
       case 'human_lock':
+        if (!block.text.trim()) break;
         chunks.push(`<!-- human:lock -->\n${block.text}\n<!-- /human:lock -->`);
         break;
       case 'image':
@@ -623,6 +893,20 @@ export function serializeMarkdownBlocks(blocks: DocBlock[]): string {
       case 'divider':
         chunks.push('---');
         break;
+      case 'callout': {
+        if (!block.title.trim() && !block.text.trim()) break;
+        const head = `> [!${block.callout.toUpperCase()}]${block.title.trim() ? ` ${block.title.trim()}` : ''}`;
+        const body = block.text ? block.text.split(/\r?\n/).map((l) => (l ? `> ${l}` : '>')) : [];
+        chunks.push([head, ...body].join('\n'));
+        break;
+      }
+      case 'toggle': {
+        if (!block.summary.trim() && !block.text.trim()) break;
+        // Blank lines around the body let Markdown inside it render as Markdown.
+        const body = block.text.trim() ? `\n\n${block.text}\n\n` : '\n';
+        chunks.push(`<details>\n<summary>${escapeSummary(block.summary.trim())}</summary>${body}</details>`);
+        break;
+      }
     }
   }
 
