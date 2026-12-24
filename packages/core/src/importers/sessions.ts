@@ -15,6 +15,10 @@ import { readExport, sourceTreeFromZip } from './registry.js';
 import type { ImportIssue } from './model.js';
 import { planImport, renderPageBody, type ImportPlan, type ImportReport } from './plan.js';
 import { looksLikeZip } from './zip-reader.js';
+import type { FetchLike } from './api/http.js';
+import { fetchNotionWorkspace } from './api/notion-api.js';
+import { fetchConfluenceSpace } from './api/confluence-api.js';
+import type { SnapshotBuilder } from './api/snapshot.js';
 
 /**
  * Imports that run on the server, in steps a browser or the import command
@@ -25,6 +29,10 @@ import { looksLikeZip } from './zip-reader.js';
  * 3. `plan`: read the export and work out every page and image. This is the
  *    dry run; nothing in the wiki changes.
  * 4. `start`: create the pages, in the background. `get` reports progress.
+ *
+ * Instead of 1 and 2, `fetchFromApi` fetches the pages from Notion or Confluence
+ * with the person's token, in the background. The token is used for that fetch
+ * only and is never written anywhere; a fetch a restart cuts off must be started again.
  *
  * Each session lives in its own folder beside the repository (never in Git)
  * and is removed a day after it was last touched, or when it is cancelled. Only
@@ -38,7 +46,7 @@ export const DEFAULT_MAX_IMPORT_BYTES = 512 * 1024 * 1024;
 export const IMPORT_CHUNK_BYTES = 3 * 1024 * 1024;
 const MAX_OPEN_SESSIONS_PER_PERSON = 5;
 
-export type ImportSessionState = 'uploading' | 'uploaded' | 'planned' | 'running' | 'done' | 'failed' | 'interrupted';
+export type ImportSessionState = 'fetching' | 'uploading' | 'uploaded' | 'planned' | 'running' | 'done' | 'failed' | 'interrupted';
 
 export interface ImportSessionView {
   id: string;
@@ -85,7 +93,15 @@ export interface ImportSessionOptions {
   knowledge: KnowledgeService;
   maxBytes?: number;
   now?: () => Date;
+  /** For fetches from Notion or Confluence; tests replace it. */
+  fetch?: FetchLike;
+  /** Confluence hosts allowed besides `*.atlassian.net`, e.g. a Data Center site. */
+  confluenceHosts?: string[];
 }
+
+export type ApiImportInput =
+  | { provider: 'notion'; workspace: string; folder?: string; token: string }
+  | { provider: 'confluence'; workspace: string; folder?: string; siteUrl: string; email: string; token: string; spaceKey: string };
 
 export interface CreateImportSessionInput {
   workspace: string;
@@ -101,12 +117,17 @@ export class ImportSessionService {
   private readonly knowledge: KnowledgeService;
   private readonly now: () => Date;
   private readonly running = new Map<string, Promise<void>>();
+  private readonly fetches = new Map<string, AbortController>();
+  private readonly fetchImpl: FetchLike | undefined;
+  private readonly confluenceHosts: string[];
 
   constructor(options: ImportSessionOptions) {
     this.dir = path.resolve(options.dir);
     this.knowledge = options.knowledge;
     this.maxBytes = options.maxBytes ?? DEFAULT_MAX_IMPORT_BYTES;
     this.now = options.now ?? (() => new Date());
+    this.fetchImpl = options.fetch;
+    this.confluenceHosts = options.confluenceHosts ?? [];
   }
 
   // ---- Session files --------------------------------------------------------------------------
@@ -117,16 +138,24 @@ export class ImportSessionService {
   }
 
   private async load(principal: AuthPrincipal, id: string): Promise<StoredSession> {
-    let raw: string;
+    let session = await this.read(id);
+    // A fetch or run may have ended between the read and now: read again before calling it cut off.
+    if ((session.state === 'fetching' || session.state === 'running') && !this.running.has(id)) session = await this.read(id);
+    if (session.owner !== principal.subject) throw new NotFoundError('Import not found');
+    if (session.state === 'running' && !this.running.has(id)) session.state = 'interrupted';
+    if (session.state === 'fetching' && !this.running.has(id)) {
+      session.state = 'failed';
+      session.error ??= 'The fetch stopped when the server restarted. Start it again; the token was not kept.';
+    }
+    return session;
+  }
+
+  private async read(id: string): Promise<StoredSession> {
     try {
-      raw = await fs.readFile(path.join(this.sessionDir(id), 'session.json'), 'utf8');
+      return JSON.parse(await fs.readFile(path.join(this.sessionDir(id), 'session.json'), 'utf8')) as StoredSession;
     } catch {
       throw new NotFoundError('Import not found');
     }
-    const session = JSON.parse(raw) as StoredSession;
-    if (session.owner !== principal.subject) throw new NotFoundError('Import not found');
-    if (session.state === 'running' && !this.running.has(id)) session.state = 'interrupted';
-    return session;
   }
 
   private async save(session: StoredSession): Promise<void> {
@@ -185,34 +214,134 @@ export class ImportSessionService {
   // ---- Steps ----------------------------------------------------------------------------------
 
   async create(principal: AuthPrincipal, input: CreateImportSessionInput): Promise<ImportSessionView> {
-    this.knowledge.policy.assertScope(principal, 'knowledge:write');
-    const workspace = input.workspace.trim().toLowerCase();
-    if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(workspace)) throw new ValidationError(`Invalid workspace "${input.workspace}"`);
-    this.knowledge.policy.assertWorkspaceWrite(principal, workspace);
+    const workspace = this.checkTarget(principal, input.workspace);
     if (!Number.isInteger(input.size) || input.size <= 0) throw new ValidationError('The export is empty.');
     if (input.size > this.maxBytes) {
       throw new ValidationError(
         `This export is ${Math.ceil(input.size / 1024 / 1024)} MB; this server takes exports up to ${Math.round(this.maxBytes / 1024 / 1024)} MB. Export a smaller part, such as one space or one top-level page.`,
       );
     }
+    const session = await this.newSession(principal, {
+      state: 'uploading',
+      workspace,
+      source: input.source ?? 'auto',
+      folder: input.folder,
+      filename: input.filename,
+      size: input.size,
+    });
+    await fs.writeFile(path.join(this.sessionDir(session.id), 'upload.zip'), Buffer.alloc(0));
+    await this.save(session);
+    return this.view(session);
+  }
+
+  /**
+   * Fetches pages from Notion or Confluence with the person's token, in the
+   * background, into the session's upload. Poll `get` until the state is
+   * `uploaded`, then `plan` as for an upload.
+   */
+  async fetchFromApi(principal: AuthPrincipal, input: ApiImportInput): Promise<ImportSessionView> {
+    const workspace = this.checkTarget(principal, input.workspace);
+    if (!input.token?.trim()) throw new ValidationError('Give the token.');
+    const label = input.provider === 'notion' ? 'Notion workspace' : `Confluence space ${input.spaceKey.trim()}`;
+    const session = await this.newSession(principal, {
+      state: 'fetching',
+      workspace,
+      source: 'api-snapshot',
+      folder: input.folder,
+      filename: label,
+      size: 0,
+    });
+    await fs.writeFile(path.join(this.sessionDir(session.id), 'upload.zip'), Buffer.alloc(0));
+    await this.save(session);
+    const abort = new AbortController();
+    this.fetches.set(session.id, abort);
+    const job = this.runFetch(session, input, abort.signal).finally(() => {
+      this.running.delete(session.id);
+      this.fetches.delete(session.id);
+    });
+    this.running.set(session.id, job);
+    return this.view(session);
+  }
+
+  private async runFetch(session: StoredSession, input: ApiImportInput, signal: AbortSignal): Promise<void> {
+    let lastSave = 0;
+    // Saves one after another, so a progress save can never land after the final one.
+    let saving: Promise<void> = Promise.resolve();
+    const onProgress = (p: { pages: number; total: number }) => {
+      session.progress = { done: p.pages, total: p.total, current: null };
+      const now = Date.now();
+      if (now - lastSave > 1000) {
+        lastSave = now;
+        saving = saving.then(() => this.save(session)).catch(() => undefined);
+      }
+    };
+    const common = {
+      signal,
+      onProgress,
+      maxBytes: this.maxBytes,
+      ...(this.fetchImpl ? { fetch: this.fetchImpl } : {}),
+    };
+    try {
+      let snapshot: SnapshotBuilder;
+      if (input.provider === 'notion') {
+        snapshot = await fetchNotionWorkspace({ ...common, token: input.token });
+      } else {
+        snapshot = await fetchConfluenceSpace({
+          ...common,
+          siteUrl: input.siteUrl,
+          email: input.email,
+          token: input.token,
+          spaceKey: input.spaceKey,
+          extraHosts: this.confluenceHosts,
+        });
+      }
+      const zip = await snapshot.toZip();
+      if (zip.length > this.maxBytes) {
+        throw new ValidationError(`The fetched pages come to ${Math.ceil(zip.length / 1024 / 1024)} MB; this server takes up to ${Math.round(this.maxBytes / 1024 / 1024)} MB. Import a smaller part.`);
+      }
+      await fs.writeFile(path.join(this.sessionDir(session.id), 'upload.zip'), zip);
+      session.size = zip.length;
+      session.received = zip.length;
+      session.state = 'uploaded';
+      session.error = null;
+    } catch (err) {
+      if (signal.aborted) return;
+      session.state = 'failed';
+      session.error = messageOf(err);
+    }
+    await saving;
+    await this.save(session).catch(() => undefined);
+  }
+
+  private checkTarget(principal: AuthPrincipal, rawWorkspace: string): string {
+    this.knowledge.policy.assertScope(principal, 'knowledge:write');
+    const workspace = rawWorkspace.trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(workspace)) throw new ValidationError(`Invalid workspace "${rawWorkspace}"`);
+    this.knowledge.policy.assertWorkspaceWrite(principal, workspace);
+    return workspace;
+  }
+
+  private async newSession(
+    principal: AuthPrincipal,
+    init: { state: ImportSessionState; workspace: string; source: string; folder?: string | undefined; filename: string; size: number },
+  ): Promise<StoredSession> {
     await this.sweep();
     const mine = await this.listOwn(principal);
     if (mine.filter((s) => s.state !== 'done').length >= MAX_OPEN_SESSIONS_PER_PERSON) {
       throw new ValidationError('You have several imports open already. Finish or cancel one first.');
     }
-
     const id = `imp_${randomBytes(12).toString('hex')}`;
     await fs.mkdir(this.sessionDir(id), { recursive: true });
     const now = this.now().toISOString();
-    const session: StoredSession = {
+    return {
       id,
       owner: principal.subject,
-      state: 'uploading',
-      workspace,
-      source: input.source ?? 'auto',
-      folder: input.folder?.trim() || null,
-      filename: input.filename.slice(0, 200),
-      size: input.size,
+      state: init.state,
+      workspace: init.workspace,
+      source: init.source,
+      folder: init.folder?.trim() || null,
+      filename: init.filename.slice(0, 200),
+      size: init.size,
       received: 0,
       createdAt: now,
       updatedAt: now,
@@ -222,9 +351,6 @@ export class ImportSessionService {
       runIssues: [],
       error: null,
     };
-    await fs.writeFile(path.join(this.sessionDir(id), 'upload.zip'), Buffer.alloc(0));
-    await this.save(session);
-    return this.view(session);
   }
 
   private async listOwn(principal: AuthPrincipal): Promise<StoredSession[]> {
@@ -296,6 +422,8 @@ export class ImportSessionService {
   async plan(principal: AuthPrincipal, id: string): Promise<{ session: ImportSessionView; pages: Array<{ path: string; title: string; source_path: string; images: number }> }> {
     const session = await this.load(principal, id);
     if (session.state === 'uploading') throw new ValidationError('The export has not finished uploading.');
+    if (session.state === 'fetching') throw new ValidationError('The pages are still being fetched.');
+    if (session.received === 0) throw new ValidationError(session.error ?? 'Nothing was uploaded.');
     if (session.state === 'running') throw new ValidationError('This import is running.');
     const { plan } = await this.buildPlan(principal, session);
     session.report = plan.report;
@@ -335,7 +463,13 @@ export class ImportSessionService {
 
   async cancel(principal: AuthPrincipal, id: string): Promise<void> {
     const session = await this.load(principal, id);
-    if (this.running.has(id)) throw new ValidationError('This import is running; wait for it to finish.');
+    const fetching = this.fetches.get(id);
+    if (fetching) {
+      fetching.abort();
+      await this.running.get(id)?.catch(() => undefined);
+    } else if (this.running.has(id)) {
+      throw new ValidationError('This import is running; wait for it to finish.');
+    }
     await fs.rm(this.sessionDir(session.id), { recursive: true, force: true });
   }
 

@@ -18,7 +18,7 @@ const PNG = Buffer.from(
   'hex',
 );
 
-async function boot(env: Record<string, string> = {}): Promise<DistralAppInstance> {
+async function boot(env: Record<string, string> = {}, options: Parameters<typeof createDistralApp>[1] = {}): Promise<DistralAppInstance> {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'distral-import-'));
   cleanups.push(() => fs.rm(dataDir, { recursive: true, force: true }));
   const app = await createDistralApp(
@@ -32,6 +32,7 @@ async function boot(env: Record<string, string> = {}): Promise<DistralAppInstanc
       JWT_SECRET: 'import-sessions-test-jwt-secret-0123',
       ...env,
     }),
+    options,
   );
   cleanups.push(() => app.close());
   return app;
@@ -243,5 +244,72 @@ describe('import sessions', () => {
     expect(roadmap).toContain('https://www.notion.so/Roadmap-1111');
     expect(roadmap).toContain('Lin Wu');
     expect(roadmap).toContain('Active');
+  });
+
+  it('fetches from Notion with a token the server never stores, then plans and imports', async () => {
+    const pageId = '11111111-1111-4111-8111-111111111111';
+    const childId = '22222222-2222-4222-8222-222222222222';
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const seenTokens = new Set<string>();
+    const notion: importers.FetchLike = async (url, init) => {
+      const u = new URL(url);
+      seenTokens.add(new Headers(init?.headers).get('authorization') ?? '');
+      const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+      const title = (text: string) => ({ title: { type: 'title', title: [{ type: 'text', plain_text: text, text: { content: text } }] } });
+      if (u.pathname === '/v1/search') {
+        await gate;
+        return json({
+          results: [
+            { object: 'page', id: pageId, url: 'https://www.notion.so/Wiki-1111', parent: { type: 'workspace', workspace: true }, properties: title('Wiki') },
+            { object: 'page', id: childId, parent: { type: 'page_id', page_id: pageId }, properties: title('FAQ') },
+          ],
+          has_more: false,
+          next_cursor: null,
+        });
+      }
+      if (u.pathname === `/v1/blocks/${pageId}/children`) {
+        return json({
+          results: [{ id: 'b1', type: 'paragraph', has_children: false, paragraph: { rich_text: [{ type: 'text', plain_text: 'Hello', text: { content: 'Hello' } }] } }],
+          has_more: false,
+          next_cursor: null,
+        });
+      }
+      if (u.pathname.startsWith('/v1/blocks/')) return json({ results: [], has_more: false, next_cursor: null });
+      return new Response('{}', { status: 403 });
+    };
+    const app = await boot({}, { importFetch: notion });
+    const headers = pat(app, 'kim@example.com');
+    const post = (body: unknown) =>
+      app.app.request('/api/import/fetch', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+    const started = await post({ provider: 'notion', workspace: 'eng', token: 'ntn_secret_value' });
+    expect(started.status).toBe(202);
+    const session = await json(started);
+    expect(session).toMatchObject({ state: 'fetching', source: 'api-snapshot', filename: 'Notion workspace' });
+    // Planning waits for the fetch.
+    expect((await app.app.request(`/api/import/sessions/${session.id}/plan`, { method: 'POST', headers })).status).toBe(400);
+    release();
+    const uploaded = await waitForState(app, headers, session.id, ['uploaded', 'failed']);
+    expect(uploaded.state).toBe('uploaded');
+    expect([...seenTokens]).toEqual(['Bearer ntn_secret_value']);
+    const stored = await fs.readFile(path.join(app.config.dataDir, 'import-staging', session.id, 'session.json'), 'utf8');
+    expect(stored).not.toContain('ntn_secret_value');
+
+    const plan = await json(await app.app.request(`/api/import/sessions/${session.id}/plan`, { method: 'POST', headers }));
+    expect(plan.pages.map((p: { path: string }) => p.path)).toEqual(['wiki/eng/wiki.md', 'wiki/eng/wiki/faq.md']);
+    await app.app.request(`/api/import/sessions/${session.id}/run`, { method: 'POST', headers });
+    expect((await waitForState(app, headers, session.id, ['done', 'failed'])).state).toBe('done');
+    expect(JSON.stringify(await json(await app.app.request('/api/page?path=wiki/eng/wiki.md', { headers })))).toContain('Hello');
+
+    // Bad input is refused before anything is fetched.
+    // A site other than Confluence Cloud is never called; the fetch ends with the reason.
+    const other = await json(
+      await post({ provider: 'confluence', workspace: 'eng', token: 't', email: 'a@b.c', site_url: 'https://intranet.example.com', space_key: 'ENG' }),
+    );
+    const failed = await waitForState(app, headers, other.id, ['failed', 'uploaded']);
+    expect(failed).toMatchObject({ state: 'failed', error: expect.stringContaining('Confluence Cloud address') });
+    expect([...seenTokens]).toEqual(['Bearer ntn_secret_value']);
+    expect((await post({ provider: 'gitlab', workspace: 'eng', token: 't' })).status).toBe(400);
   });
 });

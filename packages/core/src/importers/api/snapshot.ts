@@ -117,10 +117,10 @@ export class SnapshotBuilder {
       const path = paths.get(page.id)!;
       const from = dirname(path);
       const body = page.markdown
-        .replace(/\]\(<?distral-snapshot:page:([^)>\s]+)>?\)/g, (_m, id: string) => {
-          const target = paths.get(decodeURIComponent(id));
-          const original = this.pages.get(decodeURIComponent(id))?.sourceUrl;
-          return target ? `](${linkTo(from, target)})` : original ? `](${original})` : `](#)`;
+        .replace(/\[((?:\\.|[^\]\\])*)\]\(<?distral-snapshot:page:([^)>\s]+)>?\)/g, (_m, label: string, id: string) => {
+          // A page outside the snapshot keeps only its name.
+          const target = paths.get(safeDecode(id));
+          return target ? `[${label}](${linkTo(from, target)})` : label;
         })
         .replace(/\]\(<?distral-snapshot:file:([^)>\s]+)>?\)/g, (_m, file: string) => `](${linkTo(from, safeDecode(file))})`);
       const meta: Record<string, unknown> = { title: page.title };

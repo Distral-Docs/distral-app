@@ -2038,6 +2038,40 @@ export function createWebApiRoutes(deps: {
     }
   });
 
+  // Fetches pages from Notion or Confluence with the person's token. The token is used for this fetch only.
+  app.post('/import/fetch', async (c) => {
+    try {
+      const target = { workspace: z.string().min(1).max(64), folder: z.string().max(120).optional(), token: z.string().min(1).max(500) };
+      const body = z
+        .discriminatedUnion('provider', [
+          z.object({ provider: z.literal('notion'), ...target }),
+          z.object({
+            provider: z.literal('confluence'),
+            ...target,
+            site_url: z.string().min(1).max(300),
+            email: z.string().min(3).max(320),
+            space_key: z.string().min(1).max(255),
+          }),
+        ])
+        .parse(await c.req.json());
+      const input: importers.ApiImportInput =
+        body.provider === 'notion'
+          ? { provider: 'notion', workspace: body.workspace, token: body.token, ...(body.folder ? { folder: body.folder } : {}) }
+          : {
+              provider: 'confluence',
+              workspace: body.workspace,
+              token: body.token,
+              siteUrl: body.site_url,
+              email: body.email,
+              spaceKey: body.space_key,
+              ...(body.folder ? { folder: body.folder } : {}),
+            };
+      return c.json(await importSessions().fetchFromApi(getPrincipal(c), input), 202);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
   app.get('/import/sessions/:id', async (c) => {
     try {
       return c.json(await importSessions().get(getPrincipal(c), c.req.param('id')));

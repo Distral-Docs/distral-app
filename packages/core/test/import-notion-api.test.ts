@@ -92,6 +92,7 @@ function fakeNotion() {
       block('b17', 'column_list', {}, true),
       block('b18', 'ai_block', {}),
       block('b19', 'table_of_contents', { color: 'default' }),
+      block('b20', 'link_to_page', { type: 'page_id', page_id: '99999999-9999-4999-8999-999999999999' }),
     ],
     b3: [block('b3a', 'bulleted_list_item', { rich_text: [t('Install Node')] })],
     b14: [
@@ -207,6 +208,8 @@ describe('Notion by API token', () => {
     expect(home.body).toContain('*Image not imported: Sneaky*');
     expect(home.body).toContain('| Tool | Owner |\n| --- | --- |\n| CI \\| CD | Ada |');
     expect(home.body).toContain('[[wiki/eng/home/in-a-column.md|In a column]]');
+    // A link to a page the integration can't see keeps its text and no link.
+    expect(home.body).toMatch(/\n\nLinked page$/);
     expect(home).toMatchObject({ author: 'Ada Lovelace', createdAt: '2023-03-01T09:00:00.000Z', updatedAt: '2024-02-10T16:30:00.000Z' });
     expect(home.sources.map((s) => s.url ?? s.ref ?? s)).toEqual(expect.arrayContaining([expect.stringContaining('notion.so/Home-')]));
     expect(plan.assets).toHaveLength(1);
