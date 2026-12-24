@@ -6,6 +6,8 @@ import type { KnowledgeService } from '@distral/core';
 import type { PageChangeEvent, PageEventBus } from './events.js';
 import { PresenceHub, PresenceLimitError, colorFor, userKey, type PresenceState } from './presence.js';
 import { LiveDocError, type LiveDocRegistry } from './doc-room.js';
+import { markdownOf, snapshotFromPage } from './doc-model.js';
+import { ConflictError, PageStatusSchema, PageTypeSchema, PropertyValueSchema, TypedRelationSchema } from '@distral/shared';
 
 /** SSE comment cadence; well under the idle timeouts of common proxies and Cloud's router. */
 export const LIVE_KEEPALIVE_MS = 25_000;
@@ -125,6 +127,8 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
     }
     const connId = me.conn_id;
     const room = wantsDoc ? await deps.docs!.open(pageId).catch(() => null) : null;
+    // Like Confluence's unpublished changes: readers see that a shared draft is waiting.
+    const draft = deps.docs ? await deps.docs.draftInfo(pageId).catch(() => null) : null;
 
     c.header('Cache-Control', 'no-cache, no-transform');
     c.header('X-Accel-Buffering', 'no');
@@ -143,10 +147,14 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
         if (!closed) void stream.write(': keepalive\n\n').catch(() => undefined);
       }, keepaliveMs);
 
-      send('hello', { conn_id: connId, you: me, keepalive_ms: keepaliveMs });
+      send('hello', { conn_id: connId, you: me, keepalive_ms: keepaliveMs, draft });
       send('presence', { members: deps.presence.list(pageId) });
       if (room) {
-        const messages = room.join(connId, { canWrite: canEditLive, send: (event, data) => send(event, data) });
+        const messages = room.join(connId, {
+          canWrite: canEditLive,
+          name: me.name,
+          send: (event, data) => send(event, data),
+        });
         send('doc_init', { epoch: room.epoch, base_revision: room.base.revision, can_edit: canEditLive, messages });
       }
 
@@ -198,6 +206,103 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
         return c.json({ code: err.code, message: err.message }, status);
       }
       throw err;
+    }
+  });
+
+  /**
+   * Saves the live text to Git. The snapshot is taken here, on the server, so what's committed is
+   * exactly one moment of the shared text, and edits made while it saves stay live on top of it.
+   * Fields that aren't shared live (properties, relations, review interval) come from the saver.
+   */
+  app.post('/pages/:pageId/save', async (c) => {
+    const principal = deps.getPrincipal(c);
+    const pageId = c.req.param('pageId');
+    const parsed = z
+      .object({
+        conn_id: z.string().min(1).max(64),
+        change_summary: z.string().max(500).optional(),
+        properties: z.record(z.string(), PropertyValueSchema).optional(),
+        relations: z.array(TypedRelationSchema).max(200).optional(),
+        review_interval_days: z.number().int().min(1).max(3650).nullable().optional(),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ code: 'VALIDATION_ERROR', message: 'Invalid request' }, 400);
+    if (!deps.presence.touch(pageId, parsed.data.conn_id, principal.subject)) {
+      return c.json({ code: 'NOT_FOUND', message: 'This live connection has ended.' }, 404);
+    }
+    const room = deps.docs?.get(pageId);
+    if (!room) return c.json({ code: 'NOT_FOUND', message: 'This page is not open for live editing.' }, 404);
+    if (!room.canWrite(parsed.data.conn_id)) {
+      return c.json({ code: 'READ_ONLY', message: 'You can read this page but not edit it.' }, 403);
+    }
+    const snapshot = room.snapshot();
+    const pageType = PageTypeSchema.safeParse(snapshot.meta.page_type);
+    const status = PageStatusSchema.safeParse(snapshot.meta.status);
+    if (!pageType.success || !status.success || !snapshot.meta.title.trim()) {
+      return c.json({ code: 'VALIDATION_ERROR', message: 'The live page has a missing title or an unknown type or status.' }, 400);
+    }
+    const others = [...room.editorsSinceBase].filter((n) => n !== deps.displayName(principal.subject));
+    const summary =
+      parsed.data.change_summary?.trim() ||
+      (others.length > 0 ? `Edited live with ${others.join(', ')}` : 'Edited live in the web editor');
+    room.saving = snapshot;
+    try {
+      const page = await deps.knowledge.readPage(principal, { page_id: pageId });
+      const res = await deps.knowledge.updatePage(principal, {
+        page_path: page.page_path,
+        expected_revision: room.base.revision,
+        title: snapshot.meta.title,
+        page_type: pageType.data,
+        status: status.data,
+        tags: snapshot.meta.tags,
+        content_markdown: markdownOf(snapshot),
+        change_summary: summary,
+        ...(parsed.data.properties ? { properties: parsed.data.properties } : {}),
+        ...(parsed.data.relations ? { relations: parsed.data.relations } : {}),
+        ...(parsed.data.review_interval_days !== undefined ? { review_interval_days: parsed.data.review_interval_days } : {}),
+        actor: principal.subject,
+        client: 'distral-web-ui',
+        authorization_basis: { mode: 'user_directed', user_intent_summary: summary },
+      });
+      // The live text now stands on this commit; anything typed during the save stays live.
+      const saved = await deps.knowledge.readPage(principal, { page_id: pageId });
+      room.setBase(res.revision, snapshotFromPage(saved));
+      await room.flush();
+      return c.json(res);
+    } catch (err) {
+      if (err instanceof ConflictError) {
+        return c.json(err.toJSON(), 409);
+      }
+      return errorResponse(c, err);
+    } finally {
+      room.saving = null;
+    }
+  });
+
+  /**
+   * Discards the shared draft: the live text goes back to the saved page, for everyone editing it
+   * (as Confluence's "revert to last published"). The editor asks first, naming who else typed.
+   */
+  app.post('/pages/:pageId/discard', async (c) => {
+    const principal = deps.getPrincipal(c);
+    const pageId = c.req.param('pageId');
+    const parsed = z.object({ conn_id: z.string().min(1).max(64) }).safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ code: 'VALIDATION_ERROR', message: 'Invalid request' }, 400);
+    if (!deps.presence.touch(pageId, parsed.data.conn_id, principal.subject)) {
+      return c.json({ code: 'NOT_FOUND', message: 'This live connection has ended.' }, 404);
+    }
+    const room = deps.docs?.get(pageId);
+    if (!room) return c.body(null, 204);
+    if (!room.canWrite(parsed.data.conn_id)) {
+      return c.json({ code: 'READ_ONLY', message: 'You can read this page but not edit it.' }, 403);
+    }
+    try {
+      const page = await deps.knowledge.readPage(principal, { page_id: pageId });
+      room.resetTo(page.revision, snapshotFromPage(page));
+      await room.flush();
+      return c.body(null, 204);
+    } catch (err) {
+      return errorResponse(c, err);
     }
   });
 

@@ -140,7 +140,7 @@ Implemented in [`evidence-eval.ts`](../packages/core/src/reconciliation/evidence
 
 Implemented in [`apps/server/src/mcp/server.ts`](../apps/server/src/mcp/server.ts), [`apps/server/src/mcp/handler.ts`](../apps/server/src/mcp/handler.ts), [`apps/server/src/web/reconciliation-routes.ts`](../apps/server/src/web/reconciliation-routes.ts), and [`apps/server/src/web/api-routes.ts`](../apps/server/src/web/api-routes.ts).
 
-### 4 Cohesive MCP Tools (total MCP surface: 25 tools)
+### 4 Cohesive MCP Tools (total MCP surface at v0.16.0: 25 tools)
 
 All 19 pre-existing MCP tools remain unchanged and backwards-compatible; `v0.16.0` adds 2 voice/mobile tools (`capture_brainstorm`, `extract_actions`) for a total of 25 tools. Human-only governance stays off MCP per ADR-0002.
 

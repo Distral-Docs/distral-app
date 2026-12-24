@@ -1,15 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, FileArchive, Loader2, RotateCcw } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileArchive, KeyRound, Loader2, RotateCcw } from 'lucide-react';
 import { api, ApiError, type ImportPlanPage, type ImportSession, type ImportSourceInfo } from '../api';
 import { groupImportSources } from '../ui/extension-logic';
 
 /**
  * Imports a whole export from another tool (a Notion workspace, an Obsidian
- * vault...) as one ZIP: upload in parts, a dry run that lists every page and
- * everything that won't come along, then the import with progress.
+ * vault...) as one ZIP, or fetched from Notion or Confluence with the person's
+ * token: upload or fetch, a dry run that lists every page and everything that
+ * won't come along, then the import with progress.
  */
 
-type Stage = 'pick' | 'uploading' | 'planning' | 'planned' | 'running' | 'done' | 'failed';
+type Stage = 'pick' | 'uploading' | 'fetching' | 'planning' | 'planned' | 'running' | 'done' | 'failed';
+type Method = 'zip' | 'notion' | 'confluence';
+
+const METHODS: Array<{ id: Method; label: string }> = [
+  { id: 'zip', label: 'Upload an export' },
+  { id: 'notion', label: 'Notion token' },
+  { id: 'confluence', label: 'Confluence token' },
+];
+
+const fieldClass =
+  'w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none focus:border-[var(--accent)]';
 
 const MAX_PAGES_SHOWN = 200;
 
@@ -74,6 +85,11 @@ export function ExportImport({
   const [uploaded, setUploaded] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const grouped = groupImportSources(sources, workspace.trim() || 'default');
+  const [method, setMethod] = useState<Method>('zip');
+  const [token, setToken] = useState('');
+  const [site, setSite] = useState('');
+  const [email, setEmail] = useState('');
+  const [space, setSpace] = useState('');
   // Callbacks from the parent change on every render; the progress loop reads the latest ones.
   const callbacks = useRef({ onImported, onNotify });
   callbacks.current = { onImported, onNotify };
@@ -87,6 +103,47 @@ export function ExportImport({
       })
       .catch(() => setSources([]));
   }, []);
+
+  // While the server fetches from Notion or Confluence, follow it, then show the dry run.
+  useEffect(() => {
+    if (stage !== 'fetching' || !session) return;
+    let stopped = false;
+    let busyTick = false;
+    const tick = async () => {
+      if (busyTick) return;
+      busyTick = true;
+      try {
+        const next = await api.getImportSession(session.id);
+        if (stopped) return;
+        setSession(next);
+        if (next.state === 'uploaded') {
+          stopped = true;
+          setStage('planning');
+          const plan = await api.planImportSession(next.id);
+          setSession(plan.session);
+          setPages(plan.pages);
+          setStage('planned');
+        } else if (next.state === 'failed') {
+          stopped = true;
+          setStage('failed');
+          setError(next.error ?? 'The pages could not be fetched.');
+        }
+      } catch (err) {
+        if (!stopped) {
+          stopped = true;
+          setStage('failed');
+          setError(err instanceof ApiError ? err.message : 'Lost track of the fetch. Reload to check on it.');
+        }
+      } finally {
+        busyTick = false;
+      }
+    };
+    const timer = window.setInterval(() => void tick(), 1000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [stage, session?.id]);
 
   // While the import runs, check its progress every second.
   useEffect(() => {
@@ -118,6 +175,7 @@ export function ExportImport({
 
   function reset() {
     if (session && stage !== 'done') void api.cancelImportSession(session.id).catch(() => undefined);
+    setToken('');
     setFile(null);
     setSession(null);
     setPages([]);
@@ -160,6 +218,25 @@ export function ExportImport({
     }
   }
 
+  async function startFetch() {
+    setError(null);
+    const target = { workspace: workspace.trim() || 'default', token: token.trim(), ...(folder.trim() ? { folder: folder.trim() } : {}) };
+    try {
+      setStage('fetching');
+      const started = await api.fetchImportFromApi(
+        method === 'notion'
+          ? { provider: 'notion', ...target }
+          : { provider: 'confluence', ...target, site_url: site.trim(), email: email.trim(), space_key: space.trim() },
+      );
+      // The server has the token for this fetch; the page doesn't keep it.
+      setToken('');
+      setSession(started);
+    } catch (err) {
+      setStage('failed');
+      setError(err instanceof ApiError ? err.message : 'The fetch could not start.');
+    }
+  }
+
   async function runImport() {
     if (!session) return;
     setError(null);
@@ -173,17 +250,19 @@ export function ExportImport({
 
   const report = session?.report ?? null;
   const notable = (report?.issues ?? []).filter((i) => i.kind !== 'info');
-  const busy = stage === 'uploading' || stage === 'planning';
+  const busy = stage === 'uploading' || stage === 'fetching' || stage === 'planning';
+  const canFetch =
+    token.trim().length > 0 && (method === 'notion' || (site.trim() !== '' && email.trim() !== '' && space.trim() !== ''));
 
   return (
     <section aria-labelledby="export-import-heading" className="space-y-5">
       <div>
         <h2 id="export-import-heading" className="text-sm font-semibold text-[var(--ink-primary)]">
-          Import a whole export
+          Import from another tool
         </h2>
         <p className="mt-1 text-xs text-[var(--ink-muted)]">
-          Bring over a Notion workspace, an Obsidian vault or a folder of Markdown as one ZIP. The page tree, links between pages and images
-          come along. You see everything before anything is created.
+          Bring over a Notion workspace, a Confluence space, Google Docs, an Obsidian vault or a docs site. The page tree, links between
+          pages and images come along. You see everything before anything is created.
         </p>
       </div>
 
@@ -195,32 +274,57 @@ export function ExportImport({
 
       {(stage === 'pick' || busy || (stage === 'failed' && !report)) && (
         <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1 text-xs">
-              <span className="font-medium text-[var(--ink-secondary)]">Comes from</span>
-              <select
-                value={source}
-                onChange={(e) => setSource(e.target.value)}
+          <div role="radiogroup" aria-label="How to import" className="inline-flex flex-wrap gap-1 p-0.5 rounded-md bg-[var(--bg-subtle)]">
+            {METHODS.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                role="radio"
+                aria-checked={method === m.id}
                 disabled={busy}
-                className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+                onClick={() => {
+                  setMethod(m.id);
+                  setError(null);
+                }}
+                className={`px-3 py-1.5 rounded-sm text-xs font-medium cursor-pointer transition disabled:opacity-50 ${
+                  method === m.id
+                    ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                }`}
               >
-                <option value="auto">Recognise it for me</option>
-                {grouped.builtIn.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                  </option>
-                ))}
-                {grouped.fromExtensions.length > 0 && (
-                  <optgroup label="From extensions">
-                    {grouped.fromExtensions.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
-            </label>
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            {method === 'zip' && (
+              <label className="space-y-1 text-xs">
+                <span className="font-medium text-[var(--ink-secondary)]">Comes from</span>
+                <select
+                  value={source}
+                  onChange={(e) => setSource(e.target.value)}
+                  disabled={busy}
+                  className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+                >
+                  <option value="auto">Recognise it for me</option>
+                  {grouped.builtIn.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                  {grouped.fromExtensions.length > 0 && (
+                    <optgroup label="From extensions">
+                      {grouped.fromExtensions.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </label>
+            )}
             <label className="space-y-1 text-xs">
               <span className="font-medium text-[var(--ink-secondary)]">Put it in a folder (optional)</span>
               <input
@@ -233,67 +337,140 @@ export function ExportImport({
               />
             </label>
           </div>
-          {source !== 'auto' && (
+          {method === 'zip' && source !== 'auto' && (
             <p className="text-xs text-[var(--ink-muted)]">{sources.find((s) => s.id === source)?.hint}</p>
           )}
 
-          <div
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              const dropped = e.dataTransfer.files[0];
-              if (dropped && !busy) setFile(dropped);
-            }}
-            className="p-5 rounded-lg border border-dashed border-[var(--border-default)] bg-[var(--bg-sidebar)] flex flex-wrap items-center justify-between gap-3"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
-                <FileArchive className="w-4.5 h-4.5" aria-hidden="true" />
-              </div>
-              <div className="min-w-0 text-xs">
-                {file ? (
+          {method !== 'zip' && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (canFetch && !busy) void startFetch();
+              }}
+              className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] space-y-3"
+            >
+              <p className="text-xs text-[var(--ink-muted)]">
+                {method === 'notion'
+                  ? 'In Notion, create an internal integration (Settings → Connections → Develop or manage integrations), copy its secret, then share the pages to import with it: ••• → Connections → your integration.'
+                  : 'Confluence Cloud only. Create an API token at id.atlassian.com → Security → API tokens. The import brings one space.'}{' '}
+                The server uses the token for this fetch only and doesn’t keep it.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {method === 'confluence' && (
                   <>
-                    <div className="font-mono font-medium text-[var(--ink-primary)] truncate">{file.name}</div>
-                    <div className="text-[var(--ink-muted)]">{formatBytes(file.size)}</div>
-                  </>
-                ) : (
-                  <>
-                    <div className="font-medium text-[var(--ink-primary)]">Drop the export’s ZIP here</div>
-                    <div className="text-[var(--ink-muted)]">
-                      Zip a folder first if you have one.{maxBytes ? ` Up to ${formatBytes(maxBytes)}.` : ''}
-                    </div>
+                    <label className="space-y-1 text-xs">
+                      <span className="font-medium text-[var(--ink-secondary)]">Site address</span>
+                      <input type="url" value={site} onChange={(e) => setSite(e.target.value)} disabled={busy} placeholder="https://your-team.atlassian.net" className={fieldClass} />
+                    </label>
+                    <label className="space-y-1 text-xs">
+                      <span className="font-medium text-[var(--ink-secondary)]">Space key</span>
+                      <input type="text" value={space} onChange={(e) => setSpace(e.target.value)} disabled={busy} placeholder="ENG" className={`${fieldClass} font-mono`} />
+                    </label>
+                    <label className="space-y-1 text-xs">
+                      <span className="font-medium text-[var(--ink-secondary)]">Atlassian account email</span>
+                      <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} disabled={busy} autoComplete="username" className={fieldClass} />
+                    </label>
                   </>
                 )}
+                <label className="space-y-1 text-xs">
+                  <span className="font-medium text-[var(--ink-secondary)]">{method === 'notion' ? 'Integration secret' : 'API token'}</span>
+                  <input
+                    type="password"
+                    value={token}
+                    onChange={(e) => setToken(e.target.value)}
+                    disabled={busy}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={method === 'notion' ? 'ntn_…' : ''}
+                    className={`${fieldClass} font-mono`}
+                  />
+                </label>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={!canFetch || busy}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm text-xs font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] disabled:opacity-50 cursor-pointer transition"
+                >
+                  <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                  Fetch and check what would be imported
+                </button>
+              </div>
+            </form>
+          )}
+
+          {method === 'zip' && (
+            <div
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const dropped = e.dataTransfer.files[0];
+                if (dropped && !busy) setFile(dropped);
+              }}
+              className="p-5 rounded-lg border border-dashed border-[var(--border-default)] bg-[var(--bg-sidebar)] flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
+                  <FileArchive className="w-4.5 h-4.5" aria-hidden="true" />
+                </div>
+                <div className="min-w-0 text-xs">
+                  {file ? (
+                    <>
+                      <div className="font-mono font-medium text-[var(--ink-primary)] truncate">{file.name}</div>
+                      <div className="text-[var(--ink-muted)]">{formatBytes(file.size)}</div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="font-medium text-[var(--ink-primary)]">Drop the export’s ZIP here</div>
+                      <div className="text-[var(--ink-muted)]">
+                        Zip a folder first if you have one.{maxBytes ? ` Up to ${formatBytes(maxBytes)}.` : ''}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+              <input
+                ref={inputRef}
+                type="file"
+                accept=".zip,application/zip"
+                className="hidden"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              />
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => inputRef.current?.click()}
+                  className="whitespace-nowrap px-3.5 py-1.5 rounded-sm text-xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] text-[var(--ink-primary)] border border-[var(--border-subtle)] disabled:opacity-50 cursor-pointer transition"
+                >
+                  {file ? 'Choose another' : 'Choose ZIP'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!file || busy}
+                  onClick={() => void startDryRun()}
+                  className="px-3.5 py-1.5 rounded-sm text-xs font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] disabled:opacity-50 cursor-pointer transition"
+                >
+                  Check what would be imported
+                </button>
               </div>
             </div>
-            <input
-              ref={inputRef}
-              type="file"
-              accept=".zip,application/zip"
-              className="hidden"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => inputRef.current?.click()}
-                className="whitespace-nowrap px-3.5 py-1.5 rounded-sm text-xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] text-[var(--ink-primary)] border border-[var(--border-subtle)] disabled:opacity-50 cursor-pointer transition"
-              >
-                {file ? 'Choose another' : 'Choose ZIP'}
-              </button>
-              <button
-                type="button"
-                disabled={!file || busy}
-                onClick={() => void startDryRun()}
-                className="px-3.5 py-1.5 rounded-sm text-xs font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] disabled:opacity-50 cursor-pointer transition"
-              >
-                Check what would be imported
-              </button>
-            </div>
-          </div>
+          )}
 
           {stage === 'uploading' && file && <ProgressBar value={uploaded} max={file.size} label="Uploading" />}
+          {stage === 'fetching' &&
+            (session && session.progress.total > 0 ? (
+              <ProgressBar
+                value={session.progress.done}
+                max={session.progress.total}
+                label={`Fetched ${session.progress.done.toLocaleString()} of ${plural(session.progress.total, 'page')}`}
+              />
+            ) : (
+              <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                Finding the pages…
+              </div>
+            ))}
           {stage === 'planning' && (
             <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
               <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -311,7 +488,7 @@ export function ExportImport({
                 <div className="text-sm font-semibold text-[var(--ink-primary)]">
                   {stage === 'done'
                     ? `Imported ${plural(session?.created.length ?? 0, 'page')} from ${report.sourceLabel}`
-                    : `${report.sourceLabel} export, into “${report.workspace}”`}
+                    : `${report.sourceLabel}${session?.source === 'api-snapshot' ? '' : ' export'}, into “${report.workspace}”`}
                 </div>
                 <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
                   {stage === 'planned' ? 'Nothing has been created yet.' : stage === 'running' ? 'Creating pages…' : session?.filename}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { LivePageConnection } from './connection';
+import { LivePageConnection, type DraftInfo } from './connection';
 import { othersOnPage, type PageChangedMessage, type PresenceMember, type PresenceState } from './presence-logic';
 
 export interface PagePresence {
@@ -13,6 +13,8 @@ export interface PagePresence {
   connection: LivePageConnection | null;
   /** How this person appears to the others (name and colour). */
   self: PresenceMember | null;
+  /** A shared draft waiting on this page, when the page was opened. */
+  draft: DraftInfo | null;
 }
 
 /**
@@ -29,14 +31,18 @@ export function usePagePresence(
   const [me, setMe] = useState<{ connId: string; userKey: string; member: PresenceMember | null } | null>(null);
   const [lastChange, setLastChange] = useState<PageChangedMessage | null>(null);
   const [connection, setConnection] = useState<LivePageConnection | null>(null);
+  const [draft, setDraft] = useState<DraftInfo | null>(null);
   const withDoc = Boolean(opts.doc);
 
   useEffect(() => {
     if (!pageId || typeof EventSource === 'undefined') return;
     const conn = new LivePageConnection(pageId, { state, doc: withDoc });
-    conn.on('hello', (hello) =>
-      setMe({ connId: hello.conn_id, userKey: hello.you?.user_key ?? '', member: hello.you ?? null }),
-    );
+    conn.on('hello', (hello) => {
+      setMe({ connId: hello.conn_id, userKey: hello.you?.user_key ?? '', member: hello.you ?? null });
+      setDraft(hello.draft ?? null);
+    });
+    // A save clears the draft.
+    conn.on('page_changed', () => setDraft(null));
     conn.on('status', ({ connected }) => {
       if (!connected) setMe(null);
     });
@@ -54,6 +60,7 @@ export function usePagePresence(
       setMembers([]);
       setMe(null);
       setLastChange(null);
+      setDraft(null);
     };
     // The starting state only matters for the first hello; later changes go through setState.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -71,5 +78,6 @@ export function usePagePresence(
     dismissChange: useCallback(() => setLastChange(null), []),
     connection,
     self: me?.member ?? null,
+    draft,
   };
 }
