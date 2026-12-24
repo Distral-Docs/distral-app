@@ -105,19 +105,36 @@ class Conversation {
 }
 
 function connect(host: string, port: number, secure: boolean, options: SmtpOptions): Promise<net.Socket> {
-  const sni = net.isIP(host.replace(/^\[|\]$/g, '')) ? undefined : host;
+  const bare = host.replace(/^\[|\]$/g, '');
+  const sni = net.isIP(bare) ? undefined : host;
   return new Promise((resolve, reject) => {
     const socket = secure
-      ? tls.connect({ host, port, ...(sni ? { servername: sni } : {}), ...options.tls }, () => resolve(socket))
-      : net.connect({ host, port }, () => resolve(socket));
+      ? tls.connect(
+          {
+            host: bare,
+            port,
+            ...(sni ? { servername: sni } : { checkServerIdentity: (_name, cert) => tls.checkServerIdentity(bare, cert) }),
+            ...options.tls,
+          },
+          () => resolve(socket),
+        )
+      : net.connect({ host: bare, port }, () => resolve(socket));
     socket.once('error', reject);
   });
 }
 
 function upgrade(socket: net.Socket, host: string, options: SmtpOptions): Promise<tls.TLSSocket> {
-  const sni = net.isIP(host.replace(/^\[|\]$/g, '')) ? undefined : host;
+  const bare = host.replace(/^\[|\]$/g, '');
+  const sni = net.isIP(bare) ? undefined : host;
   return new Promise((resolve, reject) => {
-    const secured = tls.connect({ socket, ...(sni ? { servername: sni } : {}), ...options.tls }, () => resolve(secured));
+    const secured = tls.connect(
+      {
+        socket,
+        ...(sni ? { servername: sni } : { checkServerIdentity: (_name, cert) => tls.checkServerIdentity(bare, cert) }),
+        ...options.tls,
+      },
+      () => resolve(secured),
+    );
     secured.once('error', reject);
   });
 }
