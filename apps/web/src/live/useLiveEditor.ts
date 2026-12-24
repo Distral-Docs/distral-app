@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import * as Y from 'yjs';
 import type { LivePageConnection } from './connection';
 import { LiveDocSync, REMOTE_ORIGIN, textSplice } from './live-doc';
@@ -104,6 +105,11 @@ export function useLiveEditor(
   optsRef.current = opts;
   const localRef = useRef(local);
   localRef.current = local;
+  // Renders so far, and the render at which the server's text was last handed to the editor.
+  // Until the editor renders again, `local` is older than that text and mustn't be pushed.
+  const renders = useRef(0);
+  renders.current += 1;
+  const remoteAt = useRef(-1);
   const caretKeeper = useRef(createCaretKeeper());
 
   useEffect(() => {
@@ -118,7 +124,10 @@ export function useLiveEditor(
         if (txn.origin === LOCAL) return;
         if (!live.synced) return;
         caretKeeper.current.capture();
-        optsRef.current.onRemote(readFields(doc));
+        remoteAt.current = renders.current;
+        // Render the new text now, before another keystroke can be typed against the old text.
+        const fields = readFields(doc);
+        flushSync(() => optsRef.current.onRemote(fields));
       };
       doc.getText('body').observeDeep(onChange);
       doc.getMap('meta').observeDeep(onChange);
@@ -128,6 +137,21 @@ export function useLiveEditor(
       };
     };
     bind(live.doc);
+    // Typing that has rendered but not yet been pushed goes in before the server's change.
+    live.beforeRemote = () => {
+      if (!live.canEdit || remoteAt.current === renders.current) return;
+      const shared = readFields(live.doc);
+      const mine = localRef.current;
+      if (
+        shared.body !== mine.body ||
+        shared.title !== mine.title ||
+        shared.pageType !== mine.pageType ||
+        shared.status !== mine.status ||
+        !sameTags(shared.tags, mine.tags)
+      ) {
+        pushLocal(live.doc, mine);
+      }
+    };
 
     const readCursors = () => {
       const out: RemoteCursor[] = [];
@@ -165,12 +189,14 @@ export function useLiveEditor(
           // Join what's live unless this editor already holds edits of its own (a restored draft).
           if (optsRef.current.pristine || !editable) {
             caretKeeper.current.capture();
+            remoteAt.current = renders.current;
             optsRef.current.onRemote(shared);
           } else {
             pushLocal(live.doc, localRef.current);
           }
         } else {
           caretKeeper.current.capture();
+          remoteAt.current = renders.current;
           optsRef.current.onRemote(shared);
         }
       }),
@@ -198,8 +224,9 @@ export function useLiveEditor(
     };
   }, [connection]);
 
-  // Local edits go live.
-  useEffect(() => {
+  // Local edits go live, before the browser paints, so a change from the server can't land
+  // in between.
+  useLayoutEffect(() => {
     if (!sync || !active || !canEdit) return;
     const shared = readFields(sync.doc);
     if (

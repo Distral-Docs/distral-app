@@ -52,6 +52,7 @@ import { usePagePresence } from '../live/usePagePresence';
 import { useLiveEditor } from '../live/useLiveEditor';
 import { CanvasCursorMarkers, MarkdownCursorOverlay } from '../live/RemoteCursors';
 import { blockRanges, offsetInBlock } from '../live/cursor-geometry';
+import type { RichFocusTarget } from './RichTextField';
 
 const PAGE_TYPES = [
   'architecture',
@@ -310,12 +311,21 @@ export function PageEditor({
   function reportCanvasCaret() {
     const wrap = canvasWrapRef.current;
     const el = document.activeElement;
-    if (!wrap || !(el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) || !wrap.contains(el)) return;
+    if (!wrap || !(el instanceof HTMLElement) || !wrap.contains(el)) return;
+    // A plain text field, or a rich-text field (which says where its caret is in Markdown).
+    let field: { value: string; caret: number } | null = null;
+    if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+      field = { value: el.value, caret: el.selectionStart ?? 0 };
+    } else {
+      const rich = el.closest<RichFocusTarget>('.ProseMirror');
+      field = rich?.__richCaret?.() ?? null;
+    }
+    if (!field) return;
     const block = el.closest<HTMLElement>('[data-block-id]');
     if (!block) return;
     const index = [...wrap.querySelectorAll<HTMLElement>('[data-block-id]')].indexOf(block);
     if (index < 0) return;
-    const at = offsetInBlock(blockRanges(content), index, el.value, el.selectionStart ?? 0);
+    const at = offsetInBlock(blockRanges(content), index, field.value, field.caret);
     liveEditor.setCursor({ anchor: at, head: at });
   }
 
@@ -997,6 +1007,7 @@ export function PageEditor({
                     onSelect={reportCanvasCaret}
                     onFocusCapture={() => requestAnimationFrame(reportCanvasCaret)}
                     onKeyUp={reportCanvasCaret}
+                    onMouseUp={() => requestAnimationFrame(reportCanvasCaret)}
                   >
                     <LivingCanvas
                       markdown={content}

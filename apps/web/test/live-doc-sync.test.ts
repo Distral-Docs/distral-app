@@ -13,9 +13,9 @@ afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
 });
 
-async function boot(): Promise<DistralAppInstance> {
-  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'distral-live-web-'));
-  cleanups.push(() => fs.rm(dataDir, { recursive: true, force: true }));
+async function boot(existingDir?: string): Promise<DistralAppInstance> {
+  const dataDir = existingDir ?? (await fs.mkdtemp(path.join(os.tmpdir(), 'distral-live-web-')));
+  if (!existingDir) cleanups.push(() => fs.rm(dataDir, { recursive: true, force: true }));
   const app = await createDistralApp(
     loadServerConfig({
       PORT: '0',
@@ -27,12 +27,19 @@ async function boot(): Promise<DistralAppInstance> {
       JWT_SECRET: 'live-web-test-jwt-secret-0123456789',
     }),
   );
+  let closed = false;
+  const realClose = app.close.bind(app);
+  app.close = () => {
+    if (closed) return;
+    closed = true;
+    realClose();
+  };
   cleanups.push(() => app.close());
-  return app;
+  return Object.assign(app, { dataDir });
 }
 
 function person(app: DistralAppInstance, subject: string, role: 'editor' | 'viewer' = 'editor') {
-  app.authStore.users.create({ subject, email: subject, role, status: 'active' });
+  if (!app.authStore.users.findBySubject(subject)) app.authStore.users.create({ subject, email: subject, role, status: 'active' });
   const { token } = createPat(app.authStore, {
     label: subject,
     subject,
@@ -44,12 +51,15 @@ function person(app: DistralAppInstance, subject: string, role: 'editor' | 'view
 }
 
 /** Drives the real server in-process the way a browser's EventSource and fetch would. */
-function transportFor(app: DistralAppInstance, headers: Record<string, string>): LiveTransport {
+function transportFor(appOrHolder: DistralAppInstance | { app: DistralAppInstance; headers: Record<string, string> }, fixedHeaders?: Record<string, string>): LiveTransport {
+  const holder = 'app' in appOrHolder && 'headers' in appOrHolder && !fixedHeaders
+    ? (appOrHolder as { app: DistralAppInstance; headers: Record<string, string> })
+    : { app: appOrHolder as DistralAppInstance, headers: fixedHeaders! };
   return {
     open(url, onEvent, onError) {
       const controller = { closed: false, reader: null as ReadableStreamDefaultReader<Uint8Array> | null };
       void (async () => {
-        const res = await app.app.request(url, { headers });
+        const res = await holder.app.app.request(url, { headers: holder.headers });
         if (!res.ok || !res.body) return onError();
         const reader = res.body.getReader();
         controller.reader = reader;
@@ -82,9 +92,9 @@ function transportFor(app: DistralAppInstance, headers: Record<string, string>):
       return { close };
     },
     async post(url, body) {
-      const res = await app.app.request(url, {
+      const res = await holder.app.app.request(url, {
         method: 'POST',
-        headers: { ...headers, 'content-type': 'application/json' },
+        headers: { ...holder.headers, 'content-type': 'application/json' },
         body: JSON.stringify(body),
       });
       return { status: res.status, json: () => res.json() };
@@ -139,6 +149,34 @@ describe('the browser side of live documents', () => {
     expect(app.liveDocs.get(page.page_id)!.snapshot().body).toBe(a.live.text.toString());
   });
 
+  it('lets the editor write in pending typing before a change from the server is applied', async () => {
+    const app = await boot();
+    const ada = person(app, 'ada@example.com');
+    const grace = person(app, 'grace@example.com');
+    const page = await createPage(app, ada);
+    const a = editor(app, ada, page.page_id);
+    const g = editor(app, grace, page.page_id);
+    await until(() => a.live.synced && g.live.synced);
+
+    // Ada's editor has typing it hasn't written into the document yet.
+    let pending = 'First line. Ada typed this.\n';
+    const seen: string[] = [];
+    a.live.beforeRemote = () => {
+      seen.push(a.live.text.toString());
+      if (pending) {
+        const splice = textSplice(a.live.text.toString(), pending)!;
+        a.live.text.insert(splice.index, splice.insert);
+        pending = '';
+      }
+    };
+    g.live.text.insert(g.live.text.length, 'Grace wrote this.\n');
+    await until(() => a.live.text.toString().includes('Grace') && g.live.text.toString().includes('Ada typed'));
+    // The hook ran before Grace's change was in, so Ada's typing was diffed against the old text.
+    expect(seen[0]).toBe('First line.\n');
+    expect(a.live.text.toString()).toBe('First line. Ada typed this.\nGrace wrote this.\n');
+    expect(g.live.text.toString()).toBe(a.live.text.toString());
+  });
+
   it('sends edits made while disconnected once it is back', async () => {
     const app = await boot();
     const ada = person(app, 'ada@example.com');
@@ -189,6 +227,70 @@ describe('the browser side of live documents', () => {
     await until(() => errors.includes(403));
     expect(app.liveDocs.get(page.page_id)!.snapshot().body).toBe('Hello. First line.\n');
   });
+
+  it('picks up where it left off after the server restarts', async () => {
+    const app = await boot();
+    const ada = person(app, 'ada@example.com');
+    const page = await createPage(app, ada);
+    const holder = { app, headers: ada };
+    const conn = new LivePageConnection(page.page_id, { state: 'editing', doc: true, transport: transportFor(holder) });
+    const live = new LiveDocSync(conn);
+    conn.open();
+    cleanups.push(() => {
+      live.destroy();
+      conn.close();
+    });
+    await until(() => live.synced);
+    const epoch = live.epoch;
+    live.text.insert(0, 'Before restart. ');
+    await conn.flush();
+
+    app.close();
+    const again = await boot((app as DistralAppInstance & { dataDir: string }).dataDir);
+    holder.app = again;
+    holder.headers = person(again, 'ada@example.com');
+    let replaced = false;
+    live.on('replaced', () => (replaced = true));
+    conn.reconnect();
+    await until(() => live.synced && conn.connectionId !== null);
+    expect(live.epoch).toBe(epoch);
+    expect(replaced).toBe(false);
+    live.text.insert(live.text.length, 'After restart.\n');
+    await until(() => again.liveDocs.get(page.page_id)?.snapshot().body === 'Before restart. First line.\nAfter restart.\n');
+    expect(live.text.toString()).toBe('Before restart. First line.\nAfter restart.\n');
+  });
+
+  it('holds edits and retries when the server says it is busy', async () => {
+    const app = await boot();
+    const ada = person(app, 'ada@example.com');
+    const page = await createPage(app, ada);
+    const real = transportFor(app, ada);
+    let refusals = 2;
+    const busy: LiveTransport = {
+      open: real.open,
+      async post(url, body) {
+        if (url.endsWith('/doc') && refusals > 0) {
+          refusals--;
+          return { status: 429, json: async () => ({ code: 'rate_limited' }) };
+        }
+        return real.post(url, body);
+      },
+    };
+    const conn = new LivePageConnection(page.page_id, { state: 'editing', doc: true, transport: busy });
+    const live = new LiveDocSync(conn);
+    conn.open();
+    cleanups.push(() => {
+      live.destroy();
+      conn.close();
+    });
+    await until(() => live.synced);
+    live.text.insert(0, 'Busy but kept. ');
+    const saved = await conn.action('save');
+    expect(refusals).toBe(0);
+    expect(saved.status).toBe(200);
+    const git = (await (await app.app.request('/api/page?path=wiki/eng/notes.md', { headers: ada })).json()) as { content_markdown: string };
+    expect(git.content_markdown).toBe('# Notes\n\nBusy but kept. First line.\n');
+  }, 15000);
 
   it('splices only what changed', () => {
     expect(textSplice('abc', 'abXc')).toEqual({ index: 2, remove: 0, insert: 'X' });

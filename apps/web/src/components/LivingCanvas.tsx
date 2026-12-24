@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import {
   AlignCenter,
   AlignLeft,
@@ -582,7 +582,9 @@ export function LivingCanvas({
     }
   };
 
-  useEffect(() => {
+  // A layout effect, so text from outside (someone else typing) reaches the blocks before the
+  // next keystroke can be handled against the old ones.
+  useLayoutEffect(() => {
     if (markdown !== lastEmittedRef.current) {
       lastEmittedRef.current = markdown;
       // Keep the ids of blocks that survived (someone else typing), so the field in use stays put.

@@ -251,6 +251,7 @@ export async function createDistralApp(
       }
     },
   });
+  metrics.watchLive({ connections: () => presence.connectionCount, rooms: () => liveDocs.roomCount });
   pageEvents.subscribe((event) => {
     for (const pageId of event.page_ids) {
       void liveDocs
