@@ -66,6 +66,17 @@ const EnvSchema = z.object({
   METRICS_ENABLED: z.enum(['true', 'false']).optional(),
   METRICS_TOKEN: z.string().min(16, 'METRICS_TOKEN must be at least 16 characters').optional(),
   CONNECT_RELAY: z.enum(['allow', 'deny']).default('allow'),
+  /** How notification emails leave the server. none: no email. log: written to the log. file: .eml files. smtp: sent. */
+  EMAIL_TRANSPORT: z.enum(['none', 'log', 'file', 'smtp']).default('none'),
+  EMAIL_FROM: z.string().min(3).max(320).optional(),
+  /** Where the file transport writes .eml files. Default: DATA_DIR/outbox. */
+  EMAIL_FILE_DIR: z.string().min(1).optional(),
+  /** smtps://user:pass@host:465 (TLS from the start) or smtp://user:pass@host:587 (STARTTLS). */
+  SMTP_URL: z.string().url().optional(),
+  /** Allow smtp:// without STARTTLS (a mail relay on the same machine or network only). */
+  SMTP_ALLOW_INSECURE: z.enum(['true', 'false']).default('false'),
+  /** Hour (0-23, UTC) when daily digest emails go out. */
+  EMAIL_DIGEST_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(8),
   CONNECT_RELAY_ORIGINS: z.string().default('https://mcp.distral.app'),
   OPENAI_APPS_CHALLENGE: z
     .string()
@@ -148,6 +159,15 @@ export interface ServerConfig {
    * admin changes it in the web app. `origins` are where relay clients send people back to.
    */
   connectRelay: { mode: 'allow' | 'deny'; origins: string[] };
+  /** Notification email. See docs/comments.md#email. */
+  email: {
+    transport: 'none' | 'log' | 'file' | 'smtp';
+    /** From header, e.g. "Distral <notifications@example.com>". */
+    from: string;
+    fileDir: string;
+    smtp?: { url: string; allowInsecure: boolean };
+    digestHourUtc: number;
+  };
 }
 
 /**
@@ -224,6 +244,14 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     };
   }
 
+  if (parsed.EMAIL_TRANSPORT === 'smtp') {
+    if (!parsed.SMTP_URL) throw new Error('EMAIL_TRANSPORT=smtp requires SMTP_URL (smtps://user:pass@host:465 or smtp://…:587).');
+    if (!parsed.EMAIL_FROM) throw new Error('EMAIL_TRANSPORT=smtp requires EMAIL_FROM, e.g. "Distral <notifications@example.com>".');
+    const scheme = new URL(parsed.SMTP_URL).protocol;
+    if (scheme !== 'smtp:' && scheme !== 'smtps:') throw new Error('SMTP_URL must start with smtp:// or smtps://.');
+  }
+  const emailFrom = parsed.EMAIL_FROM ?? `Distral <notifications@${new URL(baseUrl).hostname}>`;
+
   return {
     port: parsed.PORT,
     host: parsed.HOST,
@@ -264,6 +292,13 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       token: parsed.METRICS_TOKEN || undefined,
     },
     openaiAppsChallenge: parsed.OPENAI_APPS_CHALLENGE,
+    email: {
+      transport: parsed.EMAIL_TRANSPORT,
+      from: emailFrom,
+      fileDir: path.resolve(parsed.EMAIL_FILE_DIR ?? path.join(dataDir, 'outbox')),
+      ...(parsed.SMTP_URL ? { smtp: { url: parsed.SMTP_URL, allowInsecure: parsed.SMTP_ALLOW_INSECURE === 'true' } } : {}),
+      digestHourUtc: parsed.EMAIL_DIGEST_HOUR_UTC,
+    },
     connectRelay: {
       mode: parsed.CONNECT_RELAY,
       origins: parsed.CONNECT_RELAY_ORIGINS.split(',')
