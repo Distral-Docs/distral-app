@@ -12,19 +12,19 @@
  * a visible note in the text and are counted, so an import never loses them silently.
  */
 
-interface ElementNode {
+export interface ElementNode {
   type: 'element';
   name: string;
   attrs: Map<string, string>;
   children: HtmlNode[];
 }
 
-interface TextNode {
+export interface TextNode {
   type: 'text';
   text: string;
 }
 
-type HtmlNode = ElementNode | TextNode;
+export type HtmlNode = ElementNode | TextNode;
 
 const VOID_ELEMENTS = new Set([
   'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr',
@@ -304,7 +304,7 @@ export function parseHtml(html: string): ElementNode {
 // Markdown output
 
 /** Text of a subtree, whitespace kept, for code. Iterative, so deep trees are fine. */
-function rawText(node: HtmlNode): string {
+export function rawText(node: HtmlNode): string {
   if (node.type === 'text') return node.text;
   let out = '';
   const todo: HtmlNode[] = [...node.children].reverse();
@@ -357,6 +357,15 @@ export interface HtmlConversionLosses {
 
 interface RenderContext {
   losses: HtmlConversionLosses;
+  /**
+   * Keep images and embeds that point at files beside the HTML as ordinary
+   * Markdown references, for importers that bring those files along.
+   */
+  keepLocalFiles?: boolean;
+}
+
+export interface HtmlConversionOptions {
+  keepLocalFiles?: boolean;
 }
 
 interface InlineMarks {
@@ -394,6 +403,9 @@ function fileName(url: string): string {
 /** An image: kept when it has a web address, otherwise a note naming what is missing. */
 function renderImage(src: string, alt: string, ctx: RenderContext): string {
   if (isWebUrl(src)) return `![${escapeLabel(alt)}](${linkTarget(src)})`;
+  if (ctx.keepLocalFiles && src.trim() && !/^(?:data|javascript|vbscript):/i.test(src.trim())) {
+    return `![${escapeLabel(alt || fileName(src))}](${linkTarget(src)})`;
+  }
   ctx.losses.images += 1;
   const file = /^data:/i.test(src.trim()) ? '' : fileName(src);
   const described = alt.trim() && file && alt.trim() !== file ? `${alt} (${file})` : alt.trim() || file || 'untitled';
@@ -408,6 +420,9 @@ function renderEmbed(node: ElementNode, ctx: RenderContext): string {
   }
   const label = node.attrs.get('title')?.trim() || 'Embedded content';
   if (isWebUrl(src)) return `[${escapeLabel(label)}](${linkTarget(src)})`;
+  if (ctx.keepLocalFiles && src.trim() && !/^(?:data|javascript|vbscript):/i.test(src.trim())) {
+    return `[${escapeLabel(fileName(src) || label)}](${linkTarget(src)})`;
+  }
   ctx.losses.embeds += 1;
   const file = fileName(src);
   return `*Embed not imported: ${escapeLabel(file || label)}*`;
@@ -614,6 +629,21 @@ function macroParameter(macro: ElementNode, name: string): string {
 }
 
 /** Block-level Markdown for an element's children. */
+/** A code block's language, from the class names and settings that Confluence, GitHub-style HTML and highlighters write. */
+function preLanguage(pre: ElementNode): string {
+  const code = pre.children.find((c): c is ElementNode => c.type === 'element' && c.name === 'code');
+  const classes = `${pre.attrs.get('class') ?? ''} ${code?.attrs.get('class') ?? ''}`;
+  const fromClass = classes.match(/(?:^|\s)(?:language|lang)-([\w+#-]+)/)?.[1];
+  const fromBrush = (pre.attrs.get('data-syntaxhighlighter-params') ?? '').match(/brush:\s*([\w+#-]+)/)?.[1];
+  const language = (fromClass ?? fromBrush ?? '').toLowerCase();
+  return language === 'none' || language === 'text' ? '' : language.replace(/[^\w+#-]/g, '');
+}
+
+/** Confluence's info, note, warning and tip panels, exported as divs: shown as quotes. */
+function isCalloutPanel(el: ElementNode): boolean {
+  return /(?:^|\s)confluence-information-macro(?:\s|$)/.test(el.attrs.get('class') ?? '');
+}
+
 function renderBlockList(nodes: HtmlNode[], ctx: RenderContext): RenderedBlock[] {
   const blocks: RenderedBlock[] = [];
   let inline: HtmlNode[] = [];
@@ -638,12 +668,12 @@ function renderBlockList(nodes: HtmlNode[], ctx: RenderContext): RenderedBlock[]
     } else if (EMBED_ELEMENTS.has(n.name)) {
       push(renderEmbed(n, ctx));
     } else if (n.name === 'pre') {
-      push(fenced(rawText(n).replace(/^\n/, '').trimEnd()));
+      push(fenced(rawText(n).replace(/^\n/, '').trimEnd(), preLanguage(n)));
     } else if (n.name === 'table') {
       push(renderTable(n, ctx));
     } else if (n.name === 'ul' || n.name === 'ol') {
       push(renderList(n, ctx), 'list');
-    } else if (n.name === 'blockquote' || n.name === 'aside') {
+    } else if (n.name === 'blockquote' || n.name === 'aside' || isCalloutPanel(n)) {
       // Notion callouts are <aside>; a quote is the closest Markdown has.
       const inner = joinBlocks(renderBlockList(n.children, ctx));
       push(inner && inner.split('\n').map((l) => (l ? `> ${l}` : '>')).join('\n'));
@@ -678,9 +708,20 @@ function joinBlocks(blocks: RenderedBlock[]): string {
 /**
  * Converts a Confluence or Notion HTML export to GFM Markdown and reports what couldn't come along.
  */
-export function convertHtmlToMarkdown(html: string): { markdown: string; losses: HtmlConversionLosses } {
-  const ctx: RenderContext = { losses: { images: 0, embeds: 0 } };
-  const markdown = joinBlocks(renderBlockList(parseHtml(html).children, ctx)).trim();
+export function convertHtmlToMarkdown(
+  html: string,
+  options: HtmlConversionOptions = {},
+): { markdown: string; losses: HtmlConversionLosses } {
+  return convertHtmlNodesToMarkdown(parseHtml(html).children, options);
+}
+
+/** Converts part of a parsed document, e.g. one element an importer picked out. */
+export function convertHtmlNodesToMarkdown(
+  nodes: HtmlNode[],
+  options: HtmlConversionOptions = {},
+): { markdown: string; losses: HtmlConversionLosses } {
+  const ctx: RenderContext = { losses: { images: 0, embeds: 0 }, ...(options.keepLocalFiles ? { keepLocalFiles: true } : {}) };
+  const markdown = joinBlocks(renderBlockList(nodes, ctx)).trim();
   return { markdown, losses: ctx.losses };
 }
 
