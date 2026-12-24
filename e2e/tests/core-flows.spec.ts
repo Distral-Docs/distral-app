@@ -27,7 +27,13 @@ test.describe('core flows', () => {
     await page.getByRole('button', { name: 'Markdown' }).click();
     const body = page.locator('#editor-body');
     await body.fill(`Edited body ${RUN}.`);
-    const saving = page.waitForResponse((r) => r.url().endsWith('/api/page') && r.request().method() === 'PUT');
+    // With live editing on, Save writes the shared draft through /api/live/pages/:id/save;
+    // without it, the editor saves with PUT /api/page.
+    const saving = page.waitForResponse(
+      (r) =>
+        (r.url().endsWith('/api/page') && r.request().method() === 'PUT') ||
+        (/\/api\/live\/pages\/[^/]+\/save$/.test(r.url()) && r.request().method() === 'POST'),
+    );
     await page.getByRole('button', { name: /Save changes/ }).click();
     expect((await saving).status()).toBe(200);
     // Back in the reader, showing the new text.
