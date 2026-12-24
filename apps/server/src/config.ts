@@ -78,6 +78,7 @@ const EnvSchema = z.object({
   /** Hour (0-23, UTC) when daily digest emails go out. */
   EMAIL_DIGEST_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(8),
   WEBHOOKS_ALLOW_PRIVATE_NETWORKS: z.enum(['true', 'false']).default('false'),
+  WEBHOOKS_PAUSED: z.enum(['true', 'false']).default('false'),
   CONNECT_RELAY_ORIGINS: z.string().default('https://mcp.distral.app'),
   OPENAI_APPS_CHALLENGE: z
     .string()
@@ -173,6 +174,8 @@ export interface ServerConfig {
   webhooks: {
     /** Let webhooks reach private, loopback and link-local addresses and plain http. Off by default. */
     allowPrivateNetworks: boolean;
+    /** Send and queue nothing (restore drills, staging copies of a live server). */
+    paused: boolean;
   };
 }
 
@@ -305,7 +308,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       ...(parsed.SMTP_URL ? { smtp: { url: parsed.SMTP_URL, allowInsecure: parsed.SMTP_ALLOW_INSECURE === 'true' } } : {}),
       digestHourUtc: parsed.EMAIL_DIGEST_HOUR_UTC,
     },
-    webhooks: { allowPrivateNetworks: parsed.WEBHOOKS_ALLOW_PRIVATE_NETWORKS === 'true' },
+    webhooks: { allowPrivateNetworks: parsed.WEBHOOKS_ALLOW_PRIVATE_NETWORKS === 'true', paused: parsed.WEBHOOKS_PAUSED === 'true' },
     connectRelay: {
       mode: parsed.CONNECT_RELAY,
       origins: parsed.CONNECT_RELAY_ORIGINS.split(',')

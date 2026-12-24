@@ -83,6 +83,13 @@ async function start(env: Record<string, string> = {}, post?: Parameters<typeof 
 
 const settle = () => new Promise((r) => setTimeout(r, 50));
 
+/** Waits until `count` deliveries exist across all webhooks (events arrive a moment after a save), then sends. */
+async function flush(app: Awaited<ReturnType<typeof start>>['app'], count: number) {
+  const total = () => app.webhooks.list().reduce((n, h) => n + app.webhooks.deliveries(h.id, 500).length, 0);
+  for (let i = 0; i < 100 && total() < count; i++) await new Promise((r) => setTimeout(r, 20));
+  await app.webhookDispatcher.tick();
+}
+
 describe('outgoing webhooks', () => {
   it('signs page, comment and proposal events in the extension envelope, filtered by event and workspace', async () => {
     const rx = await receiver();
@@ -103,8 +110,7 @@ describe('outgoing webhooks', () => {
     await admin('POST', '/api/page', { page_path: PAGE, title: 'Runbook', page_type: 'runbook', content_markdown: '# Runbook\n\nSteps.\n' });
     await admin('POST', '/api/page', { page_path: 'wiki/legal/contract.md', title: 'Contract', page_type: 'runbook', content_markdown: '# Contract\n' });
     await admin('POST', '/api/comments', { page_path: PAGE, body: 'Is step 2 still right?' });
-    await settle();
-    await app.webhookDispatcher.tick();
+    await flush(app, 2);
 
     const events = rx.got.map((g) => JSON.parse(g.body));
     expect(events.map((e) => e.type)).toEqual(['page.created', 'comment.created']);
@@ -139,8 +145,7 @@ describe('outgoing webhooks', () => {
     const made = await admin('POST', '/api/admin/webhooks', { name: 'Flaky', kind: 'webhook', url: rx.url, events: ['page.created'] });
     const id = made.json.webhook.id;
     await admin('POST', '/api/page', { page_path: PAGE, title: 'Runbook', page_type: 'runbook', content_markdown: '# Runbook\n' });
-    await settle();
-    await app.webhookDispatcher.tick();
+    await flush(app, 1);
     let d = (await admin('GET', `/api/admin/webhooks/${id}/deliveries`)).json.deliveries[0];
     expect(d).toMatchObject({ status: 'pending', attempts: 1, response_status: 503 });
     expect(new Date(d.next_attempt_at).getTime()).toBeGreaterThan(Date.now() + 50_000);
@@ -212,8 +217,7 @@ describe('outgoing webhooks', () => {
       expected_revision: page.json.revision ?? page.json.page?.revision,
       change_summary: 'Added a step',
     });
-    await settle();
-    await app.webhookDispatcher.tick();
+    await flush(app, 1);
     const updated = sent.find((s) => s.body.text.includes('edited'));
     expect(updated?.url).toBe(slackUrl);
     expect(updated?.headers['distral-signature']).toBeUndefined();
@@ -276,5 +280,18 @@ describe('webhook pieces', () => {
       { baseUrl: 'https://d.example.com', actorName: '<@U123> Eve' },
     );
     expect(msg.blocks[0]!.text!.text).toBe('&lt;@U123&gt; Eve deleted *A b*');
+  });
+});
+
+describe('paused webhooks', () => {
+  it('queues and sends nothing when WEBHOOKS_PAUSED is set', async () => {
+    const rx = await receiver();
+    const { app, admin } = await start({ WEBHOOKS_ALLOW_PRIVATE_NETWORKS: 'true', WEBHOOKS_PAUSED: 'true' });
+    const made = await admin('POST', '/api/admin/webhooks', { name: 'Drill', kind: 'webhook', url: rx.url, events: ['page.created'] });
+    await admin('POST', '/api/page', { page_path: PAGE, title: 'Runbook', page_type: 'runbook', content_markdown: '# Runbook\n' });
+    await settle();
+    expect(await app.webhookDispatcher.tick()).toBe(0);
+    expect((await admin('POST', `/api/admin/webhooks/${made.json.webhook.id}/test`)).status).toBe(400);
+    expect(rx.got).toHaveLength(0);
   });
 });

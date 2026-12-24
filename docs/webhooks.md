@@ -104,6 +104,7 @@ ids you have already handled.
 - To send to a receiver on your own network, set `WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`. That also
   allows `http://` and other ports. Leave it off on shared or hosted servers.
 - Only admins can see or change webhooks.
+- `WEBHOOKS_PAUSED=true` sends nothing, for a restored copy or a staging server that shouldn't post to the live server's channels. To keep a copy from emailing people too, also set `EMAIL_TRANSPORT=none`.
 
 ## Webhooks and extensions
 

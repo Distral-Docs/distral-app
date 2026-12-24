@@ -1646,7 +1646,7 @@ export function createWebApiRoutes(deps: {
       if (!delivery) throw new NotFoundError('No such webhook');
       return c.json({ delivery: deliveryView(delivery) });
     } catch (err) {
-      return handleApiError(c, err);
+      return handleApiError(c, asWebhookError(err));
     }
   });
 

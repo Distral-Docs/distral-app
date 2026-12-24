@@ -43,7 +43,7 @@ export function urlHint(raw: string): string {
 
 export class WebhookDispatcher {
   private timer: NodeJS.Timeout | null = null;
-  private running = false;
+  private inflight: Promise<number> | null = null;
   private readonly box: SecretBox;
   private unsubscribe: (() => void) | null = null;
 
@@ -55,6 +55,8 @@ export class WebhookDispatcher {
       baseUrl: string;
       secret: string;
       allowPrivate: boolean;
+      /** WEBHOOKS_PAUSED: nothing is queued or sent. */
+      paused?: boolean;
       now?: () => Date;
       /** Replaces the HTTP POST, for tests. */
       post?: typeof safePost;
@@ -152,6 +154,7 @@ export class WebhookDispatcher {
   async sendTest(id: string, actor: { subject: string }): Promise<WebhookDelivery | null> {
     const hook = this.deps.store.get(id);
     if (!hook) return null;
+    if (this.deps.paused) throw new WebhookUrlError('Webhooks are paused on this server (WEBHOOKS_PAUSED=true)');
     const event: ExtensionEvent = {
       api_version: 'distral.extension/v1',
       id: `evt_test_${randomBytes(8).toString('hex')}`,
@@ -167,25 +170,30 @@ export class WebhookDispatcher {
     return this.deps.store.getDelivery(delivery.id);
   }
 
-  /** Sends everything due. Returns how many deliveries succeeded. */
+  /** Sends everything due. Returns how many deliveries succeeded. Waits for a run already going. */
   async tick(): Promise<number> {
-    if (this.running) return 0;
-    this.running = true;
-    let ok = 0;
+    if (this.deps.paused) return 0;
+    while (this.inflight) await this.inflight.catch(() => 0);
+    this.inflight = this.runOnce();
     try {
-      const due = this.deps.store.due(this.now());
-      for (const delivery of due) {
-        const hook = this.deps.store.get(delivery.webhook_id);
-        if (!hook || !hook.enabled) {
-          this.deps.store.markFailed(delivery, 'webhook removed or switched off', null, null);
-          continue;
-        }
-        if (await this.deliver(delivery, hook, false)) ok += 1;
-      }
-      this.deps.store.prune();
+      return await this.inflight;
     } finally {
-      this.running = false;
+      this.inflight = null;
     }
+  }
+
+  private async runOnce(): Promise<number> {
+    let ok = 0;
+    const due = this.deps.store.due(this.now());
+    for (const delivery of due) {
+      const hook = this.deps.store.get(delivery.webhook_id);
+      if (!hook || !hook.enabled) {
+        this.deps.store.markFailed(delivery, 'webhook removed or switched off', null, null);
+        continue;
+      }
+      if (await this.deliver(delivery, hook, false)) ok += 1;
+    }
+    this.deps.store.prune();
     return ok;
   }
 

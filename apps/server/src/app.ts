@@ -370,9 +370,10 @@ export async function createDistralApp(
     baseUrl: config.baseUrl,
     secret: config.jwtSecret,
     allowPrivate: config.webhooks.allowPrivateNetworks,
+    paused: config.webhooks.paused,
     ...(options.webhookPost ? { post: options.webhookPost } : {}),
   });
-  if (!config.readOnlyDemo) webhookDispatcher.start();
+  if (!config.readOnlyDemo && !config.webhooks.paused) webhookDispatcher.start();
   // In local mode the built-in admin account is the first owner (once claimed or configured).
   if (config.authMode === 'local' && !localCredentials.isSetupRequired()) {
     ensureLocalAdminUser(authStore, localCredentials.getUsername());
