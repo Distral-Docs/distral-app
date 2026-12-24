@@ -28,6 +28,7 @@ import {
   captureBrainstorm,
   extractPageActions,
   importers,
+  listExtensionImporters,
   type CommentService,
   type ExtensionEventDispatcher,
   type ExtensionRegistry,
@@ -1663,26 +1664,42 @@ export function createWebApiRoutes(deps: {
     return deps.imports;
   };
 
-  app.get('/import/sources', (c) =>
-    c.json({
-      sources: importers.IMPORT_SOURCES.map((s) => ({ id: s.id, label: s.label, hint: s.hint })),
+  app.get('/import/sources', (c) => {
+    const principal = getPrincipal(c);
+    // Importers from extensions, for the workspaces this person can reach. `workspaces` says where
+    // each one may be used; `*` means everywhere.
+    const fromExtensions = deps.extensions
+      ? listExtensionImporters(deps.extensions)
+          .filter(
+            (s) =>
+              s.workspaces.includes('*') ||
+              principal.workspaces.includes('*') ||
+              s.workspaces.some((w) => principal.workspaces.includes(w)),
+          )
+          .map((s) => ({ id: s.id, label: s.label, hint: s.hint, extension_id: s.extension_id, workspaces: s.workspaces }))
+      : [];
+    return c.json({
+      sources: [...importers.IMPORT_SOURCES.map((s) => ({ id: s.id, label: s.label, hint: s.hint })), ...fromExtensions],
       max_bytes: deps.imports?.maxBytes ?? 0,
       chunk_bytes: importers.IMPORT_CHUNK_BYTES,
-    }),
-  );
+    });
+  });
 
   app.post('/import/sessions', async (c) => {
     try {
       const body = z
         .object({
           workspace: z.string().min(1).max(64),
-          source: z.string().min(1).max(40).default('auto'),
+          source: z.string().min(1).max(200).default('auto'),
           folder: z.string().max(120).optional(),
           filename: z.string().min(1).max(300),
           size: z.number().int().positive(),
         })
         .parse(await c.req.json());
-      if (body.source !== 'auto' && !importers.findImportSource(body.source)) {
+      if (
+        body.source !== 'auto' &&
+        !importers.findImportSource(body.source, importSessions().extraSources(body.workspace, getPrincipal(c)))
+      ) {
         throw new ValidationError(`Unknown import source "${body.source}"`);
       }
       return c.json(await importSessions().create(getPrincipal(c), body), 201);

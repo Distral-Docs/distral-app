@@ -31,7 +31,8 @@ export type ToolHandler = (
 export type EventHandler = (event: ExtensionEvent) => Promise<void> | void;
 
 export type ImporterHandler = (
-  file: { filename: string; bytes: Uint8Array; size: number },
+  /** `path` is where the file sat in the uploaded export, such as `notes/plan.opml`. */
+  file: { filename: string; path?: string; bytes: Uint8Array; size: number },
   context: HandlerContext,
 ) => Promise<ImportResponse['documents']> | ImportResponse['documents'];
 
@@ -168,7 +169,12 @@ export function createExtensionHandler(options: ExtensionHandlerOptions): (reque
     if (!req.success) return json({ error: 'bad_request' }, 400);
     const bytes = Uint8Array.from(atob(req.data.file.content_base64), (c) => c.charCodeAt(0));
     const documents = await route.handler(
-      { filename: req.data.file.filename, bytes, size: req.data.file.size },
+      {
+        filename: req.data.file.filename,
+        ...(req.data.file.path ? { path: req.data.file.path } : {}),
+        bytes,
+        size: req.data.file.size,
+      },
       contextOf(req.data.context),
     );
     return json(ImportResponseSchema.parse({ documents }));

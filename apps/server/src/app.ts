@@ -9,6 +9,7 @@ import {
   EvidenceBlobStore,
   ExtensionCaller,
   ExtensionEventDispatcher,
+  extensionImportSources,
   ExtensionRegistry,
   GitKnowledgeStore,
   IngestionService,
@@ -266,6 +267,13 @@ export async function createDistralApp(
     dir: path.join(config.dataDir, 'import-staging'),
     knowledge,
     maxBytes: config.importMaxBytes,
+    // Importers from enabled extensions with import:files (registry and caller are set up below).
+    extraSources: (workspace, principal) =>
+      extensionImportSources(
+        { registry: extensions, caller: extensionCaller, distralUrl: config.baseUrl, issueToken: (ext) => mintExtensionToken(config, ext) },
+        workspace,
+        principal,
+      ),
   });
   void imports.sweep().catch(() => undefined);
 

@@ -131,7 +131,12 @@ export class ExtensionCaller {
     secret: string;
     payload: unknown;
     requestId?: string;
+    /** Overrides the caller's limits for one call, such as an import that reads a large file. */
+    timeoutMs?: number;
+    maxResponseBytes?: number;
   }): Promise<ExtensionCallResult> {
+    const timeoutMs = params.timeoutMs ?? this.timeoutMs;
+    const maxBytes = params.maxResponseBytes ?? this.maxBytes;
     const base = new URL(params.baseUrl);
     const url = new URL(base.pathname.replace(/\/$/, '') + params.endpoint, base);
     if (url.origin !== base.origin) throw new ExtensionCallError('The endpoint leaves the extension\'s service');
@@ -170,7 +175,7 @@ export class ExtensionCaller {
     return new Promise<ExtensionCallResult>((resolve, reject) => {
       const req = lib.request(
         url,
-        { method: 'POST', headers, lookup: guardedLookup, timeout: this.timeoutMs },
+        { method: 'POST', headers, lookup: guardedLookup, timeout: timeoutMs },
         (res) => {
           const status = res.statusCode ?? 0;
           const chunks: Buffer[] = [];
@@ -178,10 +183,10 @@ export class ExtensionCaller {
           let tooBig = false;
           res.on('data', (chunk: Buffer) => {
             size += chunk.length;
-            if (size > this.maxBytes) {
+            if (size > maxBytes) {
               if (!tooBig) {
                 tooBig = true;
-                reject(new ExtensionCallError(`The extension's answer is larger than ${Math.round(this.maxBytes / 1024)} KB`, { request_id: requestId }));
+                reject(new ExtensionCallError(`The extension's answer is larger than ${Math.round(maxBytes / 1024)} KB`, { request_id: requestId }));
                 res.destroy();
                 req.destroy();
               }

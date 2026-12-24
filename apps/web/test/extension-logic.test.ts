@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { InstalledExtension } from '../src/api';
 import {
   defaultGrant,
+  groupImportSources,
   formatWorkspaces,
   manifestIssueLines,
   parseManifestText,
@@ -85,5 +86,19 @@ describe('delivery summaries', () => {
     expect(summarizeDeliveries({ delivered: 12, failed: 1, pending: 0, skipped: 0 })).toBe('12 delivered, 1 failed');
     expect(summarizeDeliveries({ delivered: 0, failed: 0, pending: 2, skipped: 1 })).toBe('2 waiting to retry, 1 skipped');
     expect(summarizeDeliveries({ delivered: 0, failed: 0, pending: 0, skipped: 0 })).toBe('');
+  });
+});
+
+describe('groupImportSources', () => {
+  it('puts extension importers in their own group and keeps only those allowed in the workspace', () => {
+    const sources = [
+      { id: 'markdown', label: 'Markdown' },
+      { id: 'ext:acme.a/x', label: 'A', extension_id: 'acme.a', workspaces: ['*'] },
+      { id: 'ext:acme.b/y', label: 'B', extension_id: 'acme.b', workspaces: ['eng'] },
+      { id: 'ext:acme.c/z', label: 'C', extension_id: 'acme.c', workspaces: ['handbook'] },
+    ];
+    const grouped = groupImportSources(sources, 'eng');
+    expect(grouped.builtIn.map((s) => s.id)).toEqual(['markdown']);
+    expect(grouped.fromExtensions.map((s) => s.id)).toEqual(['ext:acme.a/x', 'ext:acme.b/y']);
   });
 });

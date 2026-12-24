@@ -539,6 +539,10 @@ export interface ImportSourceInfo {
   id: string;
   label: string;
   hint: string;
+  /** Set for importers that an installed extension adds. */
+  extension_id?: string;
+  /** Workspaces an extension importer may be used in; `*` means all. */
+  workspaces?: string[];
 }
 
 export interface ImportIssue {

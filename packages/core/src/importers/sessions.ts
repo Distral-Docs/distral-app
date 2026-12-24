@@ -11,7 +11,7 @@ import {
 } from '@distral/shared';
 import type { KnowledgeService } from '../knowledge-service.js';
 import { readExport, sourceTreeFromZip } from './registry.js';
-import type { ImportIssue } from './model.js';
+import type { ImportIssue, ImportSource } from './model.js';
 import { planImport, renderPageBody, type ImportPlan, type ImportReport } from './plan.js';
 import { looksLikeZip } from './zip-reader.js';
 
@@ -84,6 +84,8 @@ export interface ImportSessionOptions {
   knowledge: KnowledgeService;
   maxBytes?: number;
   now?: () => Date;
+  /** Importers beyond the built-in ones (from installed extensions), for the workspace being imported into. */
+  extraSources?: (workspace: string, principal: AuthPrincipal) => ImportSource[];
 }
 
 export interface CreateImportSessionInput {
@@ -106,7 +108,11 @@ export class ImportSessionService {
     this.knowledge = options.knowledge;
     this.maxBytes = options.maxBytes ?? DEFAULT_MAX_IMPORT_BYTES;
     this.now = options.now ?? (() => new Date());
+    this.extraSources = options.extraSources ?? (() => []);
   }
+
+  /** Importers beyond the built-in ones that this person may use in `workspace`. */
+  readonly extraSources: (workspace: string, principal: AuthPrincipal) => ImportSource[];
 
   // ---- Session files --------------------------------------------------------------------------
 
@@ -272,7 +278,7 @@ export class ImportSessionService {
     const zip = await fs.readFile(path.join(this.sessionDir(session.id), 'upload.zip'));
     if (!looksLikeZip(zip)) throw new ValidationError('The upload is not a ZIP file.');
     const { tree, skipped } = sourceTreeFromZip(zip);
-    const exp = await readExport(tree, session.source);
+    const exp = await readExport(tree, session.source, undefined, this.extraSources(session.workspace, principal));
     exp.issues.unshift(...skipped.map((s) => ({ kind: 'skipped' as const, sourcePath: s.path, message: s.reason })));
     const existing = (await this.knowledge.store.listWikiFiles(`wiki/${session.workspace}`).catch(() => [] as string[])).filter(
       (p) => !Object.values(session.createdPages).includes(p),

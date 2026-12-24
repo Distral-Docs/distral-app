@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, FileArchive, Loader2, RotateCcw } from 'lucide-react';
 import { api, ApiError, type ImportPlanPage, type ImportSession, type ImportSourceInfo } from '../api';
+import { groupImportSources } from '../ui/extension-logic';
 
 /**
  * Imports a whole export from another tool (a Notion workspace, an Obsidian
@@ -72,6 +73,7 @@ export function ExportImport({
   const [pages, setPages] = useState<ImportPlanPage[]>([]);
   const [uploaded, setUploaded] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const grouped = groupImportSources(sources, workspace.trim() || 'default');
   // Callbacks from the parent change on every render; the progress loop reads the latest ones.
   const callbacks = useRef({ onImported, onNotify });
   callbacks.current = { onImported, onNotify };
@@ -203,11 +205,20 @@ export function ExportImport({
                 className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
               >
                 <option value="auto">Recognise it for me</option>
-                {sources.map((s) => (
+                {grouped.builtIn.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.label}
                   </option>
                 ))}
+                {grouped.fromExtensions.length > 0 && (
+                  <optgroup label="From extensions">
+                    {grouped.fromExtensions.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </label>
             <label className="space-y-1 text-xs">
