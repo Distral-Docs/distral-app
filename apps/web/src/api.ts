@@ -253,6 +253,8 @@ export interface PatMetadata {
 
 export interface PageComment {
   id: string;
+  /** The thread this replies to; null for the comment that starts a thread. */
+  parent_id: string | null;
   page_path: string;
   workspace: string;
   section_heading: string | null;
@@ -260,11 +262,22 @@ export interface PageComment {
   body: string;
   suggested_markdown: string | null;
   author: string;
+  /** Display name of the author (or of the person whose agent wrote it). */
+  author_name: string;
+  author_type: 'human' | 'agent';
+  /** The app an agent comment came from, e.g. "Claude Code". */
+  author_client_name: string | null;
   status: 'open' | 'resolved' | 'merged';
   created_at: string;
+  edited_at: string | null;
   resolved_at: string | null;
   resolved_by: string | null;
   merged_revision: string | null;
+}
+
+/** A thread: the comment that starts it with its replies, oldest first. */
+export interface CommentThread extends PageComment {
+  replies: PageComment[];
 }
 
 export interface RawCaptureResponse {
@@ -1008,9 +1021,10 @@ export const api = {
   readRaw: (rawPath: string) =>
     apiFetch<RawCaptureResponse>(`/api/raw?path=${encodeURIComponent(rawPath)}`),
   listComments: (pagePath: string) =>
-    apiFetch<{ comments: PageComment[] }>(`/api/comments?path=${encodeURIComponent(pagePath)}`),
+    apiFetch<{ comments: CommentThread[] }>(`/api/comments?path=${encodeURIComponent(pagePath)}`),
   createComment: (body: {
-    page_path: string;
+    page_path?: string;
+    parent_id?: string;
     section_heading?: string;
     quote_text?: string;
     body: string;
@@ -1018,6 +1032,11 @@ export const api = {
   }) =>
     apiFetch<{ comment: PageComment }>('/api/comments', {
       method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  editComment: (id: string, body: { body?: string; suggested_markdown?: string }) =>
+    apiFetch<{ comment: PageComment }>(`/api/comments/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
       body: JSON.stringify(body),
     }),
   resolveComment: (

@@ -421,6 +421,7 @@ export async function createDistralApp(
       baseUrl: config.baseUrl,
       knowledge,
       proposals,
+      comments,
       reconciliation,
       ingestion,
       reconciliationPipeline,

@@ -29,6 +29,8 @@ import {
   extractPageActions,
   importers,
   type CommentService,
+  type CommentThread,
+  COMMENT_BODY_MAX,
   type IngestionService,
   type KnowledgeExplainer,
   type KnowledgeProjector,
@@ -41,6 +43,7 @@ import {
   type ReconciliationStore,
 } from '@distral/core';
 import { createReconciliationRoutes } from './reconciliation-routes.js';
+import { createNameResolver, withAuthorNames } from './people.js';
 import { createLiveRoutes, type LiveDeps } from '../live/routes.js';
 import { COMMUNITY_FEATURES, describeFeatures, type FeatureSet } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
@@ -1148,14 +1151,8 @@ export function createWebApiRoutes(deps: {
         knowledge.policy.assertWorkspaceAccess(principal, workspace);
       }
       const limit = c.req.query('limit') ? Number.parseInt(c.req.query('limit')!, 10) : 30;
-      const names = new Map<string, string>();
-      const userName = (subject: string) => {
-        if (!names.has(subject)) {
-          const u = authStore.users.findBySubject(subject);
-          names.set(subject, u?.display_name ?? u?.email ?? subject);
-        }
-        return names.get(subject)!;
-      };
+      const names = createNameResolver(authStore);
+      const userName = (subject: string) => names.userName(subject);
       const entries = knowledge.audit
         .query({ workspace, limit })
         .filter((e) => principal.workspaces.includes('*') || principal.workspaces.includes(e.workspace))
@@ -1577,7 +1574,15 @@ export function createWebApiRoutes(deps: {
     }
   });
 
-  // Inline margin comments + 1-click Merge into Doc & Resolve
+  // Page comment threads: replies, edits, resolve, and 1-click Merge into Doc
+  const threadWithNames = (thread: CommentThread) => {
+    const names = createNameResolver(authStore);
+    return {
+      ...withAuthorNames(thread, names),
+      replies: thread.replies.map((r) => withAuthorNames(r, names)),
+    };
+  };
+
   app.get('/comments', (c) => {
     try {
       const page_path = c.req.query('path') ?? '';
@@ -1586,7 +1591,15 @@ export function createWebApiRoutes(deps: {
         ? z.enum(['open', 'resolved', 'merged']).parse(rawStatus)
         : undefined;
       const list = comments.listComments(getPrincipal(c), { page_path, status });
-      return c.json({ comments: list });
+      return c.json({ comments: list.map(threadWithNames) });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/comments/:id', (c) => {
+    try {
+      return c.json({ thread: threadWithNames(comments.getThread(getPrincipal(c), c.req.param('id'))) });
     } catch (err) {
       return handleApiError(c, err);
     }
@@ -1596,16 +1609,33 @@ export function createWebApiRoutes(deps: {
     try {
       const body = z
         .object({
-          page_path: z.string().min(1),
+          page_path: z.string().min(1).optional(),
+          parent_id: z.string().min(1).optional(),
           section_heading: z.string().optional(),
-          quote_text: z.string().optional(),
-          body: z.string().min(1).max(5000),
+          quote_text: z.string().max(2000).optional(),
+          body: z.string().min(1).max(COMMENT_BODY_MAX),
           suggested_markdown: z.string().max(15000).optional(),
         })
+        .refine((b) => b.page_path || b.parent_id, { message: 'page_path or parent_id is required' })
         .parse(await c.req.json());
 
       const comment = await comments.createComment(getPrincipal(c), body);
-      return c.json({ comment }, 201);
+      return c.json({ comment: withAuthorNames(comment, createNameResolver(authStore)) }, 201);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.patch('/comments/:id', async (c) => {
+    try {
+      const body = z
+        .object({
+          body: z.string().min(1).max(COMMENT_BODY_MAX).optional(),
+          suggested_markdown: z.string().max(15000).optional(),
+        })
+        .parse(await c.req.json());
+      const comment = comments.editComment(getPrincipal(c), { comment_id: c.req.param('id'), ...body });
+      return c.json({ comment: withAuthorNames(comment, createNameResolver(authStore)) });
     } catch (err) {
       return handleApiError(c, err);
     }
@@ -1629,7 +1659,7 @@ export function createWebApiRoutes(deps: {
         actor: principal.subject,
         client: 'distral-web-ui',
       });
-      return c.json(res);
+      return c.json({ ...res, comment: withAuthorNames(res.comment, createNameResolver(authStore)) });
     } catch (err) {
       return handleApiError(c, err);
     }

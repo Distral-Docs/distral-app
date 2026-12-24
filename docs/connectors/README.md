@@ -69,7 +69,7 @@ The portal at [claude.ai/directory/manage](https://claude.ai/directory/manage) �
 | Step | Value |
 | --- | --- |
 | Connection | `https://mcp.distral.app/mcp` |
-| Tools | Synced from the server: 25 tools, each with a `title` and read-only or destructive hints |
+| Tools | Synced from the server: 28 tools, each with a `title` and read-only or destructive hints |
 | Server name (≤ 100) | Distral Docs |
 | One-liner (≤ 200) | Shared, versioned memory for your AI work: search your team's pages, save decisions as Markdown, and propose changes for review. |
 | Description (≤ 2,000) | The long description under [Listing copy](#listing-copy), plus: "Connect to a Distral Cloud workspace or to your organization's own Distral server. You sign in on your Distral's own page, and Claude only sees what your account can see." |
@@ -109,7 +109,7 @@ What OpenAI asks for, and where Distral stands:
 | Listing fields: `displayName` and `shortDescription` ≤ 30 characters, `longDescription` ≤ 4,000, `developerName`, `category`, four HTTPS policy and support URLs, up to three `defaultPrompt`s ≤ 128 characters, brand colors with 2:1 contrast, a square `logo` | All set in `plugins/chatgpt/plugin.json` |
 | Exactly one remote MCP server with OAuth (`dcr`, `cimd` or `provided` client), no API keys or fixed headers | `mcp.json`: `https://mcp.distral.app/mcp`, OAuth with dynamic client registration |
 | OAuth server: protected resource metadata, authorization server metadata with `S256`, `resource` honored, redirect to `https://chatgpt.com/...` allowed, RFC 9207 `iss` | Built into the gateway; it accepts any `https` redirect registered by dynamic client registration |
-| `readOnlyHint`, `destructiveHint` and `openWorldHint` set on every tool | Set on all 25 tools in `apps/server/src/mcp/server.ts`; the gateway relays them |
+| `readOnlyHint`, `destructiveHint` and `openWorldHint` set on every tool | Set on all 28 tools in `apps/server/src/mcp/server.ts`; the gateway relays them |
 | Domain verification: the token as plain text at `https://<host>/.well-known/openai-apps-challenge` on the MCP host or an eligible parent domain | Set `OPENAI_APPS_CHALLENGE` in `gateway-production` and redeploy (steps above) |
 | Reviewer credentials in the dashboard's **Review details**: a test account with sample data, a login URL and sign-in steps, no MFA, email or SMS codes, magic links or private network | The seeded `review` workspace on Distral Cloud. Not set up yet, and reviewers can only reach it through `mcp.distral.app` once the gateway's `CLOUD_URL` is set (ATR-110) |
 | Five positive and three negative test cases, run with the test account before submitting | In `plugin.json`; written against the seeded pages, not yet run live |

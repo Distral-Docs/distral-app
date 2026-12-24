@@ -35,6 +35,7 @@ import {
   type AuthPrincipal,
 } from '@distral/shared';
 import type {
+  CommentService,
   IngestionService,
   KnowledgeExplainer,
   KnowledgeService,
@@ -117,6 +118,7 @@ const READ_ONLY_DEMO_TOOLS = new Set([
   'get_schema',
   'list_freshness',
   'list_proposals',
+  'list_comments',
   'list_trash',
   'suggest_route',
   'query_knowledge',
@@ -129,6 +131,8 @@ export function createDistralMcpServer(deps: {
   baseUrl?: string;
   knowledge: KnowledgeService;
   proposals: ProposalService;
+  /** Page comment threads. When absent the comment tools are not registered. */
+  comments?: CommentService;
   reconciliation: ReconciliationStore;
   ingestion: IngestionService;
   reconciliationPipeline: ReconciliationPipeline;
@@ -142,6 +146,7 @@ export function createDistralMcpServer(deps: {
   const {
     knowledge,
     proposals,
+    comments,
     reconciliation,
     ingestion,
     reconciliationPipeline,
@@ -708,6 +713,85 @@ export function createDistralMcpServer(deps: {
     },
     async (args) => runTool(() => proposals.proposeChange(principal, args)),
   );
+
+  // Page comment threads: agents read the discussion on a page, join it, and close threads
+  // they have dealt with. Merging a comment into the page stays a human action in the web app.
+  if (comments) {
+    server.registerTool(
+      'list_comments',
+      {
+        title: 'List Page Comments',
+        description:
+          'List the comment threads on a page, newest first, each with its replies oldest first. Read them before editing a page that people are discussing, and answer open questions with add_comment.',
+        inputSchema: {
+          page_path: z.string().min(1).describe('Canonical page path, e.g. wiki/team/auth-spec.md'),
+          status: z.enum(['open', 'resolved', 'merged']).optional().describe('Only threads with this status'),
+        },
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      },
+      async (args) => runTool(async () => ({ threads: comments.listComments(principal, args) })),
+    );
+
+    server.registerTool(
+      'add_comment',
+      {
+        title: 'Comment on a Page',
+        description:
+          'Start a comment thread on a page, or reply to one with reply_to. Use it to ask people a question, explain a change you made, or flag something for review instead of editing the page directly. A reply to a resolved thread opens it again.',
+        inputSchema: {
+          page_path: z.string().min(1).optional().describe('Page to comment on. Required when starting a thread.'),
+          reply_to: z.string().min(1).optional().describe('Comment id of the thread to reply to.'),
+          body: z.string().min(1).max(5000),
+          section_heading: z.string().optional().describe('Heading of the section the thread is about (new threads only).'),
+          quote_text: z.string().max(2000).optional().describe('Exact text the thread is about (new threads only).'),
+          suggested_markdown: z
+            .string()
+            .max(15000)
+            .optional()
+            .describe('Markdown a person can merge into the section with one click (new threads only).'),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      },
+      async (args) =>
+        runTool(async () => {
+          if (!args.page_path && !args.reply_to) {
+            throw new ValidationError('Send page_path to start a thread, or reply_to to answer one.');
+          }
+          const comment = await comments.createComment(principal, {
+            page_path: args.page_path,
+            parent_id: args.reply_to,
+            body: args.body,
+            section_heading: args.section_heading,
+            quote_text: args.quote_text,
+            suggested_markdown: args.suggested_markdown,
+          });
+          return { comment };
+        }),
+    );
+
+    server.registerTool(
+      'resolve_comment',
+      {
+        title: 'Resolve or Reopen a Comment Thread',
+        description:
+          'Mark a comment thread resolved once its question is answered or its change is made, or reopen it. Pass the id of the comment that starts the thread.',
+        inputSchema: {
+          comment_id: z.string().min(1),
+          action: z.enum(['resolve', 'reopen']),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      },
+      async (args) =>
+        runTool(() =>
+          comments.resolveComment(principal, {
+            comment_id: args.comment_id,
+            action: args.action,
+            actor: principal.subject,
+            client: principal.clientId,
+          }),
+        ),
+    );
+  }
 
   // 12. list_proposals
   server.registerTool(

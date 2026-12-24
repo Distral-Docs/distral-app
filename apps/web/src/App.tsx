@@ -1495,6 +1495,10 @@ export function App() {
               onCopyMarkdown={handleCopyMarkdown}
               onCommentMerged={handleCommentMerged}
               onNotify={notify}
+              viewer={{
+                subject: auth.principal.subject,
+                isAdmin: auth.principal.scopes.includes('admin'),
+              }}
             />
           )}
         </div>
