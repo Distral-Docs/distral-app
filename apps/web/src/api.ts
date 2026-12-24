@@ -530,6 +530,55 @@ export class ApiError extends Error {
   }
 }
 
+/** One tool an export can come from, as the server lists them. */
+export interface ImportSourceInfo {
+  id: string;
+  label: string;
+  hint: string;
+}
+
+export interface ImportIssue {
+  kind: 'skipped' | 'warning' | 'info';
+  sourcePath?: string;
+  message: string;
+}
+
+export interface ImportReport {
+  source: string;
+  sourceLabel: string;
+  workspace: string;
+  pages: number;
+  images: number;
+  linksRewritten: number;
+  linksUnresolved: number;
+  filesSkipped: number;
+  issues: ImportIssue[];
+}
+
+export interface ImportSession {
+  id: string;
+  state: 'uploading' | 'uploaded' | 'planned' | 'running' | 'done' | 'failed' | 'interrupted';
+  workspace: string;
+  source: string;
+  folder: string | null;
+  filename: string;
+  size: number;
+  received: number;
+  chunk_size: number;
+  report: ImportReport | null;
+  progress: { done: number; total: number; current: string | null };
+  created: string[];
+  run_issues: ImportIssue[];
+  error: string | null;
+}
+
+export interface ImportPlanPage {
+  path: string;
+  title: string;
+  source_path: string;
+  images: number;
+}
+
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(withBase(url), {
     credentials: 'include',
@@ -1108,6 +1157,25 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  importSources: () =>
+    apiFetch<{ sources: ImportSourceInfo[]; max_bytes: number; chunk_bytes: number }>('/api/import/sources'),
+  createImportSession: (body: { workspace: string; filename: string; size: number; source?: string; folder?: string }) =>
+    apiFetch<ImportSession>('/api/import/sessions', { method: 'POST', body: JSON.stringify(body) }),
+  uploadImportPart: (id: string, offset: number, part: Blob) =>
+    apiFetch<ImportSession>(`/api/import/sessions/${encodeURIComponent(id)}/upload?offset=${offset}`, {
+      method: 'PUT',
+      body: part,
+      headers: { 'content-type': 'application/octet-stream' },
+    }),
+  planImportSession: (id: string) =>
+    apiFetch<{ session: ImportSession; pages: ImportPlanPage[] }>(`/api/import/sessions/${encodeURIComponent(id)}/plan`, {
+      method: 'POST',
+    }),
+  runImportSession: (id: string) =>
+    apiFetch<ImportSession>(`/api/import/sessions/${encodeURIComponent(id)}/run`, { method: 'POST' }),
+  getImportSession: (id: string) => apiFetch<ImportSession>(`/api/import/sessions/${encodeURIComponent(id)}`),
+  cancelImportSession: (id: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/import/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   listReconciliationEntities: (params?: { workspace?: string; q?: string; limit?: number }) => {
     const qs = new URLSearchParams();
     if (params?.workspace) qs.set('workspace', params.workspace);
