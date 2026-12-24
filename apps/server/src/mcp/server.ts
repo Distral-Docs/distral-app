@@ -35,6 +35,8 @@ import {
   type AuthPrincipal,
 } from '@distral/shared';
 import type {
+  ExtensionCaller,
+  ExtensionRegistry,
   CommentService,
   NotificationStore,
   IngestionService,
@@ -49,9 +51,14 @@ import {
   BrainstormRejectedAlternativeSchema,
   BrainstormSourceClientSchema,
   FollowUpTicketDraftSchema,
+  callExtensionTool,
   captureBrainstorm,
   clientRecipient,
   extractPageActions,
+  listExtensionPrompts,
+  listExtensionTools,
+  renderExtensionPrompt,
+  toolListingSchema,
 } from '@distral/core';
 
 const SERVER_INSTRUCTIONS = [
@@ -147,6 +154,8 @@ export function createDistralMcpServer(deps: {
   readOnlyDemo?: boolean;
   /** Called after every tool call with its outcome and duration. */
   onToolCall?: (tool: string, outcome: 'ok' | 'error', seconds: number) => void;
+  /** Enabled extensions add their tools and prompts. Left out on read-only demos. */
+  extensions?: { registry: ExtensionRegistry; caller: ExtensionCaller; distralUrl: string };
 }): McpServer {
   const {
     knowledge,
@@ -1752,6 +1761,67 @@ export function createDistralMcpServer(deps: {
       };
     },
   );
+
+  // Extension tools and prompts, from extensions an admin turned on. Each tool is served by the
+  // extension's own service: Distral checks the arguments, signs the request and passes the answer
+  // back. Names are `<extension>__<tool>`, so they can't collide with the tools above.
+  if (deps.extensions && !readOnlyDemo) {
+    const { registry, caller, distralUrl } = deps.extensions;
+    for (const entry of listExtensionTools(registry, principal)) {
+      const { tool, extension } = entry;
+      server.registerTool(
+        entry.name,
+        {
+          title: tool.title,
+          description: `${tool.description}\n\n(From the "${extension.manifest.name}" extension, served by ${new URL(extension.manifest.runtime!.base_url).host}.)`,
+          inputSchema: toolListingSchema(tool.input_schema),
+          annotations: {
+            readOnlyHint: tool.annotations.read_only,
+            destructiveHint: tool.annotations.destructive,
+            idempotentHint: tool.annotations.idempotent,
+            openWorldHint: tool.annotations.open_world,
+          },
+        },
+        async (rawArgs: unknown) => {
+          const args = rawArgs && typeof rawArgs === 'object' ? (rawArgs as Record<string, unknown>) : {};
+          const outcome = await callExtensionTool({ registry, caller, entry, args, principal, distralUrl });
+          knowledge.audit.record({
+            actor: principal.subject,
+            client: principal.clientId,
+            subject: principal.subject,
+            operation: `mcp:${entry.name}`,
+            workspace: extension.workspaces.length === 1 ? extension.workspaces[0]! : '*',
+            pageIds: [],
+            pagePaths: [],
+            sources: [{ type: 'other', ref: `extension:${extension.id}` }],
+            outcome: outcome.result.is_error ? 'rejected' : tool.annotations.read_only ? 'read' : 'committed',
+            summary: `Called ${tool.name} on ${extension.id}${outcome.request_id ? ` (request ${outcome.request_id})` : ''}${outcome.result.is_error ? ': failed' : ''}`,
+          });
+          return { content: outcome.result.content, ...(outcome.result.is_error ? { isError: true } : {}) };
+        },
+      );
+    }
+    for (const entry of listExtensionPrompts(registry, principal)) {
+      const { prompt, extension } = entry;
+      const argsSchema = Object.fromEntries(
+        prompt.arguments.map((a) => {
+          const base = z.string().describe(a.description ?? a.name);
+          return [a.name, a.required ? base : base.optional()];
+        }),
+      );
+      server.registerPrompt(
+        entry.name,
+        {
+          title: prompt.title,
+          description: `${prompt.description ?? prompt.title} (From the "${extension.manifest.name}" extension.)`,
+          argsSchema,
+        },
+        async (args: Record<string, string | undefined>) => ({
+          messages: [{ role: 'user', content: { type: 'text', text: renderExtensionPrompt(prompt, args ?? {}) } }],
+        }),
+      );
+    }
+  }
 
   return server;
 }

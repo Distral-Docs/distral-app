@@ -7,6 +7,7 @@ import {
   AuditStore,
   CommentService,
   EvidenceBlobStore,
+  ExtensionCaller,
   ExtensionRegistry,
   GitKnowledgeStore,
   IngestionService,
@@ -333,6 +334,7 @@ export async function createDistralApp(
     secretKeyMaterial: config.jwtSecret,
   });
   extensions.init();
+  const extensionCaller = new ExtensionCaller({ blockPrivateNetwork: config.extensionsBlockPrivateNetwork });
   const extensionLoad = extensions.loadDirectory(config.extensionsDir);
   if (extensionLoad.loaded.length || extensionLoad.removed.length) {
     logger.info('extensions folder read', { loaded: extensionLoad.loaded, removed: extensionLoad.removed });
@@ -488,6 +490,7 @@ export async function createDistralApp(
       knowledgeExplainer,
       readOnlyDemo: config.readOnlyDemo,
       metrics,
+      extensions: { registry: extensions, caller: extensionCaller },
       ...(options.mcpSseKeepaliveMs ? { sseKeepaliveMs: options.mcpSseKeepaliveMs } : {}),
     }),
   );
