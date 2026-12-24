@@ -6,7 +6,7 @@ Distral Docs turns spoken brainstorming sessions into versioned Markdown pages a
 
 ### 1. From mobile voice assistants (Claude iOS, Gemini iOS, ChatGPT Voice)
 
-Connect your public HTTPS `/mcp` endpoint (with OAuth 2.1 + PKCE `S256`). Distral exposes two voice-optimized MCP tools plus a reusable prompt:
+Connect your public HTTPS `/mcp` endpoint (with OAuth 2.1 + PKCE `S256`) — or `/mcp?tools=voice` to limit the tool list to the 8 voice-focused tools (`search_knowledge`, `read_page`, `create_page`, `update_page`, `capture_brainstorm`, `extract_actions`, `query_knowledge`, `ingest_observation`) plus the `capture-voice-brainstorm` prompt. Distral exposes two voice-optimized MCP tools plus a reusable prompt:
 
 - **`capture_brainstorm`** — Structured 1-tap capture accepting `topic`, `summary`, `decisions`, `rejected_alternatives`, `specifics_and_numbers`, `open_questions`, `follow_up_tickets`, and optional `raw_transcript`.
   - **Thinness gate:** rejects overly brief 1-line recaps so the assistant self-corrects with concrete decisions and constraints.

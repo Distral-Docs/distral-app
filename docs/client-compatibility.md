@@ -165,6 +165,29 @@ Point the client to your public HTTPS `/mcp` URL (`https://docs.example.com/mcp`
 
 The authorization server metadata advertises `client_id_metadata_document_supported: true` and `authorization_response_iss_parameter_supported: true`. See [Deployment & OIDC](./deployment-and-oidc.md#sign-in-protections) for redirect rules and rate limits.
 
+### Toolset Profiles & Batch `read_page`
+
+By default, `/mcp` exposes all 33 built-in tools plus enabled extension tools (`<ext>__<tool>`) and prompts. Clients with tighter context budgets or specialized workflows can scope the exposed surface with a comma-separated `?tools=` query parameter or an `X-Distral-Tools` header (when both are sent, `?tools=` takes precedence):
+
+| Name | Kind | Tools Included |
+| --- | --- | --- |
+| `full` | Preset (default) | All 33 built-in tools + enabled extensions |
+| `reader` | Preset (7) | `search_knowledge`, `read_page`, `list_pages`, `get_revision`, `get_schema`, `query_knowledge`, `explain_claim` |
+| `voice` | Preset (8) | `search_knowledge`, `read_page`, `create_page`, `update_page`, `capture_brainstorm`, `extract_actions`, `query_knowledge`, `ingest_observation` |
+| `coding` | Preset (18) | `core` + `reconcile` + `review` |
+| `core` | Group (10) | `search_knowledge`, `read_page`, `list_pages`, `get_revision`, `create_page`, `update_page`, `link_pages`, `get_schema`, `suggest_route`, `reconcile_conflict` |
+| `reconcile` | Group (4) | `ingest_observation`, `query_knowledge`, `explain_claim`, `reconcile_claims` |
+| `brainstorm` | Group (2) | `capture_brainstorm`, `extract_actions` |
+| `review` | Group (4) | `propose_change`, `list_proposals`, `resolve_proposal`, `list_freshness` |
+| `collab` | Group (5) | `list_comments`, `add_comment`, `resolve_comment`, `list_notifications`, `mark_notifications_read` |
+| `admin` | Group (5) | `move_page`, `delete_page`, `list_trash`, `restore_page`, `capture_raw_source` |
+| `import` | Group (3) | `list_import_sources`, `import_documents`, `get_import_status` |
+| `extensions` | Dynamic | Enabled extension tools (`<ext>__<tool>`) and extension prompts |
+
+Compose any mix freely — for example `https://docs.example.com/mcp?tools=core,reconcile` or `X-Distral-Tools: core,extensions`. Unknown or empty segments return HTTP `400` (`invalid_toolset`). OAuth 2.1 clients configured with `/mcp?tools=<profile>` are accepted during RFC 8707 `resource` validation; issued JWTs remain audience-bound to the canonical `/mcp` URL. Read-only demo mode always enforces its read-only allowlist regardless of `?tools=`.
+
+The `read_page` tool also supports batch reads via `page_paths` or `page_ids` (up to 10 pages per call, mutually exclusive with `page_path`/`page_id`). Pair with `compact: true` to fetch multiple pages in a single round-trip with minimal tokens, partial-error reporting (`pages[]` + `errors[]`), and a single `audit_receipt`.
+
 ### Local / Self-Hosted Models (Ollama)
 
-When connecting a local model served by Ollama as an MCP client against Distral's 33-tool surface, raise Ollama's context window from its default `4096` tokens. The default window silently truncates the leading system prompt and MCP tool schemas on longer transcripts, causing the model to answer in plain text without calling tools. Set `OLLAMA_CONTEXT_LENGTH=16384` (minimum) or `OLLAMA_CONTEXT_LENGTH=32768` (recommended) in the Ollama server environment (for example `OLLAMA_CONTEXT_LENGTH=32768 ollama serve` or in your Ollama systemd/Docker environment).
+When connecting a local model served by Ollama as an MCP client against Distral's 33-tool surface, raise Ollama's context window from its default `4096` tokens (or point Ollama at a scoped profile such as `/mcp?tools=reader` or `/mcp?tools=coding`). The default window silently truncates the leading system prompt and MCP tool schemas on longer transcripts, causing the model to answer in plain text without calling tools. Set `OLLAMA_CONTEXT_LENGTH=16384` (minimum) or `OLLAMA_CONTEXT_LENGTH=32768` (recommended) in the Ollama server environment (for example `OLLAMA_CONTEXT_LENGTH=32768 ollama serve` or in your Ollama systemd/Docker environment).

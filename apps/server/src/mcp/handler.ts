@@ -18,6 +18,7 @@ import type { AuthVariables } from '../auth/middleware.js';
 import { createDistralMcpServer } from './server.js';
 import type { DistralMetrics } from '../observability/metrics.js';
 import { SSE_KEEPALIVE_INTERVAL_MS, withSseKeepalive } from './sse-keepalive.js';
+import { VALID_TOOLSET_NAMES, parseToolsetSpec } from './toolsets.js';
 
 export function createMcpHandler(deps: {
   baseUrl?: string;
@@ -56,6 +57,18 @@ export function createMcpHandler(deps: {
   const app = new Hono<{ Variables: AuthVariables }>();
 
   app.all('/', async (c) => {
+    const rawToolsets = c.req.query('tools') ?? c.req.header('x-distral-tools');
+    const parsedToolsets = parseToolsetSpec(rawToolsets);
+    if (!parsedToolsets.ok) {
+      return c.json(
+        {
+          error: 'invalid_toolset',
+          error_description: `Unknown toolset(s): ${parsedToolsets.unknown.join(', ')}. Valid toolsets: ${VALID_TOOLSET_NAMES.join(', ')}`,
+        },
+        400,
+      );
+    }
+
     const principal = c.get('principal');
     const server = createDistralMcpServer({
       baseUrl,
@@ -70,6 +83,7 @@ export function createMcpHandler(deps: {
       ...(imports ? { imports } : {}),
       principal,
       readOnlyDemo,
+      toolsets: parsedToolsets.filter,
       ...(deps.extensions && baseUrl ? { extensions: { ...deps.extensions, distralUrl: baseUrl } } : {}),
       onToolCall: metrics
         ? (tool, outcome, seconds) => {
