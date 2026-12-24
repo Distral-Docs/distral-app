@@ -109,7 +109,7 @@ function stripFrontmatterAndExtractTitle(
   };
 }
 
-function inferPageType(title: string, body: string): PageType {
+export function inferPageType(title: string, body: string): PageType {
   const sample = `${title}\n${body.slice(0, 400)}`.toLowerCase();
   if (/\b(runbook|playbook|incident|outage|on-call)\b/.test(sample)) return 'runbook';
   if (/\b(adr|decision|trade-off|chosen over|superseded)\b/.test(sample)) return 'decision';

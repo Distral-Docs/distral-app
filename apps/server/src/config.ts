@@ -64,6 +64,8 @@ const EnvSchema = z.object({
   EXTENSIONS_DIR: z.string().min(1).optional(),
   /** true: extension calls may not reach loopback or private addresses (shared hosting). */
   EXTENSIONS_BLOCK_PRIVATE_NETWORK: z.enum(['true', 'false']).default('false'),
+  /** Largest export (ZIP) an import accepts, in MB. */
+  IMPORT_MAX_MB: z.coerce.number().int().min(1).max(4096).default(512),
   READ_ONLY_DEMO: z.enum(['true', 'false']).default('false'),
   METRICS_ENABLED: z.enum(['true', 'false']).optional(),
   METRICS_TOKEN: z.string().min(16, 'METRICS_TOKEN must be at least 16 characters').optional(),
@@ -134,6 +136,8 @@ export interface ServerConfig {
   extensionsDir: string;
   /** Refuse extension calls to loopback and private addresses. Cloud metadata addresses are always refused. */
   extensionsBlockPrivateNetwork: boolean;
+  /** Largest export (ZIP) an import accepts, in bytes. From IMPORT_MAX_MB. */
+  importMaxBytes: number;
   /** Public read-only live preview: no auth needed for reads, all mutations and OAuth disabled. */
   readOnlyDemo: boolean;
   metrics: {
@@ -263,6 +267,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     webDistDir: parsed.WEB_DIST_DIR ? path.resolve(parsed.WEB_DIST_DIR) : undefined,
     extensionsDir: parsed.EXTENSIONS_DIR ? path.resolve(parsed.EXTENSIONS_DIR) : path.join(dataDir, 'extensions'),
     extensionsBlockPrivateNetwork: parsed.EXTENSIONS_BLOCK_PRIVATE_NETWORK === 'true',
+    importMaxBytes: parsed.IMPORT_MAX_MB * 1024 * 1024,
     readOnlyDemo: parsed.READ_ONLY_DEMO === 'true',
     metrics: {
       enabled: parsed.METRICS_ENABLED === 'true' || Boolean(parsed.METRICS_TOKEN),
