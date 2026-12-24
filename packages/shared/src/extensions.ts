@@ -614,6 +614,11 @@ export const ExtensionEventSchema = z.object({
     /** Page Markdown, only for handlers granted events:content that asked for it. */
     markdown: z.string().optional(),
   }),
+  /** The Distral server's public URL. */
+  distral_url: z.string().optional(),
+  /** A short-lived token for calling Distral back, as in ExtensionCallContext. Only with a page permission. */
+  distral_token: z.string().optional(),
+  distral_token_expires_at: z.string().optional(),
 });
 export type ExtensionEvent = z.infer<typeof ExtensionEventSchema>;
 

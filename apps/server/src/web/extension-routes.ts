@@ -4,6 +4,7 @@ import { EXTENSION_API_VERSION, ValidationError, type AuthPrincipal } from '@dis
 import {
   MAX_EXTENSION_MANIFEST_BYTES,
   describeExtensionPermissions,
+  type ExtensionEventDispatcher,
   type ExtensionRegistry,
   type KnowledgeService,
 } from '@distral/core';
@@ -15,6 +16,7 @@ import {
  */
 export function createExtensionRoutes(deps: {
   registry: ExtensionRegistry;
+  events?: ExtensionEventDispatcher;
   knowledge: KnowledgeService;
   extensionsDir: string;
   getPrincipal: (c: Context) => AuthPrincipal;
@@ -120,6 +122,30 @@ export function createExtensionRoutes(deps: {
       const principal = requireAdmin(c);
       // Shown once. Distral keeps it encrypted and uses it to sign calls to the extension.
       return c.json({ signing_secret: registry.rotateSecret(principal, c.req.param('id')) });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  /** Recent event deliveries to one extension, with counts by status. */
+  app.get('/admin/extensions/:id/deliveries', (c) => {
+    try {
+      requireAdmin(c);
+      const id = c.req.param('id');
+      registry.get(id);
+      if (!deps.events) return c.json({ deliveries: [], counts: { pending: 0, delivered: 0, failed: 0, skipped: 0 } });
+      return c.json(deps.events.listDeliveries(id));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  /** Sends a delivery again now. */
+  app.post('/admin/extensions/deliveries/:deliveryId/retry', (c) => {
+    try {
+      requireAdmin(c);
+      if (!deps.events) throw new ValidationError('Event delivery is off on this server');
+      return c.json({ delivery: deps.events.retry(c.req.param('deliveryId')) });
     } catch (err) {
       return handleApiError(c, err);
     }

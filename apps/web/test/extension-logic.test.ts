@@ -78,3 +78,12 @@ describe('extension settings logic', () => {
     expect(manifestIssueLines(undefined)).toEqual([]);
   });
 });
+
+describe('delivery summaries', () => {
+  it('lists only the statuses that have deliveries', async () => {
+    const { summarizeDeliveries } = await import('../src/ui/extension-logic');
+    expect(summarizeDeliveries({ delivered: 12, failed: 1, pending: 0, skipped: 0 })).toBe('12 delivered, 1 failed');
+    expect(summarizeDeliveries({ delivered: 0, failed: 0, pending: 2, skipped: 1 })).toBe('2 waiting to retry, 1 skipped');
+    expect(summarizeDeliveries({ delivered: 0, failed: 0, pending: 0, skipped: 0 })).toBe('');
+  });
+});

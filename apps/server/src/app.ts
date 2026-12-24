@@ -8,6 +8,7 @@ import {
   CommentService,
   EvidenceBlobStore,
   ExtensionCaller,
+  ExtensionEventDispatcher,
   ExtensionRegistry,
   GitKnowledgeStore,
   IngestionService,
@@ -89,6 +90,7 @@ export interface DistralAppInstance {
   metrics: DistralMetrics;
   features: FeatureSet;
   extensions: ExtensionRegistry;
+  extensionEvents: ExtensionEventDispatcher;
   /** Every committed page change (web, MCP, proposals, imports). Subscribe to react to writes. */
   pageEvents: PageEventBus;
   /** Who has each page open right now. */
@@ -335,6 +337,23 @@ export async function createDistralApp(
   });
   extensions.init();
   const extensionCaller = new ExtensionCaller({ blockPrivateNetwork: config.extensionsBlockPrivateNetwork });
+  // Events reach extensions through a queue in state.db, fed by the audit log.
+  const extensionEvents = new ExtensionEventDispatcher({
+    db: stateDb,
+    registry: extensions,
+    caller: extensionCaller,
+    distralUrl: config.baseUrl,
+    readPage: async (pagePath) => {
+      const page = await gitStore.readPageFile(pagePath);
+      return { title: page.frontmatter.title, markdown: page.body };
+    },
+    issueToken: (ext) => mintExtensionToken(config, ext),
+  });
+  extensionEvents.init();
+  if (!config.readOnlyDemo) {
+    extensionEvents.attach(auditStore);
+    extensionEvents.start();
+  }
   const extensionLoad = extensions.loadDirectory(config.extensionsDir);
   if (extensionLoad.loaded.length || extensionLoad.removed.length) {
     logger.info('extensions folder read', { loaded: extensionLoad.loaded, removed: extensionLoad.removed });
@@ -532,6 +551,7 @@ export async function createDistralApp(
       reconciliationGovernance,
       knowledgeProjector,
       extensions,
+      extensionEvents,
       live: { presence, events: pageEvents, docs: liveDocs, ...(options.liveKeepaliveMs ? { keepaliveMs: options.liveKeepaliveMs } : {}) },
     }),
   );
@@ -645,10 +665,12 @@ export async function createDistralApp(
     metrics,
     features,
     extensions,
+    extensionEvents,
     pageEvents,
     presence,
     liveDocs,
     close() {
+      extensionEvents.stop();
       emailNotifier.stop();
       presence.close();
       liveDocs.closeAll();

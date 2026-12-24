@@ -29,6 +29,7 @@ import {
   extractPageActions,
   importers,
   type CommentService,
+  type ExtensionEventDispatcher,
   type ExtensionRegistry,
   type Notification,
   type NotificationStore,
@@ -358,6 +359,8 @@ export function createWebApiRoutes(deps: {
   knowledgeProjector?: KnowledgeProjector;
   /** Installed extensions and their grants; admin routes under /admin/extensions. */
   extensions?: ExtensionRegistry;
+  /** Event deliveries to extensions, shown and retried from the Extensions settings. */
+  extensionEvents?: ExtensionEventDispatcher;
   /** Presence and page-change streams under /api/live. Off when not given. */
   live?: Pick<LiveDeps, 'presence' | 'events' | 'docs' | 'keepaliveMs'>;
 }): Hono {
@@ -2291,7 +2294,14 @@ export function createWebApiRoutes(deps: {
   if (deps.extensions) {
     app.route(
       '/',
-      createExtensionRoutes({ registry: deps.extensions, knowledge, extensionsDir: config.extensionsDir, getPrincipal, handleApiError }),
+      createExtensionRoutes({
+        registry: deps.extensions,
+        ...(deps.extensionEvents ? { events: deps.extensionEvents } : {}),
+        knowledge,
+        extensionsDir: config.extensionsDir,
+        getPrincipal,
+        handleApiError,
+      }),
     );
   }
 

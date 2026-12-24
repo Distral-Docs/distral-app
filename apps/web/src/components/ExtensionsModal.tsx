@@ -8,10 +8,12 @@ import {
   type InstalledExtension,
 } from '../api';
 import { useNativeDialog } from '../ui/platform';
+import { ExtensionDeliveries } from './ExtensionDeliveries';
 import {
   CONTRIBUTION_LABELS,
   defaultGrant,
   formatWorkspaces,
+  hasEventHandlers,
   isWritePermission,
   manifestIssueLines,
   parseManifestText,
@@ -363,6 +365,8 @@ export function ExtensionsModal({
                       className="flex-1 min-w-[12rem] px-2 py-1 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-sm font-mono"
                     />
                   </div>
+
+                  {hasEventHandlers(ext) && <ExtensionDeliveries extensionId={ext.id} onError={setError} />}
 
                   <div className="flex flex-wrap items-center gap-2">
                     {(!ext.enabled || changed) && (

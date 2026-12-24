@@ -567,6 +567,25 @@ export interface InstalledExtension {
   enabled_by: string | null;
 }
 
+export interface ExtensionDeliveryInfo {
+  id: string;
+  handler: string;
+  event_id: string;
+  event_type: string;
+  status: 'pending' | 'delivered' | 'failed' | 'skipped';
+  attempts: number;
+  next_attempt_at: string;
+  last_error: string | null;
+  last_status: number | null;
+  created_at: string;
+  delivered_at: string | null;
+}
+
+export interface ExtensionDeliveries {
+  deliveries: ExtensionDeliveryInfo[];
+  counts: Record<ExtensionDeliveryInfo['status'], number>;
+}
+
 export interface ExtensionsOverview {
   api_version: string;
   extensions_dir: string;
@@ -1142,6 +1161,13 @@ export const api = {
     apiFetch<{ signing_secret: string }>(`/api/admin/extensions/${encodeURIComponent(id)}/rotate-secret`, {
       method: 'POST',
     }),
+  listExtensionDeliveries: (id: string) =>
+    apiFetch<ExtensionDeliveries>(`/api/admin/extensions/${encodeURIComponent(id)}/deliveries`),
+  retryExtensionDelivery: (deliveryId: string) =>
+    apiFetch<{ delivery: ExtensionDeliveryInfo }>(
+      `/api/admin/extensions/deliveries/${encodeURIComponent(deliveryId)}/retry`,
+      { method: 'POST' },
+    ),
   removeExtension: (id: string) =>
     apiFetch<{ deleted: boolean }>(`/api/admin/extensions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   inviteUser: (body: { email: string; role: UserRole; display_name?: string; grants?: WorkspaceGrant[] }) =>
