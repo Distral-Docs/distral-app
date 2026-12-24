@@ -23,3 +23,7 @@ export {
 export { officeSource, readOfficeExport, convertGoogleDocHtml } from './sources/office.js';
 export { convertDocx, unwrapGoogleRedirect } from './docx.js';
 export { parseXml } from './xml.js';
+export { ApiClient, ImportApiError, type FetchLike } from './api/http.js';
+export { SnapshotBuilder, apiSnapshotSource, SNAPSHOT_MANIFEST, safeName, snapshotPageLink, snapshotFileLink } from './api/snapshot.js';
+export { fetchNotionWorkspace, NOTION_API_VERSION, type NotionFetchOptions } from './api/notion-api.js';
+export { fetchConfluenceSpace, confluenceSiteOrigin, type ConfluenceFetchOptions } from './api/confluence-api.js';

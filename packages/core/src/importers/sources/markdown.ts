@@ -382,8 +382,13 @@ function readMeta(meta: Record<string, unknown>, sourcePath: string, issues: Imp
 
   const properties: Record<string, PropertyValue> = {};
   const nested = meta.properties && typeof meta.properties === 'object' && !Array.isArray(meta.properties) ? (meta.properties as Record<string, unknown>) : {};
-  for (const [key, value] of [...Object.entries(meta), ...Object.entries(nested)]) {
-    if (HANDLED_KEYS.has(key.toLowerCase())) continue;
+  // Keys under `properties:` are always properties, even one named like a page field ("Status").
+  const entries: Array<[string, unknown, boolean]> = [
+    ...Object.entries(meta).map(([k, v]): [string, unknown, boolean] => [k, v, false]),
+    ...Object.entries(nested).map(([k, v]): [string, unknown, boolean] => [k, v, true]),
+  ];
+  for (const [key, value, explicit] of entries) {
+    if (!explicit && HANDLED_KEYS.has(key.toLowerCase())) continue;
     const name = key.trim().slice(0, 64);
     if (!name) continue;
     const v = toPropertyValue(value);

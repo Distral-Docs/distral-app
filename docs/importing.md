@@ -144,6 +144,40 @@ import the ZIP.
 - Comments, page history and restrictions aren't in Confluence's HTML export,
   so they can't come along. The XML export isn't read yet.
 
+## Notion and Confluence with an API token
+
+Instead of exporting by hand, the command line can fetch the pages through
+Notion's or Confluence's API with your own token. The fetch runs on your
+computer and the token never goes to the Distral server; the pages then go
+through the same dry run and import as an export.
+
+```sh
+# Notion: create an internal integration (notion.so/profile/integrations),
+# then share the pages with it (••• → Connections → your integration).
+NOTION_TOKEN=ntn_... npm run import -- --from notion --workspace eng
+
+# Confluence Cloud: an API token from id.atlassian.com → Security → API tokens.
+CONFLUENCE_EMAIL=you@example.com CONFLUENCE_TOKEN=... \
+  npm run import -- --from confluence --site https://team.atlassian.net --space ENG --workspace eng
+```
+
+Add `--server <url> --run` (with `DISTRAL_TOKEN`) to import, or `--out <dir>` to
+read the converted pages first, as with an export.
+
+- **Notion** brings every page and database shared with the integration, with
+  subpages under their parent (pages inside columns and toggles too). Databases
+  become a page with a table of their rows; a row's properties stay properties
+  and `Tags` become tags. Images Notion stores are downloaded; images from other
+  sites stay links. Give the integration "Read user information" to keep authors.
+  Files other than images, comments and page history stay in Notion.
+- **Confluence** brings one space from Confluence Cloud (`*.atlassian.net`):
+  the page tree and its order, links between pages, image attachments, labels as
+  tags, authors and dates. Code, info, note, warning, tip and expand macros come
+  along; macros with nothing to show (table of contents, child pages) are left
+  out and others are reported. Other attachments are listed on the page.
+- Both are free in every edition. Keeping a workspace in sync on a schedule is
+  the paid `external_sync` feature.
+
 ## Docs sites: Mintlify, GitBook, Docusaurus, MkDocs
 
 Give the import the repository the site is built from. The site is recognised
