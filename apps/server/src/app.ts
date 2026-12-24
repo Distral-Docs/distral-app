@@ -20,6 +20,7 @@ import {
   ReconciliationStore,
   SqliteSearchIndex,
   importLegacyStateFromIndex,
+  importers,
   openStateDb,
 } from '@distral/core';
 import type { ServerConfig } from './config.js';
@@ -256,6 +257,13 @@ export async function createDistralApp(
   const shares = new PageShareService({ db: stateDb, knowledge });
   shares.init();
 
+  const imports = new importers.ImportSessionService({
+    dir: path.join(config.dataDir, 'import-staging'),
+    knowledge,
+    maxBytes: config.importMaxBytes,
+  });
+  void imports.sweep().catch(() => undefined);
+
   const reconciliation = new ReconciliationStore({ db: stateDb });
   reconciliation.init();
   knowledge.onPageMoved(({ from, to }) => {
@@ -438,6 +446,7 @@ export async function createDistralApp(
       relayPolicy,
       oidcBridge,
       shares,
+      imports,
       reconciliation,
       ingestion,
       reconciliationPipeline,

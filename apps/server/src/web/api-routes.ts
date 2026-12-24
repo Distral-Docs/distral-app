@@ -8,6 +8,7 @@ import { z } from 'zod';
 import {
   AuthorizationError,
   DistralError,
+  NotFoundError,
   PageStatusSchema,
   PageTypeSchema,
   PropertyValueSchema,
@@ -16,6 +17,7 @@ import {
   TypedRelationSchema,
   SourceRefSchema,
   UserRoleSchema,
+  ValidationError,
   deriveVerificationStatus,
   normalizeWikiPath,
   type AuthPrincipal,
@@ -25,6 +27,7 @@ import {
   analyzeImportDocuments,
   captureBrainstorm,
   extractPageActions,
+  importers,
   type CommentService,
   type IngestionService,
   type KnowledgeExplainer,
@@ -322,6 +325,8 @@ export function createWebApiRoutes(deps: {
   oidcBridge?: Partial<Pick<OidcBridge, 'buildLogoutUrl'>>;
   /** Read-only share links; the public side is served under /s by share-routes.ts. */
   shares?: PageShareService;
+  /** Imports of whole exports from other tools (docs/importing.md). */
+  imports?: importers.ImportSessionService;
   reconciliation?: ReconciliationStore;
   ingestion?: IngestionService;
   reconciliationPipeline?: ReconciliationPipeline;
@@ -1634,6 +1639,84 @@ export function createWebApiRoutes(deps: {
     try {
       const deleted = comments.deleteComment(getPrincipal(c), c.req.param('id'));
       return c.json({ deleted });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // Whole-export imports from other tools: create, upload in parts, dry run, run. See docs/importing.md.
+  const importSessions = () => {
+    if (!deps.imports) throw new NotFoundError('Imports are not available on this server');
+    return deps.imports;
+  };
+
+  app.get('/import/sources', (c) =>
+    c.json({
+      sources: importers.IMPORT_SOURCES.map((s) => ({ id: s.id, label: s.label, hint: s.hint })),
+      max_bytes: deps.imports?.maxBytes ?? 0,
+      chunk_bytes: importers.IMPORT_CHUNK_BYTES,
+    }),
+  );
+
+  app.post('/import/sessions', async (c) => {
+    try {
+      const body = z
+        .object({
+          workspace: z.string().min(1).max(64),
+          source: z.string().min(1).max(40).default('auto'),
+          folder: z.string().max(120).optional(),
+          filename: z.string().min(1).max(300),
+          size: z.number().int().positive(),
+        })
+        .parse(await c.req.json());
+      if (body.source !== 'auto' && !importers.findImportSource(body.source)) {
+        throw new ValidationError(`Unknown import source "${body.source}"`);
+      }
+      return c.json(await importSessions().create(getPrincipal(c), body), 201);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/import/sessions/:id', async (c) => {
+    try {
+      return c.json(await importSessions().get(getPrincipal(c), c.req.param('id')));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.put('/import/sessions/:id/upload', async (c) => {
+    try {
+      const offset = Number.parseInt(c.req.query('offset') ?? '', 10);
+      if (!Number.isInteger(offset) || offset < 0) throw new ValidationError('offset must be the byte the part starts at');
+      const data = Buffer.from(await c.req.arrayBuffer());
+      return c.json(await importSessions().appendUpload(getPrincipal(c), c.req.param('id'), offset, data));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/import/sessions/:id/plan', async (c) => {
+    try {
+      return c.json(await importSessions().plan(getPrincipal(c), c.req.param('id')));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/import/sessions/:id/run', async (c) => {
+    try {
+      return c.json(await importSessions().start(getPrincipal(c), c.req.param('id')), 202);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.delete('/import/sessions/:id', async (c) => {
+    try {
+      await importSessions().cancel(getPrincipal(c), c.req.param('id'));
+      return c.json({ deleted: true });
     } catch (err) {
       return handleApiError(c, err);
     }
