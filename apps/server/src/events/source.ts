@@ -14,6 +14,7 @@ const PAGE_EVENTS: Record<string, ExtensionEventType> = {
   create: 'page.created',
   update: 'page.updated',
   link: 'page.linked',
+  supersede: 'page.linked',
   move: 'page.moved',
   delete: 'page.deleted',
   restore: 'page.restored',
