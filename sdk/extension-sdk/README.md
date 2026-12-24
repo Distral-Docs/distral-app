@@ -50,6 +50,11 @@ Then, in Distral, an admin opens **Extensions**, pastes the manifest (or fetches
 it from `https://<your service>/distral-extension.json`, which the handler
 serves), turns it on, grants `pages:read`, and gives you the signing secret.
 
+## Examples
+
+[`examples/`](examples) has a starter to copy, an OPML importer and a bar chart
+editor block, each a complete extension.
+
 ## What the handler does for you
 
 - Checks Distral's `distral-signature` on every POST, against the raw body,
