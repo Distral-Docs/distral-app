@@ -345,6 +345,17 @@ serves your tools, event handlers, importers and blocks with signature checks
 built in, and gives you a client for calling Distral back. It runs on Node 18+,
 Bun, Deno and edge runtimes.
 
+Three complete examples live in
+[`sdk/extension-sdk/examples`](../../sdk/extension-sdk/examples), and tests
+keep them working:
+
+- [starter](../../sdk/extension-sdk/examples/starter): an MCP tool that reads a
+  page through the callback token, and an event handler. Copy it to start.
+- [opml-import](../../sdk/extension-sdk/examples/opml-import): an importer that
+  turns OPML outlines into a page tree.
+- [bar-chart](../../sdk/extension-sdk/examples/bar-chart): an editable editor
+  block.
+
 ## Calling Distral back
 
 When an extension was granted `pages:read`, `pages:propose` or `pages:write`,

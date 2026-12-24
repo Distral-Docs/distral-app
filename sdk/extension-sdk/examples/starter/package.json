@@ -1,0 +1,14 @@
+{
+  "name": "distral-extension-starter",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx server.ts"
+  },
+  "dependencies": {
+    "@distral/extension-sdk": "file:../.."
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0"
+  }
+}

@@ -9,6 +9,8 @@ export default defineConfig({
     alias: {
       '@distral/shared': path.resolve(__dirname, 'packages/shared/src/index.ts'),
       '@distral/core': path.resolve(__dirname, 'packages/core/src/index.ts'),
+      // The SDK's examples import it by its package name, as an extension would.
+      '@distral/extension-sdk': path.resolve(__dirname, 'sdk/extension-sdk/src/index.ts'),
     },
   },
   test: {
