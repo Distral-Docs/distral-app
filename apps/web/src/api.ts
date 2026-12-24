@@ -607,6 +607,27 @@ export class ApiError extends Error {
   }
 }
 
+/** One extension listed in a directory an admin can browse. */
+export interface ExtensionDirectoryEntryInfo {
+  id: string;
+  name: string;
+  description: string;
+  publisher: { name: string; url?: string };
+  version: string;
+  manifest_url: string;
+  homepage?: string;
+  permissions: ExtensionPermissionKey[];
+  kinds: string[];
+  installed_version: string | null;
+}
+
+export interface ExtensionDirectoryListing {
+  url: string;
+  name: string | null;
+  entries: ExtensionDirectoryEntryInfo[];
+  error: string | null;
+}
+
 /** An editor block from an installed extension, shown in a sandboxed frame. */
 export interface ExtensionBlockInfo {
   /** Fence info string, `ext:<extension id>/<block name>`. */
@@ -1162,6 +1183,14 @@ export const api = {
     }),
   listUsers: () => apiFetch<{ users: DistralUser[] }>('/api/admin/users'),
   listExtensions: () => apiFetch<ExtensionsOverview>('/api/admin/extensions'),
+  extensionDirectories: () =>
+    apiFetch<{ directories: ExtensionDirectoryListing[] }>('/api/admin/extensions/directory'),
+  addExtensionFromUrl: (manifestUrl: string) =>
+    apiFetch<{ extension: InstalledExtension }>('/api/admin/extensions/from-url', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ manifest_url: manifestUrl }),
+    }),
   extensionBlocks: () => apiFetch<{ blocks: ExtensionBlockInfo[] }>('/api/extensions/blocks'),
   reloadExtensions: () => apiFetch<ExtensionsOverview>('/api/admin/extensions/reload', { method: 'POST' }),
   installExtension: (manifest: unknown) =>

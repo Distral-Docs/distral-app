@@ -5,7 +5,10 @@ import {
   MAX_EXTENSION_MANIFEST_BYTES,
   describeExtensionPermissions,
   listExtensionBlocks,
+  fetchExtensionManifest,
+  readExtensionDirectories,
   type ExtensionEventDispatcher,
+  type ExtensionCaller,
   type ExtensionRegistry,
   type KnowledgeService,
 } from '@distral/core';
@@ -17,6 +20,9 @@ import {
  */
 export function createExtensionRoutes(deps: {
   registry: ExtensionRegistry;
+  /** For reading extension directories and manifests published at a URL. */
+  caller?: ExtensionCaller;
+  directoryUrls?: string[];
   events?: ExtensionEventDispatcher;
   knowledge: KnowledgeService;
   extensionsDir: string;
@@ -59,6 +65,36 @@ export function createExtensionRoutes(deps: {
     try {
       requireAdmin(c);
       return c.json(overview());
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  /** Extensions listed in the directories this server is set up to read (EXTENSIONS_DIRECTORY_URLS). */
+  app.get('/admin/extensions/directory', async (c) => {
+    try {
+      requireAdmin(c);
+      const urls = deps.directoryUrls ?? [];
+      if (!deps.caller || urls.length === 0) return c.json({ directories: [] });
+      return c.json({ directories: await readExtensionDirectories(deps.caller, registry, urls) });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  /** Adds an extension from the manifest at a URL. It's added switched off, like a pasted one. */
+  app.post('/admin/extensions/from-url', async (c) => {
+    try {
+      const principal = requireAdmin(c);
+      if (!deps.caller) throw new ValidationError('Adding from an address is not available on this server');
+      const { manifest_url } = z.object({ manifest_url: z.string().min(1).max(2000) }).parse(await c.req.json());
+      let manifest: unknown;
+      try {
+        manifest = await fetchExtensionManifest(deps.caller, manifest_url);
+      } catch (err) {
+        throw new ValidationError(`Could not read a manifest there: ${err instanceof Error ? err.message : 'unknown error'}`);
+      }
+      return c.json({ extension: registry.install(principal, manifest) }, 201);
     } catch (err) {
       return handleApiError(c, err);
     }

@@ -157,6 +157,50 @@ export class ExtensionCaller {
       [EXTENSION_HEADERS.requestId]: requestId,
       [EXTENSION_HEADERS.apiVersion]: EXTENSION_API_VERSION,
     };
+    return this.send({ url, method: 'POST', headers, body, requestId, timeoutMs, maxBytes });
+  }
+
+  /**
+   * GETs JSON from `rawUrl` with the same network rules as calls to extensions (no link-local
+   * addresses, no private ones when they are blocked, no redirects, a size limit). Used to read
+   * extension directories and manifests published at a URL. Only https, or http on localhost.
+   */
+  async getJson(rawUrl: string, options: { maxResponseBytes?: number; timeoutMs?: number } = {}): Promise<ExtensionCallResult> {
+    let url: URL;
+    try {
+      url = new URL(rawUrl);
+    } catch {
+      throw new ExtensionCallError('That is not a web address');
+    }
+    const localHttp = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    if (url.protocol !== 'https:' && !localHttp) throw new ExtensionCallError('Use an https:// address');
+    if (url.username || url.password) throw new ExtensionCallError('Addresses with a user name or password are not used');
+    const requestId = `req_${randomUUID()}`;
+    const literal = url.hostname.replace(/^\[|\]$/g, '');
+    if (net.isIP(literal) && !this.allowsAddress(literal, literal)) {
+      throw new ExtensionCallError(`${literal} is an address extensions may not reach`, { request_id: requestId });
+    }
+    return this.send({
+      url,
+      method: 'GET',
+      headers: { 'user-agent': 'Distral-Extensions/1', accept: 'application/json' },
+      body: '',
+      requestId,
+      timeoutMs: options.timeoutMs ?? this.timeoutMs,
+      maxBytes: options.maxResponseBytes ?? this.maxBytes,
+    });
+  }
+
+  private send(params: {
+    url: URL;
+    method: 'GET' | 'POST';
+    headers: Record<string, string>;
+    body: string;
+    requestId: string;
+    timeoutMs: number;
+    maxBytes: number;
+  }): Promise<ExtensionCallResult> {
+    const { url, headers, body, requestId, timeoutMs, maxBytes } = params;
     const started = Date.now();
     const lib = url.protocol === 'https:' ? https : http;
     const guardedLookup: typeof dns.lookup = ((hostname: string, options: dns.LookupOptions, callback: (...args: unknown[]) => void) => {
@@ -175,7 +219,7 @@ export class ExtensionCaller {
     return new Promise<ExtensionCallResult>((resolve, reject) => {
       const req = lib.request(
         url,
-        { method: 'POST', headers, lookup: guardedLookup, timeout: timeoutMs },
+        { method: params.method, headers, lookup: guardedLookup, timeout: timeoutMs },
         (res) => {
           const status = res.statusCode ?? 0;
           const chunks: Buffer[] = [];
@@ -221,7 +265,7 @@ export class ExtensionCaller {
           res.on('error', (err) => reject(err instanceof DistralError ? err : new ExtensionCallError(err.message, { request_id: requestId })));
         },
       );
-      req.on('timeout', () => req.destroy(new ExtensionCallError(`The extension didn't answer within ${this.timeoutMs / 1000} s`, { request_id: requestId })));
+      req.on('timeout', () => req.destroy(new ExtensionCallError(`The extension didn't answer within ${timeoutMs / 1000} s`, { request_id: requestId })));
       req.on('error', (err) => {
         if (err instanceof DistralError) return reject(err);
         const code = (err as NodeJS.ErrnoException).code;
@@ -236,3 +280,4 @@ export class ExtensionCaller {
     });
   }
 }
+

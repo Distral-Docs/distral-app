@@ -632,6 +632,42 @@ export type ExtensionEvent = z.infer<typeof ExtensionEventSchema>;
  * when the extension was enabled, as `t=<unix seconds>,v1=<hex>`. Receivers
  * should reject timestamps more than five minutes off.
  */
+/**
+ * An extension directory: a JSON file listing extensions an admin can add from the Extensions
+ * settings. Anyone can publish one (a company's own list, or a public list); a server reads the
+ * directories in EXTENSIONS_DIRECTORY_URLS. Adding an extension from a directory fetches its
+ * manifest from `manifest_url` and adds it switched off, exactly like pasting the manifest.
+ */
+export const EXTENSION_DIRECTORY_VERSION = 'distral.extension-directory/v1';
+
+export const ExtensionDirectoryEntrySchema = z.object({
+  id: ExtensionIdSchema,
+  name: z.string().min(1).max(60),
+  description: z.string().min(1).max(280),
+  publisher: z.object({ name: z.string().min(1).max(80), url: z.string().url().optional() }),
+  version: z.string().min(1).max(40),
+  /** Where the manifest is served, such as https://ext.example.com/distral-extension.json. */
+  manifest_url: z.string().url().max(2000),
+  homepage: z.string().url().max(2000).optional(),
+  /** What it asks for, shown before anyone adds it. The manifest is what counts. */
+  permissions: z.array(ExtensionPermissionSchema).max(10).default([]),
+  /** What it adds: tools, importers, blocks and so on, for the list. */
+  kinds: z
+    .array(z.enum(['templates', 'ontology', 'prompts', 'mcp_tools', 'importers', 'event_handlers', 'blocks']))
+    .max(7)
+    .default([]),
+});
+export type ExtensionDirectoryEntry = z.infer<typeof ExtensionDirectoryEntrySchema>;
+
+export const ExtensionDirectorySchema = z.object({
+  /** Editors use it for completion; Distral ignores it. */
+  $schema: z.string().max(2048).optional(),
+  api_version: z.literal(EXTENSION_DIRECTORY_VERSION),
+  name: z.string().min(1).max(80),
+  extensions: z.array(ExtensionDirectoryEntrySchema).max(500),
+});
+export type ExtensionDirectory = z.infer<typeof ExtensionDirectorySchema>;
+
 export const EXTENSION_HEADERS = {
   signature: 'distral-signature',
   extensionId: 'distral-extension-id',

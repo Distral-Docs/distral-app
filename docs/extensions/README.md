@@ -31,7 +31,9 @@ permission it wasn't granted stays off.
 
 Admins and owners manage extensions under **Extensions** in the sidebar.
 
-- **Add one** by pasting its `distral-extension.json`, or by putting the file
+- **Add one** from its address (Distral fetches the manifest, for example
+  `https://ext.example.com/distral-extension.json`, which the SDK serves), by
+  picking it under **Browse**, by pasting its `distral-extension.json`, or by putting the file
   in the server's extensions folder as `<name>/distral-extension.json` or
   `<name>.distral-extension.json`. The folder is `$DATA_DIR/extensions` unless
   `EXTENSIONS_DIR` says otherwise; it is read at startup and when you press
@@ -47,6 +49,36 @@ Admins and owners manage extensions under **Extensions** in the sidebar.
 - **Updates** keep the grant, minus permissions the new version no longer asks
   for. New permissions wait for an admin. If the service moves to another host,
   the extension is switched off until an admin turns it on again.
+
+### Extension directories
+
+**Browse** lists extensions from directories: JSON files that anyone can
+publish, such as a company's own approved list. A server reads the ones in
+`EXTENSIONS_DIRECTORY_URLS` (comma-separated). It defaults to the official
+directory at [github.com/Distral-Docs/extensions](https://github.com/Distral-Docs/extensions),
+where anyone can propose an extension; set it to `none` to list none,
+or to your own list. The directory is only fetched when an admin opens
+Extensions. Adding one
+fetches its `manifest_url` and adds it switched off, exactly like pasting the
+manifest; what it asks for is checked again from the manifest itself.
+
+```json
+{ "api_version": "distral.extension-directory/v1", "name": "Acme approved extensions",
+  "extensions": [
+    { "id": "acme.opml-import", "name": "OPML import", "version": "1.2.0",
+      "description": "Imports outlines exported as OPML.",
+      "publisher": { "name": "Acme" },
+      "manifest_url": "https://opml.acme.example/distral-extension.json",
+      "homepage": "https://acme.example/opml",
+      "permissions": ["import:files"], "kinds": ["importers"] }
+  ] }
+```
+
+[`examples/directory.json`](examples/directory.json) lists the SDK's example
+extensions running on your own machine. Directories and manifests are fetched
+with the same network rules as calls to extensions: https (or http on
+localhost), no redirects, no cloud metadata addresses, and no private addresses
+when `EXTENSIONS_BLOCK_PRIVATE_NETWORK` is set.
 
 Every change is in the audit log (`extension:install`, `extension:enable`,
 `extension:disable`, `extension:rotate-secret`, `extension:update`,
