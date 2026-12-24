@@ -46,6 +46,12 @@ import {
   type LinkablePage,
   type StoredDraft,
 } from '../ui/editor-logic';
+import { PresenceAvatars } from '../live/PresenceAvatars';
+import { changeAffectsEditor, describePageChange } from '../live/presence-logic';
+import { usePagePresence } from '../live/usePagePresence';
+import { useLiveEditor } from '../live/useLiveEditor';
+import { CanvasCursorMarkers, MarkdownCursorOverlay } from '../live/RemoteCursors';
+import { blockRanges, offsetInBlock } from '../live/cursor-geometry';
 
 const PAGE_TYPES = [
   'architecture',
@@ -146,6 +152,10 @@ export function PageEditor({
   const [triedSave, setTriedSave] = useState(false);
   const [conflict, setConflict] = useState<PageReadResponse | null>(null);
   const [showTheirs, setShowTheirs] = useState(false);
+  // Who else has this page open, and word when someone saves it while we edit.
+  const live = usePagePresence(mode === 'edit' ? (initialPage?.page_id ?? null) : null, 'editing', { doc: true });
+  const [loadingNewer, setLoadingNewer] = useState(false);
+  const canvasWrapRef = useRef<HTMLDivElement>(null);
 
   const fields: DraftFields = {
     pagePath,
@@ -212,6 +222,7 @@ export function PageEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ontology, pageType, propertiesJson, relationsJson, content, pagePath, mode]);
   const dirty = !sameFields(fields, initialFields);
+
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -249,6 +260,41 @@ export function PageEditor({
     },
     [key],
   );
+
+  // Shared live with everyone else editing this page: body, title, type, status and tags.
+  const liveTags = parseTags(tagsText);
+  const liveEditor = useLiveEditor(
+    live.connection,
+    { title, body: content, pageType, status, tags: liveTags },
+    {
+      pristine: !dirty && !pendingDraft,
+      me: live.self ? { name: live.self.name, color: live.self.color, key: live.self.user_key } : null,
+      onRemote: (next) => {
+        setContent(next.body);
+        setTitle(next.title);
+        setPageType(next.pageType);
+        setStatus(next.status);
+        setTagsText((prev) => {
+          const had = parseTags(prev);
+          return had.length === next.tags.length && had.every((t, i) => t === next.tags[i]) ? prev : next.tags.join(', ');
+        });
+      },
+      onBase: (revision) => setBaseRevision(revision),
+    },
+  );
+
+  /** Tells the others where the caret is in the visual editor (which block, and where in it). */
+  function reportCanvasCaret() {
+    const wrap = canvasWrapRef.current;
+    const el = document.activeElement;
+    if (!wrap || !(el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) || !wrap.contains(el)) return;
+    const block = el.closest<HTMLElement>('[data-block-id]');
+    if (!block) return;
+    const index = [...wrap.querySelectorAll<HTMLElement>('[data-block-id]')].indexOf(block);
+    if (index < 0) return;
+    const at = offsetInBlock(blockRanges(content), index, el.value, el.selectionStart ?? 0);
+    liveEditor.setCursor({ anchor: at, head: at });
+  }
 
   function applyFields(f: DraftFields) {
     setPagePath(f.pagePath);
@@ -364,6 +410,21 @@ export function PageEditor({
     },
     [baseRevision, changeSummary, content, initialPage, keepTitleHeading, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, properties, relations, reviewIntervalDays, status, tagsText, title, titleMissing],
   );
+
+  /** Opens the usual compare-and-choose panel as soon as someone else saves, not at our next save. */
+  async function reviewNewerVersion() {
+    if (!initialPage) return;
+    setLoadingNewer(true);
+    try {
+      setConflict(await api.readPage(initialPage.page_path));
+      setShowTheirs(true);
+      live.dismissChange();
+    } catch {
+      setError('The newer version couldn’t be loaded. Your text is still here; try again in a moment.');
+    } finally {
+      setLoadingNewer(false);
+    }
+  }
 
   function saveMineOnTop() {
     if (!conflict) return;
@@ -623,6 +684,17 @@ export function PageEditor({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {liveEditor.active && live.others.length > 0 && (
+            <span
+              title="Everyone here sees each other's edits as they type"
+              className="hidden sm:inline-flex items-center gap-1 text-2xs font-medium text-[var(--status-green)]"
+              data-testid="live-badge"
+            >
+              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--status-green)] animate-pulse" />
+              Live
+            </span>
+          )}
+          <PresenceAvatars members={live.others} className="mr-1" />
           <span
             aria-live="polite"
             className={`hidden sm:inline-flex items-center gap-1.5 text-2xs mr-1 ${
@@ -713,6 +785,39 @@ export function PageEditor({
                   className="px-3 py-1.5 rounded-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                 >
                   Discard
+                </button>
+              </div>
+            )}
+
+            {!conflict && changeAffectsEditor(live.lastChange, baseRevision, saving) && live.lastChange && (
+              <div
+                role="status"
+                data-testid="live-change-notice"
+                className="flex flex-wrap items-center gap-3 p-3.5 rounded-lg text-xs text-[var(--ink-secondary)] bg-[var(--status-amber-bg)] border border-[var(--status-amber-border)]"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 text-[var(--status-amber)]" aria-hidden="true" />
+                <span className="flex-1 min-w-[200px]">
+                  <span className="font-semibold text-[var(--ink-primary)]">{describePageChange(live.lastChange)}</span>{' '}
+                  {live.lastChange.operation === 'delete'
+                    ? 'Your text is still here. Copy anything you want to keep before leaving.'
+                    : 'Your text is still here. Look at their version now, so your save doesn’t overwrite it.'}
+                </span>
+                {live.lastChange.operation !== 'delete' && (
+                  <button
+                    type="button"
+                    onClick={() => void reviewNewerVersion()}
+                    disabled={loadingNewer}
+                    className="px-3 py-1.5 rounded-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+                  >
+                    {loadingNewer ? 'Loading…' : 'Compare versions'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={live.dismissChange}
+                  className="px-3 py-1.5 rounded-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                >
+                  Not now
                 </button>
               </div>
             )}
@@ -823,13 +928,22 @@ export function PageEditor({
             <div className={showTheirs && conflict ? 'grid grid-cols-1 lg:grid-cols-2 gap-6 items-start' : ''}>
               <div className="min-w-0">
                 {editorView === 'canvas' ? (
-                  <LivingCanvas
-                    markdown={content}
-                    theme={theme}
-                    onChange={setContent}
-                    pages={pages}
-                    onUploadImage={handleUploadImage}
-                  />
+                  <div
+                    ref={canvasWrapRef}
+                    className="relative"
+                    onSelect={reportCanvasCaret}
+                    onFocusCapture={() => requestAnimationFrame(reportCanvasCaret)}
+                    onKeyUp={reportCanvasCaret}
+                  >
+                    <LivingCanvas
+                      markdown={content}
+                      theme={theme}
+                      onChange={setContent}
+                      pages={pages}
+                      onUploadImage={handleUploadImage}
+                    />
+                    <CanvasCursorMarkers containerRef={canvasWrapRef} cursors={liveEditor.cursors} markdown={content} />
+                  </div>
                 ) : (
                   <div
                     className={
@@ -921,6 +1035,12 @@ export function PageEditor({
                             }
                           }}
                           onClick={() => wikilinks.refresh()}
+                          onSelect={(e) =>
+                            liveEditor.setCursor({
+                              anchor: e.currentTarget.selectionStart ?? 0,
+                              head: e.currentTarget.selectionEnd ?? 0,
+                            })
+                          }
                           onBlur={() => window.setTimeout(() => wikilinks.refresh(), 0)}
                           onPaste={(e) => {
                             const item = Array.from(e.clipboardData?.items ?? []).find((it) =>
@@ -945,6 +1065,7 @@ export function PageEditor({
                           placeholder="Write canonical Markdown… Type [[ to link a page."
                           className="field-grow app-scroll p-4 text-sm font-mono bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none leading-relaxed resize-none w-full"
                         />
+                        <MarkdownCursorOverlay textareaRef={textareaRef} cursors={liveEditor.cursors} value={content} />
                         {wikilinks.menu}
                       </div>
                     </div>

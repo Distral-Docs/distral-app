@@ -1,0 +1,33 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Distral-Docs/distral-app/main/docs/extensions/distral-extension.schema.json",
+  "api_version": "distral.extension/v1",
+  "id": "acme.slack-decisions",
+  "name": "Slack decisions",
+  "version": "1.0.0",
+  "description": "Posts to a Slack channel when a decision page is created or changed, and adds a decision template.",
+  "publisher": { "name": "Acme", "url": "https://acme.example" },
+  "license": "Apache-2.0",
+  "engines": { "distral": ">=0.17.0" },
+  "permissions": ["events:metadata"],
+  "runtime": { "type": "http", "base_url": "https://distral-ext.acme.example" },
+  "contributes": {
+    "templates": [
+      {
+        "name": "decision_record",
+        "title": "Decision record",
+        "description": "Context, options, the decision and its consequences.",
+        "page_type": "decision",
+        "markdown": "# {{title}}\n\nDecided on {{date}}.\n\n## Context\n\n## Options considered\n\n## Decision\n\n## Consequences\n"
+      }
+    ],
+    "event_handlers": [
+      {
+        "name": "post_to_slack",
+        "title": "Post decisions to Slack",
+        "purpose": "notify",
+        "events": ["page.created", "page.updated"],
+        "endpoint": "/events"
+      }
+    ]
+  }
+}

@@ -19,9 +19,11 @@
     "dev": "npm run dev --workspace=@distral/server",
     "start": "npm run start --workspace=@distral/server",
     "pat:create": "npm run pat:create --workspace=@distral/server --",
+    "import": "tsx apps/server/src/cli-import.ts",
     "eval:merge": "tsx scripts/merge-eval.ts",
     "eval:route": "tsx scripts/route-eval.ts",
     "eval:reconcile": "tsx scripts/reconcile-eval.ts",
+    "extensions:schema": "tsx scripts/gen-extension-schema.ts",
     "e2e": "playwright test -c e2e/playwright.config.ts"
   },
   "dependencies": {
