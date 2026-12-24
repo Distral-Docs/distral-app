@@ -685,6 +685,8 @@ export const ImportRequestSchema = z.object({
   importer: z.string(),
   file: z.object({
     filename: z.string(),
+    /** Where the file sits inside the uploaded export, such as `notes/plan.opml`. */
+    path: z.string().optional(),
     content_base64: z.string(),
     size: z.number().int().nonnegative(),
   }),
@@ -701,6 +703,15 @@ export const ImportResponseSchema = z.object({
         markdown: z.string().max(2 * 1024 * 1024),
         page_type: PageTypeSchema.optional(),
         tags: z.array(z.string().max(40)).max(20).default([]),
+        /**
+         * Optional id for this document, so other documents can sit under it (`parent_key`) or link
+         * to it with `[[distral-import:page:<key>]]` in their Markdown. Unique within one answer.
+         */
+        key: z.string().min(1).max(300).optional(),
+        /** The `key` of the document this one sits under. */
+        parent_key: z.string().min(1).max(300).optional(),
+        /** Folders to put the page in, below where the file was in the export. */
+        folders: z.array(z.string().min(1).max(120)).max(10).optional(),
         /** What could not come along, in words for the person importing. */
         warnings: z.array(z.string().max(500)).max(20).default([]),
       }),

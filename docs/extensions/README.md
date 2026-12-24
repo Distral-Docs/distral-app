@@ -7,7 +7,7 @@ file formats, notifications and sync targets, and custom editor blocks.
 > **Status:** this page describes the extension API, `distral.extension/v1`.
 > The contract (manifest, permissions, events and runtime calls) is in place,
 > and admins can install, enable and grant extensions. MCP tools, prompts and
-> page events are live. Templates, ontology additions, importers and editor
+> page events and importers are live. Templates, ontology additions and editor
 > blocks are accepted in manifests and switched on in the next milestones.
 
 ## How extensions run
@@ -182,11 +182,49 @@ request id, never as a crash.
 
 ### Importers
 
-Adds file types to **Import** (for example `.docx`). Distral POSTs an
-`ImportRequest` with the file base64-encoded, and expects an `ImportResponse`
-with one or more Markdown documents and any warnings about what couldn't come
-along. The documents then go through the same triage as built-in imports, so
-nothing is written until a person approves it.
+Adds file types to **Import**, such as `.opml` or `.enex`. An importer shows up
+under "From extensions" in the import screen's **Comes from** list, for the
+workspaces the extension is allowed in, once an admin has granted
+`import:files`.
+
+People upload a ZIP as for any import. Every file in it with one of the
+importer's `file_extensions` is sent to the importer, one POST per file, as an
+`ImportRequest`:
+
+```json
+{ "api_version": "distral.extension/v1", "importer": "outline",
+  "file": { "filename": "roadmap.opml", "path": "Plans/roadmap.opml",
+            "content_base64": "...", "size": 1834 },
+  "context": { "request_id": "req_...", "workspace": "eng",
+               "actor": { "subject": "atreya", "client": "distral-web-ui", "type": "human" },
+               "distral_url": "https://docs.example.com" } }
+```
+
+Answer with an `ImportResponse`: the Markdown documents the file holds.
+
+```json
+{ "documents": [
+  { "filename": "roadmap.md", "title": "Roadmap", "key": "roadmap",
+    "markdown": "Plans for the year. See [[distral-import:page:q1|Q1]].", "tags": ["plans"] },
+  { "filename": "q1.md", "title": "Q1", "key": "q1", "parent_key": "roadmap",
+    "markdown": "...", "warnings": ["Colours were dropped."] }
+] }
+```
+
+- `key` names a document so others can sit under it (`parent_key`) or link to
+  it with `[[distral-import:page:<key>]]` or `[[distral-import:page:<key>|label]]`.
+  Links become ordinary page links once paths are known.
+- `![alt](distral-import:file:<path>)` uses an image from the same ZIP, by its
+  path inside the export (URI-encoded). The image is uploaded with the page.
+- A document without `parent_key` goes in the folder its file was in, plus any
+  `folders` you give.
+- `warnings` say, in words for the person importing, what couldn't come along.
+
+What happens next is the same as for the built-in importers: the person sees a
+dry run with every page and any problems before anything is written, and the
+pages are created as them, not as the extension. A file that fails (an error
+answer, a timeout after 60 seconds, a file over `max_bytes`) is listed in the
+report and the rest of the import goes on.
 
 ### Event handlers
 

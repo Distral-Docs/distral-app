@@ -120,3 +120,20 @@ export function summarizeDeliveries(counts: ExtensionDeliveries['counts']): stri
 export function hasEventHandlers(ext: InstalledExtension): boolean {
   return ext.contributions.some((c) => c.kind === 'event_handlers');
 }
+
+/**
+ * Splits import sources into the built-in ones and those extensions add, keeping only extension
+ * importers allowed in `workspace`.
+ */
+export function groupImportSources<T extends { id: string; extension_id?: string; workspaces?: string[] }>(
+  sources: T[],
+  workspace: string,
+): { builtIn: T[]; fromExtensions: T[] } {
+  const builtIn: T[] = [];
+  const fromExtensions: T[] = [];
+  for (const s of sources) {
+    if (!s.extension_id) builtIn.push(s);
+    else if (!s.workspaces || s.workspaces.includes('*') || s.workspaces.includes(workspace)) fromExtensions.push(s);
+  }
+  return { builtIn, fromExtensions };
+}

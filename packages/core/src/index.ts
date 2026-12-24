@@ -29,4 +29,5 @@ export * from './extension-registry.js';
 export * from './extension-caller.js';
 export * from './extension-mcp.js';
 export * from './extension-events.js';
+export * from './extension-importers.js';
 export * as importers from './importers/index.js';

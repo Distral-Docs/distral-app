@@ -21,17 +21,19 @@ export const IMPORT_SOURCES: readonly ImportSource[] = [
   markdownSource,
 ];
 
-export function findImportSource(id: string): ImportSource | undefined {
+/** `extra` adds importers that aren't built in, such as those installed extensions contribute. */
+export function findImportSource(id: string, extra: readonly ImportSource[] = []): ImportSource | undefined {
   if (id === apiSnapshotSource.id) return apiSnapshotSource;
-  return IMPORT_SOURCES.find((s) => s.id === id);
+  return IMPORT_SOURCES.find((s) => s.id === id) ?? extra.find((s) => s.id === id);
 }
 
 /** The importer that recognises the tree best, or null when none does. */
-export function detectImportSource(tree: SourceTree): ImportSource | null {
+export function detectImportSource(tree: SourceTree, extra: readonly ImportSource[] = []): ImportSource | null {
   // Pages fetched with a token come as a snapshot with a manifest.
   if (apiSnapshotSource.detect(tree) > 0) return apiSnapshotSource;
   let best: { source: ImportSource; score: number } | null = null;
-  for (const source of IMPORT_SOURCES) {
+  // Built-in importers come first, so they win a tie.
+  for (const source of [...IMPORT_SOURCES, ...extra]) {
     const score = source.detect(tree);
     if (score > 0 && (!best || score > best.score)) best = { source, score };
   }
@@ -72,13 +74,14 @@ export async function readExport(
   tree: SourceTree,
   sourceId: string = 'auto',
   options?: ImportSourceOptions,
+  extra: readonly ImportSource[] = [],
 ): Promise<ImportedExport> {
-  const source = sourceId === 'auto' ? detectImportSource(tree) : findImportSource(sourceId);
+  const source = sourceId === 'auto' ? detectImportSource(tree, extra) : findImportSource(sourceId, extra);
   if (!source) {
     throw new ValidationError(
       sourceId === 'auto'
         ? 'This export was not recognised. Pick the tool it came from.'
-        : `Unknown import source "${sourceId}". Choose one of: ${IMPORT_SOURCES.map((s) => s.id).join(', ')}.`,
+        : `Unknown import source "${sourceId}". Choose one of: ${[...IMPORT_SOURCES, ...extra].map((s) => s.id).join(', ')}.`,
     );
   }
   return source.read(tree, options);
