@@ -125,7 +125,7 @@ Signing in to the web UI with a token gives a session with exactly that token's 
 
 ---
 
-## MCP Tool Surface (19 Tools)
+## MCP Tool Surface (33 Tools)
 
 | Tool | Scope | Purpose |
 | --- | --- | --- |
@@ -148,6 +148,20 @@ Signing in to the web UI with a token gives a session with exactly that token's 
 | `list_proposals` | `knowledge:read` | List pending or resolved change proposals |
 | `resolve_proposal` | `knowledge:write` | Approve (commit atomically) or reject a pending change proposal |
 | `capture_raw_source` | `raw:write` | Explicit opt-in capture to `raw/` (disabled unless enabled in `_schema/workspace-policy.yaml`) |
+| `ingest_observation` | `knowledge:write` | Submit an observation to Knowledge Reconciliation, or check the status of one already sent |
+| `query_knowledge` | `knowledge:read` | Query reconciled entities, current and past claims, and relationships |
+| `explain_claim` | `knowledge:read` | Why Distral believes a claim: evidence, sources, what it superseded and open conflicts |
+| `reconcile_claims` | `knowledge:read` to list, `knowledge:write` to act | List open conflicts, reconcile an observation, or propose a resolution for a person to review |
+| `capture_brainstorm` | `knowledge:write` | Save a spoken or mobile brainstorm as a page with follow-up ticket drafts |
+| `extract_actions` | `knowledge:read` | Pull follow-up tickets from a page's tables and unchecked tasks |
+| `list_comments` | `knowledge:read` | List the comment threads on a page |
+| `add_comment` | `knowledge:write` | Start a comment thread or reply to one, with @mentions and suggested text |
+| `resolve_comment` | `knowledge:write` | Resolve or reopen a comment thread |
+| `list_notifications` | Any signed-in client | List the mentions and replies addressed to this client |
+| `mark_notifications_read` | Any signed-in client | Mark this client's notifications read |
+| `list_import_sources` | Any signed-in client | List the tools Distral can import from and how to start each import |
+| `import_documents` | `knowledge:write` | Import Markdown or HTML documents as pages (dry run by default) |
+| `get_import_status` | Whoever started the import | Check an import's progress and report |
 
 ## License
 
