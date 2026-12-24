@@ -2,7 +2,7 @@ import type { MiddlewareHandler } from 'hono';
 import type { AuthPrincipal } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import type { AuthStore } from './store.js';
-import { dropIfClientDeleted, verifyAccessToken, verifyPat } from './tokens.js';
+import { dropIfClientDeleted, dropIfExtensionOff, verifyAccessToken, verifyPat } from './tokens.js';
 import { applyUserAccess } from './users.js';
 import type { ConnectRelayPolicy } from './connect-relay.js';
 
@@ -24,6 +24,8 @@ export function createBearerAuthMiddleware(deps: {
   config: ServerConfig;
   store: AuthStore;
   relayPolicy?: ConnectRelayPolicy;
+  /** Extension callback tokens work only while their extension is on. */
+  isExtensionEnabled?: (id: string) => boolean;
 }): MiddlewareHandler<{ Variables: AuthVariables }> {
   const { config, store } = deps;
   const resourceMetadataUrl = `${config.baseUrl}/.well-known/oauth-protected-resource`;
@@ -54,6 +56,7 @@ export function createBearerAuthMiddleware(deps: {
     } else {
       principal = await verifyAccessToken(config, token, expectedResource);
       principal = dropIfClientDeleted(principal, store);
+      principal = dropIfExtensionOff(principal, deps.isExtensionEnabled);
       // Turning Distral Connect off ends relay access at once, not when its tokens expire.
       if (principal && deps.relayPolicy?.refusesClientId(principal.clientId)) principal = null;
     }

@@ -1,0 +1,35 @@
+{
+  "name": "@distral/extension-sdk",
+  "version": "0.1.0",
+  "description": "Build extensions for Distral Docs: manifest types, signed request handling and a client for calling Distral back.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Distral-Docs/distral-app.git",
+    "directory": "sdk/extension-sdk"
+  },
+  "homepage": "https://github.com/Distral-Docs/distral-app/blob/main/docs/extensions/README.md",
+  "engines": {
+    "node": ">=18.17"
+  },
+  "main": "./dist/sdk/extension-sdk/src/index.js",
+  "types": "./dist/sdk/extension-sdk/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/sdk/extension-sdk/src/index.d.ts",
+      "import": "./dist/sdk/extension-sdk/src/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}
