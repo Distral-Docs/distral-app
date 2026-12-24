@@ -26,6 +26,9 @@ interface Hit {
   signed: boolean;
 }
 
+/** Audit listeners run on a microtask; let them run before the next step. */
+const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));
+
 async function extensionService(getSecret: () => string | null) {
   const hits: Hit[] = [];
   let failNext = 0;
@@ -155,7 +158,9 @@ describe('ExtensionEventDispatcher', () => {
     registry.install(admin, manifest(svc.baseUrl));
     enable(['events:metadata']);
     audit.record(entry());
+    await flush();
     audit.record(entry({ operation: 'update' }));
+    await flush();
     await dispatcher.drain();
     expect(svc.hits.map((h) => [h.url, h.body.type, h.signed])).toEqual([
       ['/events', 'page.created', true],
@@ -167,6 +172,7 @@ describe('ExtensionEventDispatcher', () => {
 
     enable(['events:metadata', 'events:content']);
     audit.record(entry({ operation: 'update' }));
+    await flush();
     await dispatcher.drain();
     expect(svc.hits.at(-1)!.body.data.markdown).toBe('# Body of wiki/eng/a.md');
     expect(dispatcher.listDeliveries('acme.notify').counts.delivered).toBe(3);
@@ -177,11 +183,15 @@ describe('ExtensionEventDispatcher', () => {
     registry.install(admin, manifest(svc.baseUrl));
     enable([]);
     audit.record(entry());
+    await flush();
     enable(['events:metadata'], ['handbook']);
     audit.record(entry());
+    await flush();
     enable(['events:metadata'], ['eng']);
     audit.record(entry({ subject: 'extension:acme.notify', client: 'ext:acme.notify' }));
+    await flush();
     audit.record(entry({ operation: 'delete' }));
+    await flush();
     await dispatcher.drain();
     expect(svc.hits).toEqual([]);
   });
@@ -192,6 +202,7 @@ describe('ExtensionEventDispatcher', () => {
     enable(['events:metadata']);
     svc.failTimes(100);
     audit.record(entry());
+    await flush();
     await dispatcher.drain();
     let d = dispatcher.listDeliveries('acme.notify').deliveries[0]!;
     expect(d).toMatchObject({ status: 'pending', attempts: 1, last_status: 503 });
@@ -221,6 +232,7 @@ describe('ExtensionEventDispatcher', () => {
     enable(['events:metadata']);
     svc.failTimes(1);
     audit.record(entry());
+    await flush();
     await dispatcher.drain();
     advance(DELIVERY_RETRY_DELAYS_MS[0]);
     await dispatcher.drain();
@@ -233,6 +245,7 @@ describe('ExtensionEventDispatcher', () => {
     enable(['events:metadata']);
     dispatcher.stop();
     audit.record(entry());
+    await flush();
     registry.disable(admin, 'acme.notify');
     await dispatcher.drain();
     expect(svc.hits).toEqual([]);

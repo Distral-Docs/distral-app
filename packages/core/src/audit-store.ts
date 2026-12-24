@@ -167,24 +167,20 @@ export class AuditStore {
   private readonly db: DatabaseSync;
   private readonly listeners: Array<(record: AuditRecord) => void> = [];
 
-  /**
-   * Calls `listener` after every record is written. Listeners run synchronously and
-   * their errors are ignored, so keep them short (queue work, don't do it).
-   */
-  onRecord(listener: (record: AuditRecord) => void): () => void {
-    this.listeners.push(listener);
-    return () => {
-      const i = this.listeners.indexOf(listener);
-      if (i >= 0) this.listeners.splice(i, 1);
-    };
-  }
-
   constructor(db: DatabaseSync) {
     this.db = db;
   }
 
   init(): void {
     migrate(this.db, 'audit_log', AUDIT_LOG_MIGRATIONS);
+  }
+
+  /**
+   * Listens for new audit records (page watching and notifications use it). Called on a later
+   * microtask, after the record is stored; a listener that throws changes nothing.
+   */
+  onRecord(listener: (record: AuditRecord) => void): void {
+    this.listeners.push(listener);
   }
 
   record(entry: AuditEntryInput): AuditRecord {
@@ -256,15 +252,19 @@ export class AuditStore {
           entry.policyId ?? null,
         );
       this.db.exec('RELEASE SAVEPOINT audit_rec');
-      const rec: AuditRecord = { id, timestamp, seq, prevHash, receiptHash, ...entry };
-      for (const listener of this.listeners) {
-        try {
-          listener(rec);
-        } catch {
-          // A listener (such as extension event delivery) must never break the write it observes.
-        }
+      const stored: AuditRecord = { id, timestamp, seq, prevHash, receiptHash, ...entry };
+      if (this.listeners.length > 0) {
+        queueMicrotask(() => {
+          for (const listener of this.listeners) {
+            try {
+              listener(stored);
+            } catch {
+              // Best effort: the record is already in the chain.
+            }
+          }
+        });
       }
-      return rec;
+      return stored;
     } catch (err) {
       this.db.exec('ROLLBACK TO SAVEPOINT audit_rec');
       this.db.exec('RELEASE SAVEPOINT audit_rec');

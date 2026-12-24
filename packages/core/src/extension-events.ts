@@ -174,9 +174,9 @@ export class ExtensionEventDispatcher {
     migrate(this.db, 'extension_deliveries', EXTENSION_DELIVERY_MIGRATIONS);
   }
 
-  /** Listens to the audit log; returns a function that stops listening. */
-  attach(audit: AuditStore): () => void {
-    return audit.onRecord((record) => {
+  /** Listens to the audit log. Records arrive on a microtask after they are stored. */
+  attach(audit: AuditStore): void {
+    audit.onRecord((record) => {
       const event = auditRecordToEvent(record);
       if (event) this.enqueue(event);
     });
@@ -229,6 +229,7 @@ export class ExtensionEventDispatcher {
 
   /** Waits for the current pass, then runs one more (tests). */
   async drain(): Promise<void> {
+    await Promise.resolve(); // let audit listeners queued on a microtask enqueue first
     if (this.running) await this.running;
     await this.processDue();
   }
