@@ -214,12 +214,18 @@ export function LinkableTextarea({
   pages,
   onKeyDown,
   richFormatting = false,
+  commandMenu,
   ...rest
 }: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange' | 'role'> & {
   value: string;
   onValueChange: (next: string) => void;
   pages: LinkablePage[];
   richFormatting?: boolean;
+  /**
+   * Another popup this field drives, such as the `/` block menu. While it is open the field
+   * says so to screen readers the same way the page-link menu does.
+   */
+  commandMenu?: { open: boolean; listId: string; activeId?: string };
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const menu = useWikilinkMenu({ pages, textareaRef: ref, value, onValueChange });
@@ -335,7 +341,17 @@ export function LinkableTextarea({
           setToolbarAt(null);
           rest.onBlur?.(e);
         }}
-        {...(pages.length > 0 ? menu.comboboxProps : {})}
+        {...(commandMenu?.open && !menu.open
+          ? {
+              role: 'combobox' as const,
+              'aria-autocomplete': 'list' as const,
+              'aria-expanded': true,
+              'aria-controls': commandMenu.listId,
+              'aria-activedescendant': commandMenu.activeId,
+            }
+          : pages.length > 0
+            ? menu.comboboxProps
+            : {})}
       />
       {toolbarAt && !menu.open && (
         <div

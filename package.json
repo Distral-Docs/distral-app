@@ -23,6 +23,7 @@
     "eval:merge": "tsx scripts/merge-eval.ts",
     "eval:route": "tsx scripts/route-eval.ts",
     "eval:reconcile": "tsx scripts/reconcile-eval.ts",
+    "extensions:schema": "tsx scripts/gen-extension-schema.ts",
     "e2e": "playwright test -c e2e/playwright.config.ts"
   },
   "dependencies": {

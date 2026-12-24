@@ -41,6 +41,7 @@ import {
   type ReconciliationStore,
 } from '@distral/core';
 import { createReconciliationRoutes } from './reconciliation-routes.js';
+import { createLiveRoutes, type LiveDeps } from '../live/routes.js';
 import { COMMUNITY_FEATURES, describeFeatures, type FeatureSet } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import { ADMIN_CLIENT_PREFIX, type AuthStore } from '../auth/store.js';
@@ -332,6 +333,8 @@ export function createWebApiRoutes(deps: {
   knowledgeExplainer?: KnowledgeExplainer;
   reconciliationGovernance?: ReconciliationGovernanceService;
   knowledgeProjector?: KnowledgeProjector;
+  /** Presence and page-change streams under /api/live. Off when not given. */
+  live?: Pick<LiveDeps, 'presence' | 'events' | 'docs' | 'keepaliveMs'>;
 }): Hono {
   const { config, authStore, localCredentials, knowledge, proposals, comments, assist } = deps;
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
@@ -589,6 +592,18 @@ export function createWebApiRoutes(deps: {
 
   const getPrincipal = (c: Context): AuthPrincipal =>
     c.get('webPrincipal' as never) as unknown as AuthPrincipal;
+
+  if (deps.live) {
+    app.route(
+      '/live',
+      createLiveRoutes({
+        ...deps.live,
+        knowledge,
+        getPrincipal,
+        displayName: (subject) => authStore.users.findBySubject(subject)?.display_name ?? null,
+      }),
+    );
+  }
 
   // Sign out everywhere: ends every web session of the signed-in person, this one included.
   app.post('/auth/logout-all', (c) => {

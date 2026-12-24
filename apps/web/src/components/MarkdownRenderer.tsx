@@ -7,6 +7,7 @@ import { diagramSvgPurifyConfig, htmlToPlainText, trimChar } from '../ui/html-te
 import { parseLocation } from '../ui/routes';
 import { BASE_PATH, withBase } from '../ui/base-path';
 import { useModeCopy } from './DeveloperMode';
+import { isFenceClose, matchFenceOpen } from '../ui/markdown-blocks';
 
 let lastMermaidTheme: ThemeMode | null = null;
 let renderSequence = 0;
@@ -91,14 +92,18 @@ export function extractHeadings(markdown: string, pageTitle?: string): TocHeadin
   const lines = clean.split(/\r?\n/);
   const headings: TocHeading[] = [];
   const counts = new Map<string, number>();
-  let inFence = false;
+  let fence: string | null = null;
 
   for (const line of lines) {
-    if (/^\s*```/.test(line)) {
-      inFence = !inFence;
+    if (fence) {
+      if (isFenceClose(line, fence)) fence = null;
       continue;
     }
-    if (inFence) continue;
+    const open = matchFenceOpen(line);
+    if (open) {
+      fence = open.fence;
+      continue;
+    }
     const m = line.match(/^(#{2,3})\s+(.+?)\s*$/);
     if (!m) continue;
     const level = m[1]!.length as 2 | 3;
@@ -285,38 +290,53 @@ type Segment =
   | { kind: 'mermaid'; chart: string }
   | { kind: 'human_lock'; text: string };
 
-function splitSegments(markdown: string): Segment[] {
+/**
+ * Splits page Markdown into prose, fenced code (``` or ~~~, any length), Mermaid diagrams and
+ * locked sections, line by line, so fences are read the same way the editor reads them.
+ */
+export function splitSegments(markdown: string): Segment[] {
   const segments: Segment[] = [];
-  const tokenRegex =
-    /(<!--\s*human:lock\s*-->[\s\S]*?<!--\s*\/human:lock\s*-->|```([^\r\n`]*)\r?\n([\s\S]*?)\r?\n```)/g;
+  const lines = markdown.split(/\r?\n/);
+  let prose: string[] = [];
+  const flushProse = () => {
+    if (prose.length > 0) segments.push({ kind: 'markdown', text: prose.join('\n') });
+    prose = [];
+  };
 
-  let lastIndex = 0;
-  for (const match of markdown.matchAll(tokenRegex)) {
-    const idx = match.index ?? 0;
-    if (idx > lastIndex) {
-      segments.push({ kind: 'markdown', text: markdown.slice(lastIndex, idx) });
-    }
-    const raw = match[0];
-    if (raw.startsWith('```')) {
-      const lang = (match[2] ?? '').trim();
-      const body = match[3] ?? '';
-      if (lang.toLowerCase() === 'mermaid') {
-        segments.push({ kind: 'mermaid', chart: body });
-      } else {
-        segments.push({ kind: 'code', language: lang, code: body });
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i]!;
+    if (/^\s*<!--\s*human:lock\s*-->/.test(line)) {
+      const closeAt = lines.findIndex((l, k) => k >= i && /<!--\s*\/human:lock\s*-->/.test(l));
+      if (closeAt !== -1) {
+        flushProse();
+        const raw = lines.slice(i, closeAt + 1).join('\n');
+        const inner = raw
+          .replace(/^\s*<!--\s*human:lock\s*-->\r?\n?/, '')
+          .replace(/\r?\n?<!--\s*\/human:lock\s*-->[^\n]*$/, '');
+        segments.push({ kind: 'human_lock', text: inner });
+        i = closeAt + 1;
+        continue;
       }
-    } else {
-      const inner = raw
-        .replace(/^<!--\s*human:lock\s*-->\r?\n?/, '')
-        .replace(/\r?\n?<!--\s*\/human:lock\s*-->$/, '');
-      segments.push({ kind: 'human_lock', text: inner });
     }
-    lastIndex = idx + raw.length;
+    const open = matchFenceOpen(line);
+    if (open) {
+      let close = i + 1;
+      while (close < lines.length && !isFenceClose(lines[close]!, open.fence)) close += 1;
+      if (close < lines.length) {
+        flushProse();
+        const body = lines.slice(i + 1, close).join('\n');
+        const lang = open.info.split(/\s+/)[0] ?? '';
+        if (lang.toLowerCase() === 'mermaid') segments.push({ kind: 'mermaid', chart: body });
+        else segments.push({ kind: 'code', language: lang, code: body });
+        i = close + 1;
+        continue;
+      }
+    }
+    prose.push(line);
+    i += 1;
   }
-
-  if (lastIndex < markdown.length) {
-    segments.push({ kind: 'markdown', text: markdown.slice(lastIndex) });
-  }
+  flushProse();
   return segments;
 }
 
