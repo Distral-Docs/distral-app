@@ -60,6 +60,10 @@ const EnvSchema = z.object({
   LLM_ASSIST_API_KEY: z.string().optional(),
   LLM_ASSIST_MAX_INPUT_CHARS: z.coerce.number().int().min(2000).max(200000).default(24000),
   WEB_DIST_DIR: z.string().optional(),
+  /** Folder of extension manifests, read at startup. Defaults to DATA_DIR/extensions. */
+  EXTENSIONS_DIR: z.string().min(1).optional(),
+  /** true: extension calls may not reach loopback or private addresses (shared hosting). */
+  EXTENSIONS_BLOCK_PRIVATE_NETWORK: z.enum(['true', 'false']).default('false'),
   /** Largest export (ZIP) an import accepts, in MB. */
   IMPORT_MAX_MB: z.coerce.number().int().min(1).max(4096).default(512),
   READ_ONLY_DEMO: z.enum(['true', 'false']).default('false'),
@@ -141,6 +145,10 @@ export interface ServerConfig {
     maxInputChars: number;
   };
   webDistDir?: string;
+  /** Folder of extension manifests (`<name>/distral-extension.json` or `<name>.distral-extension.json`). */
+  extensionsDir: string;
+  /** Refuse extension calls to loopback and private addresses. Cloud metadata addresses are always refused. */
+  extensionsBlockPrivateNetwork: boolean;
   /** Largest export (ZIP) an import accepts, in bytes. From IMPORT_MAX_MB. */
   importMaxBytes: number;
   /** Public read-only live preview: no auth needed for reads, all mutations and OAuth disabled. */
@@ -294,6 +302,8 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       maxInputChars: parsed.LLM_ASSIST_MAX_INPUT_CHARS,
     },
     webDistDir: parsed.WEB_DIST_DIR ? path.resolve(parsed.WEB_DIST_DIR) : undefined,
+    extensionsDir: parsed.EXTENSIONS_DIR ? path.resolve(parsed.EXTENSIONS_DIR) : path.join(dataDir, 'extensions'),
+    extensionsBlockPrivateNetwork: parsed.EXTENSIONS_BLOCK_PRIVATE_NETWORK === 'true',
     importMaxBytes: parsed.IMPORT_MAX_MB * 1024 * 1024,
     readOnlyDemo: parsed.READ_ONLY_DEMO === 'true',
     metrics: {

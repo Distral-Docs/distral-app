@@ -1,6 +1,9 @@
 import { Hono } from 'hono';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type {
+  ExtensionCaller,
+  ExtensionRegistry,
+  ExtensionTokenIssuer,
   IngestionService,
   KnowledgeExplainer,
   KnowledgeService,
@@ -29,6 +32,8 @@ export function createMcpHandler(deps: {
   metrics?: DistralMetrics;
   /** How often a listening GET /mcp stream gets an SSE comment (tests shorten it). */
   sseKeepaliveMs?: number;
+  /** Enabled extensions add their MCP tools and prompts. */
+  extensions?: { registry: ExtensionRegistry; caller: ExtensionCaller; issueToken?: ExtensionTokenIssuer };
 }): Hono<{ Variables: AuthVariables }> {
   const {
     baseUrl,
@@ -60,6 +65,7 @@ export function createMcpHandler(deps: {
       knowledgeExplainer,
       principal,
       readOnlyDemo,
+      ...(deps.extensions && baseUrl ? { extensions: { ...deps.extensions, distralUrl: baseUrl } } : {}),
       onToolCall: metrics
         ? (tool, outcome, seconds) => {
             metrics.mcpToolCalls.inc({ tool, outcome });

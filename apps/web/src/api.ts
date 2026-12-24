@@ -557,6 +557,73 @@ export interface TrashItem {
   revision: string;
 }
 
+export type ExtensionPermissionKey =
+  | 'pages:read'
+  | 'pages:propose'
+  | 'pages:write'
+  | 'events:metadata'
+  | 'events:content'
+  | 'import:files';
+
+export interface ExtensionContributionInfo {
+  kind: 'templates' | 'ontology' | 'prompts' | 'mcp_tools' | 'importers' | 'event_handlers' | 'blocks';
+  name: string;
+  title: string;
+  active: boolean;
+  missing_permissions: ExtensionPermissionKey[];
+  listed_as?: string;
+}
+
+export interface InstalledExtension {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  publisher: { name: string; url?: string; email?: string };
+  homepage: string | null;
+  license: string | null;
+  source: 'directory' | 'admin';
+  source_path: string | null;
+  enabled: boolean;
+  workspaces: string[];
+  requested_permissions: ExtensionPermissionKey[];
+  granted_permissions: ExtensionPermissionKey[];
+  runtime_host: string | null;
+  has_signing_secret: boolean;
+  contributions: ExtensionContributionInfo[];
+  installed_at: string;
+  updated_at: string;
+  enabled_at: string | null;
+  enabled_by: string | null;
+}
+
+export interface ExtensionDeliveryInfo {
+  id: string;
+  handler: string;
+  event_id: string;
+  event_type: string;
+  status: 'pending' | 'delivered' | 'failed' | 'skipped';
+  attempts: number;
+  next_attempt_at: string;
+  last_error: string | null;
+  last_status: number | null;
+  created_at: string;
+  delivered_at: string | null;
+}
+
+export interface ExtensionDeliveries {
+  deliveries: ExtensionDeliveryInfo[];
+  counts: Record<ExtensionDeliveryInfo['status'], number>;
+}
+
+export interface ExtensionsOverview {
+  api_version: string;
+  extensions_dir: string;
+  extensions: InstalledExtension[];
+  problems: Array<{ file: string; issues: Array<{ path: string; message: string }> }>;
+  permissions: Array<{ key: ExtensionPermissionKey; description: string }>;
+}
+
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
@@ -1122,6 +1189,35 @@ export const api = {
       body: JSON.stringify({ mode }),
     }),
   listUsers: () => apiFetch<{ users: DistralUser[] }>('/api/admin/users'),
+  listExtensions: () => apiFetch<ExtensionsOverview>('/api/admin/extensions'),
+  reloadExtensions: () => apiFetch<ExtensionsOverview>('/api/admin/extensions/reload', { method: 'POST' }),
+  installExtension: (manifest: unknown) =>
+    apiFetch<{ extension: InstalledExtension }>('/api/admin/extensions', {
+      method: 'POST',
+      body: JSON.stringify({ manifest }),
+    }),
+  enableExtension: (id: string, body: { permissions: ExtensionPermissionKey[]; workspaces: string[] }) =>
+    apiFetch<{ extension: InstalledExtension; signing_secret: string | null }>(
+      `/api/admin/extensions/${encodeURIComponent(id)}/enable`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  disableExtension: (id: string) =>
+    apiFetch<{ extension: InstalledExtension }>(`/api/admin/extensions/${encodeURIComponent(id)}/disable`, {
+      method: 'POST',
+    }),
+  rotateExtensionSecret: (id: string) =>
+    apiFetch<{ signing_secret: string }>(`/api/admin/extensions/${encodeURIComponent(id)}/rotate-secret`, {
+      method: 'POST',
+    }),
+  listExtensionDeliveries: (id: string) =>
+    apiFetch<ExtensionDeliveries>(`/api/admin/extensions/${encodeURIComponent(id)}/deliveries`),
+  retryExtensionDelivery: (deliveryId: string) =>
+    apiFetch<{ delivery: ExtensionDeliveryInfo }>(
+      `/api/admin/extensions/deliveries/${encodeURIComponent(deliveryId)}/retry`,
+      { method: 'POST' },
+    ),
+  removeExtension: (id: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/admin/extensions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   inviteUser: (body: { email: string; role: UserRole; display_name?: string; grants?: WorkspaceGrant[] }) =>
     apiFetch<{ user: DistralUser }>('/api/admin/users', { method: 'POST', body: JSON.stringify(body) }),
   updateUser: (
