@@ -138,13 +138,9 @@ export class ImportSessionService {
   }
 
   private async load(principal: AuthPrincipal, id: string): Promise<StoredSession> {
-    let raw: string;
-    try {
-      raw = await fs.readFile(path.join(this.sessionDir(id), 'session.json'), 'utf8');
-    } catch {
-      throw new NotFoundError('Import not found');
-    }
-    const session = JSON.parse(raw) as StoredSession;
+    let session = await this.read(id);
+    // A fetch or run may have ended between the read and now: read again before calling it cut off.
+    if ((session.state === 'fetching' || session.state === 'running') && !this.running.has(id)) session = await this.read(id);
     if (session.owner !== principal.subject) throw new NotFoundError('Import not found');
     if (session.state === 'running' && !this.running.has(id)) session.state = 'interrupted';
     if (session.state === 'fetching' && !this.running.has(id)) {
@@ -152,6 +148,14 @@ export class ImportSessionService {
       session.error ??= 'The fetch stopped when the server restarted. Start it again; the token was not kept.';
     }
     return session;
+  }
+
+  private async read(id: string): Promise<StoredSession> {
+    try {
+      return JSON.parse(await fs.readFile(path.join(this.sessionDir(id), 'session.json'), 'utf8')) as StoredSession;
+    } catch {
+      throw new NotFoundError('Import not found');
+    }
   }
 
   private async save(session: StoredSession): Promise<void> {
@@ -261,12 +265,14 @@ export class ImportSessionService {
 
   private async runFetch(session: StoredSession, input: ApiImportInput, signal: AbortSignal): Promise<void> {
     let lastSave = 0;
+    // Saves one after another, so a progress save can never land after the final one.
+    let saving: Promise<void> = Promise.resolve();
     const onProgress = (p: { pages: number; total: number }) => {
       session.progress = { done: p.pages, total: p.total, current: null };
       const now = Date.now();
       if (now - lastSave > 1000) {
         lastSave = now;
-        void this.save(session).catch(() => undefined);
+        saving = saving.then(() => this.save(session)).catch(() => undefined);
       }
     };
     const common = {
@@ -303,6 +309,7 @@ export class ImportSessionService {
       session.state = 'failed';
       session.error = messageOf(err);
     }
+    await saving;
     await this.save(session).catch(() => undefined);
   }
 
