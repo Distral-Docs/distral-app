@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { RefreshCw, X } from 'lucide-react';
+import { PencilLine, RefreshCw, X } from 'lucide-react';
 import { PresenceAvatars } from './PresenceAvatars';
 import { describePageChange, pathAfterChange } from './presence-logic';
 import { usePagePresence } from './usePagePresence';
@@ -13,12 +13,15 @@ export function LivePageStatus({
   pagePath,
   revision,
   onShowLatest,
+  onContinueEditing,
 }: {
   pageId: string;
   pagePath: string;
   revision: string;
   /** Opens the latest version, at the page's new path if it moved. */
   onShowLatest: (pagePath: string) => void;
+  /** Opens the editor, for people who may edit. */
+  onContinueEditing?: () => void;
 }) {
   const live = usePagePresence(pageId, 'viewing');
   const change = live.lastChange && live.lastChange.revision !== revision ? live.lastChange : null;
@@ -59,7 +62,25 @@ export function LivePageStatus({
           </div>,
           document.body,
         )}
+      {live.draft && onContinueEditing && (
+        <button
+          type="button"
+          onClick={onContinueEditing}
+          title={draftTitle(live.draft.editors)}
+          data-testid="live-draft-note"
+          className="no-print hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-medium border border-[var(--status-amber-border)] bg-[var(--status-amber-bg)] text-[var(--status-amber)] hover:brightness-95 cursor-pointer"
+        >
+          <PencilLine className="w-3 h-3" aria-hidden="true" />
+          Unsaved draft
+        </button>
+      )}
       <PresenceAvatars members={live.others} />
     </div>
   );
+}
+
+function draftTitle(editors: string[]): string {
+  if (editors.length === 0) return 'Someone has unsaved changes to this page. Open the editor to see or save them.';
+  const who = editors.length === 1 ? editors[0] : `${editors.slice(0, -1).join(', ')} and ${editors[editors.length - 1]}`;
+  return `${who} ${editors.length === 1 ? 'has' : 'have'} unsaved changes to this page. Open the editor to see or save them.`;
 }

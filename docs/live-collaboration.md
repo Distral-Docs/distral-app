@@ -48,6 +48,27 @@ merging edits made at the same moment; it runs inside Distral, with no outside s
 - Each live document has an `epoch`. If the server ever lost one, browsers start a fresh copy
   instead of merging two copies of the same text, and carry over anything they hadn't sent.
 
+## Saving, drafts and agents' edits
+
+Live editing works the way Confluence's collaborative editing does:
+
+- **A shared draft.** Live edits are a draft that everyone editing the page shares. It's kept on
+  the server (under `DATA_DIR/live/docs/`), so it survives everyone leaving and server restarts,
+  but it isn't a version: it isn't in Git and the page's history doesn't show it. Leaving the
+  editor (Cancel, closing the tab) keeps it and asks nothing. Readers see **Unsaved draft** in the
+  page header, with who typed, and can open the editor to pick it up.
+- **Save makes a version.** Save asks the server to commit the shared text as it stands at that
+  moment (`POST /api/live/pages/<page id>/save`), everyone's typing included. Anything typed while
+  it saves stays in the draft. The commit's summary credits the others who typed ("Edited live
+  with Ada Lovelace") unless you write one.
+- **Agents read versions.** MCP clients read Git, so they see live edits once someone saves.
+- **Discard draft** throws the draft away for everyone and puts the editor back to the saved page
+  (`POST /api/live/pages/<page id>/discard`), after a confirmation that names anyone else editing.
+- **Commits from elsewhere** (an agent over MCP, an import, a save from outside the live editor)
+  are merged into the draft section by section, the same way proposals are merged, and appear in
+  everyone's editor. When they change the same lines as the draft, the draft is left as it is, the
+  editors are told, and saving shows the usual compare panel so nobody overwrites anybody.
+
 ## Reverse proxies
 
 SSE is plain HTTP, so it works through Distral Cloud, tunnels and ordinary reverse proxies with
