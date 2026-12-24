@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { auditRecordToEvent as coreAuditRecordToEvent } from '@distral/core';
 import type { AuditRecord, AuditStore, CommentEvent, CommentService, ProposalEvent, ProposalService } from '@distral/core';
 import { EXTENSION_API_VERSION, type AuthPrincipal, type ExtensionEvent, type ExtensionEventType } from '@distral/shared';
 import { logger } from '../observability/logger.js';
@@ -10,18 +11,6 @@ import { logger } from '../observability/logger.js';
  * from their services. Events carry titles, paths and who acted, never page Markdown.
  */
 
-const PAGE_EVENTS: Record<string, ExtensionEventType> = {
-  create: 'page.created',
-  update: 'page.updated',
-  link: 'page.linked',
-  supersede: 'page.linked',
-  move: 'page.moved',
-  delete: 'page.deleted',
-  restore: 'page.restored',
-  verify: 'page.verified',
-};
-
-const WEB_UI_CLIENT = 'distral-web-ui';
 
 export type EventListener = (event: ExtensionEvent) => void;
 
@@ -29,33 +18,16 @@ function actorOfPrincipal(p: AuthPrincipal): ExtensionEvent['actor'] {
   return { subject: p.subject, client: p.clientId, type: p.actorType === 'agent' ? 'agent' : 'human' };
 }
 
-/** Turns a committed audit record about a page into an event, or null when it isn't one. */
+/**
+ * A committed audit record about a page as an event: the extension work's mapper from
+ * @distral/core, so webhooks and extensions see the same events, plus the page's title.
+ */
 export function auditRecordToEvent(record: AuditRecord, title?: string): ExtensionEvent | null {
-  if (record.outcome !== 'committed') return null;
-  const type = PAGE_EVENTS[record.operation];
-  if (!type) return null;
-  const pagePath = record.pagePaths[0];
-  if (!pagePath) return null;
-  return {
-    api_version: EXTENSION_API_VERSION,
-    id: `evt_${record.id}`,
-    type,
-    occurred_at: record.timestamp,
-    workspace: record.workspace,
-    actor: {
-      subject: record.subject,
-      client: record.client,
-      type: record.client === WEB_UI_CLIENT ? 'human' : record.client === 'system' ? 'system' : 'agent',
-    },
-    data: {
-      ...(record.pageIds[0] ? { page_id: record.pageIds[0] } : {}),
-      page_path: pagePath,
-      ...(title ? { title } : {}),
-      ...(record.commitSha ? { commit_sha: record.commitSha } : {}),
-      ...(type === 'page.moved' && record.pagePaths[1] ? { previous_path: record.pagePaths[1] } : {}),
-      ...(record.summary ? { summary: record.summary.slice(0, 500) } : {}),
-    },
-  };
+  const event = coreAuditRecordToEvent(record);
+  if (!event || !event.data.page_path) return null;
+  if (title) event.data.title = title;
+  if (event.data.summary) event.data.summary = event.data.summary.slice(0, 500);
+  return event;
 }
 
 /** Turns a comment event into `comment.created` or `comment.resolved`; edits and deletes aren't sent. */
@@ -112,7 +84,7 @@ export class EventSource {
     },
   ) {
     deps.audit.onRecord((record) => {
-      if (this.listeners.size === 0 || !PAGE_EVENTS[record.operation] || record.outcome !== 'committed') return;
+      if (this.listeners.size === 0 || !coreAuditRecordToEvent(record)) return;
       const path = record.pagePaths[0];
       const lookup = path && record.operation !== 'delete' && deps.pageTitle ? deps.pageTitle(path).catch(() => null) : Promise.resolve(null);
       void lookup.then((title) => {

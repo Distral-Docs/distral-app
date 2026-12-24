@@ -57,7 +57,7 @@ export const WEBHOOK_MIGRATIONS: readonly Migration[] = [
 ];
 
 export type WebhookKind = 'webhook' | 'slack';
-export type DeliveryStatus = 'pending' | 'sent' | 'failed';
+export type WebhookDeliveryStatus = 'pending' | 'sent' | 'failed';
 
 export interface Webhook {
   id: string;
@@ -74,7 +74,7 @@ export interface Webhook {
   created_by: string;
   created_at: string;
   updated_at: string;
-  last_status: DeliveryStatus | null;
+  last_status: WebhookDeliveryStatus | null;
   last_error: string | null;
   last_delivery_at: string | null;
   failures_in_a_row: number;
@@ -86,7 +86,7 @@ export interface WebhookDelivery {
   event_id: string;
   event_type: string;
   payload: string;
-  status: DeliveryStatus;
+  status: WebhookDeliveryStatus;
   attempts: number;
   next_attempt_at: string;
   response_status: number | null;
@@ -123,7 +123,7 @@ function toWebhook(r: Record<string, unknown>): Webhook {
     created_by: String(r.created_by),
     created_at: String(r.created_at),
     updated_at: String(r.updated_at),
-    last_status: r.last_status == null ? null : (String(r.last_status) as DeliveryStatus),
+    last_status: r.last_status == null ? null : (String(r.last_status) as WebhookDeliveryStatus),
     last_error: r.last_error == null ? null : String(r.last_error),
     last_delivery_at: r.last_delivery_at == null ? null : String(r.last_delivery_at),
     failures_in_a_row: Number(r.failures_in_a_row ?? 0),
@@ -137,7 +137,7 @@ function toDelivery(r: Record<string, unknown>): WebhookDelivery {
     event_id: String(r.event_id),
     event_type: String(r.event_type),
     payload: String(r.payload),
-    status: String(r.status) as DeliveryStatus,
+    status: String(r.status) as WebhookDeliveryStatus,
     attempts: Number(r.attempts),
     next_attempt_at: String(r.next_attempt_at),
     response_status: r.response_status == null ? null : Number(r.response_status),

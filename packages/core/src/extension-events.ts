@@ -94,7 +94,8 @@ export function auditRecordToEvent(record: AuditRecord): ExtensionEvent | null {
     actor: {
       subject: record.subject || record.actor,
       client,
-      type: record.subject?.startsWith('extension:') ? 'agent' : client === 'web' ? 'human' : 'agent',
+      // The web app writes as `distral-web-ui` (older records and tests say `web`): a person.
+      type: record.subject?.startsWith('extension:') ? 'agent' : client === 'web' || client === 'distral-web-ui' ? 'human' : 'agent',
     },
     data: {
       ...(record.pageIds[0] ? { page_id: record.pageIds[0] } : {}),
