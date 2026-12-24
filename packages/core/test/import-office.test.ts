@@ -23,7 +23,7 @@ ${p(r('Second step'), 'ListParagraph', [1, 0])}
 ${p(r('A bullet'), 'ListParagraph', [2, 0])}
 ${p(`<w:hyperlink r:id="rId10">${r('the tracker')}</w:hyperlink>${r(' has details.')}`)}
 ${p(`<w:r><w:drawing><wp:inline><wp:docPr id="1" name="Picture 1" descr="Timeline chart"/><a:graphic><a:graphicData><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:blipFill><a:blip r:embed="rId20"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`)}
-<w:tbl><w:tr><w:tc>${p(r('Owner'))}</w:tc><w:tc>${p(r('Date'))}</w:tc></w:tr><w:tr><w:tc>${p(r('Ada'))}</w:tc><w:tc>${p(r('May | June'))}</w:tc></w:tr></w:tbl>
+<w:tbl><w:tr><w:tc>${p(r('Owner'))}</w:tc><w:tc>${p(r('Date'))}</w:tc></w:tr><w:tr><w:tc>${p(r('Ada'))}</w:tc><w:tc>${p(r('May | June'))}</w:tc></w:tr><w:tr><w:tc>${p(r('C:\\temp'))}</w:tc><w:tc>${p(r('a|b', '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>'))}</w:tc></w:tr></w:tbl>
 ${p(r('Old text'), undefined)}
 <w:p><w:del><w:r><w:delText>removed</w:delText></w:r></w:del><w:ins><w:r><w:t>Added later</w:t></w:r></w:ins></w:p>
 <w:sectPr/></w:body></w:document>`;
@@ -63,7 +63,7 @@ describe('Word documents', () => {
       '- A bullet',
       '[the tracker](https://tracker.example.com/launch) has details.',
       '![Timeline chart](<Plans/Launch plan.media/image1.png>)',
-      '| Owner | Date |\n| --- | --- |\n| Ada | May \\| June |',
+      '| Owner | Date |\n| --- | --- |\n| Ada | May \\| June |\n| C:\\\\temp | `a\\|b` |',
       'Old text',
       'Added later',
     ]);

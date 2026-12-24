@@ -39,6 +39,8 @@ interface Ctx {
   images: Array<{ path: string; data: Uint8Array }>;
   imageNames: Map<string, string>;
   losses: Map<string, number>;
+  /** Rendering inside a table cell, where a pipe would end the cell. */
+  inCell?: boolean;
 }
 
 export function convertDocx(data: Uint8Array, imageBase: string): DocxResult {
@@ -202,14 +204,14 @@ function renderBlocks(nodes: XmlElement[], ctx: Ctx): string[] {
   return out;
 }
 
-function renderTable(tbl: XmlElement, ctx: Ctx): string {
+function renderTable(tbl: XmlElement, outer: Ctx): string {
+  const ctx: Ctx = { ...outer, inCell: true };
   const rows = childElements(tbl, 'w:tr').map((tr) =>
     childElements(tr, 'w:tc').map((tc) =>
       childElements(tc, 'w:p')
         .map((p) => renderRuns(p, ctx).trim())
         .filter(Boolean)
         .join('<br>')
-        .replace(/\|/g, '\\|')
         .replace(/\n/g, ' '),
     ),
   );
@@ -260,10 +262,14 @@ function renderRun(r: XmlElement, ctx: Ctx): string {
     else if (c.name === 'w:drawing' || c.name === 'w:pict') text += renderImage(c, ctx);
   }
   if (!text.trim() || text.startsWith('![')) return text;
-  if (mono) return `\`${text.replace(/`/g, "'")}\``;
+  if (mono) {
+    // Backslashes are literal inside a code span; only a pipe in a table cell needs one.
+    const code = text.replace(/`/g, "'");
+    return `\`${ctx.inCell ? code.split('|').join('\\|') : code}\``;
+  }
   const lead = text.match(/^\s*/)![0];
   const trail = text.match(/\s*$/)![0];
-  let core = text.trim().replace(/([*_~])/g, '\\$1');
+  let core = text.trim().replace(ctx.inCell ? /([\\*_~|])/g : /([\\*_~])/g, '\\$1');
   if (on('w:strike') || on('w:dstrike')) core = `~~${core}~~`;
   if (on('w:i')) core = `*${core}*`;
   if (on('w:b')) core = `**${core}**`;
