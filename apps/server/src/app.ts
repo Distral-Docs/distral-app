@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { COMMUNITY_FEATURES, type FeatureSet } from '@distral/shared';
+import { COMMUNITY_FEATURES, DistralError, type AuthPrincipal, type FeatureSet } from '@distral/shared';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Hono, type Context } from 'hono';
@@ -22,6 +22,7 @@ import {
   ReconciliationStore,
   SqliteSearchIndex,
   importLegacyStateFromIndex,
+  importers,
   openStateDb,
 } from '@distral/core';
 import type { ServerConfig } from './config.js';
@@ -45,6 +46,9 @@ import { ConnectRelayPolicy } from './auth/connect-relay.js';
 import { createPat, mintExtensionToken } from './auth/tokens.js';
 import { createMcpHandler } from './mcp/handler.js';
 import { createWebApiRoutes, createWebSignInCompleter } from './web/api-routes.js';
+import { PageEventBus } from './live/events.js';
+import { PresenceHub } from './live/presence.js';
+import { LiveDocRegistry } from './live/doc-room.js';
 import { createShareRoutes } from './web/share-routes.js';
 import { applyBodyLimits } from './limits.js';
 import { createFailedSignInCounter } from './auth/rate-limit.js';
@@ -73,6 +77,12 @@ export interface DistralAppInstance {
   metrics: DistralMetrics;
   features: FeatureSet;
   extensions: ExtensionRegistry;
+  /** Every committed page change (web, MCP, proposals, imports). Subscribe to react to writes. */
+  pageEvents: PageEventBus;
+  /** Who has each page open right now. */
+  presence: PresenceHub;
+  /** Pages open for live editing. */
+  liveDocs: LiveDocRegistry;
   close(): void;
 }
 
@@ -148,6 +158,8 @@ export interface DistralAppOptions {
   features?: FeatureSet;
   /** Interval for SSE keepalive comments on listening GET /mcp streams (tests shorten it). */
   mcpSseKeepaliveMs?: number;
+  /** Interval for SSE keepalive comments on /api/live streams (tests shorten it). */
+  liveKeepaliveMs?: number;
 }
 
 export async function createDistralApp(
@@ -169,8 +181,30 @@ export async function createDistralApp(
   gitStore.onWriteLockWait = (seconds) => metrics.writeLockWait.observe(seconds);
   // One trace span per Git commit.
   const commitFilesAtomic = gitStore.commitFilesAtomic.bind(gitStore);
-  gitStore.commitFilesAtomic = (writes, meta) =>
-    withSpan('git.commit', { 'distral.operation': meta.operation }, () => commitFilesAtomic(writes, meta));
+  // Every page write lands here, so this is where live viewers and editors hear about it.
+  const pageEvents = new PageEventBus();
+  const presence = new PresenceHub();
+  gitStore.commitFilesAtomic = async (writes, meta) => {
+    const headBefore = meta.pageIds.length > 0 ? await gitStore.getHeadSha().catch(() => null) : null;
+    const result = await withSpan('git.commit', { 'distral.operation': meta.operation }, () =>
+      commitFilesAtomic(writes, meta),
+    );
+    // A write that changed nothing returns the old head; nobody needs to hear about it.
+    if (meta.pageIds.length > 0 && result.commitSha !== headBefore) {
+      pageEvents.emit({
+        page_ids: [...meta.pageIds],
+        operation: meta.operation,
+        actor: meta.actor,
+        client: meta.client,
+        ...(meta.subject ? { subject: meta.subject } : {}),
+        revision: result.commitSha,
+        changed_files: result.changedFiles,
+        summary: meta.summary,
+        at: new Date().toISOString(),
+      });
+    }
+    return result;
+  };
   const auditStore = new AuditStore(stateDb);
   const knowledge = new KnowledgeService({
     store: gitStore,
@@ -180,6 +214,34 @@ export async function createDistralApp(
     publicBaseUrl: config.baseUrl,
   });
   await knowledge.init();
+
+  // Live documents load pages as the server itself: who may open one is checked per request.
+  const liveReader: AuthPrincipal = {
+    subject: 'distral-live',
+    clientId: 'distral-live',
+    scopes: ['knowledge:read'],
+    workspaces: ['*'],
+    authType: 'pat',
+    actorType: 'agent',
+  };
+  const liveDocs = new LiveDocRegistry(path.join(config.dataDir, 'live', 'docs'), {
+    load: async (pageId) => {
+      try {
+        const page = await knowledge.readPage(liveReader, { page_id: pageId });
+        return { ...page, workspace: page.frontmatter.workspace };
+      } catch (err) {
+        if (err instanceof DistralError && err.httpStatus === 404) return null;
+        throw err;
+      }
+    },
+  });
+  pageEvents.subscribe((event) => {
+    for (const pageId of event.page_ids) {
+      void liveDocs
+        .onPageCommitted(pageId, event.operation)
+        .catch((err) => logger.warn('live document could not follow a commit', { err, page_id: pageId }));
+    }
+  });
 
   const assist = new LlmAssistProvider(config.llmAssist);
   const proposals = new ProposalService({
@@ -197,6 +259,13 @@ export async function createDistralApp(
 
   const shares = new PageShareService({ db: stateDb, knowledge });
   shares.init();
+
+  const imports = new importers.ImportSessionService({
+    dir: path.join(config.dataDir, 'import-staging'),
+    knowledge,
+    maxBytes: config.importMaxBytes,
+  });
+  void imports.sweep().catch(() => undefined);
 
   const reconciliation = new ReconciliationStore({ db: stateDb });
   reconciliation.init();
@@ -408,6 +477,7 @@ export async function createDistralApp(
       relayPolicy,
       oidcBridge,
       shares,
+      imports,
       reconciliation,
       ingestion,
       reconciliationPipeline,
@@ -415,6 +485,7 @@ export async function createDistralApp(
       reconciliationGovernance,
       knowledgeProjector,
       extensions,
+      live: { presence, events: pageEvents, docs: liveDocs, ...(options.liveKeepaliveMs ? { keepaliveMs: options.liveKeepaliveMs } : {}) },
     }),
   );
 
@@ -522,7 +593,12 @@ export async function createDistralApp(
     metrics,
     features,
     extensions,
+    pageEvents,
+    presence,
+    liveDocs,
     close() {
+      presence.close();
+      liveDocs.closeAll();
       searchIndex.close();
       stateDb.close();
       authStore.close();

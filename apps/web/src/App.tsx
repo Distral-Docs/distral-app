@@ -38,6 +38,7 @@ import { ReconciliationView } from './components/ReconciliationView';
 import { LoginScreen } from './components/LoginScreen';
 import { extractHeadings, MarkdownRenderer } from './components/MarkdownRenderer';
 import { PageEditor } from './components/PageEditor';
+import { LivePageStatus } from './live/LivePageStatus';
 import { SearchModal } from './components/SearchModal';
 import { Sidebar } from './components/Sidebar';
 import { SourceDrawer } from './components/SourceDrawer';
@@ -856,6 +857,18 @@ export function App() {
 
           {view === 'reader' && page && (
             <div className="flex items-center gap-1.5 shrink-0">
+              {!isDemo && (
+                <LivePageStatus
+                  pageId={page.page_id}
+                  pagePath={page.page_path}
+                  revision={page.revision}
+                  onShowLatest={(latestPath) =>
+                    latestPath === page.page_path
+                      ? void openPage(latestPath, { keepScroll: true })
+                      : navigate({ kind: 'page', path: latestPath }, { replace: true, force: true })
+                  }
+                />
+              )}
               {canWrite && (
                 <button
                   type="button"
