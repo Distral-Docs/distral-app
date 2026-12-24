@@ -40,6 +40,21 @@ export interface RichPasteInfo {
 /** The field's element carries this, so the canvas can put the caret in it by Markdown offset. */
 export interface RichFocusTarget extends HTMLElement {
   __richFocus?: (offset: number | 'end') => void;
+  /** The field's Markdown and the caret's offset in it, for showing others where you are. */
+  __richCaret?: () => { value: string; caret: number };
+}
+
+/**
+ * The Markdown offset of a document position. Cutting inside formatting closes it early
+ * (`**bo**` for a caret in `**bold**`), so the offset is where the cut Markdown stops
+ * matching the whole field's.
+ */
+export function markdownOffsetAt(doc: PMNode, pos: number): { value: string; caret: number } {
+  const value = serializeInline(doc);
+  const before = serializeInline(doc.cut(0, Math.max(1, Math.min(pos, doc.content.size))));
+  let i = 0;
+  while (i < before.length && i < value.length && before[i] === value[i]) i += 1;
+  return { value, caret: i };
 }
 
 /** Document position at (or just after) a Markdown offset in the field's text. */
@@ -413,6 +428,7 @@ export function RichTextField({
       const pos = offset === 'end' ? 1 + doc.firstChild!.content.size : posForMarkdownOffset(doc, offset);
       view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, pos)).scrollIntoView());
     };
+    (view.dom as RichFocusTarget).__richCaret = () => markdownOffsetAt(view.state.doc, view.state.selection.head);
     return () => {
       view.destroy();
       viewRef.current = null;

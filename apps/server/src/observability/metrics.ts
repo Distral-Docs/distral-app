@@ -106,4 +106,25 @@ export class DistralMetrics {
       },
     });
   }
+
+  /** Live collaboration: open page connections and live documents, read at scrape time. */
+  watchLive(source: { connections(): number; rooms(): number }): void {
+    new Gauge({
+      name: 'distral_live_connections',
+      help: 'Open live page connections (readers and editors).',
+      registers: [this.registry],
+      collect() {
+        this.set(source.connections());
+      },
+    });
+    new Gauge({
+      name: 'distral_live_documents',
+      help: 'Live documents loaded in memory (pages someone is editing, or did in the last minute).',
+      registers: [this.registry],
+      collect() {
+        this.set(source.rooms());
+      },
+    });
+  }
+
 }

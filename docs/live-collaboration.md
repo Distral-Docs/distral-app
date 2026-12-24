@@ -69,6 +69,21 @@ Live editing works the way Confluence's collaborative editing does:
   everyone's editor. When they change the same lines as the draft, the draft is left as it is, the
   editors are told, and saving shows the usual compare panel so nobody overwrites anybody.
 
+## Limits and monitoring
+
+- **Limits.** A page takes up to 50 open connections (readers and editors) and a server up to
+  5,000; past that, new visitors still get the page, without live updates, until someone leaves.
+  A live page body can be up to 2 million characters. A live document leaves memory a minute after its last editor leaves.
+- **Busy servers.** When the server or a proxy in front of it answers 429, 502 or 503, the browser
+  keeps the edits it hasn't sent, waits (half a second, doubling up to 8 seconds) and sends them
+  again. Nothing typed is dropped. Distral Cloud limits each workspace to 25 requests a second;
+  with edits batched every 150 ms, several people typing at once stay well under it most of the
+  time, and the retry covers bursts.
+- **Metrics.** `/metrics` reports `distral_live_connections` (open live connections) and
+  `distral_live_documents` (live documents in memory).
+- **Formatted text.** In the visual editor, a paragraph's rich-text field reports its caret in
+  Markdown terms, so other people's cursors land in the right place even inside bold or links.
+
 ## Reverse proxies
 
 SSE is plain HTTP, so it works through Distral Cloud, tunnels and ordinary reverse proxies with
