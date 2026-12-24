@@ -111,6 +111,9 @@ export function checkToolArguments(inputSchema: Record<string, unknown>, args: u
     .join('\n');
 }
 
+/** Makes the short-lived callback token sent with a call, or null when no page permission was granted. */
+export type ExtensionTokenIssuer = (ext: ActiveExtension) => Promise<{ token: string; expires_at: string } | null>;
+
 export interface ExtensionToolOutcome {
   result: ToolCallResponse;
   request_id: string | null;
@@ -125,6 +128,7 @@ export async function callExtensionTool(params: {
   args: Record<string, unknown>;
   principal: AuthPrincipal;
   distralUrl: string;
+  issueToken?: ExtensionTokenIssuer;
 }): Promise<ExtensionToolOutcome> {
   const { entry, principal } = params;
   const started = Date.now();
@@ -158,6 +162,11 @@ export async function callExtensionTool(params: {
   };
   const requestId = `req_${randomUUID()}`;
   payload.context.request_id = requestId;
+  const issued = params.issueToken ? await params.issueToken(entry.extension) : null;
+  if (issued) {
+    payload.context.distral_token = issued.token;
+    payload.context.distral_token_expires_at = issued.expires_at;
+  }
   try {
     const res = await params.caller.post({
       extensionId: entry.extension.id,

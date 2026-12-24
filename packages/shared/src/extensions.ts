@@ -643,6 +643,15 @@ export const ExtensionCallContextSchema = z.object({
   actor: ExtensionEventActorSchema,
   /** The Distral server's public URL, for building links back to pages. */
   distral_url: z.string(),
+  /**
+   * A short-lived bearer token for calling Distral back (its MCP endpoint or
+   * /api), acting as the extension with exactly the page permissions an admin
+   * granted. Only sent when one of pages:read, pages:propose or pages:write was
+   * granted. Don't store it; a new one comes with every call.
+   */
+  distral_token: z.string().optional(),
+  /** When distral_token stops working (ISO time). */
+  distral_token_expires_at: z.string().optional(),
 });
 export type ExtensionCallContext = z.infer<typeof ExtensionCallContextSchema>;
 

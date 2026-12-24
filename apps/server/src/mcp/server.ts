@@ -37,6 +37,7 @@ import {
 import type {
   ExtensionCaller,
   ExtensionRegistry,
+  ExtensionTokenIssuer,
   CommentService,
   NotificationStore,
   IngestionService,
@@ -155,7 +156,7 @@ export function createDistralMcpServer(deps: {
   /** Called after every tool call with its outcome and duration. */
   onToolCall?: (tool: string, outcome: 'ok' | 'error', seconds: number) => void;
   /** Enabled extensions add their tools and prompts. Left out on read-only demos. */
-  extensions?: { registry: ExtensionRegistry; caller: ExtensionCaller; distralUrl: string };
+  extensions?: { registry: ExtensionRegistry; caller: ExtensionCaller; distralUrl: string; issueToken?: ExtensionTokenIssuer };
 }): McpServer {
   const {
     knowledge,
@@ -1766,7 +1767,7 @@ export function createDistralMcpServer(deps: {
   // extension's own service: Distral checks the arguments, signs the request and passes the answer
   // back. Names are `<extension>__<tool>`, so they can't collide with the tools above.
   if (deps.extensions && !readOnlyDemo) {
-    const { registry, caller, distralUrl } = deps.extensions;
+    const { registry, caller, distralUrl, issueToken } = deps.extensions;
     for (const entry of listExtensionTools(registry, principal)) {
       const { tool, extension } = entry;
       server.registerTool(
@@ -1784,7 +1785,7 @@ export function createDistralMcpServer(deps: {
         },
         async (rawArgs: unknown) => {
           const args = rawArgs && typeof rawArgs === 'object' ? (rawArgs as Record<string, unknown>) : {};
-          const outcome = await callExtensionTool({ registry, caller, entry, args, principal, distralUrl });
+          const outcome = await callExtensionTool({ registry, caller, entry, args, principal, distralUrl, ...(issueToken ? { issueToken } : {}) });
           knowledge.audit.record({
             actor: principal.subject,
             client: principal.clientId,

@@ -61,7 +61,7 @@ import { ADMIN_CLIENT_PREFIX, type AuthStore } from '../auth/store.js';
 import type { LocalCredentials } from '../auth/local-credentials.js';
 import type { ConnectRelayPolicy } from '../auth/connect-relay.js';
 import { clientIp, createFailedSignInCounter, type WindowCounter } from '../auth/rate-limit.js';
-import { createPat, dropIfClientDeleted, hashToken, isPatActive, safeEqualStrings, verifyAccessToken, verifyPat } from '../auth/tokens.js';
+import { createPat, dropIfClientDeleted, dropIfExtensionOff, hashToken, isPatActive, safeEqualStrings, verifyAccessToken, verifyPat } from '../auth/tokens.js';
 import { applyUserAccess, assertCanManage, ensureLocalAdminUser, ROLE_SCOPES, SignInRefusedError, UserAdminError, userForSignIn } from '../auth/users.js';
 import { isAllowedRedirectUri, redirectWithSignInError, type OidcIdentity } from '../auth/routes.js';
 
@@ -239,8 +239,9 @@ async function resolveWebPrincipal(
   config: ServerConfig,
   authStore: AuthStore,
   localCredentials: LocalCredentials,
+  isExtensionEnabled?: (id: string) => boolean,
 ): Promise<AuthPrincipal | null> {
-  return applyUserAccess(await resolveCredential(c, config, authStore, localCredentials), authStore);
+  return applyUserAccess(await resolveCredential(c, config, authStore, localCredentials, isExtensionEnabled), authStore);
 }
 
 async function resolveCredential(
@@ -248,6 +249,7 @@ async function resolveCredential(
   config: ServerConfig,
   authStore: AuthStore,
   localCredentials: LocalCredentials,
+  isExtensionEnabled?: (id: string) => boolean,
 ): Promise<AuthPrincipal | null> {
   const cookieToken = getCookie(c, SESSION_COOKIE_NAME);
   if (cookieToken) {
@@ -261,7 +263,10 @@ async function resolveCredential(
     if (raw.startsWith('dst_pat_')) {
       return verifyPat(authStore, raw);
     }
-    return dropIfClientDeleted(await verifyAccessToken(config, raw, `${config.baseUrl}/mcp`), authStore);
+    return dropIfExtensionOff(
+      dropIfClientDeleted(await verifyAccessToken(config, raw, `${config.baseUrl}/mcp`), authStore),
+      isExtensionEnabled,
+    );
   }
 
   return null;
@@ -356,6 +361,7 @@ export function createWebApiRoutes(deps: {
   /** Presence and page-change streams under /api/live. Off when not given. */
   live?: Pick<LiveDeps, 'presence' | 'events' | 'docs' | 'keepaliveMs'>;
 }): Hono {
+  const isExtensionEnabled = deps.extensions ? (id: string) => deps.extensions!.isEnabled(id) : undefined;
   const { config, authStore, localCredentials, knowledge, proposals, comments, notifications, watches, reviews, emails, emailNotifier, assist } = deps;
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
   const app = new Hono();
@@ -377,7 +383,7 @@ export function createWebApiRoutes(deps: {
         },
       });
     }
-    const principal = await resolveWebPrincipal(c, config, authStore, localCredentials);
+    const principal = await resolveWebPrincipal(c, config, authStore, localCredentials, isExtensionEnabled);
     const setupRequired = localCredentials.isSetupRequired();
     return c.json({
       authenticated: Boolean(principal),
@@ -632,7 +638,7 @@ export function createWebApiRoutes(deps: {
       await next();
       return;
     }
-    const principal = await resolveWebPrincipal(c, config, authStore, localCredentials);
+    const principal = await resolveWebPrincipal(c, config, authStore, localCredentials, isExtensionEnabled);
     if (!principal) {
       return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
     }

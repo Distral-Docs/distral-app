@@ -3,6 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import type {
   ExtensionCaller,
   ExtensionRegistry,
+  ExtensionTokenIssuer,
   IngestionService,
   KnowledgeExplainer,
   KnowledgeService,
@@ -32,7 +33,7 @@ export function createMcpHandler(deps: {
   /** How often a listening GET /mcp stream gets an SSE comment (tests shorten it). */
   sseKeepaliveMs?: number;
   /** Enabled extensions add their MCP tools and prompts. */
-  extensions?: { registry: ExtensionRegistry; caller: ExtensionCaller };
+  extensions?: { registry: ExtensionRegistry; caller: ExtensionCaller; issueToken?: ExtensionTokenIssuer };
 }): Hono<{ Variables: AuthVariables }> {
   const {
     baseUrl,
