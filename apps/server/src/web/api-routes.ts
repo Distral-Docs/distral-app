@@ -33,6 +33,8 @@ import {
   type NotificationStore,
   type WatchStore,
   type ReviewStore,
+  type EmailStore,
+  EMAIL_CATEGORIES,
   type CommentThread,
   COMMENT_BODY_MAX,
   type IngestionService,
@@ -49,6 +51,7 @@ import {
 import { createReconciliationRoutes } from './reconciliation-routes.js';
 import { createNameResolver, withAuthorNames, type NameResolver } from './people.js';
 import { mentionDirectory, recipientFor, requestReviewers } from '../collaboration.js';
+import { checkUnsubscribeToken, type EmailNotifier } from '../email/notifier.js';
 import { createLiveRoutes, type LiveDeps } from '../live/routes.js';
 import { COMMUNITY_FEATURES, describeFeatures, type FeatureSet } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
@@ -325,6 +328,8 @@ export function createWebApiRoutes(deps: {
   notifications: NotificationStore;
   watches: WatchStore;
   reviews: ReviewStore;
+  emails: EmailStore;
+  emailNotifier: EmailNotifier;
   assist: LlmAssistProvider;
   /** Shared with the OAuth sign-in page so both count toward the same limit. */
   failedSignIns?: WindowCounter;
@@ -347,7 +352,7 @@ export function createWebApiRoutes(deps: {
   /** Presence and page-change streams under /api/live. Off when not given. */
   live?: Pick<LiveDeps, 'presence' | 'events' | 'docs' | 'keepaliveMs'>;
 }): Hono {
-  const { config, authStore, localCredentials, knowledge, proposals, comments, notifications, watches, reviews, assist } = deps;
+  const { config, authStore, localCredentials, knowledge, proposals, comments, notifications, watches, reviews, emails, emailNotifier, assist } = deps;
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
   const app = new Hono();
   const isSecure = config.baseUrl.startsWith('https://');
@@ -577,6 +582,36 @@ export function createWebApiRoutes(deps: {
       return null;
     }
   }
+
+  // The link at the bottom of every notification email. GET asks; POST (the button, or a mail
+  // app's one-click List-Unsubscribe) turns every email category off. No sign-in needed: the
+  // link carries a token only the server can make.
+  const unsubscribePage = (title: string, body: string) =>
+    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:420px;margin:15vh auto;padding:0 24px;color:#1d1d1f"><h1 style="font-size:20px">${title}</h1>${body}</body></html>`;
+  const unsubscribeTarget = (c: Context) => {
+    const r = c.req.query('r') ?? '';
+    const t = c.req.query('t') ?? '';
+    return r.startsWith('user:') && checkUnsubscribeToken(config.jwtSecret, r, t) ? r : null;
+  };
+  app.get('/notifications/unsubscribe', (c) => {
+    const recipient = unsubscribeTarget(c);
+    if (!recipient) return c.html(unsubscribePage('Link not valid', '<p>This unsubscribe link is not valid.</p>'), 400);
+    const action = `${config.basePath}/api/notifications/unsubscribe?${new URLSearchParams({ r: c.req.query('r')!, t: c.req.query('t')! })}`;
+    return c.html(
+      unsubscribePage(
+        'Stop notification emails?',
+        `<p>You'll still see notifications in Distral. You can turn emails back on under Notifications.</p>
+<form method="post" action="${action.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"><button type="submit" style="padding:8px 14px;font-size:14px">Stop all emails</button></form>`,
+      ),
+    );
+  });
+  app.post('/notifications/unsubscribe', (c) => {
+    const recipient = unsubscribeTarget(c);
+    if (!recipient) return c.html(unsubscribePage('Link not valid', '<p>This unsubscribe link is not valid.</p>'), 400);
+    emails.setPrefs(recipient, { direct: 'off', reviews: 'off', watching: 'off' });
+    return c.html(unsubscribePage('Emails stopped', '<p>You won’t get notification emails from this Distral any more.</p>'));
+  });
 
   // Require authentication for all remaining /api routes
   app.use('*', async (c, next) => {
@@ -1868,6 +1903,62 @@ export function createWebApiRoutes(deps: {
         notifications: list.map((n) => notificationWithNames(n, names)),
         unread_count: notifications.unreadCount(recipients, canRead),
       });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // Email settings for whoever is signed in. Agents have no email.
+  const emailSettings = (principal: AuthPrincipal) => {
+    const user = principal.actorType === 'agent' ? null : authStore.users.findBySubject(principal.subject);
+    return {
+      email_enabled: emailNotifier.transport.enabled,
+      transport: emailNotifier.transport.kind,
+      email: user?.email ?? null,
+      prefs: emails.prefs(recipientFor(principal)),
+      digest_hour_utc: config.email.digestHourUtc,
+    };
+  };
+
+  app.get('/notifications/preferences', (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      return c.json(emailSettings(principal));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.put('/notifications/preferences', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const mode = z.enum(['instant', 'digest', 'off']);
+      const body = z
+        .object(Object.fromEntries(EMAIL_CATEGORIES.map((k) => [k, mode.optional()])) as Record<
+          (typeof EMAIL_CATEGORIES)[number],
+          z.ZodOptional<typeof mode>
+        >)
+        .strict()
+        .parse(await c.req.json());
+      emails.setPrefs(recipientFor(principal), body);
+      return c.json(emailSettings(principal));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // Sends your own unread notifications now (or says there are none), to check email works.
+  app.post('/notifications/test-email', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const settings = emailSettings(principal);
+      if (!settings.email_enabled) throw new ValidationError('Email is off on this server (EMAIL_TRANSPORT=none).');
+      if (!settings.email) throw new ValidationError('Your account has no email address.');
+      const sent = await emailNotifier.sendTest(recipientFor(principal));
+      return c.json({ sent, to: settings.email, transport: settings.transport });
     } catch (err) {
       return handleApiError(c, err);
     }

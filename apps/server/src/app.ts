@@ -13,6 +13,7 @@ import {
   KnowledgeProjector,
   KnowledgeService,
   LlmAssistProvider,
+  EmailStore,
   NotificationStore,
   PageShareService,
   ReviewStore,
@@ -35,6 +36,8 @@ import { ClientMetadataResolver, type ClientMetadataFetcher } from './auth/clien
 import { createOAuthRoutes } from './auth/routes.js';
 import { ensureLocalAdminUser } from './auth/users.js';
 import { wireCommentNotifications, wirePageWatching, wireProposalReviews } from './collaboration.js';
+import { EmailNotifier } from './email/notifier.js';
+import { createEmailTransport, type EmailTransport } from './email/transport.js';
 import {
   BASELINE_SECURITY_HEADERS,
   ROBOTS_TXT,
@@ -68,6 +71,8 @@ export interface DistralAppInstance {
   notifications: NotificationStore;
   watches: WatchStore;
   reviews: ReviewStore;
+  emails: EmailStore;
+  emailNotifier: EmailNotifier;
   shares: PageShareService;
   reconciliation: ReconciliationStore;
   ingestion: IngestionService;
@@ -162,6 +167,8 @@ export interface DistralAppOptions {
   features?: FeatureSet;
   /** Interval for SSE keepalive comments on listening GET /mcp streams (tests shorten it). */
   mcpSseKeepaliveMs?: number;
+  /** Replaces the transport EMAIL_TRANSPORT picks (tests pass a MemoryTransport). */
+  emailTransport?: EmailTransport;
   /** Interval for SSE keepalive comments on /api/live streams (tests shorten it). */
   liveKeepaliveMs?: number;
 }
@@ -269,6 +276,8 @@ export async function createDistralApp(
   knowledge.onPageMoved(({ from, to, workspace }) => watches.followMovedPage(from, to, workspace));
   const reviews = new ReviewStore(stateDb);
   reviews.init();
+  const emails = new EmailStore(stateDb);
+  emails.init();
 
   const shares = new PageShareService({ db: stateDb, knowledge });
   shares.init();
@@ -324,6 +333,18 @@ export async function createDistralApp(
   wireCommentNotifications({ comments, notifications, authStore, watches, reviews });
   wirePageWatching({ audit: auditStore, watches, notifications, authStore });
   wireProposalReviews({ proposals, reviews, watches, notifications, authStore });
+  const emailNotifier = new EmailNotifier({
+    notifications,
+    emails,
+    authStore,
+    transport: options.emailTransport ?? createEmailTransport(config.email),
+    baseUrl: config.baseUrl,
+    secret: config.jwtSecret,
+    digestHourUtc: config.email.digestHourUtc,
+    // Access was checked by workspace already; this only names the page in the email.
+    pageTitle: async (path) => (await knowledge.store.readPageFile(path)).frontmatter.title || null,
+  });
+  if (!config.readOnlyDemo) emailNotifier.start();
   // In local mode the built-in admin account is the first owner (once claimed or configured).
   if (config.authMode === 'local' && !localCredentials.isSetupRequired()) {
     ensureLocalAdminUser(authStore, localCredentials.getUsername());
@@ -464,6 +485,8 @@ export async function createDistralApp(
       notifications,
       watches,
       reviews,
+      emails,
+      emailNotifier,
       assist,
       failedSignIns,
       features,
@@ -574,6 +597,8 @@ export async function createDistralApp(
     notifications,
     watches,
     reviews,
+    emails,
+    emailNotifier,
     shares,
     reconciliation,
     ingestion,
@@ -591,6 +616,7 @@ export async function createDistralApp(
     presence,
     liveDocs,
     close() {
+      emailNotifier.stop();
       presence.close();
       liveDocs.closeAll();
       searchIndex.close();

@@ -304,6 +304,16 @@ export interface MentionTarget {
   name: string;
 }
 
+export type EmailMode = 'instant' | 'digest' | 'off';
+export type EmailCategory = 'direct' | 'reviews' | 'watching';
+export interface EmailSettings {
+  email_enabled: boolean;
+  transport: string;
+  email: string | null;
+  prefs: Record<EmailCategory, EmailMode>;
+  digest_hour_utc: number;
+}
+
 export interface AppNotification {
   id: string;
   kind:
@@ -1124,6 +1134,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  getEmailSettings: () => apiFetch<EmailSettings>('/api/notifications/preferences'),
+  setEmailPrefs: (prefs: Partial<Record<EmailCategory, EmailMode>>) =>
+    apiFetch<EmailSettings>('/api/notifications/preferences', { method: 'PUT', body: JSON.stringify(prefs) }),
+  sendTestEmail: () =>
+    apiFetch<{ sent: boolean; to: string; transport: string }>('/api/notifications/test-email', { method: 'POST' }),
   editComment: (id: string, body: { body?: string; suggested_markdown?: string }) =>
     apiFetch<{ comment: PageComment }>(`/api/comments/${encodeURIComponent(id)}`, {
       method: 'PATCH',

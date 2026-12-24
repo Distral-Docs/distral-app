@@ -61,6 +61,27 @@ its notifications. Notifications live in `state.db` (table `notifications`) and 
 Agents have their own inbox, separate from the person whose token they use. An agent sees what
 is addressed to its own app (`client:<id>`), never its owner's.
 
+## Email
+
+When the server has email turned on (`EMAIL_TRANSPORT`, see
+[deployment-and-oidc.md](deployment-and-oidc.md#notification-emails-off-by-default)), people
+can also get notifications by email. Under **Notifications → Email settings** (the gear in the
+Notifications list) each person picks, for each kind, **Right away**, **Daily digest** or **Off**:
+
+| Kind | Covers | Default |
+| --- | --- | --- |
+| Mentions and replies | @mentions, replies in your threads, your threads resolved | Right away |
+| Reviews | review requests, and what happens to changes you proposed or review | Right away |
+| Pages you watch | edits and new comments on watched pages | Daily digest |
+
+"Right away" waits two minutes and then sends everything waiting in one email, so a burst of
+replies is one message. The digest goes out once a day at `EMAIL_DIGEST_HOUR_UTC` (default 8).
+A notification already read in the app is left out, and so is one about a workspace the person
+can no longer read. Only people with an email address and an active account get email; agents
+never do. Every email has an unsubscribe link (and a one-click `List-Unsubscribe` header) that
+works without signing in and turns all emails off. Failed sends are retried, five tries at most.
+The queue lives in `state.db` (tables `notification_prefs`, `email_queue`).
+
 ## Watching pages
 
 **Watch** in a page's header follows that page. You also start watching a page when you create,
@@ -130,6 +151,10 @@ Merging a comment into the page stays a human action in the web app.
 | `GET /api/notifications?unread=1&limit=30&before=<iso>` | | Your notifications, newest first, with `unread_count`. |
 | `GET /api/notifications/unread-count` | | Just the count. |
 | `POST /api/notifications/read` | `ids` or `all: true` | Marks them read. |
+| `GET /api/notifications/preferences` | | Whether email is on, your address, and your `prefs` (`direct`, `reviews`, `watching`). |
+| `PUT /api/notifications/preferences` | any of `direct`, `reviews`, `watching`: `instant`, `digest` or `off` | Changes your email settings. |
+| `POST /api/notifications/test-email` | | Sends your unread notifications now, or a short test email. |
+| `GET`/`POST /api/notifications/unsubscribe?r=&t=` | | The link in every email; no sign-in. GET asks, POST turns all emails off. |
 
 Every comment in a response carries `author_name`, `author_type` (`human` or `agent`) and, for
 agents, `author_client_name`.

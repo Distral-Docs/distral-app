@@ -1,9 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AtSign, Bell, CheckCheck, CheckCircle2, FilePen, GitPullRequestDraft, MessageSquare, MessageSquareReply, UserCheck } from 'lucide-react';
+import {
+  AtSign,
+  Bell,
+  CheckCheck,
+  CheckCircle2,
+  FilePen,
+  GitPullRequestDraft,
+  MessageSquare,
+  MessageSquareReply,
+  Settings2,
+  UserCheck,
+} from 'lucide-react';
 import { api, type AppNotification } from '../api';
 import { formatCommentTime } from '../ui/comment-logic';
 import { describeNotification } from '../ui/mentions';
 import { formatPageSlug, formatSpaceName } from '../ui/platform';
+import { EmailSettingsPanel } from './EmailSettingsPanel';
 
 const POLL_MS = 30_000;
 
@@ -41,6 +53,7 @@ export function NotificationsMenu({
   const [unread, setUnread] = useState(0);
   const [items, setItems] = useState<AppNotification[] | null>(null);
   const [loading, setLoading] = useState(false);
+  const [showEmail, setShowEmail] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
   const refreshCount = useCallback(() => {
@@ -63,7 +76,10 @@ export function NotificationsMenu({
   }, [refreshCount]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setShowEmail(false);
+      return;
+    }
     setLoading(true);
     api
       .listNotifications({ limit: 30 })
@@ -146,66 +162,83 @@ export function NotificationsMenu({
           aria-label="Notifications"
           className="absolute z-40 left-0 mt-1 w-[min(22rem,calc(100vw-1.5rem))] max-h-[70vh] flex flex-col rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-md,0_12px_32px_rgba(0,0,0,0.16))] overflow-hidden"
         >
-          <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--border-subtle)]">
-            <span className="text-xs font-semibold text-[var(--ink-primary)]">Notifications</span>
-            <button
-              type="button"
-              onClick={markAll}
-              disabled={unread === 0}
-              className="inline-flex items-center gap-1 text-2xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] disabled:opacity-40 cursor-pointer"
-            >
-              <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Mark all read</span>
-            </button>
-          </div>
-          <div className="overflow-auto">
-            {loading && !items ? (
-              <div className="px-3 py-6 text-center text-xs text-[var(--ink-muted)]">Loading…</div>
-            ) : !items || items.length === 0 ? (
-              <div className="px-3 py-8 text-center text-xs text-[var(--ink-muted)]">
-                Nothing yet. You'll see @mentions, replies, review requests and changes to pages you watch here.
+          {showEmail ? (
+            <EmailSettingsPanel onBack={() => setShowEmail(false)} />
+          ) : (
+            <>
+              <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--border-subtle)]">
+                <span className="text-xs font-semibold text-[var(--ink-primary)]">Notifications</span>
+                <span className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={markAll}
+                    disabled={unread === 0}
+                    className="inline-flex items-center gap-1 text-2xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] disabled:opacity-40 cursor-pointer"
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Mark all read</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowEmail(true)}
+                    aria-label="Email settings"
+                    title="Email settings"
+                    className="p-0.5 rounded text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <Settings2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </span>
               </div>
-            ) : (
-              <ul>
-                {items.map((n) => {
-                  const Icon = KIND_ICON[n.kind] ?? Bell;
-                  return (
-                    <li key={n.id}>
-                      <button
-                        type="button"
-                        onClick={() => choose(n)}
-                        className={`w-full text-left flex gap-2.5 px-3 py-2.5 border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] cursor-pointer ${
-                          n.read_at ? '' : 'bg-[var(--accent-soft)]/40'
-                        }`}
-                      >
-                        <Icon
-                          className={`w-4 h-4 mt-0.5 shrink-0 ${n.read_at ? 'text-[var(--ink-faint)]' : 'text-[var(--accent)]'}`}
-                          aria-hidden="true"
-                        />
-                        <span className="min-w-0 flex-1 space-y-0.5">
-                          <span className="flex items-baseline gap-2">
-                            <span className={`text-xs truncate ${n.read_at ? 'text-[var(--ink-secondary)]' : 'font-medium text-[var(--ink-primary)]'}`}>
-                              {describeNotification(n)}
+              <div className="overflow-auto">
+                {loading && !items ? (
+                  <div className="px-3 py-6 text-center text-xs text-[var(--ink-muted)]">Loading…</div>
+                ) : !items || items.length === 0 ? (
+                  <div className="px-3 py-8 text-center text-xs text-[var(--ink-muted)]">
+                    Nothing yet. You'll see @mentions, replies, review requests and changes to pages you watch here.
+                  </div>
+                ) : (
+                  <ul>
+                    {items.map((n) => {
+                      const Icon = KIND_ICON[n.kind] ?? Bell;
+                      return (
+                        <li key={n.id}>
+                          <button
+                            type="button"
+                            onClick={() => choose(n)}
+                            className={`w-full text-left flex gap-2.5 px-3 py-2.5 border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)] cursor-pointer ${
+                              n.read_at ? '' : 'bg-[var(--accent-soft)]/40'
+                            }`}
+                          >
+                            <Icon
+                              className={`w-4 h-4 mt-0.5 shrink-0 ${n.read_at ? 'text-[var(--ink-faint)]' : 'text-[var(--accent)]'}`}
+                              aria-hidden="true"
+                            />
+                            <span className="min-w-0 flex-1 space-y-0.5">
+                              <span className="flex items-baseline gap-2">
+                                <span className={`text-xs truncate ${n.read_at ? 'text-[var(--ink-secondary)]' : 'font-medium text-[var(--ink-primary)]'}`}>
+                                  {describeNotification(n)}
+                                </span>
+                                <span className="ml-auto shrink-0 text-2xs text-[var(--ink-muted)] tabular">
+                                  {formatCommentTime(n.created_at)}
+                                </span>
+                              </span>
+                              {n.page_path && (
+                                <span className="block text-2xs text-[var(--ink-muted)] truncate">on {titleFor(n.page_path)}</span>
+                              )}
+                              {n.excerpt && (
+                                <span className="block text-2xs text-[var(--ink-secondary)] line-clamp-2">{n.excerpt}</span>
+                              )}
                             </span>
-                            <span className="ml-auto shrink-0 text-2xs text-[var(--ink-muted)] tabular">
-                              {formatCommentTime(n.created_at)}
-                            </span>
-                          </span>
-                          {n.page_path && (
-                            <span className="block text-2xs text-[var(--ink-muted)] truncate">on {titleFor(n.page_path)}</span>
-                          )}
-                          {n.excerpt && (
-                            <span className="block text-2xs text-[var(--ink-secondary)] line-clamp-2">{n.excerpt}</span>
-                          )}
-                        </span>
-                        {!n.read_at && <span className="sr-only">Unread</span>}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
+                            {!n.read_at && <span className="sr-only">Unread</span>}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>
