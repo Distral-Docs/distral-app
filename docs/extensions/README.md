@@ -261,6 +261,14 @@ addresses too, which shared hosting such as Distral Cloud should do. The check
 is made on the address each connection actually uses, so a name that resolves
 somewhere else later can't get around it.
 
+## Building one with the SDK
+
+[`@distral/extension-sdk`](../../sdk/extension-sdk/README.md) (in this
+repository under `sdk/extension-sdk`, not yet on npm) types your manifest,
+serves your tools, event handlers, importers and blocks with signature checks
+built in, and gives you a client for calling Distral back. It runs on Node 18+,
+Bun, Deno and edge runtimes.
+
 ## Calling Distral back
 
 When an extension was granted `pages:read`, `pages:propose` or `pages:write`,
