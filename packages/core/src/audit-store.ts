@@ -165,6 +165,7 @@ export interface AuditRecord extends AuditEntryInput {
 
 export class AuditStore {
   private readonly db: DatabaseSync;
+  private readonly listeners: Array<(record: AuditRecord) => void> = [];
 
   constructor(db: DatabaseSync) {
     this.db = db;
@@ -172,6 +173,14 @@ export class AuditStore {
 
   init(): void {
     migrate(this.db, 'audit_log', AUDIT_LOG_MIGRATIONS);
+  }
+
+  /**
+   * Listens for new audit records (page watching and notifications use it). Called on a later
+   * microtask, after the record is stored; a listener that throws changes nothing.
+   */
+  onRecord(listener: (record: AuditRecord) => void): void {
+    this.listeners.push(listener);
   }
 
   record(entry: AuditEntryInput): AuditRecord {
@@ -243,7 +252,19 @@ export class AuditStore {
           entry.policyId ?? null,
         );
       this.db.exec('RELEASE SAVEPOINT audit_rec');
-      return { id, timestamp, seq, prevHash, receiptHash, ...entry };
+      const stored: AuditRecord = { id, timestamp, seq, prevHash, receiptHash, ...entry };
+      if (this.listeners.length > 0) {
+        queueMicrotask(() => {
+          for (const listener of this.listeners) {
+            try {
+              listener(stored);
+            } catch {
+              // Best effort: the record is already in the chain.
+            }
+          }
+        });
+      }
+      return stored;
     } catch (err) {
       this.db.exec('ROLLBACK TO SAVEPOINT audit_rec');
       this.db.exec('RELEASE SAVEPOINT audit_rec');
@@ -347,7 +368,15 @@ export class AuditStore {
     };
   }
 
-  query(options?: { commitSha?: string; workspace?: string; limit?: number }): AuditRecord[] {
+  query(options?: {
+    commitSha?: string;
+    workspace?: string;
+    /** Only records that touched one of these pages. An empty list matches nothing. */
+    pagePaths?: string[];
+    /** Only records with this outcome, e.g. 'committed' to leave out reads. */
+    outcome?: AuditRecord['outcome'];
+    limit?: number;
+  }): AuditRecord[] {
     const limit = Math.min(Math.max(options?.limit ?? 25, 1), 100);
     const clauses: string[] = [];
     const params: Array<string | number> = [];
@@ -359,6 +388,15 @@ export class AuditStore {
     if (options?.workspace) {
       clauses.push('workspace = ?');
       params.push(options.workspace);
+    }
+    if (options?.pagePaths) {
+      if (options.pagePaths.length === 0) return [];
+      clauses.push(`(${options.pagePaths.map(() => 'instr(page_paths_json, ?) > 0').join(' OR ')})`);
+      params.push(...options.pagePaths.map((p) => JSON.stringify(p)));
+    }
+    if (options?.outcome) {
+      clauses.push('outcome = ?');
+      params.push(options.outcome);
     }
 
     const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';

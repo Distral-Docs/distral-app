@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import {
   Code2,
   ChevronDown,
@@ -198,6 +198,7 @@ export function Sidebar({
   tree,
   activePath,
   pendingCount,
+  notifications,
   staleCount = 0,
   conflictCount = 0,
   view,
@@ -230,6 +231,8 @@ export function Sidebar({
   tree: PageTreeNode[];
   activePath: string | null;
   pendingCount: number;
+  /** The Notifications item (bell and list), shown above Review & Activity. */
+  notifications?: ReactNode;
   staleCount?: number;
   conflictCount?: number;
   view: 'reader' | 'editor' | 'activity' | 'reconciliation' | 'import' | 'graph';
@@ -328,6 +331,7 @@ export function Sidebar({
         </button>
 
         <div className="space-y-0.5 pt-1">
+          {notifications}
           <button
             type="button"
             onClick={onOpenActivity}

@@ -9,7 +9,7 @@
 
 One memory for every assistant you think with. Brainstorm in Claude, ChatGPT or Gemini, build in Claude Code or Cursor, and when something is worth keeping, say so: Distral turns it into a versioned Markdown page that every assistant, agent and teammate reads next. Pages live in a Git repository you own. Website: [distral.app](https://distral.app).
 
-- **One MCP endpoint for every client.** Streamable HTTP `/mcp` with real OAuth 2.1 sign-in for chatbots and scoped tokens for coding agents. 25 tools, from `search_knowledge` and `propose_change` to Knowledge Reconciliation (`ingest_observation`, `query_knowledge`, `explain_claim`, `reconcile_claims`) and voice/mobile capture (`capture_brainstorm`, `extract_actions`).
+- **One MCP endpoint for every client.** Streamable HTTP `/mcp` with real OAuth 2.1 sign-in for chatbots and scoped tokens for coding agents. 30 tools, from `search_knowledge` and `propose_change` to Knowledge Reconciliation (`ingest_observation`, `query_knowledge`, `explain_claim`, `reconcile_claims`), voice/mobile capture (`capture_brainstorm`, `extract_actions`) and page comment threads and notifications (`list_comments`, `add_comment`, `resolve_comment`, `list_notifications`, `mark_notifications_read`).
 - **Agents can't overwrite people's work.** Every write names the revision it expects, `<!-- distral:lock -->` (and legacy `<!-- human:lock -->`) sections stay word for word, and overlapping edits go through a three-way merge or a review inbox.
 - **Plain Git + Markdown.** Clone it, grep it, revert it. Search is a rebuildable SQLite index beside it.
 - **A typed knowledge graph.** Page properties and relations (`depends_on`, `decided_in`, ...) are checked on every write.
@@ -49,6 +49,7 @@ Which clients have been tested, and how, is tracked per client in [docs/client-c
   - Atomic Git commits with structured `Distral-*` trailers and optimistic concurrency (`expected_revision` / `expected_content_hash`).
 - **Typed Ontology (`_schema/ontology.yaml`):**
   - Typed page properties and named relations (`depends_on`, `implements`, `decided_in`, `part_of`, ...) shared by people, chatbots and coding agents, checked on every write. Bad writes fail with `ONTOLOGY_VIOLATION` and the allowed values, so agents fix and retry on their own. See [docs/ontology.md](docs/ontology.md).
+- **Comments:** people and agents discuss a page in threads with replies, @mention each other, get in-app notifications, resolve threads, and merge suggested text into the page with one click. Agents take part through the comment and notification MCP tools. See [docs/comments.md](docs/comments.md).
 - **Freshness:** a person (never an agent) can mark a page as verified; the mark lasts for the page's review interval (workspace default 60 days) and is cleared when the page's text or title changes. See [docs/freshness.md](docs/freshness.md).
 - **Derived Search Index (`node:sqlite` WAL + FTS5 + optional vectors):**
   - Heading-aware Markdown chunking indexed into SQLite `FTS5` (`porter unicode61`), optional `EmbeddingProvider` cosine RRF fusion (`k = 60`), backlinks graph, and full rebuild from Git.
@@ -61,7 +62,7 @@ Which clients have been tested, and how, is tracked per client in [docs/client-c
 - **Extensions (preview):** admins add, turn on and grant extensions under **Extensions**; the `distral.extension/v1` contract covers templates, ontology additions, MCP tools and prompts, importers, event handlers and sandboxed editor blocks. Extensions run outside the server with only the permissions an admin grants. See [docs/extensions](docs/extensions/README.md).
 - **Images & export:** uploaded images wait outside Git until a page that uses them is saved, then go into the same commit as the page; unused uploads are deleted after 7 days. Pages export as one Markdown file, a Markdown bundle, or a ZIP with the images inside. See [docs/assets-and-export.md](docs/assets-and-export.md).
 - **Authenticated MCP & Web/PWA Reader (`@distral/server` + `@distral/web`):**
-  - Streamable HTTP `/mcp` (25 tools + the `document-implementation` and `capture-voice-brainstorm` prompts; read calls return hash-chained `audit_receipt` metadata).
+  - Streamable HTTP `/mcp` (30 tools + the `document-implementation` and `capture-voice-brainstorm` prompts; read calls return hash-chained `audit_receipt` metadata).
   - Embedded OAuth 2.1 AS (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, Dynamic Client Registration at `/oauth/register`, Client ID Metadata Documents, PKCE `S256`, RFC 8707 audience-bound JWTs, rotating refresh tokens, a consent page that names the app and where it redirects), upstream OIDC bridge (`AUTH_MODE=oidc`, with a required allowlist of emails or domains), local login mode, and scoped PATs (`dst_pat_...`).
   - Modern Swiss Wiki Web & installable PWA reader with collapsible spaces, `⌘K` search, Mermaid diagram rendering, Transit-Line revision diffs, direct human commits, provenance/backlinks drawer, and Proposals Review Inbox.
 

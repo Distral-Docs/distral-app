@@ -275,6 +275,7 @@ describe('OAuth 2.1, OIDC Bridge, PATs & Streamable HTTP MCP Server (ATR-56)', (
     });
     const tools = await client.listTools();
     expect(tools.tools.map((t) => t.name).sort()).toEqual([
+      'add_comment',
       'capture_brainstorm',
       'capture_raw_source',
       'create_page',
@@ -285,16 +286,20 @@ describe('OAuth 2.1, OIDC Bridge, PATs & Streamable HTTP MCP Server (ATR-56)', (
       'get_schema',
       'ingest_observation',
       'link_pages',
+      'list_comments',
       'list_freshness',
+      'list_notifications',
       'list_pages',
       'list_proposals',
       'list_trash',
+      'mark_notifications_read',
       'move_page',
       'propose_change',
       'query_knowledge',
       'read_page',
       'reconcile_claims',
       'reconcile_conflict',
+      'resolve_comment',
       'resolve_proposal',
       'restore_page',
       'search_knowledge',
