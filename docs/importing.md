@@ -10,6 +10,8 @@ This page grows as each importer lands. Today:
 | Markdown folder (Obsidian, Logseq, Foam, Bear, Outline, Joplin, a docs folder, a Distral export) | A ZIP or a folder | Available (command line, API, web app) |
 | Notion (Markdown & CSV, or HTML) | The ZIP from **Settings → Export all workspace content**, or a page's **••• → Export** with subpages | Available (command line, API, web app) |
 | Confluence (Cloud or Data Center space export, HTML) | The ZIP from **Space settings → Export space → HTML** | Available (command line, API, web app) |
+| Mintlify, GitBook, Docusaurus, MkDocs | The docs repository as a ZIP (GitHub: **Code → Download ZIP**) or a folder | Available (command line, API, web app) |
+| Google Docs and Word | Google Takeout of Drive (Docs as `.docx`, the default), a folder of `.docx` files, or a Google Doc downloaded as **Web page (.html, zipped)** | Available (command line, API, web app) |
 | Single Markdown or HTML files | Files picked on the **Import** screen | Available (web app) |
 
 ## From the command line
@@ -61,6 +63,20 @@ Uploads wait in `$DATA_DIR/import-staging`, outside Git, and are deleted a day
 after they were last used. `IMPORT_MAX_MB` sets the largest export a server
 takes (default 512).
 
+
+## From an AI assistant
+
+Three MCP tools cover imports:
+
+| Tool | Does |
+| --- | --- |
+| `list_import_sources` | The tools Distral imports from and how to start each import (read-only). |
+| `import_documents` | Imports up to 200 Markdown or HTML documents (3 MB together) handed over as text. Paths become the page tree and links between the documents become Distral links, as with an export. `dry_run` is on unless the call sets it to `false`, so an assistant shows the report first. Needs an `authorization_basis` like every other write. |
+| `get_import_status` | State, progress and report of an export import started in the web app or from the command line, by its `imp_…` id (read-only). |
+
+Whole exports from Notion, Confluence or Google Drive are too large for one
+tool call; an assistant points the person to the Import page or the command
+line for those.
 
 ## What is kept
 
@@ -127,6 +143,75 @@ import the ZIP.
   language.
 - Comments, page history and restrictions aren't in Confluence's HTML export,
   so they can't come along. The XML export isn't read yet.
+
+## Notion and Confluence with an API token
+
+Instead of exporting by hand, the command line can fetch the pages through
+Notion's or Confluence's API with your own token. The fetch runs on your
+computer and the token never goes to the Distral server; the pages then go
+through the same dry run and import as an export.
+
+```sh
+# Notion: create an internal integration (notion.so/profile/integrations),
+# then share the pages with it (••• → Connections → your integration).
+NOTION_TOKEN=ntn_... npm run import -- --from notion --workspace eng
+
+# Confluence Cloud: an API token from id.atlassian.com → Security → API tokens.
+CONFLUENCE_EMAIL=you@example.com CONFLUENCE_TOKEN=... \
+  npm run import -- --from confluence --site https://team.atlassian.net --space ENG --workspace eng
+```
+
+Add `--server <url> --run` (with `DISTRAL_TOKEN`) to import, or `--out <dir>` to
+read the converted pages first, as with an export.
+
+- **Notion** brings every page and database shared with the integration, with
+  subpages under their parent (pages inside columns and toggles too). Databases
+  become a page with a table of their rows; a row's properties stay properties
+  and `Tags` become tags. Images Notion stores are downloaded; images from other
+  sites stay links. Give the integration "Read user information" to keep authors.
+  Files other than images, comments and page history stay in Notion.
+- **Confluence** brings one space from Confluence Cloud (`*.atlassian.net`):
+  the page tree and its order, links between pages, image attachments, labels as
+  tags, authors and dates. Code, info, note, warning, tip and expand macros come
+  along; macros with nothing to show (table of contents, child pages) are left
+  out and others are reported. Other attachments are listed on the page.
+- Both are free in every edition. Keeping a workspace in sync on a schedule is
+  the paid `external_sync` feature.
+
+## Docs sites: Mintlify, GitBook, Docusaurus, MkDocs
+
+Give the import the repository the site is built from. The site is recognised
+by its config file, and read like a Markdown folder with these additions:
+
+| Site | Pages | Order and tree | Components |
+| --- | --- | --- | --- |
+| Mintlify | `.mdx`/`.md` beside `docs.json` (or `mint.json`); `snippets/` and repository files like `README.md` are left out | The `navigation` in `docs.json` | `<Note>`, `<Warning>`, `<Tip>`, `<Info>`, `<Check>` become quotes; `<Steps>`/`<Step>` headings; `<Tabs>`/`<Tab>`, `<Accordion>`, `<ParamField>` bold titles; `<Card>` a link line; `<CardGroup>`, `<Frame>`, `<CodeGroup>` are unwrapped |
+| GitBook | The folder `.gitbook.yaml` points to (or the one with `SUMMARY.md`) | `SUMMARY.md`, which also sets each page's parent and title | `{% hint %}` becomes a quote, `{% tabs %}` bold titles, `{% embed %}` and `{% file %}` links, `<figure>` an image with its caption |
+| Docusaurus | `docs/` (images in `static/` are found from `/img/...` links); the blog isn't imported | `sidebar_position` | `:::note`/`:::tip[Title]` admonitions become quotes, `<Tabs>`/`<TabItem>` bold titles |
+| MkDocs | `docs_dir` from `mkdocs.yml` (default `docs/`) | `nav` in `mkdocs.yml`, which also gives titles | `!!! note "Title"` and `??? tip` become quotes, `=== "Tab"` bold titles |
+
+Links from the site root (`/quickstart`, `/img/logo.png`) and links to `.md`
+or `.mdx` pages work either way. MDX `import`/`export` lines are dropped.
+Components with no Distral equivalent keep their text and are reported once
+per page. The site's own settings (logo, colours, redirects, versions,
+OpenAPI files) aren't imported.
+
+## Google Docs and Word
+
+- **Google Drive**: use [Google Takeout](https://takeout.google.com), choose
+  Drive, and keep Docs' format as Microsoft Word (the default). Give the import
+  the Takeout ZIP; Drive's folders become the page tree. Shortcuts (`.gdoc`)
+  hold no content and are reported.
+- **One Google Doc**: **File → Download → Web page (.html, zipped)**. Bold,
+  italics and code, which Google writes as generated styles, are kept, and
+  Google's redirect links (`google.com/url?q=…`) are replaced by the real link.
+- **Word files** (`.docx`): headings by style, numbered and bulleted lists
+  (nested), bold, italics, strikethrough, monospace text as code, links,
+  tables, line breaks and images. The document's title, author, last editor
+  and created and modified dates are kept.
+- Comments and footnotes aren't imported, and tracked changes come in as if
+  accepted; each is reported. `.doc`, `.odt`, `.rtf` and `.pages` files are
+  reported: save them as `.docx` first.
 
 ## What is reported instead
 

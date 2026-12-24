@@ -178,6 +178,8 @@ export interface DistralAppOptions {
   emailTransport?: EmailTransport;
   /** Interval for SSE keepalive comments on /api/live streams (tests shorten it). */
   liveKeepaliveMs?: number;
+  /** How imports reach Notion and Confluence (tests answer for them). */
+  importFetch?: importers.FetchLike;
 }
 
 export async function createDistralApp(
@@ -253,6 +255,7 @@ export async function createDistralApp(
       }
     },
   });
+  metrics.watchLive({ connections: () => presence.connectionCount, rooms: () => liveDocs.roomCount });
   pageEvents.subscribe((event) => {
     for (const pageId of event.page_ids) {
       void liveDocs
@@ -300,6 +303,7 @@ export async function createDistralApp(
         workspace,
         principal,
       ),
+    ...(options.importFetch ? { fetch: options.importFetch } : {}),
   });
   void imports.sweep().catch(() => undefined);
 
@@ -521,6 +525,7 @@ export async function createDistralApp(
       ingestion,
       reconciliationPipeline,
       knowledgeExplainer,
+      imports,
       readOnlyDemo: config.readOnlyDemo,
       metrics,
       extensions: {

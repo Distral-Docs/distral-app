@@ -9,6 +9,12 @@ export const HEARTBEAT_MS = 20_000;
  */
 export const SEND_BATCH_MS = 150;
 
+/** Live edits not yet saved to Git (like Confluence's unpublished changes). */
+export interface DraftInfo {
+  editors: string[];
+  edited_at: string;
+}
+
 export interface DocInit {
   epoch: string;
   base_revision: string;
@@ -17,7 +23,7 @@ export interface DocInit {
 }
 
 export interface LiveEvents {
-  hello: { conn_id: string; you: PresenceMember };
+  hello: { conn_id: string; you: PresenceMember; draft?: DraftInfo | null };
   presence: { members: PresenceMember[] };
   page_changed: PageChangedMessage;
   doc_init: DocInit;
@@ -26,6 +32,8 @@ export interface LiveEvents {
   doc_closed: { reason: string };
   /** The Git revision the live text now stands on (a save landed, or the page followed Git). */
   doc_base: { revision: string };
+  /** A commit from elsewhere touched the same lines as unsaved live edits; it wasn't merged. */
+  doc_conflict: { revision: string };
   /** Connection state changes: open (hello received), or closed/retrying. */
   status: { connected: boolean };
   /** The server refused live edits from this connection. */
@@ -43,7 +51,7 @@ export interface LiveTransport {
 export const browserTransport: LiveTransport = {
   open(url, onEvent, onError) {
     const source = new EventSource(withBase(url), { withCredentials: true });
-    for (const name of ['hello', 'presence', 'page_changed', 'doc_init', 'sync', 'awareness', 'doc_closed', 'doc_base']) {
+    for (const name of ['hello', 'presence', 'page_changed', 'doc_init', 'sync', 'awareness', 'doc_closed', 'doc_base', 'doc_conflict']) {
       source.addEventListener(name, (e) => onEvent(name, (e as MessageEvent).data as string));
     }
     source.onerror = onError;
@@ -75,6 +83,8 @@ export class LivePageConnection {
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private closed = false;
   private state: PresenceState;
+  /** Wait before the next send after the server said "too many requests"; doubles up to 8s. */
+  private backoffMs = 0;
   private readonly transport: LiveTransport;
   private readonly withDoc: boolean;
 
@@ -147,7 +157,7 @@ export class LivePageConnection {
   sendDoc(messages: string[]): void {
     if (messages.length === 0 || this.closed) return;
     this.outbox.push(...messages);
-    if (!this.sendTimer) this.sendTimer = setTimeout(() => void this.flush(), SEND_BATCH_MS);
+    if (!this.sendTimer) this.sendTimer = setTimeout(() => void this.flush(), SEND_BATCH_MS + this.backoffMs);
   }
 
   /** Whether some edits haven't been accepted by the server yet. */
@@ -174,8 +184,13 @@ export class LivePageConnection {
           messages,
         });
         if (res.status === 200) {
+          this.backoffMs = 0;
           const body = (await res.json()) as { messages?: string[] };
           for (const m of body.messages ?? []) this.emit('sync', m);
+        } else if (res.status === 429 || res.status === 502 || res.status === 503) {
+          // Busy (Cloud's per-workspace limit) or briefly unavailable: keep the edits, send later.
+          this.outbox.unshift(...messages);
+          this.backoffMs = Math.min(this.backoffMs ? this.backoffMs * 2 : 500, 8_000);
         } else if (res.status === 404) {
           // The server forgot this connection; a fresh stream resyncs everything we hold.
           this.reconnect();
@@ -192,8 +207,31 @@ export class LivePageConnection {
     })();
     await this.inFlight;
     if (this.outbox.length > 0 && this.connId && !this.sendTimer) {
-      this.sendTimer = setTimeout(() => void this.flush(), SEND_BATCH_MS);
+      this.sendTimer = setTimeout(() => void this.flush(), SEND_BATCH_MS + this.backoffMs);
     }
+  }
+
+  /**
+   * A one-off action on this page's live document (`save`, `discard`), sent after any queued
+   * edits so the server acts on everything typed here.
+   */
+  async action(route: 'save' | 'discard', body: Record<string, unknown> = {}): Promise<{ status: number; body: any }> {
+    // Every edit typed here must be on the server first, even if it's busy for a moment.
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await this.flush();
+      if (this.outbox.length === 0) break;
+      await new Promise((r) => setTimeout(r, this.backoffMs || 300));
+    }
+    if (this.outbox.length > 0) {
+      return { status: 503, body: { code: 'BUSY', message: 'Your latest edits haven’t reached the server yet. Try again in a moment.' } };
+    }
+    if (!this.connId) return { status: 0, body: { code: 'OFFLINE', message: 'Not connected to the live page.' } };
+    const res = await this.transport.post(`/api/live/pages/${encodeURIComponent(this.pageId)}/${route}`, {
+      conn_id: this.connId,
+      ...body,
+    });
+    const parsed = res.status === 204 ? {} : await res.json().catch(() => ({}));
+    return { status: res.status, body: parsed };
   }
 
   private async beat(state?: PresenceState): Promise<void> {

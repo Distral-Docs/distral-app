@@ -264,7 +264,7 @@ export function planImport(exp: ImportedExport, options: PlanOptions): ImportPla
   pages.sort((a, b) => a.path.localeCompare(b.path));
 
   // ---- Files no page used ------------------------------------------------------------------
-  const pageSources = new Set([...byKey.values()].map((p) => p.sourcePath));
+  const pageSources = new Set([...byKey.values()].flatMap((p) => [p.sourcePath, p.key]));
   for (const path of exp.consumed ?? []) pageSources.add(path);
   let filesSkipped = 0;
   for (const file of exp.files.files()) {

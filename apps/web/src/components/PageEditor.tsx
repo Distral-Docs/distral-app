@@ -52,6 +52,7 @@ import { usePagePresence } from '../live/usePagePresence';
 import { useLiveEditor } from '../live/useLiveEditor';
 import { CanvasCursorMarkers, MarkdownCursorOverlay } from '../live/RemoteCursors';
 import { blockRanges, offsetInBlock } from '../live/cursor-geometry';
+import type { RichFocusTarget } from './RichTextField';
 
 const PAGE_TYPES = [
   'architecture',
@@ -223,9 +224,6 @@ export function PageEditor({
   }, [ontology, pageType, propertiesJson, relationsJson, content, pagePath, mode]);
   const dirty = !sameFields(fields, initialFields);
 
-  useEffect(() => {
-    onDirtyChange?.(dirty);
-  }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
   // ---- On-device draft: survives a closed tab, a crash or a lost connection ----
@@ -283,16 +281,51 @@ export function PageEditor({
     },
   );
 
+  // Live edits are a shared draft kept on the server (as in Confluence): leaving loses nothing, so
+  // there's nothing to warn about. Only Save writes to Git; Discard draft throws the draft away.
+  const liveDraft = mode === 'edit' && liveEditor.active && liveEditor.canEdit;
+  useEffect(() => {
+    onDirtyChange?.(dirty && !liveDraft);
+  }, [dirty, liveDraft, onDirtyChange]);
+  const editingWithOthers = liveEditor.active && live.others.some((m) => m.state === 'editing');
+  const [discarding, setDiscarding] = useState(false);
+
+  async function discardLiveDraft() {
+    if (!live.connection) return;
+    const others = live.others.filter((m) => m.state === 'editing').map((m) => m.name);
+    const question = others.length
+      ? `Discard the draft for everyone? ${others.join(', ')} ${others.length === 1 ? 'is' : 'are'} editing too, and all unsaved changes go back to the saved page.`
+      : 'Discard the unsaved changes and go back to the saved page?';
+    if (!window.confirm(question)) return;
+    setDiscarding(true);
+    try {
+      const res = await live.connection.action('discard');
+      if (res.status !== 204) setError(res.body?.message ?? 'The draft couldn’t be discarded. Try again in a moment.');
+      else clearDraft(key);
+    } finally {
+      setDiscarding(false);
+    }
+  }
+
   /** Tells the others where the caret is in the visual editor (which block, and where in it). */
   function reportCanvasCaret() {
     const wrap = canvasWrapRef.current;
     const el = document.activeElement;
-    if (!wrap || !(el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) || !wrap.contains(el)) return;
+    if (!wrap || !(el instanceof HTMLElement) || !wrap.contains(el)) return;
+    // A plain text field, or a rich-text field (which says where its caret is in Markdown).
+    let field: { value: string; caret: number } | null = null;
+    if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+      field = { value: el.value, caret: el.selectionStart ?? 0 };
+    } else {
+      const rich = el.closest<RichFocusTarget>('.ProseMirror');
+      field = rich?.__richCaret?.() ?? null;
+    }
+    if (!field) return;
     const block = el.closest<HTMLElement>('[data-block-id]');
     if (!block) return;
     const index = [...wrap.querySelectorAll<HTMLElement>('[data-block-id]')].indexOf(block);
     if (index < 0) return;
-    const at = offsetInBlock(blockRanges(content), index, el.value, el.selectionStart ?? 0);
+    const at = offsetInBlock(blockRanges(content), index, field.value, field.caret);
     liveEditor.setCursor({ anchor: at, head: at });
   }
 
@@ -363,6 +396,28 @@ export function PageEditor({
           });
           clearDraft(key);
           onSaved(res.page_path);
+        } else if (!revisionOverride && liveEditor.active && liveEditor.canEdit && live.connection) {
+          // Live: the server saves one moment of the shared text, so others' typing is included
+          // and nothing typed during the save is lost.
+          const res = await live.connection.action('save', {
+            change_summary: changeSummary.trim() || undefined,
+            properties,
+            relations: cleanRelations(relations),
+            review_interval_days: parsedInterval ?? null,
+          });
+          if (res.status === 200) {
+            clearDraft(key);
+            setConflict(null);
+            onSaved(res.body.page_path ?? initialPage!.page_path);
+          } else if (res.status === 409) {
+            throw new ApiError(409, { code: 'REVISION_CONFLICT', message: res.body?.message, details: res.body?.details });
+          } else {
+            throw new ApiError(res.status || 503, {
+              code: res.body?.code,
+              message: res.body?.message ?? 'The live page couldn’t be saved. Your text is still here.',
+              details: res.body?.details,
+            });
+          }
         } else {
           const res = await api.updatePage({
             page_path: initialPage!.page_path,
@@ -408,7 +463,7 @@ export function PageEditor({
         setSaving(false);
       }
     },
-    [baseRevision, changeSummary, content, initialPage, keepTitleHeading, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, properties, relations, reviewIntervalDays, status, tagsText, title, titleMissing],
+    [baseRevision, changeSummary, content, initialPage, keepTitleHeading, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, properties, relations, reviewIntervalDays, status, tagsText, title, titleMissing, liveEditor.active, liveEditor.canEdit, live.connection],
   );
 
   /** Opens the usual compare-and-choose panel as soon as someone else saves, not at our next save. */
@@ -597,7 +652,9 @@ export function PageEditor({
   const stats = wordStats(content);
   const saveState = saving
     ? 'Saving…'
-    : dirty
+    : liveDraft && dirty
+      ? 'Shared draft'
+      : dirty
       ? draftSavedAt
         ? 'Unsaved · kept on this device'
         : 'Unsaved changes'
@@ -696,6 +753,11 @@ export function PageEditor({
           )}
           <PresenceAvatars members={live.others} className="mr-1" />
           <span
+            title={
+              liveDraft && dirty
+                ? 'Everyone editing sees these changes, and they’re kept if you leave. They reach the page’s history, and agents, when someone saves.'
+                : undefined
+            }
             aria-live="polite"
             className={`hidden sm:inline-flex items-center gap-1.5 text-2xs mr-1 ${
               dirty ? 'text-[var(--status-amber)]' : 'text-[var(--ink-muted)]'
@@ -707,6 +769,17 @@ export function PageEditor({
             />
             {saveState}
           </span>
+          {liveDraft && dirty && (
+            <button
+              type="button"
+              onClick={() => void discardLiveDraft()}
+              disabled={discarding}
+              title={editingWithOthers ? 'Throw away the shared draft for everyone' : 'Throw away the unsaved changes'}
+              className="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] rounded-sm transition cursor-pointer disabled:opacity-50"
+            >
+              {discarding ? 'Discarding…' : 'Discard draft'}
+            </button>
+          )}
           <button
             type="button"
             onClick={onCancel}
@@ -934,6 +1007,7 @@ export function PageEditor({
                     onSelect={reportCanvasCaret}
                     onFocusCapture={() => requestAnimationFrame(reportCanvasCaret)}
                     onKeyUp={reportCanvasCaret}
+                    onMouseUp={() => requestAnimationFrame(reportCanvasCaret)}
                   >
                     <LivingCanvas
                       markdown={content}
