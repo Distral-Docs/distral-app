@@ -155,6 +155,8 @@ Back up these items. Together they are everything Distral keeps:
 | `/data/.local-admin-password` | Admin password, when `LOCAL_ADMIN_PASSWORD` is not set | No (a new one is generated) |
 
 `/data/index.db` is only the search index. Leave it out; it is rebuilt from `/data/repo` on start.
+`/data/asset-staging` and `/data/import-staging` hold uploads waiting for a page save or an
+import; they clear themselves (after 7 days and 1 day) and need no backup.
 
 Stop the container first. A clean stop closes the SQLite files, so each `.db` file is complete on its own:
 

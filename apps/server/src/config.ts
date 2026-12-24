@@ -60,6 +60,8 @@ const EnvSchema = z.object({
   LLM_ASSIST_API_KEY: z.string().optional(),
   LLM_ASSIST_MAX_INPUT_CHARS: z.coerce.number().int().min(2000).max(200000).default(24000),
   WEB_DIST_DIR: z.string().optional(),
+  /** Largest export (ZIP) an import accepts, in MB. */
+  IMPORT_MAX_MB: z.coerce.number().int().min(1).max(4096).default(512),
   READ_ONLY_DEMO: z.enum(['true', 'false']).default('false'),
   METRICS_ENABLED: z.enum(['true', 'false']).optional(),
   METRICS_TOKEN: z.string().min(16, 'METRICS_TOKEN must be at least 16 characters').optional(),
@@ -137,6 +139,8 @@ export interface ServerConfig {
     maxInputChars: number;
   };
   webDistDir?: string;
+  /** Largest export (ZIP) an import accepts, in bytes. From IMPORT_MAX_MB. */
+  importMaxBytes: number;
   /** Public read-only live preview: no auth needed for reads, all mutations and OAuth disabled. */
   readOnlyDemo: boolean;
   metrics: {
@@ -281,6 +285,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       maxInputChars: parsed.LLM_ASSIST_MAX_INPUT_CHARS,
     },
     webDistDir: parsed.WEB_DIST_DIR ? path.resolve(parsed.WEB_DIST_DIR) : undefined,
+    importMaxBytes: parsed.IMPORT_MAX_MB * 1024 * 1024,
     readOnlyDemo: parsed.READ_ONLY_DEMO === 'true',
     metrics: {
       enabled: parsed.METRICS_ENABLED === 'true' || Boolean(parsed.METRICS_TOKEN),
