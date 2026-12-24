@@ -5,6 +5,7 @@ import type {
   ExtensionRegistry,
   ExtensionTokenIssuer,
   IngestionService,
+  importers,
   KnowledgeExplainer,
   KnowledgeService,
   CommentService,
@@ -28,6 +29,8 @@ export function createMcpHandler(deps: {
   ingestion: IngestionService;
   reconciliationPipeline: ReconciliationPipeline;
   knowledgeExplainer: KnowledgeExplainer;
+  /** Export imports in progress, so an assistant can follow one. */
+  imports?: importers.ImportSessionService;
   readOnlyDemo?: boolean;
   metrics?: DistralMetrics;
   /** How often a listening GET /mcp stream gets an SSE comment (tests shorten it). */
@@ -45,6 +48,7 @@ export function createMcpHandler(deps: {
     ingestion,
     reconciliationPipeline,
     knowledgeExplainer,
+    imports,
     readOnlyDemo = false,
     metrics,
   } = deps;
@@ -63,6 +67,7 @@ export function createMcpHandler(deps: {
       ingestion,
       reconciliationPipeline,
       knowledgeExplainer,
+      ...(imports ? { imports } : {}),
       principal,
       readOnlyDemo,
       ...(deps.extensions && baseUrl ? { extensions: { ...deps.extensions, distralUrl: baseUrl } } : {}),

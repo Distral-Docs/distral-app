@@ -29,7 +29,27 @@ import { basename, dirname, extname, resolveRelative, SourceTree, stripExtension
  *   simple values become page properties.
  */
 
-const PAGE_EXTENSIONS = new Set(['.md', '.markdown', '.mdown', '.txt', '.html', '.htm']);
+const PAGE_EXTENSIONS = new Set(['.md', '.mdx', '.markdown', '.mdown', '.txt', '.html', '.htm']);
+const PAGE_EXTENSION_ORDER = ['.md', '.mdx', '.markdown', '.mdown', '.html', '.htm', '.txt'];
+
+export interface MarkdownFolderOptions {
+  source?: string;
+  sourceLabel?: string;
+  /** Only files under this folder are pages, and their folders count from it. */
+  pageRoot?: string;
+  /** Folders that links from the site root (`/img/logo.png`) may point into, such as Docusaurus's `static/`. */
+  assetRoots?: string[];
+  /** Rewrites a page's Markdown before its links are read: a site's components and admonitions. */
+  transform?: (markdown: string, path: string, issues: ImportIssue[]) => string;
+  /** Sort order of pages among their siblings, from a site's navigation. */
+  order?: Map<string, number>;
+  /** Parent pages from a site's navigation, where it differs from the folders. */
+  parents?: Map<string, string>;
+  /** Titles from a site's navigation, for pages that have none of their own. */
+  titles?: Map<string, string>;
+  /** Use the tree as given, without removing a wrapping folder. */
+  keepWrapper?: boolean;
+}
 const FOLDER_NOTE_NAMES = ['index', 'readme', '_index'];
 
 export const markdownSource: ImportSource = {
@@ -43,12 +63,14 @@ export const markdownSource: ImportSource = {
     return pages > 0 ? 0.3 : 0;
   },
   read(input, options) {
-    return readMarkdownFolder(input, options?.rootTitle);
+    void options;
+    return readMarkdownFolder(input);
   },
 };
 
-export function readMarkdownFolder(input: SourceTree, _rootTitle?: string): ImportedExport {
-  const { tree } = input.unwrapped();
+export function readMarkdownFolder(input: SourceTree, options: MarkdownFolderOptions = {}): ImportedExport {
+  const tree = options.keepWrapper ? input : input.unwrapped().tree;
+  const pageRoot = options.pageRoot?.replace(/^\/+|\/+$/g, '') ?? '';
   const issues: ImportIssue[] = [];
   let files = tree.files().filter((f) => !isQuietlyIgnored(f.path));
   // A Distral ZIP export: pages under wiki/<workspace>/, images under assets/, plus a generated INDEX.md.
@@ -57,15 +79,17 @@ export function readMarkdownFolder(input: SourceTree, _rootTitle?: string): Impo
     markdownPaths.some((p) => p.startsWith('wiki/')) && markdownPaths.every((p) => p.startsWith('wiki/') || p === 'INDEX.md');
   if (distralExport) files = files.filter((f) => f.path !== 'INDEX.md');
   const exportWorkspaces = new Set(markdownPaths.filter((p) => p.startsWith('wiki/')).map((p) => p.split('/')[1]));
-  const prefixToDrop = distralExport ? (exportWorkspaces.size === 1 ? 2 : 1) : 0;
-  const pageFiles = files.filter((f) => PAGE_EXTENSIONS.has(extname(f.path)));
+  const prefixToDrop = distralExport ? (exportWorkspaces.size === 1 ? 2 : 1) : pageRoot ? pageRoot.split('/').length : 0;
+  const pageFiles = files.filter(
+    (f) => PAGE_EXTENSIONS.has(extname(f.path)) && (!pageRoot || f.path.startsWith(`${pageRoot}/`)),
+  );
   const pagePaths = new Set(pageFiles.map((f) => f.path));
 
   // ---- Folder notes ---------------------------------------------------------------------------
   const lowerPages = new Map<string, string>();
   for (const p of pagePaths) lowerPages.set(p.toLowerCase(), p);
   const findPage = (withoutExt: string): string | undefined => {
-    for (const ext of ['.md', '.markdown', '.mdown', '.html', '.htm', '.txt']) {
+    for (const ext of PAGE_EXTENSION_ORDER) {
       const hit = lowerPages.get(`${withoutExt}${ext}`.toLowerCase());
       if (hit) return hit;
     }
@@ -82,6 +106,8 @@ export function readMarkdownFolder(input: SourceTree, _rootTitle?: string): Impo
   const noteOf = new Map<string, string>();
   const folderOfNote = new Map<string, string>();
   for (const folder of [...folders].sort()) {
+    // The site's own docs folder holds the home page, not a parent of every page.
+    if (pageRoot && folder === pageRoot) continue;
     const name = basename(folder);
     const candidates = [folder, `${folder}/${name}`, ...FOLDER_NOTE_NAMES.map((n) => `${folder}/${n}`)];
     for (const c of candidates) {
@@ -105,11 +131,15 @@ export function readMarkdownFolder(input: SourceTree, _rootTitle?: string): Impo
   }
   const resolve = (fromDir: string, rawTarget: string): string | undefined => {
     const target = rawTarget.replace(/^\/+/, '');
-    const tries = [resolveRelative(fromDir, target), resolveRelative('', target)].filter((t): t is string => !!t);
+    const roots = rawTarget.startsWith('/') ? [pageRoot, '', ...(options.assetRoots ?? [])] : ['', pageRoot];
+    const tries = [
+      ...(rawTarget.startsWith('/') ? [] : [resolveRelative(fromDir, target)]),
+      ...roots.map((root) => resolveRelative(root, target)),
+    ].filter((t): t is string => !!t);
     for (const t of tries) {
       const exact = tree.get(t);
       if (exact && !isQuietlyIgnored(exact.path)) return exact.path;
-      const page = findPage(t);
+      const page = findPage(t) ?? (/\.mdx?$/i.test(t) ? findPage(t.replace(/\.mdx?$/i, '')) : undefined);
       if (page) return page;
     }
     if (target.includes('/') && tries.length) {
@@ -147,6 +177,11 @@ export function readMarkdownFolder(input: SourceTree, _rootTitle?: string): Impo
       }
     }
     if (!parentKey) between = segs.slice(prefixToDrop);
+    const navParent = options.parents?.get(file.path);
+    if (navParent && navParent !== file.path) {
+      parentKey = navParent;
+      between = [];
+    }
 
     let markdown = raw;
     if (ext === '.html' || ext === '.htm') {
@@ -168,9 +203,10 @@ export function readMarkdownFolder(input: SourceTree, _rootTitle?: string): Impo
     const metaTitle = typeof meta.title === 'string' && meta.title.trim() ? meta.title.trim() : undefined;
     const h1 = matchLeadingH1(afterFrontmatter.trimStart(), { manyNewlines: true });
     const h1Title = h1?.title.trim();
-    const title = metaTitle ?? h1Title ?? fallbackTitle;
+    const title = metaTitle ?? h1Title ?? options.titles?.get(file.path) ?? fallbackTitle;
     let body = afterFrontmatter.trimStart();
     if (h1 && (h1Title === title || !metaTitle)) body = body.slice(h1.end);
+    if (options.transform) body = options.transform(body, file.path, issues);
 
     const fromDir = dirname(file.path);
     body = rewriteLinks(body, fromDir, file.path, resolve, pagePaths, issues);
@@ -184,6 +220,8 @@ export function readMarkdownFolder(input: SourceTree, _rootTitle?: string): Impo
       ...(between.length ? { folders: between } : {}),
       ...readMeta(meta, file.path, issues),
     };
+    const order = options.order?.get(file.path) ?? (typeof meta.sidebar_position === 'number' ? meta.sidebar_position : undefined);
+    if (order !== undefined) page.order = order;
     pages.push(page);
   }
 
@@ -191,7 +229,7 @@ export function readMarkdownFolder(input: SourceTree, _rootTitle?: string): Impo
     issues.push({ kind: 'warning', message: 'No Markdown, text or HTML files were found in this export.' });
   }
 
-  return { source: 'markdown', sourceLabel: 'Markdown', pages, files: tree, issues };
+  return { source: options.source ?? 'markdown', sourceLabel: options.sourceLabel ?? 'Markdown', pages, files: tree, issues };
 }
 
 function pickClosest(paths: string[], fromDir: string): string {
@@ -289,6 +327,11 @@ const HANDLED_KEYS = new Set([
   'title', 'tags', 'tag', 'author', 'authors', 'page_type', 'id', 'workspace', 'status', 'sources', 'related',
   'supersedes', 'superseded_by', 'superseded_decisions', 'relations', 'verified_at', 'verified_by',
   'review_interval_days', 'last_modified_by', 'properties', 'cssclass', 'cssclasses', 'publish',
+  // Settings of docs-site generators (Mintlify, Docusaurus, MkDocs, GitBook, Jekyll), not content.
+  'slug', 'sidebar_position', 'sidebar_label', 'sidebartitle', 'sidebar_class_name', 'icon', 'icontype', 'mode',
+  'hide', 'pagination_next', 'pagination_prev', 'displayed_sidebar', 'toc_min_heading_level', 'toc_max_heading_level',
+  'hide_title', 'hide_table_of_contents', 'layout', 'nav_order', 'parent', 'has_children', 'search', 'template',
+  'openapi', 'api', 'og:title', 'og:description', 'og:image', 'canonical', 'noindex', 'permalink', 'weight',
   ...CREATED_KEYS,
   ...UPDATED_KEYS,
 ]);
@@ -339,8 +382,13 @@ function readMeta(meta: Record<string, unknown>, sourcePath: string, issues: Imp
 
   const properties: Record<string, PropertyValue> = {};
   const nested = meta.properties && typeof meta.properties === 'object' && !Array.isArray(meta.properties) ? (meta.properties as Record<string, unknown>) : {};
-  for (const [key, value] of [...Object.entries(meta), ...Object.entries(nested)]) {
-    if (HANDLED_KEYS.has(key.toLowerCase())) continue;
+  // Keys under `properties:` are always properties, even one named like a page field ("Status").
+  const entries: Array<[string, unknown, boolean]> = [
+    ...Object.entries(meta).map(([k, v]): [string, unknown, boolean] => [k, v, false]),
+    ...Object.entries(nested).map(([k, v]): [string, unknown, boolean] => [k, v, true]),
+  ];
+  for (const [key, value, explicit] of entries) {
+    if (!explicit && HANDLED_KEYS.has(key.toLowerCase())) continue;
     const name = key.trim().slice(0, 64);
     if (!name) continue;
     const v = toPropertyValue(value);

@@ -185,6 +185,8 @@ export interface DistralAppOptions {
   liveKeepaliveMs?: number;
   /** Replaces the HTTP POST outgoing webhooks make (tests). */
   webhookPost?: typeof safePost;
+  /** How imports reach Notion and Confluence (tests answer for them). */
+  importFetch?: importers.FetchLike;
 }
 
 export async function createDistralApp(
@@ -260,6 +262,7 @@ export async function createDistralApp(
       }
     },
   });
+  metrics.watchLive({ connections: () => presence.connectionCount, rooms: () => liveDocs.roomCount });
   pageEvents.subscribe((event) => {
     for (const pageId of event.page_ids) {
       void liveDocs
@@ -300,6 +303,7 @@ export async function createDistralApp(
     dir: path.join(config.dataDir, 'import-staging'),
     knowledge,
     maxBytes: config.importMaxBytes,
+    ...(options.importFetch ? { fetch: options.importFetch } : {}),
   });
   void imports.sweep().catch(() => undefined);
 
@@ -541,6 +545,7 @@ export async function createDistralApp(
       ingestion,
       reconciliationPipeline,
       knowledgeExplainer,
+      imports,
       readOnlyDemo: config.readOnlyDemo,
       metrics,
       extensions: {

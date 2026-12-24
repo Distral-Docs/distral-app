@@ -59,6 +59,8 @@ export interface LiveDocEvents {
   closed: { reason: string };
   /** The Git revision the live text stands on changed. */
   base: { revision: string };
+  /** A commit from elsewhere couldn't be merged into the live text. */
+  conflict: { revision: string };
 }
 
 /**
@@ -71,6 +73,11 @@ export class LiveDocSync {
   epoch: string | null = null;
   canEdit = false;
   synced = false;
+  /**
+   * Called just before a change from the server is applied, so the editor can first write in any
+   * typing it hasn't pushed yet. Otherwise that typing could be overwritten by the server's text.
+   */
+  beforeRemote: (() => void) | null = null;
   private readonly stops: Array<() => void> = [];
   private readonly listeners = new Map<keyof LiveDocEvents, Set<(e: never) => void>>();
 
@@ -80,10 +87,11 @@ export class LiveDocSync {
     this.attach();
     this.stops.push(
       conn.on('doc_init', (init) => this.onInit(init)),
-      conn.on('sync', (m) => this.receive(m)),
+      conn.on('sync', (m) => this.receive(m, true)),
       conn.on('awareness', (m) => this.receive(m)),
       conn.on('doc_closed', ({ reason }) => this.emit('closed', { reason })),
       conn.on('doc_base', ({ revision }) => this.emit('base', { revision })),
+      conn.on('doc_conflict', ({ revision }) => this.emit('conflict', { revision })),
       conn.on('status', ({ connected }) => {
         if (!connected) this.synced = false;
       }),
@@ -179,10 +187,12 @@ export class LiveDocSync {
     this.emit('synced', { canEdit: init.can_edit, baseRevision: init.base_revision });
   }
 
-  private receive(message: string): void {
+  /** `live` is true for changes as they happen, false for the catch-up a (re)connect sends. */
+  private receive(message: string, live = false): void {
     const decoder = decoding.createDecoder(fromB64(message));
     const type = decoding.readVarUint(decoder);
     if (type === MESSAGE_SYNC) {
+      if (live && this.synced) this.beforeRemote?.();
       const enc = encoding.createEncoder();
       encoding.writeVarUint(enc, MESSAGE_SYNC);
       syncProtocol.readSyncMessage(decoder, enc, this.doc, REMOTE);

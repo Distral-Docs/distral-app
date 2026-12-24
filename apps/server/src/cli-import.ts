@@ -3,6 +3,8 @@
  * would do, and with --run imports it into a Distral server.
  *
  *   npm run import -- <export.zip | folder> [options]
+ *   npm run import -- --from notion [options]
+ *   npm run import -- --from confluence --site https://team.atlassian.net --space ENG [options]
  *
  * Options:
  *   --source <id>       Tool the export came from (default: auto). One of the ids listed by --help.
@@ -16,6 +18,10 @@
  *
  * The server needs a token with knowledge:write, in DISTRAL_TOKEN (or --token, which
  * leaves it in your shell history).
+ *
+ * With --from, pages are fetched on this computer through the tool's API, with your own
+ * token: NOTION_TOKEN (a Notion integration secret), or CONFLUENCE_EMAIL and
+ * CONFLUENCE_TOKEN (an Atlassian API token). Those tokens never go to the Distral server.
  */
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -23,8 +29,18 @@ import { importers } from '@distral/core';
 
 import { buildZipArchive } from '@distral/core';
 
-const { IMPORT_SOURCES, planImport, readExport, renderPageBody, sourceTreeFromDirectory, sourceTreeFromZip, looksLikeZip } =
-  importers;
+const {
+  IMPORT_SOURCES,
+  planImport,
+  readExport,
+  renderPageBody,
+  sourceTreeFromDirectory,
+  sourceTreeFromZip,
+  looksLikeZip,
+  fetchNotionWorkspace,
+  fetchConfluenceSpace,
+  SourceTree,
+} = importers;
 
 interface Args {
   input?: string;
@@ -37,6 +53,10 @@ interface Args {
   token?: string;
   run: boolean;
   help: boolean;
+  from?: 'notion' | 'confluence';
+  site?: string;
+  space?: string;
+  email?: string;
 }
 
 function parseArgs(argv: string[]): Args {
@@ -55,6 +75,13 @@ function parseArgs(argv: string[]): Args {
     else if (arg === '--out') args.out = value();
     else if (arg === '--server') args.server = value();
     else if (arg === '--token') args.token = value();
+    else if (arg === '--from') {
+      const from = value();
+      if (from !== 'notion' && from !== 'confluence') throw new Error('--from takes notion or confluence');
+      args.from = from;
+    } else if (arg === '--site') args.site = value();
+    else if (arg === '--space') args.space = value();
+    else if (arg === '--email') args.email = value();
     else if (arg === '--json') args.json = true;
     else if (arg === '--run') args.run = true;
     else if (arg === '--dry-run') continue; // The default; accepted so scripts can say so.
@@ -70,9 +97,12 @@ function usage(): string {
   return [
     'Usage: npm run import -- <export.zip | folder> [--source auto] [--workspace default] [--folder name]',
     '                         [--json] [--out dir] [--server url [--run]]',
+    '       npm run import -- --from notion [options]            (token in NOTION_TOKEN)',
+    '       npm run import -- --from confluence --site https://team.atlassian.net --space KEY [options]',
+    '                                                            (CONFLUENCE_EMAIL and CONFLUENCE_TOKEN)',
     '',
     'Shows what importing an export would create. With --server and --run, imports it.',
-    'The server token goes in DISTRAL_TOKEN.',
+    'The server token goes in DISTRAL_TOKEN. Notion and Confluence tokens stay on this computer.',
     '',
     'Sources:',
     ...IMPORT_SOURCES.map((s) => `  ${s.id.padEnd(12)} ${s.label}: ${s.hint}`),
@@ -81,14 +111,17 @@ function usage(): string {
 
 async function main(): Promise<number> {
   const args = parseArgs(process.argv.slice(2));
-  if (args.help || !args.input) {
+  if (args.help || (!args.input && !args.from)) {
     console.log(usage());
-    return args.input || args.help ? 0 : 1;
+    return args.input || args.from || args.help ? 0 : 1;
   }
+  if (args.input && args.from) throw new Error('Give an export or --from, not both.');
+  if (args.run && !args.server) throw new Error('--run needs --server, the Distral server to import into.');
+  if (args.from) return importFromApi(args);
 
   // npm runs workspace scripts from the workspace folder; resolve paths from where the command was typed.
   const cwd = process.env.INIT_CWD ?? process.cwd();
-  const input = path.resolve(cwd, args.input);
+  const input = path.resolve(cwd, args.input!);
   // Check and read through one open handle, so the path can't change between the two.
   let loaded;
   let isFolder = false;
@@ -111,11 +144,38 @@ async function main(): Promise<number> {
     await handle?.close();
   }
 
-  if (args.run && !args.server) throw new Error('--run needs --server, the Distral server to import into.');
-  if (args.server) return importOnServer(args, input, isFolder ? loaded.tree : null, zipBuffer);
+  if (args.server) return importOnServer(args, path.basename(input), isFolder ? loaded.tree : null, zipBuffer);
+  return planLocally(args, loaded.tree, loaded.skipped);
+}
 
-  const exp = await readExport(loaded.tree, args.source);
-  exp.issues.unshift(...loaded.skipped.map((s) => ({ kind: 'skipped' as const, sourcePath: s.path, message: s.reason })));
+/** Fetches pages through the Notion or Confluence API, then plans or imports them like an export. */
+async function importFromApi(args: Args): Promise<number> {
+  const env = process.env;
+  const progress = (p: { pages: number; total: number }) => {
+    if (!args.json) process.stderr.write(`\rFetched ${p.pages} of ${p.total} pages`);
+  };
+  let snapshot: importers.SnapshotBuilder;
+  if (args.from === 'notion') {
+    const token = env.NOTION_TOKEN;
+    if (!token) throw new Error('Set NOTION_TOKEN to the secret of a Notion integration that the pages are shared with.');
+    snapshot = await fetchNotionWorkspace({ token, onProgress: progress });
+  } else {
+    const email = args.email ?? env.CONFLUENCE_EMAIL;
+    const token = env.CONFLUENCE_TOKEN;
+    if (!args.site || !args.space) throw new Error('--from confluence needs --site (like https://team.atlassian.net) and --space (the space key).');
+    if (!email || !token) throw new Error('Set CONFLUENCE_EMAIL and CONFLUENCE_TOKEN (an API token from id.atlassian.com).');
+    snapshot = await fetchConfluenceSpace({ siteUrl: args.site, spaceKey: args.space, email, token, onProgress: progress });
+  }
+  if (!args.json) process.stderr.write('\n');
+  const name = `${args.from}${args.space ? `-${args.space}` : ''}.zip`;
+  if (args.server) return importOnServer(args, name, null, await snapshot.toZip());
+  return planLocally(args, new SourceTree(snapshot.build()), []);
+}
+
+async function planLocally(args: Args, tree: importers.SourceTree, skipped: Array<{ path: string; reason: string }>): Promise<number> {
+  const cwd = process.env.INIT_CWD ?? process.cwd();
+  const exp = await readExport(tree, args.from ? 'auto' : args.source);
+  exp.issues.unshift(...skipped.map((s) => ({ kind: 'skipped' as const, sourcePath: s.path, message: s.reason })));
   const plan = planImport(exp, { workspace: args.workspace, ...(args.folder ? { folder: args.folder } : {}) });
 
   if (args.out) await writePreview(path.resolve(cwd, args.out), plan, exp.files);
@@ -155,7 +215,7 @@ interface SessionView {
 /** Uploads the export to a server, shows the server's dry run, and with --run imports it. */
 async function importOnServer(
   args: Args,
-  input: string,
+  filename: string,
   folderTree: importers.SourceTree | null,
   zipBuffer: Buffer | null,
 ): Promise<number> {
@@ -189,9 +249,9 @@ async function importOnServer(
     '/import/sessions',
     JSON.stringify({
       workspace: args.workspace,
-      source: args.source,
+      source: args.from ? 'api-snapshot' : args.source,
       ...(args.folder ? { folder: args.folder } : {}),
-      filename: path.basename(input),
+      filename,
       size: zip.length,
     }),
   );

@@ -3,18 +3,33 @@ import type { ImportedExport, ImportSource, ImportSourceOptions } from './model.
 import { markdownSource } from './sources/markdown.js';
 import { notionSource } from './sources/notion.js';
 import { confluenceSource } from './sources/confluence.js';
+import { officeSource } from './sources/office.js';
+import { docusaurusSource, gitbookSource, mintlifySource, mkdocsSource } from './sources/docs-sites.js';
 import { extname, SourceTree, type SourceFile } from './source-tree.js';
+import { apiSnapshotSource } from './api/snapshot.js';
 import { DEFAULT_ZIP_LIMITS, looksLikeZip, readZip, type ZipLimits } from './zip-reader.js';
 
 /** Every importer, most specific first. `auto` picks the one that scores highest. */
-export const IMPORT_SOURCES: readonly ImportSource[] = [confluenceSource, notionSource, markdownSource];
+export const IMPORT_SOURCES: readonly ImportSource[] = [
+  confluenceSource,
+  notionSource,
+  mintlifySource,
+  gitbookSource,
+  docusaurusSource,
+  mkdocsSource,
+  officeSource,
+  markdownSource,
+];
 
 export function findImportSource(id: string): ImportSource | undefined {
+  if (id === apiSnapshotSource.id) return apiSnapshotSource;
   return IMPORT_SOURCES.find((s) => s.id === id);
 }
 
 /** The importer that recognises the tree best, or null when none does. */
 export function detectImportSource(tree: SourceTree): ImportSource | null {
+  // Pages fetched with a token come as a snapshot with a manifest.
+  if (apiSnapshotSource.detect(tree) > 0) return apiSnapshotSource;
   let best: { source: ImportSource; score: number } | null = null;
   for (const source of IMPORT_SOURCES) {
     const score = source.detect(tree);
