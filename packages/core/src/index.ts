@@ -12,6 +12,7 @@ export * from './notification-store.js';
 export * from './watch-store.js';
 export * from './review-store.js';
 export * from './email-store.js';
+export * from './webhook-store.js';
 export * from './import-triage.js';
 export * from './diff3.js';
 export * from './ontology.js';

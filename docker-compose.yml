@@ -35,6 +35,7 @@ services:
       SMTP_URL: "${SMTP_URL:-}"
       SMTP_ALLOW_INSECURE: "${SMTP_ALLOW_INSECURE:-false}"
       EMAIL_DIGEST_HOUR_UTC: "${EMAIL_DIGEST_HOUR_UTC:-8}"
+      WEBHOOKS_ALLOW_PRIVATE_NETWORKS: "${WEBHOOKS_ALLOW_PRIVATE_NETWORKS:-false}"
     volumes:
       - distral_data:/data
 

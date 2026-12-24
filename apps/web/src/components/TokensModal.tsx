@@ -7,6 +7,7 @@ import { clientSetups, type ClientCategory, type ClientId } from '../ui/connect-
 import { useNativeDialog } from '../ui/platform';
 import { OAuthClientsSection } from './OAuthClientsSection';
 import { ConnectRelaySection } from './ConnectRelaySection';
+import { WebhooksSection } from './WebhooksSection';
 import { useModeCopy } from './DeveloperMode';
 
 /** Simple mode tucks tokens and OAuth apps behind one disclosure; Developer mode shows them open. */
@@ -521,6 +522,8 @@ export function TokensModal({
         <OAuthClientsSection open={open} onNotify={onNotify} />
 
         <ConnectRelaySection open={open} onNotify={onNotify} />
+
+        <WebhooksSection open={open} onNotify={onNotify} />
         </AdvancedSection>
         )}
 
