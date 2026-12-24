@@ -5,6 +5,15 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.18.1](https://github.com/Distral-Docs/distral-app/compare/v0.18.0...v0.18.1) (2026-12-24)
+
+
+### Bug fixes
+
+* **live:** serialize atomic room persists and guard concurrent /save ([5ed1e7d](https://github.com/Distral-Docs/distral-app/commit/5ed1e7d5dcf31b23b5fd5b12277e748e87aa5345ff362f6b23e88f1aa6103b30))
+* **live:** serialize atomic room persists and guard concurrent /save ([1234237](https://github.com/Distral-Docs/distral-app/commit/12342377eeced72d2b0a7ad4a1a5f64a484da42d20bcfb029294f6267fabe00e))
+* **live:** serialize atomic room persists and guard concurrent /save ([4755c34](https://github.com/Distral-Docs/distral-app/commit/4755c34c1aef1193987e030287edbd888e6fad984fa70cd73694105c39edb7b6))
+
 ## [0.18.0](https://github.com/Distral-Docs/distral-app/compare/v0.17.0...v0.18.0) (2026-12-24)
 
 
