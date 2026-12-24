@@ -18,7 +18,7 @@ Open the Cascade panel → **MCP servers** → **Configure** (or edit `~/.config
 
 Click **Refresh** in the Cascade MCP panel. Windsurf prompts for OAuth 2.1 sign-in automatically on first connect.
 
-For a self-hosted server or Distral Cloud workspace, replace `serverUrl` with `https://docs.example.com/mcp` or `https://cloud.distral.app/w/<workspace>/mcp`.
+For a self-hosted server or Distral Cloud workspace, replace `serverUrl` with `https://docs.example.com/mcp` or `https://cloud.distral.app/w/<workspace>/mcp`. Append `?tools=coding` (or `?tools=reader` / `?tools=voice`) to trim tool-schema context.
 
 ## Personal Access Token
 

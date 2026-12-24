@@ -21,6 +21,8 @@ The plugin connects to Distral Connect at https://mcp.distral.app/mcp. The first
 
 Distral Cloud sign-in will appear on that same page once it opens there. To reach a Distral Cloud workspace before then, or to connect straight to your own server, follow the [setup guide](https://github.com/Distral-Docs/distral-plugin#readme). The skills work with either connection.
 
+To reduce tool-schema context, append `?tools=` to a direct `/mcp` URL (for example `?tools=coding`, `?tools=voice`, or `?tools=reader`; see [client-compatibility.md](https://github.com/Distral-Docs/distral-app/blob/main/docs/client-compatibility.md)).
+
 ## What the plugin runs and sends
 
 - **No local code.** The plugin runs nothing on your computer. It adds two skills and one remote server.

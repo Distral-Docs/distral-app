@@ -140,9 +140,9 @@ Implemented in [`evidence-eval.ts`](../packages/core/src/reconciliation/evidence
 
 Implemented in [`apps/server/src/mcp/server.ts`](../apps/server/src/mcp/server.ts), [`apps/server/src/mcp/handler.ts`](../apps/server/src/mcp/handler.ts), [`apps/server/src/web/reconciliation-routes.ts`](../apps/server/src/web/reconciliation-routes.ts), and [`apps/server/src/web/api-routes.ts`](../apps/server/src/web/api-routes.ts).
 
-### 4 Cohesive MCP Tools (total MCP surface at v0.16.0: 25 tools)
+### 4 Cohesive MCP Tools (total MCP surface at v0.18.0: 33 built-in tools + extensions)
 
-All 19 pre-existing MCP tools remain unchanged and backwards-compatible; `v0.16.0` adds 2 voice/mobile tools (`capture_brainstorm`, `extract_actions`) for a total of 25 tools. Human-only governance stays off MCP per ADR-0002.
+All pre-existing MCP tools remain unchanged and backwards-compatible. Alongside the 4 reconciliation tools, `v0.16.0` added 2 voice/mobile tools (`capture_brainstorm`, `extract_actions`), `v0.17.0` added 5 comment/notification tools (`list_comments`, `add_comment`, `resolve_comment`, `list_notifications`, `mark_notifications_read`) and 3 import tools (`list_import_sources`, `import_documents`, `get_import_status`), and `v0.18.0` added batch `read_page` (`page_paths`/`page_ids`) plus scoped toolset profiles via `?tools=` or `X-Distral-Tools` (`core`, `reconcile`, `brainstorm`, `review`, `collab`, `admin`, `import`, `reader`, `voice`, `coding`, `full`, and `extensions`). Enabled extensions add dynamic `<ext>__<tool>` tools. Human-only governance stays off MCP per ADR-0002.
 
 | Tool | Read-Only Demo | Purpose |
 | --- | --- | --- |

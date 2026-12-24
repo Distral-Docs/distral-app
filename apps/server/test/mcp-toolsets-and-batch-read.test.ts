@@ -137,7 +137,12 @@ describe('MCP Toolset Profiles', () => {
     const defaultNames = new Set((await defaultClient.listTools()).tools.map((t) => t.name));
     expect(defaultNames.size).toBe(33);
     expect(defaultNames).toEqual(ALL_BUILTIN_TOOL_NAMES);
-    expect((await defaultClient.listPrompts()).prompts.map((p) => p.name)).toContain('capture-voice-brainstorm');
+    const defaultPrompts = (await defaultClient.listPrompts()).prompts.map((p) => p.name);
+    expect(defaultPrompts).toContain('capture-voice-brainstorm');
+    expect(defaultPrompts).toContain('document-implementation');
+    expect(defaultClient.getInstructions()).toContain('<!-- distral:lock -->');
+    expect(defaultClient.getInstructions()).toContain('<!-- human:lock -->');
+    expect(defaultClient.getInstructions()).toContain('list_notifications');
 
     const fullClient = await connect({ token, query: 'tools=full' });
     expect(new Set((await fullClient.listTools()).tools.map((t) => t.name))).toEqual(ALL_BUILTIN_TOOL_NAMES);
@@ -148,19 +153,36 @@ describe('MCP Toolset Profiles', () => {
     const readerClient = await connect({ token, query: 'tools=reader' });
     expect(new Set((await readerClient.listTools()).tools.map((t) => t.name))).toEqual(new Set(TOOLSET_PRESETS.reader));
     expect((await readerClient.listTools()).tools.length).toBe(7);
-    expect((await readerClient.listPrompts()).prompts.map((p) => p.name)).not.toContain('capture-voice-brainstorm');
+    const readerPrompts = (await readerClient.listPrompts()).prompts.map((p) => p.name);
+    expect(readerPrompts).not.toContain('capture-voice-brainstorm');
+    expect(readerPrompts).not.toContain('document-implementation');
+    expect(readerClient.getInstructions()).toContain('<!-- distral:lock -->');
+    expect(readerClient.getInstructions()).toContain('<!-- human:lock -->');
+    expect(readerClient.getInstructions()).not.toContain('list_notifications');
 
     const voiceClient = await connect({ token, query: 'tools=voice' });
     expect(new Set((await voiceClient.listTools()).tools.map((t) => t.name))).toEqual(new Set(TOOLSET_PRESETS.voice));
     expect((await voiceClient.listTools()).tools.length).toBe(8);
-    expect((await voiceClient.listPrompts()).prompts.map((p) => p.name)).toContain('capture-voice-brainstorm');
+    const voicePrompts = (await voiceClient.listPrompts()).prompts.map((p) => p.name);
+    expect(voicePrompts).toContain('capture-voice-brainstorm');
+    expect(voicePrompts).toContain('document-implementation');
 
     const codingClient = await connect({ token, query: 'tools=coding' });
     expect(new Set((await codingClient.listTools()).tools.map((t) => t.name))).toEqual(new Set(TOOLSET_PRESETS.coding));
     expect((await codingClient.listTools()).tools.length).toBe(18);
+    expect((await codingClient.listPrompts()).prompts.map((p) => p.name)).toContain('document-implementation');
+    expect(codingClient.getInstructions()).not.toContain('list_notifications');
 
     const coreClient = await connect({ token, query: 'tools=core' });
-    expect((await coreClient.listPrompts()).prompts.map((p) => p.name)).not.toContain('capture-voice-brainstorm');
+    const corePrompts = (await coreClient.listPrompts()).prompts.map((p) => p.name);
+    expect(corePrompts).not.toContain('capture-voice-brainstorm');
+    expect(corePrompts).toContain('document-implementation');
+
+    const reconcileClient = await connect({ token, query: 'tools=reconcile' });
+    expect((await reconcileClient.listPrompts()).prompts.map((p) => p.name)).not.toContain('document-implementation');
+
+    const collabClient = await connect({ token, query: 'tools=collab' });
+    expect(collabClient.getInstructions()).toContain('list_notifications');
 
     const composedClient = await connect({ token, query: 'tools=core,reconcile' });
     const composedExpected = new Set([...ATOMIC_TOOLSETS.core, ...ATOMIC_TOOLSETS.reconcile]);

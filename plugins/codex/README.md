@@ -9,7 +9,7 @@ codex mcp add distral --url 'https://mcp.distral.app/mcp'
 codex mcp login distral
 ```
 
-For a self-hosted server or Distral Cloud workspace, replace the URL with `https://docs.example.com/mcp` or `https://cloud.distral.app/w/<workspace>/mcp`.
+For a self-hosted server or Distral Cloud workspace, replace the URL with `https://docs.example.com/mcp` or `https://cloud.distral.app/w/<workspace>/mcp`. Append `?tools=coding` (or `?tools=reader` / `?tools=voice`) to trim tool-schema context.
 
 Check active servers with `codex mcp list` (or `/mcp` inside a session).
 
