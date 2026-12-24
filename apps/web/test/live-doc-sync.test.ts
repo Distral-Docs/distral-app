@@ -149,6 +149,34 @@ describe('the browser side of live documents', () => {
     expect(app.liveDocs.get(page.page_id)!.snapshot().body).toBe(a.live.text.toString());
   });
 
+  it('lets the editor write in pending typing before a change from the server is applied', async () => {
+    const app = await boot();
+    const ada = person(app, 'ada@example.com');
+    const grace = person(app, 'grace@example.com');
+    const page = await createPage(app, ada);
+    const a = editor(app, ada, page.page_id);
+    const g = editor(app, grace, page.page_id);
+    await until(() => a.live.synced && g.live.synced);
+
+    // Ada's editor has typing it hasn't written into the document yet.
+    let pending = 'First line. Ada typed this.\n';
+    const seen: string[] = [];
+    a.live.beforeRemote = () => {
+      seen.push(a.live.text.toString());
+      if (pending) {
+        const splice = textSplice(a.live.text.toString(), pending)!;
+        a.live.text.insert(splice.index, splice.insert);
+        pending = '';
+      }
+    };
+    g.live.text.insert(g.live.text.length, 'Grace wrote this.\n');
+    await until(() => a.live.text.toString().includes('Grace') && g.live.text.toString().includes('Ada typed'));
+    // The hook ran before Grace's change was in, so Ada's typing was diffed against the old text.
+    expect(seen[0]).toBe('First line.\n');
+    expect(a.live.text.toString()).toBe('First line. Ada typed this.\nGrace wrote this.\n');
+    expect(g.live.text.toString()).toBe(a.live.text.toString());
+  });
+
   it('sends edits made while disconnected once it is back', async () => {
     const app = await boot();
     const ada = person(app, 'ada@example.com');

@@ -439,8 +439,9 @@ export function RichTextField({
 
   // A value from outside (undo, a paste handled by the canvas, a draft restored, someone
   // else typing in the same field) replaces only the part that changed, so the caret and
-  // selection stay where they were in the text around it.
-  useEffect(() => {
+  // selection stay where they were in the text around it. A layout effect, so it lands before
+  // the next keystroke is handled.
+  useLayoutEffect(() => {
     const view = viewRef.current;
     if (!view || value === lastEmitted.current) return;
     lastEmitted.current = value;
