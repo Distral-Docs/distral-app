@@ -165,6 +165,19 @@ export interface AuditRecord extends AuditEntryInput {
 
 export class AuditStore {
   private readonly db: DatabaseSync;
+  private readonly listeners: Array<(record: AuditRecord) => void> = [];
+
+  /**
+   * Calls `listener` after every record is written. Listeners run synchronously and
+   * their errors are ignored, so keep them short (queue work, don't do it).
+   */
+  onRecord(listener: (record: AuditRecord) => void): () => void {
+    this.listeners.push(listener);
+    return () => {
+      const i = this.listeners.indexOf(listener);
+      if (i >= 0) this.listeners.splice(i, 1);
+    };
+  }
 
   constructor(db: DatabaseSync) {
     this.db = db;
@@ -243,7 +256,15 @@ export class AuditStore {
           entry.policyId ?? null,
         );
       this.db.exec('RELEASE SAVEPOINT audit_rec');
-      return { id, timestamp, seq, prevHash, receiptHash, ...entry };
+      const rec: AuditRecord = { id, timestamp, seq, prevHash, receiptHash, ...entry };
+      for (const listener of this.listeners) {
+        try {
+          listener(rec);
+        } catch {
+          // A listener (such as extension event delivery) must never break the write it observes.
+        }
+      }
+      return rec;
     } catch (err) {
       this.db.exec('ROLLBACK TO SAVEPOINT audit_rec');
       this.db.exec('RELEASE SAVEPOINT audit_rec');

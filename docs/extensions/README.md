@@ -6,10 +6,9 @@ file formats, notifications and sync targets, and custom editor blocks.
 
 > **Status:** this page describes the extension API, `distral.extension/v1`.
 > The contract (manifest, permissions, events and runtime calls) is in place,
-> and admins can install, enable and grant extensions. MCP tools and prompts
-> from enabled extensions are live. Templates, ontology additions, importers,
-> event handlers and editor blocks are accepted in manifests and switched on in
-> the next milestones.
+> and admins can install, enable and grant extensions. MCP tools, prompts and
+> page events are live. Templates, ontology additions, importers and editor
+> blocks are accepted in manifests and switched on in the next milestones.
 
 ## How extensions run
 
@@ -210,7 +209,28 @@ Each delivery is an `ExtensionEvent`:
 
 Deliveries can repeat, so skip event ids you've already handled. `markdown` is
 only included for handlers with `include_content` that were granted
-`events:content`.
+`events:content`. `title` and `markdown` are read when the event is sent, so
+after a retry they show the page as it is then.
+
+Distral sends the `page.*` events today, from every committed write (the web
+app, MCP clients, imports and other extensions alike). `proposal.*` and
+`comment.*` are in the catalog and will be sent once those features record
+their changes the same way.
+
+How delivery works:
+
+- Each matching handler gets its own delivery, kept in Distral's state
+  database, so restarts don't lose events.
+- Any 2xx answer counts as delivered. Anything else, a timeout or an unreachable
+  service is retried after 1 minute, 5 minutes, 30 minutes, 2 hours and 6
+  hours, then marked failed.
+- An extension never hears about its own writes, so a sync can't loop on
+  itself. Deliveries for an extension that was switched off, or lost the
+  permission, are skipped.
+- Admins see the recent deliveries of each extension under **Extensions**, with
+  the error of any that didn't go through, and can send a failed one again.
+- With a page permission granted, events also carry `distral_url` and a
+  `distral_token` for calling Distral back, as tool calls do.
 
 ### Editor blocks
 

@@ -8,6 +8,7 @@ import {
   CommentService,
   EvidenceBlobStore,
   ExtensionCaller,
+  ExtensionEventDispatcher,
   ExtensionRegistry,
   GitKnowledgeStore,
   IngestionService,
@@ -73,6 +74,7 @@ export interface DistralAppInstance {
   metrics: DistralMetrics;
   features: FeatureSet;
   extensions: ExtensionRegistry;
+  extensionEvents: ExtensionEventDispatcher;
   close(): void;
 }
 
@@ -241,6 +243,23 @@ export async function createDistralApp(
   });
   extensions.init();
   const extensionCaller = new ExtensionCaller({ blockPrivateNetwork: config.extensionsBlockPrivateNetwork });
+  // Events reach extensions through a queue in state.db, fed by the audit log.
+  const extensionEvents = new ExtensionEventDispatcher({
+    db: stateDb,
+    registry: extensions,
+    caller: extensionCaller,
+    distralUrl: config.baseUrl,
+    readPage: async (pagePath) => {
+      const page = await gitStore.readPageFile(pagePath);
+      return { title: page.frontmatter.title, markdown: page.body };
+    },
+    issueToken: (ext) => mintExtensionToken(config, ext),
+  });
+  extensionEvents.init();
+  if (!config.readOnlyDemo) {
+    extensionEvents.attach(auditStore);
+    extensionEvents.start();
+  }
   const extensionLoad = extensions.loadDirectory(config.extensionsDir);
   if (extensionLoad.loaded.length || extensionLoad.removed.length) {
     logger.info('extensions folder read', { loaded: extensionLoad.loaded, removed: extensionLoad.removed });
@@ -415,6 +434,7 @@ export async function createDistralApp(
       reconciliationGovernance,
       knowledgeProjector,
       extensions,
+      extensionEvents,
     }),
   );
 
@@ -522,7 +542,9 @@ export async function createDistralApp(
     metrics,
     features,
     extensions,
+    extensionEvents,
     close() {
+      extensionEvents.stop();
       searchIndex.close();
       stateDb.close();
       authStore.close();

@@ -1,4 +1,9 @@
-import type { ExtensionContributionInfo, ExtensionPermissionKey, InstalledExtension } from '../api';
+import type {
+  ExtensionContributionInfo,
+  ExtensionDeliveries,
+  ExtensionPermissionKey,
+  InstalledExtension,
+} from '../api';
 
 /** What each contribution kind is called on screen, singular and plural. */
 export const CONTRIBUTION_LABELS: Record<ExtensionContributionInfo['kind'], [string, string]> = {
@@ -99,4 +104,19 @@ export function manifestIssueLines(details: Record<string, unknown> | undefined)
   return issues
     .filter((i): i is { path: string; message: string } => typeof i === 'object' && i !== null && 'message' in i)
     .map((i) => (i.path && i.path !== '(manifest)' ? `${i.path}: ${i.message}` : i.message));
+}
+
+/** "12 delivered, 1 failed, 2 waiting" for the deliveries line; empty when there are none. */
+export function summarizeDeliveries(counts: ExtensionDeliveries['counts']): string {
+  const parts: string[] = [];
+  if (counts.delivered) parts.push(`${counts.delivered} delivered`);
+  if (counts.failed) parts.push(`${counts.failed} failed`);
+  if (counts.pending) parts.push(`${counts.pending} waiting to retry`);
+  if (counts.skipped) parts.push(`${counts.skipped} skipped`);
+  return parts.join(', ');
+}
+
+/** True when the extension has anything that receives events. */
+export function hasEventHandlers(ext: InstalledExtension): boolean {
+  return ext.contributions.some((c) => c.kind === 'event_handlers');
 }

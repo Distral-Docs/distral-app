@@ -26,6 +26,7 @@ import {
   captureBrainstorm,
   extractPageActions,
   type CommentService,
+  type ExtensionEventDispatcher,
   type ExtensionRegistry,
   type IngestionService,
   type KnowledgeExplainer,
@@ -336,6 +337,8 @@ export function createWebApiRoutes(deps: {
   knowledgeProjector?: KnowledgeProjector;
   /** Installed extensions and their grants; admin routes under /admin/extensions. */
   extensions?: ExtensionRegistry;
+  /** Event deliveries to extensions, shown and retried from the Extensions settings. */
+  extensionEvents?: ExtensionEventDispatcher;
 }): Hono {
   const { config, authStore, localCredentials, knowledge, proposals, comments, assist } = deps;
   const isExtensionEnabled = deps.extensions ? (id: string) => deps.extensions!.isEnabled(id) : undefined;
@@ -1846,7 +1849,14 @@ export function createWebApiRoutes(deps: {
   if (deps.extensions) {
     app.route(
       '/',
-      createExtensionRoutes({ registry: deps.extensions, knowledge, extensionsDir: config.extensionsDir, getPrincipal, handleApiError }),
+      createExtensionRoutes({
+        registry: deps.extensions,
+        ...(deps.extensionEvents ? { events: deps.extensionEvents } : {}),
+        knowledge,
+        extensionsDir: config.extensionsDir,
+        getPrincipal,
+        handleApiError,
+      }),
     );
   }
 
