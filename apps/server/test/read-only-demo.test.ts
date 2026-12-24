@@ -125,6 +125,7 @@ describe('READ_ONLY_DEMO mode', () => {
       'get_schema',
       'list_comments',
       'list_freshness',
+      'list_import_sources',
       'list_pages',
       'list_proposals',
       'list_trash',

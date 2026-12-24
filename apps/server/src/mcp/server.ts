@@ -48,6 +48,7 @@ import type {
   ReconciliationStore,
 } from '@distral/core';
 import {
+  importers,
   BrainstormDecisionSchema,
   BrainstormRejectedAlternativeSchema,
   BrainstormSourceClientSchema,
@@ -135,6 +136,7 @@ const READ_ONLY_DEMO_TOOLS = new Set([
   'query_knowledge',
   'explain_claim',
   'extract_actions',
+  'list_import_sources',
 ]);
 
 export function createDistralMcpServer(deps: {
@@ -150,6 +152,8 @@ export function createDistralMcpServer(deps: {
   ingestion: IngestionService;
   reconciliationPipeline: ReconciliationPipeline;
   knowledgeExplainer: KnowledgeExplainer;
+  /** Export imports in progress; without it, get_import_status is not offered. */
+  imports?: importers.ImportSessionService;
   principal: AuthPrincipal;
   /** True on public read-only previews: registers only read-only tools. */
   readOnlyDemo?: boolean;
@@ -1715,6 +1719,87 @@ export function createDistralMcpServer(deps: {
         return { ...res, audit_receipt };
       }),
   );
+
+  // Migration: imports from other tools.
+  server.registerTool(
+    'list_import_sources',
+    {
+      title: 'List Import Sources',
+      description:
+        'List the tools Distral can import from (Notion, Confluence, Google Docs, Word, Obsidian, Markdown folders, Mintlify, GitBook, Docusaurus, MkDocs) and how to start each import. Exports are uploaded in the web app (Import page) or with the command-line importer; import_documents imports Markdown or HTML you already have as text.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    async () =>
+      runTool(async () => ({
+        sources: importers.IMPORT_SOURCES.map((s) => ({ id: s.id, label: s.label, hint: s.hint })),
+        how_to_import: {
+          web: `${deps.baseUrl ?? ''}/import — upload the export ZIP, check the dry-run report, then import.`,
+          cli: 'npm run import -- <export.zip|folder> --workspace <slug> (dry run); add --server <url> --run with DISTRAL_TOKEN to import.',
+          mcp: 'import_documents takes up to 200 Markdown or HTML documents (3 MB) as text, with a dry run by default.',
+        },
+        preserves: ['page hierarchy', 'links between pages', 'images', 'original authors and dates (as properties)', 'tags'],
+      })),
+  );
+
+  server.registerTool(
+    'import_documents',
+    {
+      title: 'Import Documents',
+      description:
+        'Import a set of Markdown or HTML documents as Distral pages in one step: folders in their paths become the page tree, links between them become Distral links, frontmatter tags and dates are kept, and existing pages are never overwritten. dry_run defaults to true and only reports what would be created; show the report to the user and call again with dry_run: false once they agree. For a whole Notion, Confluence or Google Drive export, use the Import page or the command-line importer instead (see list_import_sources).',
+      inputSchema: {
+        workspace: z.string().trim().min(1).max(64).describe('Workspace slug the pages go into'),
+        folder: z.string().trim().min(1).max(200).optional().describe('Folder inside the workspace, e.g. "imported/handbook"'),
+        source_label: z.string().trim().min(1).max(120).optional().describe('Where the documents came from, shown in the report, e.g. "Team handbook repo"'),
+        documents: z
+          .array(
+            z.object({
+              path: z.string().trim().min(1).max(512).describe('Relative path, e.g. "guides/setup.md"; links between documents use these paths'),
+              content: z.string().max(importers.DOCUMENT_IMPORT_LIMITS.maxTotalBytes).describe('Document text'),
+              format: z.enum(['markdown', 'html']).optional().describe('Read from the extension when left out'),
+            }),
+          )
+          .min(1)
+          .max(importers.DOCUMENT_IMPORT_LIMITS.maxDocuments),
+        dry_run: z.boolean().optional().describe('Only report what would be created (default true)'),
+        actor: z.string().min(1).optional().describe('Actor identifier (user or agent name)'),
+        client: z.string().min(1).optional().describe('Client identifier (e.g. claude-code)'),
+        authorization_basis: AuthorizationBasisSchema.describe('Explicit user_directed intent or authorized scoped_task_policy'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (args) =>
+      runTool(() =>
+        importers.importDocuments(knowledge, principal, {
+          workspace: args.workspace,
+          ...(args.folder ? { folder: args.folder } : {}),
+          ...(args.source_label ? { sourceLabel: args.source_label } : {}),
+          documents: args.documents,
+          dryRun: args.dry_run !== false,
+          authorization: args.authorization_basis,
+          actor: args.actor ?? principal.subject,
+          client: args.client ?? principal.clientId ?? 'mcp',
+        }),
+      ),
+  );
+
+  if (deps.imports) {
+    const imports = deps.imports;
+    server.registerTool(
+      'get_import_status',
+      {
+        title: 'Get Import Status',
+        description:
+          'Check an export import started in the web app or with the command-line importer: its state, how many pages it has created, and its report of what was skipped or changed. Pass the import id (imp_…) the user gives you.',
+        inputSchema: {
+          import_id: z.string().trim().regex(/^imp_[0-9a-f]{24}$/).describe('Import id, e.g. imp_0123456789abcdef01234567'),
+        },
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      },
+      async (args) => runTool(() => imports.get(principal, args.import_id)),
+    );
+  }
 
   // Prompt for voice and mobile brainstorming capture
   server.registerPrompt(

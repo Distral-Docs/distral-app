@@ -64,6 +64,20 @@ after they were last used. `IMPORT_MAX_MB` sets the largest export a server
 takes (default 512).
 
 
+## From an AI assistant
+
+Three MCP tools cover imports:
+
+| Tool | Does |
+| --- | --- |
+| `list_import_sources` | The tools Distral imports from and how to start each import (read-only). |
+| `import_documents` | Imports up to 200 Markdown or HTML documents (3 MB together) handed over as text. Paths become the page tree and links between the documents become Distral links, as with an export. `dry_run` is on unless the call sets it to `false`, so an assistant shows the report first. Needs an `authorization_basis` like every other write. |
+| `get_import_status` | State, progress and report of an export import started in the web app or from the command line, by its `imp_…` id (read-only). |
+
+Whole exports from Notion, Confluence or Google Drive are too large for one
+tool call; an assistant points the person to the Import page or the command
+line for those.
+
 ## What is kept
 
 - **Page tree.** Folders become the page hierarchy. A folder's own page is its

@@ -513,6 +513,7 @@ export async function createDistralApp(
       ingestion,
       reconciliationPipeline,
       knowledgeExplainer,
+      imports,
       readOnlyDemo: config.readOnlyDemo,
       metrics,
       extensions: {
