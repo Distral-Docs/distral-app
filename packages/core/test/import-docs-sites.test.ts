@@ -154,4 +154,11 @@ describe('rewriters on their own', () => {
     expect(rewriteIndentedAdmonitions('plain text')).toBe('plain text');
     expect(issues).toEqual([]);
   });
+
+  it('leave no tag in a details summary, even one hidden inside another', () => {
+    const issues: Parameters<typeof rewriteMdxComponents>[2] = [];
+    const out = rewriteMdxComponents('<details>\n<summary>\nHi <scr<script>ipt>x</b>\n</summary>\nBody\n</details>', 'a.mdx', issues);
+    expect(out).not.toMatch(/<script|<b>|<\/b>/i);
+    expect(out).toContain('Body');
+  });
 });
