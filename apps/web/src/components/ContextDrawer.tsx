@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -6,15 +6,13 @@ import {
   ChevronRight,
   Copy,
   ExternalLink,
-  GitMerge,
   ListChecks,
   ListTree,
   MessageSquare,
-  RotateCcw,
   ShieldAlert,
-  Trash2,
 } from 'lucide-react';
-import { api, ApiError, type ExtractedActionItem, type PageComment, type PageReadResponse, type SourceRef } from '../api';
+import { api, type ExtractedActionItem, type PageReadResponse, type SourceRef } from '../api';
+import { CommentsPanel } from './CommentsPanel';
 import { formatPageSlug, formatShortDate, formatSpaceName } from '../ui/platform';
 import { wikiTargetToPath } from '../ui/markdown-render';
 import { useDeveloperMode, useModeCopy } from './DeveloperMode';
@@ -30,6 +28,8 @@ export function ContextDrawer({
   onCopyMarkdown,
   onCommentMerged,
   onNotify,
+  viewer = { subject: null, isAdmin: false },
+  focusThreadId = null,
 }: {
   page: PageReadResponse;
   headings: TocHeading[];
@@ -41,6 +41,10 @@ export function ContextDrawer({
   onCopyMarkdown?: () => void;
   onCommentMerged: () => void;
   onNotify?: (msg: string) => void;
+  /** Who is signed in, to decide which comments they may edit or delete. */
+  viewer?: { subject: string | null; isAdmin: boolean };
+  /** Open the Comments tab on this thread (from a notification). */
+  focusThreadId?: string | null;
 }) {
   const developerMode = useDeveloperMode();
   const copy = useModeCopy();
@@ -96,18 +100,13 @@ export function ContextDrawer({
   const [tab, setTab] = useState<'outline' | 'comments'>('outline');
   const [activeId, setActiveId] = useState<string | null>(headings[0]?.id ?? null);
 
-  // Inline comment threads state
-  const [comments, setComments] = useState<PageComment[]>([]);
   const [actions, setActions] = useState<ExtractedActionItem[]>([]);
   const [copiedActions, setCopiedActions] = useState(false);
-  const [loadingComments, setLoadingComments] = useState(false);
-  const [commentBody, setCommentBody] = useState('');
-  const [sectionAnchor, setSectionAnchor] = useState('');
-  const [suggestedMd, setSuggestedMd] = useState('');
-  const [showSuggestionBox, setShowSuggestionBox] = useState(false);
-  const [posting, setPosting] = useState(false);
-  const [busyCommentId, setBusyCommentId] = useState<string | null>(null);
-  const [commentError, setCommentError] = useState<string | null>(null);
+  const [openCommentCount, setOpenCommentCount] = useState(0);
+
+  useEffect(() => {
+    if (focusThreadId) setTab('comments');
+  }, [focusThreadId]);
 
   useEffect(() => {
     setActiveId(headings[0]?.id ?? null);
@@ -159,88 +158,6 @@ export function ContextDrawer({
     };
   }, [page.page_path, page.revision]);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoadingComments(true);
-    setCommentError(null);
-    api
-      .listComments(page.page_path)
-      .then((res) => {
-        if (!cancelled) setComments(res.comments);
-      })
-      .catch(() => {
-        if (!cancelled) setComments([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingComments(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [page.page_path, page.revision]);
-
-  const openComments = comments.filter((c) => c.status === 'open');
-  const closedComments = comments.filter((c) => c.status !== 'open');
-
-  async function handlePostComment(e: FormEvent) {
-    e.preventDefault();
-    if (!commentBody.trim()) return;
-    setPosting(true);
-    setCommentError(null);
-    try {
-      const res = await api.createComment({
-        page_path: page.page_path,
-        section_heading: sectionAnchor || undefined,
-        body: commentBody.trim(),
-        suggested_markdown: showSuggestionBox && suggestedMd.trim() ? suggestedMd.trim() : undefined,
-      });
-      setComments((prev) => [res.comment, ...prev]);
-      setCommentBody('');
-      setSuggestedMd('');
-      setShowSuggestionBox(false);
-      onNotify?.('Comment added');
-    } catch (err) {
-      setCommentError(err instanceof ApiError ? err.message : 'Failed to post comment');
-    } finally {
-      setPosting(false);
-    }
-  }
-
-  async function handleResolveComment(
-    id: string,
-    action: 'resolve' | 'reopen' | 'merge',
-  ) {
-    setBusyCommentId(id);
-    setCommentError(null);
-    try {
-      const res = await api.resolveComment(id, {
-        action,
-        expected_revision: action === 'merge' ? page.revision : undefined,
-      });
-      setComments((prev) => prev.map((c) => (c.id === id ? res.comment : c)));
-      if (action === 'merge') {
-        onNotify?.('Merged comment into canonical page');
-        onCommentMerged();
-      } else if (action === 'resolve') {
-        onNotify?.('Comment resolved');
-      }
-    } catch (err) {
-      setCommentError(err instanceof ApiError ? err.message : 'Action failed');
-    } finally {
-      setBusyCommentId(null);
-    }
-  }
-
-  async function handleDeleteComment(id: string) {
-    setBusyCommentId(id);
-    try {
-      await api.deleteComment(id);
-      setComments((prev) => prev.filter((c) => c.id !== id));
-    } finally {
-      setBusyCommentId(null);
-    }
-  }
-
   return (
     <aside
       aria-label="Document outline, provenance & comments"
@@ -280,9 +197,9 @@ export function ContextDrawer({
         >
           <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Comments</span>
-          {openComments.length > 0 && (
+          {openCommentCount > 0 && (
             <span className="tabular px-1.5 py-0.2 text-2xs font-semibold rounded-full bg-[var(--accent)] text-[var(--accent-ink)]">
-              {openComments.length}
+              {openCommentCount}
             </span>
           )}
         </button>
@@ -615,213 +532,19 @@ export function ContextDrawer({
             </div>
           </details>
         </div>
-      ) : (
-        <div className="space-y-4">
-          {commentError && (
-            <div
-              role="alert"
-              className="p-2.5 rounded-sm text-2xs bg-[var(--status-red-bg)] text-[var(--status-red)] border border-[var(--status-red-border)]"
-            >
-              {commentError}
-            </div>
-          )}
+      ) : null}
 
-          {/* Add Margin Comment Form */}
-          {canWrite && (
-            <form
-              onSubmit={handlePostComment}
-              className="p-3 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] space-y-2.5"
-            >
-            {headings.length > 0 && (
-              <select
-                aria-label="Target section"
-                value={sectionAnchor}
-                onChange={(e) => setSectionAnchor(e.target.value)}
-                className="w-full px-2 py-1 text-2xs rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] focus:outline-none"
-              >
-                <option value="">General page thread</option>
-                {headings.map((h) => (
-                  <option key={h.id} value={h.text}>
-                    Section: {h.text}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            <textarea
-              value={commentBody}
-              onChange={(e) => setCommentBody(e.target.value)}
-              placeholder="Add review note or canonical update…"
-              rows={3}
-              required
-              className="w-full p-2 text-xs rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:border-[var(--accent)] focus:outline-none resize-none"
-            />
-
-            {showSuggestionBox && (
-              <textarea
-                value={suggestedMd}
-                onChange={(e) => setSuggestedMd(e.target.value)}
-                placeholder="Optional Markdown to merge directly into doc…"
-                rows={3}
-                className="w-full p-2 text-2xs font-mono rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:border-[var(--accent)] focus:outline-none resize-none"
-              />
-            )}
-
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setShowSuggestionBox((s) => !s)}
-                className="text-2xs font-medium text-[var(--accent)] hover:underline cursor-pointer"
-              >
-                {showSuggestionBox ? 'Hide doc snippet' : '+ Suggest doc edit'}
-              </button>
-              <button
-                type="submit"
-                disabled={posting || !commentBody.trim()}
-                className="px-3 py-1 rounded-sm text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
-              >
-                {posting ? 'Posting…' : 'Post'}
-              </button>
-            </div>
-          </form>
-          )}
-
-          {loadingComments && comments.length === 0 ? (
-            <div className="text-center py-4 text-[var(--ink-muted)]">Loading comments…</div>
-          ) : openComments.length === 0 ? (
-            <div className="py-4 text-center text-xs text-[var(--ink-muted)]">
-              No open margin comments on this page.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {openComments.map((cmt) => (
-                <article
-                  key={cmt.id}
-                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden"
-                >
-                  <div className="p-3 space-y-2">
-                    <div className="flex items-center gap-2">
-                      <span
-                        aria-hidden="true"
-                        className="w-5 h-5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-2xs font-semibold inline-flex items-center justify-center shrink-0"
-                      >
-                        {cmt.author.charAt(0).toUpperCase()}
-                      </span>
-                      <span className="font-medium text-[var(--ink-primary)] truncate">{cmt.author}</span>
-                      <span className="ml-auto text-2xs text-[var(--ink-muted)] tabular shrink-0">
-                        {formatShortDate(cmt.created_at)}
-                      </span>
-                    </div>
-
-                    {cmt.section_heading && (
-                      <div className="text-2xs text-[var(--ink-muted)] truncate">
-                        On <span className="font-medium text-[var(--ink-secondary)]">{cmt.section_heading}</span>
-                      </div>
-                    )}
-
-                    <p className="text-xs text-[var(--ink-body)] leading-relaxed whitespace-pre-wrap break-words">
-                      {cmt.body}
-                    </p>
-
-                    {cmt.suggested_markdown && (
-                      <div className="rounded-sm bg-[var(--status-green-bg)] px-2.5 py-2">
-                        <div className="text-2xs font-medium text-[var(--status-green)]">Suggested text</div>
-                        <pre className="mt-1 text-2xs font-mono text-[var(--ink-primary)] whitespace-pre-wrap break-words">
-                          {cmt.suggested_markdown}
-                        </pre>
-                      </div>
-                    )}
-                  </div>
-
-                  {canWrite && (
-                    <div className="px-2 py-1.5 flex items-center gap-1 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
-                      <button
-                        type="button"
-                        disabled={busyCommentId === cmt.id}
-                        onClick={() => handleResolveComment(cmt.id, 'resolve')}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-2xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 transition cursor-pointer"
-                      >
-                        <Check className="w-3 h-3" aria-hidden="true" />
-                        <span>Resolve</span>
-                      </button>
-                      {/* Filled only when there is suggested text; otherwise merging adds the comment itself. */}
-                      <button
-                        type="button"
-                        disabled={busyCommentId === cmt.id}
-                        onClick={() => handleResolveComment(cmt.id, 'merge')}
-                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-sm text-2xs font-medium disabled:opacity-50 transition cursor-pointer ${
-                          cmt.suggested_markdown
-                            ? 'text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)]'
-                            : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
-                        }`}
-                      >
-                        <GitMerge className="w-3 h-3" aria-hidden="true" />
-                        <span>Merge into Doc</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyCommentId === cmt.id}
-                        onClick={() => handleDeleteComment(cmt.id)}
-                        aria-label="Delete comment"
-                        className="ml-auto p-1.5 rounded-sm text-[var(--ink-faint)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3" aria-hidden="true" />
-                      </button>
-                    </div>
-                  )}
-                </article>
-              ))}
-            </div>
-          )}
-
-          {closedComments.length > 0 && (
-            <details className="pt-3 border-t border-[var(--border-subtle)] group">
-              <summary className="list-none flex items-center justify-between cursor-pointer text-2xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)]">
-                <span>Resolved &amp; merged ({closedComments.length})</span>
-                <ChevronRight
-                  className="w-3.5 h-3.5 transition-transform group-open:rotate-90"
-                  aria-hidden="true"
-                />
-              </summary>
-              <div className="mt-2.5 space-y-2">
-                {closedComments.map((cmt) => (
-                  <div
-                    key={cmt.id}
-                    className="p-2.5 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 space-y-1.5 text-2xs"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`px-1.5 py-0.2 rounded-full text-2xs font-medium ${
-                          cmt.status === 'merged'
-                            ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                            : 'bg-[var(--status-green-bg)] text-[var(--status-green)]'
-                        }`}
-                      >
-                        {cmt.status === 'merged'
-                          ? developerMode && cmt.merged_revision
-                            ? `Merged · ${cmt.merged_revision.slice(0, 7)}`
-                            : 'Merged'
-                          : 'Resolved'}
-                      </span>
-                      {canWrite && (
-                        <button
-                          type="button"
-                          onClick={() => handleResolveComment(cmt.id, 'reopen')}
-                          className="inline-flex items-center gap-1 text-2xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
-                        >
-                          <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                          <span>Reopen</span>
-                        </button>
-                      )}
-                    </div>
-                    <div className="text-[var(--ink-secondary)] line-clamp-2">{cmt.body}</div>
-                  </div>
-                ))}
-              </div>
-            </details>
-          )}
-        </div>
-      )}
+      <CommentsPanel
+        page={page}
+        headings={headings}
+        canWrite={canWrite}
+        viewer={viewer}
+        hidden={tab !== 'comments'}
+        focusThreadId={focusThreadId}
+        onOpenCountChange={setOpenCommentCount}
+        onCommentMerged={onCommentMerged}
+        onNotify={onNotify}
+      />
     </aside>
   );
 }
