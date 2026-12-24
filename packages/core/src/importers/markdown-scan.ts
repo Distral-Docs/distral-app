@@ -14,6 +14,13 @@ export function transformProse(markdown: string, fn: (prose: string) => string):
   return out;
 }
 
+/** Applies `fn` to each stretch between fenced code blocks, whole (inline code included). */
+export function transformOutsideFences(markdown: string, fn: (text: string) => string): string {
+  return splitFencedBlocks(markdown)
+    .map((block) => (block.code ? block.text : fn(block.text)))
+    .join('');
+}
+
 interface Block {
   text: string;
   code: boolean;
