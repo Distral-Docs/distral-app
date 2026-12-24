@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildZipArchive } from '@distral/core';
+import { buildZipArchive, importers } from '@distral/core';
 import { createDistralApp, type DistralAppInstance } from '../src/app.js';
 import { loadServerConfig } from '../src/config.js';
 import { createPat } from '../src/auth/tokens.js';
@@ -202,5 +202,46 @@ describe('import sessions', () => {
     const plan = await app.app.request(`/api/import/sessions/${session.id}/plan`, { method: 'POST', headers: writer });
     expect(plan.status).toBe(400);
     expect((await json(plan)).message).toMatch(/not a ZIP/);
+  });
+
+  it('imports a snapshot fetched with a token on another computer, keeping the original link and properties', async () => {
+    const app = await boot();
+    const headers = pat(app, 'lin@example.com');
+    const snapshot = new importers.SnapshotBuilder('notion', 'Notion');
+    snapshot.addPage({
+      id: 'p1',
+      title: 'Roadmap',
+      markdown: 'See [the plan](' + importers.snapshotPageLink('p2') + ').',
+      author: 'Lin Wu',
+      createdAt: '2023-01-02T03:04:05.000Z',
+      properties: { Status: 'Active', notion_page_id: 'p1' },
+      sourceUrl: 'https://www.notion.so/Roadmap-1111',
+    });
+    snapshot.addPage({ id: 'p2', parentId: 'p1', title: 'Plan', markdown: 'Q1 goals.' });
+    const zip = await snapshot.toZip();
+
+    const session = await json(
+      await app.app.request('/api/import/sessions', {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ workspace: 'eng', filename: 'notion.zip', size: zip.length, source: 'api-snapshot' }),
+      }),
+    );
+    await app.app.request(`/api/import/sessions/${session.id}/upload?offset=0`, {
+      method: 'PUT',
+      headers: { ...headers, 'content-type': 'application/octet-stream' },
+      body: zip,
+    });
+    const plan = await json(await app.app.request(`/api/import/sessions/${session.id}/plan`, { method: 'POST', headers }));
+    expect(plan.session.report).toMatchObject({ source: 'notion', sourceLabel: 'Notion', pages: 2, linksRewritten: 1 });
+    expect(plan.pages.map((p: { path: string }) => p.path)).toEqual(['wiki/eng/roadmap.md', 'wiki/eng/roadmap/plan.md']);
+
+    await app.app.request(`/api/import/sessions/${session.id}/run`, { method: 'POST', headers });
+    expect((await waitForState(app, headers, session.id, ['done', 'failed'])).state).toBe('done');
+    const roadmap = JSON.stringify(await json(await app.app.request('/api/page?path=wiki/eng/roadmap.md', { headers })));
+    expect(roadmap).toContain('[[wiki/eng/roadmap/plan.md|the plan]]');
+    expect(roadmap).toContain('https://www.notion.so/Roadmap-1111');
+    expect(roadmap).toContain('Lin Wu');
+    expect(roadmap).toContain('Active');
   });
 });
