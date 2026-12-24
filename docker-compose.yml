@@ -30,6 +30,11 @@ services:
       LLM_ASSIST_MODEL: "${LLM_ASSIST_MODEL:-}"
       LLM_ASSIST_BASE_URL: "${LLM_ASSIST_BASE_URL:-}"
       LLM_ASSIST_API_KEY: "${LLM_ASSIST_API_KEY:-}"
+      EMAIL_TRANSPORT: "${EMAIL_TRANSPORT:-none}"
+      EMAIL_FROM: "${EMAIL_FROM:-}"
+      SMTP_URL: "${SMTP_URL:-}"
+      SMTP_ALLOW_INSECURE: "${SMTP_ALLOW_INSECURE:-false}"
+      EMAIL_DIGEST_HOUR_UTC: "${EMAIL_DIGEST_HOUR_UTC:-8}"
     volumes:
       - distral_data:/data
 

@@ -123,6 +123,7 @@ describe('READ_ONLY_DEMO mode', () => {
       'extract_actions',
       'get_revision',
       'get_schema',
+      'list_comments',
       'list_freshness',
       'list_import_sources',
       'list_pages',
