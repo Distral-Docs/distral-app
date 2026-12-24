@@ -31,4 +31,5 @@ export * from './extension-mcp.js';
 export * from './extension-events.js';
 export * from './extension-importers.js';
 export * from './extension-blocks.js';
+export * from './extension-directory.js';
 export * as importers from './importers/index.js';

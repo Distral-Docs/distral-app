@@ -9,6 +9,7 @@ import {
 } from '../api';
 import { useNativeDialog } from '../ui/platform';
 import { ExtensionDeliveries } from './ExtensionDeliveries';
+import { ExtensionDirectory } from './ExtensionDirectory';
 import {
   CONTRIBUTION_LABELS,
   defaultGrant,
@@ -62,6 +63,7 @@ export function ExtensionsModal({
   const [adding, setAdding] = useState(false);
   const [manifestText, setManifestText] = useState('');
   const [manifestIssues, setManifestIssues] = useState<string[]>([]);
+  const [manifestUrl, setManifestUrl] = useState('');
   useNativeDialog(dialogRef, open, onClose);
 
   function apply(next: ExtensionsOverview) {
@@ -145,6 +147,25 @@ export function ExtensionsModal({
     } catch (err) {
       const lines = err instanceof ApiError ? manifestIssueLines(err.details) : [];
       setManifestIssues(lines.length ? lines : [errorText(err, 'That manifest was not added.')]);
+    }
+  }
+
+  async function addFromUrl() {
+    const url = manifestUrl.trim();
+    if (!url) {
+      setManifestIssues(['Enter the address of its distral-extension.json.']);
+      return;
+    }
+    try {
+      const res = await api.addExtensionFromUrl(url);
+      setManifestUrl('');
+      setManifestIssues([]);
+      setAdding(false);
+      onNotify?.(`${res.extension.name} added. Turn it on when you're ready.`);
+      await refresh();
+    } catch (err) {
+      const lines = err instanceof ApiError ? manifestIssueLines(err.details) : [];
+      setManifestIssues(lines.length ? lines : [errorText(err, 'That extension was not added.')]);
     }
   }
 
@@ -243,7 +264,7 @@ export function ExtensionsModal({
           <div className="rounded-lg border border-dashed border-[var(--border-default)] p-6 text-center space-y-1.5">
             <p className="font-medium text-sm text-[var(--ink-primary)]">No extensions yet</p>
             <p className="text-[var(--ink-muted)]">
-              Add one by pasting its manifest below, or put its <code>distral-extension.json</code> in{' '}
+              Add one below from its address or manifest, pick one under Browse, or put its <code>distral-extension.json</code> in{' '}
               <code className="font-mono">{overview.extensions_dir}</code>.
             </p>
           </div>
@@ -444,8 +465,29 @@ export function ExtensionsModal({
               </div>
             ) : (
               <>
-                <label htmlFor="extension-manifest" className="block text-2xs font-medium text-[var(--ink-secondary)]">
-                  Paste its distral-extension.json
+                <label htmlFor="extension-manifest-url" className="block text-2xs font-medium text-[var(--ink-secondary)]">
+                  Its address
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="extension-manifest-url"
+                    type="url"
+                    value={manifestUrl}
+                    onChange={(e) => setManifestUrl(e.target.value)}
+                    placeholder="https://ext.example.com/distral-extension.json"
+                    spellCheck={false}
+                    className="flex-1 min-w-0 px-2.5 py-1.5 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-sm font-mono text-2xs focus:border-[var(--accent)] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={addFromUrl}
+                    className="px-3 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] font-medium rounded-sm cursor-pointer"
+                  >
+                    Add from address
+                  </button>
+                </div>
+                <label htmlFor="extension-manifest" className="block pt-1 text-2xs font-medium text-[var(--ink-secondary)]">
+                  Or paste its distral-extension.json
                 </label>
                 <textarea
                   id="extension-manifest"
@@ -486,6 +528,17 @@ export function ExtensionsModal({
               </>
             )}
           </div>
+        )}
+
+        {overview && (
+          <ExtensionDirectory
+            permissionText={permissionText}
+            onAdded={async (name) => {
+              onNotify?.(`${name} added. Turn it on when you're ready.`);
+              await refresh();
+            }}
+            onError={(message) => setError(message)}
+          />
         )}
       </div>
     </dialog>

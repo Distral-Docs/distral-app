@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { InstalledExtension } from '../src/api';
 import {
   defaultGrant,
+  describeKinds,
+  directoryEntryState,
   groupImportSources,
   formatWorkspaces,
   manifestIssueLines,
@@ -100,5 +102,14 @@ describe('groupImportSources', () => {
     const grouped = groupImportSources(sources, 'eng');
     expect(grouped.builtIn.map((s) => s.id)).toEqual(['markdown']);
     expect(grouped.fromExtensions.map((s) => s.id)).toEqual(['ext:acme.a/x', 'ext:acme.b/y']);
+  });
+});
+
+describe('directory entries', () => {
+  it('names what an entry adds and whether it is added', () => {
+    expect(describeKinds(['mcp_tools', 'blocks', 'nonsense'])).toBe('MCP tools · Editor blocks');
+    expect(directoryEntryState({ version: '1.0.0', installed_version: null })).toEqual({ kind: 'add' });
+    expect(directoryEntryState({ version: '1.0.0', installed_version: '1.0.0' })).toEqual({ kind: 'added' });
+    expect(directoryEntryState({ version: '1.1.0', installed_version: '1.0.0' })).toEqual({ kind: 'newer', from: '1.0.0' });
   });
 });

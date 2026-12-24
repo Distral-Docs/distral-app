@@ -137,3 +137,21 @@ export function groupImportSources<T extends { id: string; extension_id?: string
   }
   return { builtIn, fromExtensions };
 }
+
+/** What a directory entry adds, in words: "MCP tools · Importers". */
+export function describeKinds(kinds: readonly string[]): string {
+  return kinds
+    .map((k) => CONTRIBUTION_LABELS[k as ExtensionContributionInfo['kind']]?.[1])
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** The Add button's state for a directory entry. */
+export function directoryEntryState(entry: { version: string; installed_version: string | null }):
+  | { kind: 'add' }
+  | { kind: 'added' }
+  | { kind: 'newer'; from: string } {
+  if (!entry.installed_version) return { kind: 'add' };
+  if (entry.installed_version === entry.version) return { kind: 'added' };
+  return { kind: 'newer', from: entry.installed_version };
+}

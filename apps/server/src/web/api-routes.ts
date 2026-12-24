@@ -31,6 +31,7 @@ import {
   listExtensionImporters,
   type CommentService,
   type ExtensionEventDispatcher,
+  type ExtensionCaller,
   type ExtensionRegistry,
   type Notification,
   type NotificationStore,
@@ -366,6 +367,8 @@ export function createWebApiRoutes(deps: {
   knowledgeProjector?: KnowledgeProjector;
   /** Installed extensions and their grants; admin routes under /admin/extensions. */
   extensions?: ExtensionRegistry;
+  /** Reads extension directories and manifests at a URL for the Extensions settings. */
+  extensionCaller?: ExtensionCaller;
   /** Event deliveries to extensions, shown and retried from the Extensions settings. */
   extensionEvents?: ExtensionEventDispatcher;
   /** Presence and page-change streams under /api/live. Off when not given. */
@@ -2463,6 +2466,8 @@ export function createWebApiRoutes(deps: {
         ...(deps.extensionEvents ? { events: deps.extensionEvents } : {}),
         knowledge,
         extensionsDir: config.extensionsDir,
+        ...(deps.extensionCaller ? { caller: deps.extensionCaller } : {}),
+        directoryUrls: config.extensionDirectoryUrls,
         getPrincipal,
         handleApiError,
       }),

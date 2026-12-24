@@ -26,6 +26,9 @@ function providerNameFromIssuer(issuer: string): string {
   return host;
 }
 
+/** The official, public directory of Distral extensions (github.com/Distral-Docs/extensions). */
+export const OFFICIAL_EXTENSION_DIRECTORY_URL = 'https://raw.githubusercontent.com/Distral-Docs/extensions/main/directory.json';
+
 const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(0).max(65535).default(3333),
   HOST: z.string().min(1).default('127.0.0.1'),
@@ -64,6 +67,11 @@ const EnvSchema = z.object({
   EXTENSIONS_DIR: z.string().min(1).optional(),
   /** true: extension calls may not reach loopback or private addresses (shared hosting). */
   EXTENSIONS_BLOCK_PRIVATE_NETWORK: z.enum(['true', 'false']).default('false'),
+  /**
+   * Extension directories (JSON) admins can browse in Extensions, comma-separated. Defaults to the
+   * official Distral directory; set it to `none` to list none.
+   */
+  EXTENSIONS_DIRECTORY_URLS: z.string().optional(),
   /** Largest export (ZIP) an import accepts, in MB. */
   IMPORT_MAX_MB: z.coerce.number().int().min(1).max(4096).default(512),
   READ_ONLY_DEMO: z.enum(['true', 'false']).default('false'),
@@ -149,6 +157,8 @@ export interface ServerConfig {
   extensionsDir: string;
   /** Refuse extension calls to loopback and private addresses. Cloud metadata addresses are always refused. */
   extensionsBlockPrivateNetwork: boolean;
+  /** From EXTENSIONS_DIRECTORY_URLS: directories listed under Browse in the Extensions settings. */
+  extensionDirectoryUrls: string[];
   /** Largest export (ZIP) an import accepts, in bytes. From IMPORT_MAX_MB. */
   importMaxBytes: number;
   /** Public read-only live preview: no auth needed for reads, all mutations and OAuth disabled. */
@@ -304,6 +314,12 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     webDistDir: parsed.WEB_DIST_DIR ? path.resolve(parsed.WEB_DIST_DIR) : undefined,
     extensionsDir: parsed.EXTENSIONS_DIR ? path.resolve(parsed.EXTENSIONS_DIR) : path.join(dataDir, 'extensions'),
     extensionsBlockPrivateNetwork: parsed.EXTENSIONS_BLOCK_PRIVATE_NETWORK === 'true',
+    extensionDirectoryUrls: (parsed.EXTENSIONS_DIRECTORY_URLS?.trim().toLowerCase() === 'none'
+      ? ''
+      : (parsed.EXTENSIONS_DIRECTORY_URLS ?? OFFICIAL_EXTENSION_DIRECTORY_URL))
+      .split(',')
+      .map((u) => u.trim())
+      .filter(Boolean),
     importMaxBytes: parsed.IMPORT_MAX_MB * 1024 * 1024,
     readOnlyDemo: parsed.READ_ONLY_DEMO === 'true',
     metrics: {

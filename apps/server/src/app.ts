@@ -597,6 +597,7 @@ export async function createDistralApp(
       knowledgeProjector,
       extensions,
       extensionEvents,
+      extensionCaller,
       live: { presence, events: pageEvents, docs: liveDocs, ...(options.liveKeepaliveMs ? { keepaliveMs: options.liveKeepaliveMs } : {}) },
     }),
   );
