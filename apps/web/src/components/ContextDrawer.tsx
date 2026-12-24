@@ -29,6 +29,7 @@ export function ContextDrawer({
   onCommentMerged,
   onNotify,
   viewer = { subject: null, isAdmin: false },
+  focusThreadId = null,
 }: {
   page: PageReadResponse;
   headings: TocHeading[];
@@ -42,6 +43,8 @@ export function ContextDrawer({
   onNotify?: (msg: string) => void;
   /** Who is signed in, to decide which comments they may edit or delete. */
   viewer?: { subject: string | null; isAdmin: boolean };
+  /** Open the Comments tab on this thread (from a notification). */
+  focusThreadId?: string | null;
 }) {
   const developerMode = useDeveloperMode();
   const copy = useModeCopy();
@@ -100,6 +103,10 @@ export function ContextDrawer({
   const [actions, setActions] = useState<ExtractedActionItem[]>([]);
   const [copiedActions, setCopiedActions] = useState(false);
   const [openCommentCount, setOpenCommentCount] = useState(0);
+
+  useEffect(() => {
+    if (focusThreadId) setTab('comments');
+  }, [focusThreadId]);
 
   useEffect(() => {
     setActiveId(headings[0]?.id ?? null);
@@ -533,6 +540,7 @@ export function ContextDrawer({
         canWrite={canWrite}
         viewer={viewer}
         hidden={tab !== 'comments'}
+        focusThreadId={focusThreadId}
         onOpenCountChange={setOpenCommentCount}
         onCommentMerged={onCommentMerged}
         onNotify={onNotify}

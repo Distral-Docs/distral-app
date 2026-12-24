@@ -201,9 +201,22 @@ function integrateAdditionIntoMarkdown(
 
 const SELECT_BY_ID = 'SELECT * FROM page_comments WHERE id = ?';
 
+/** What happened to a comment, for notifications and activity. Sent after the change is stored. */
+export type CommentEvent =
+  | { type: 'created'; comment: PageComment; thread: CommentThread; principal: AuthPrincipal }
+  | { type: 'edited'; comment: PageComment; previous_body: string; thread: CommentThread; principal: AuthPrincipal }
+  | {
+      type: 'resolved' | 'reopened' | 'merged';
+      comment: PageComment;
+      thread: CommentThread;
+      principal: AuthPrincipal;
+    }
+  | { type: 'deleted'; comment: PageComment; principal: AuthPrincipal };
+
 export class CommentService {
   private readonly db: DatabaseSync;
   private readonly knowledge: KnowledgeService;
+  private readonly listeners: Array<(event: CommentEvent) => void> = [];
 
   constructor(deps: { db: DatabaseSync; knowledge: KnowledgeService }) {
     this.db = deps.db;
@@ -218,6 +231,26 @@ export class CommentService {
 
   init(): void {
     migrate(this.db, 'page_comments', PAGE_COMMENT_MIGRATIONS);
+  }
+
+  /** Listens for comment changes. A listener that throws never undoes the change. */
+  onEvent(listener: (event: CommentEvent) => void): void {
+    this.listeners.push(listener);
+  }
+
+  private emit(event: CommentEvent): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(event);
+      } catch {
+        // Notifications are best effort; the comment is already saved.
+      }
+    }
+  }
+
+  private threadOf(comment: PageComment): CommentThread {
+    const root = comment.parent_id ? this.mustFind(comment.parent_id) : comment;
+    return { ...root, replies: this.repliesOf(root.id) };
   }
 
   private find(id: string): PageComment | null {
@@ -388,6 +421,7 @@ export class CommentService {
         comment.merged_revision,
       );
 
+    this.emit({ type: 'created', comment, thread: this.threadOf(comment), principal });
     return comment;
   }
 
@@ -414,7 +448,9 @@ export class CommentService {
     this.db
       .prepare('UPDATE page_comments SET body = ?, suggested_markdown = ?, edited_at = ? WHERE id = ?')
       .run(body, suggested, new Date().toISOString(), existing.id);
-    return this.mustFind(existing.id);
+    const edited = this.mustFind(existing.id);
+    this.emit({ type: 'edited', comment: edited, previous_body: existing.body, thread: this.threadOf(edited), principal });
+    return edited;
   }
 
   async resolveComment(
@@ -437,7 +473,9 @@ export class CommentService {
            WHERE id = ?`,
         )
         .run(existing.id);
-      return { comment: this.mustFind(existing.id) };
+      const reopened = this.mustFind(existing.id);
+      this.emit({ type: 'reopened', comment: reopened, thread: this.threadOf(reopened), principal });
+      return { comment: reopened };
     }
 
     if (input.action === 'resolve') {
@@ -448,7 +486,9 @@ export class CommentService {
            WHERE id = ?`,
         )
         .run(now, input.actor, existing.id);
-      return { comment: this.mustFind(existing.id) };
+      const resolved = this.mustFind(existing.id);
+      this.emit({ type: 'resolved', comment: resolved, thread: this.threadOf(resolved), principal });
+      return { comment: resolved };
     }
 
     // action === 'merge'
@@ -486,7 +526,9 @@ export class CommentService {
       )
       .run(now, input.actor, updatedPage.revision, existing.id);
 
-    return { comment: this.mustFind(existing.id), committed_revision: updatedPage.revision };
+    const merged = this.mustFind(existing.id);
+    this.emit({ type: 'merged', comment: merged, thread: this.threadOf(merged), principal });
+    return { comment: merged, committed_revision: updatedPage.revision };
   }
 
   /**
@@ -505,6 +547,7 @@ export class CommentService {
       );
     }
     this.db.prepare(`DELETE FROM page_comments WHERE id = ? OR parent_id = ?`).run(commentId, commentId);
+    this.emit({ type: 'deleted', comment: existing, principal });
     return true;
   }
 }

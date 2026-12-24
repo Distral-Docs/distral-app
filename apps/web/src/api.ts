@@ -280,6 +280,30 @@ export interface CommentThread extends PageComment {
   replies: PageComment[];
 }
 
+/** Someone who can be @mentioned in a comment. */
+export interface MentionTarget {
+  kind: 'person' | 'agent';
+  handle: string;
+  name: string;
+}
+
+export interface AppNotification {
+  id: string;
+  kind: 'mention' | 'reply' | 'thread_resolved';
+  actor: string;
+  actor_name: string;
+  actor_type: 'human' | 'agent';
+  actor_client_name: string | null;
+  workspace: string;
+  page_path: string | null;
+  comment_id: string | null;
+  thread_id: string | null;
+  proposal_id: string | null;
+  excerpt: string;
+  created_at: string;
+  read_at: string | null;
+}
+
 export interface RawCaptureResponse {
   raw_path: string;
   title: string;
@@ -1031,6 +1055,23 @@ export const api = {
     suggested_markdown?: string;
   }) =>
     apiFetch<{ comment: PageComment }>('/api/comments', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  listPeople: (workspace?: string) =>
+    apiFetch<{ people: MentionTarget[] }>(
+      `/api/people${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ''}`,
+    ),
+  listNotifications: (opts: { unread?: boolean; limit?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (opts.unread) qs.set('unread', '1');
+    if (opts.limit) qs.set('limit', String(opts.limit));
+    const q = qs.toString();
+    return apiFetch<{ notifications: AppNotification[]; unread_count: number }>(`/api/notifications${q ? `?${q}` : ''}`);
+  },
+  unreadNotificationCount: () => apiFetch<{ unread_count: number }>('/api/notifications/unread-count'),
+  markNotificationsRead: (body: { ids?: string[]; all?: boolean }) =>
+    apiFetch<{ marked: number; unread_count: number }>('/api/notifications/read', {
       method: 'POST',
       body: JSON.stringify(body),
     }),

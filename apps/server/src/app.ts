@@ -13,6 +13,7 @@ import {
   KnowledgeProjector,
   KnowledgeService,
   LlmAssistProvider,
+  NotificationStore,
   PageShareService,
   ProposalService,
   ReconciliationGovernanceService,
@@ -31,6 +32,7 @@ import { OidcBridge } from './auth/oidc.js';
 import { ClientMetadataResolver, type ClientMetadataFetcher } from './auth/client-metadata.js';
 import { createOAuthRoutes } from './auth/routes.js';
 import { ensureLocalAdminUser } from './auth/users.js';
+import { wireCommentNotifications } from './collaboration.js';
 import {
   BASELINE_SECURITY_HEADERS,
   ROBOTS_TXT,
@@ -61,6 +63,7 @@ export interface DistralAppInstance {
   knowledge: KnowledgeService;
   proposals: ProposalService;
   comments: CommentService;
+  notifications: NotificationStore;
   shares: PageShareService;
   reconciliation: ReconciliationStore;
   ingestion: IngestionService;
@@ -254,6 +257,10 @@ export async function createDistralApp(
   });
   comments.init();
 
+  const notifications = new NotificationStore(stateDb);
+  notifications.init();
+  knowledge.onPageMoved(({ from, to, workspace }) => notifications.followMovedPage(from, to, workspace));
+
   const shares = new PageShareService({ db: stateDb, knowledge });
   shares.init();
 
@@ -305,6 +312,7 @@ export async function createDistralApp(
   const authStore = new AuthStore(config.authDbPath);
   authStore.init();
   const localCredentials = new LocalCredentials({ config, authStore });
+  wireCommentNotifications({ comments, notifications, authStore });
   // In local mode the built-in admin account is the first owner (once claimed or configured).
   if (config.authMode === 'local' && !localCredentials.isSetupRequired()) {
     ensureLocalAdminUser(authStore, localCredentials.getUsername());
@@ -422,6 +430,7 @@ export async function createDistralApp(
       knowledge,
       proposals,
       comments,
+      notifications,
       reconciliation,
       ingestion,
       reconciliationPipeline,
@@ -441,6 +450,7 @@ export async function createDistralApp(
       knowledge,
       proposals,
       comments,
+      notifications,
       assist,
       failedSignIns,
       features,
@@ -548,6 +558,7 @@ export async function createDistralApp(
     knowledge,
     proposals,
     comments,
+    notifications,
     shares,
     reconciliation,
     ingestion,

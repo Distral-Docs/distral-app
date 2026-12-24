@@ -1,4 +1,4 @@
-# Comments and threads
+# Comments, mentions and notifications
 
 People and agents discuss a page in comment threads, shown in the **Comments** tab of the page
 drawer.
@@ -28,6 +28,37 @@ Each comment records who wrote it and whether a person or an agent did. A commen
 access token or a connected AI app shows the app's name (for example "Claude Code") with an
 **agent** label, and the person it works for on hover.
 
+## Mentions
+
+Type `@` in any comment box to pick a person or an agent. The comment keeps the plain text
+`@handle`, so mentions read the same in exports, MCP and email.
+
+- A person's handle is the part of their email before the @ (or their username). When two people
+  would share one, both use their full email instead.
+- An agent's handle is its name made into a handle: an access token labelled "Claude Code" is
+  `@claude-code`. Agents are active access tokens and apps an admin registered under
+  **MCP & API Keys**.
+- The suggestions only offer people and agents who can read the page's workspace. Mentioning
+  anyone else tells nobody, so a mention never leaks a page.
+
+## Notifications
+
+**Notifications** in the sidebar shows an unread count (checked every 30 seconds and when the
+window gets focus) and a list. Choosing one marks it read and opens the page on that thread.
+
+| You're told when | Who |
+| --- | --- |
+| someone @mentions you, in a new comment or by editing one | the people and agents mentioned |
+| someone replies in a thread | everyone who wrote in the thread |
+| someone resolves or merges a thread | the person or agent who started it |
+
+Nobody is told about their own action, and nobody is told about a page they can't read: access
+is checked when the notification is made and again when it's listed. Deleting a comment removes
+its notifications. Notifications live in `state.db` (table `notifications`) and are kept 90 days.
+
+Agents have their own inbox, separate from the person whose token they use. An agent sees what
+is addressed to its own app (`client:<id>`), never its owner's.
+
 ## MCP tools
 
 Agents take part through three tools:
@@ -37,6 +68,8 @@ Agents take part through three tools:
 | `list_comments` | The threads on a page, each with its replies. Read-only. |
 | `add_comment` | Start a thread (`page_path`, optional `section_heading`, `quote_text`, `suggested_markdown`) or reply (`reply_to`). |
 | `resolve_comment` | Resolve or reopen a thread. |
+| `list_notifications` | This agent's notifications: mentions of it and replies in its threads. Read-only. |
+| `mark_notifications_read` | Mark notifications read, by id or `all: true`. |
 
 Merging a comment into the page stays a human action in the web app.
 
@@ -50,6 +83,11 @@ Merging a comment into the page stays a human action in the web app.
 | `PATCH /api/comments/:id` | `body`, `suggested_markdown` | Author only. |
 | `POST /api/comments/:id/resolve` | `action`: `resolve`, `reopen` or `merge`; optional `expected_revision` | Threads only. |
 | `DELETE /api/comments/:id` | | Author or admin. |
+
+| `GET /api/people?workspace=<ws>` | | People and agents who can be mentioned (`kind`, `handle`, `name`). |
+| `GET /api/notifications?unread=1&limit=30&before=<iso>` | | Your notifications, newest first, with `unread_count`. |
+| `GET /api/notifications/unread-count` | | Just the count. |
+| `POST /api/notifications/read` | `ids` or `all: true` | Marks them read. |
 
 Every comment in a response carries `author_name`, `author_type` (`human` or `agent`) and, for
 agents, `author_client_name`.

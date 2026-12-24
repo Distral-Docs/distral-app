@@ -29,6 +29,8 @@ import {
   extractPageActions,
   importers,
   type CommentService,
+  type Notification,
+  type NotificationStore,
   type CommentThread,
   COMMENT_BODY_MAX,
   type IngestionService,
@@ -43,7 +45,8 @@ import {
   type ReconciliationStore,
 } from '@distral/core';
 import { createReconciliationRoutes } from './reconciliation-routes.js';
-import { createNameResolver, withAuthorNames } from './people.js';
+import { createNameResolver, withAuthorNames, type NameResolver } from './people.js';
+import { mentionDirectory, recipientFor } from '../collaboration.js';
 import { createLiveRoutes, type LiveDeps } from '../live/routes.js';
 import { COMMUNITY_FEATURES, describeFeatures, type FeatureSet } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
@@ -317,6 +320,7 @@ export function createWebApiRoutes(deps: {
   knowledge: KnowledgeService;
   proposals: ProposalService;
   comments: CommentService;
+  notifications: NotificationStore;
   assist: LlmAssistProvider;
   /** Shared with the OAuth sign-in page so both count toward the same limit. */
   failedSignIns?: WindowCounter;
@@ -339,7 +343,7 @@ export function createWebApiRoutes(deps: {
   /** Presence and page-change streams under /api/live. Off when not given. */
   live?: Pick<LiveDeps, 'presence' | 'events' | 'docs' | 'keepaliveMs'>;
 }): Hono {
-  const { config, authStore, localCredentials, knowledge, proposals, comments, assist } = deps;
+  const { config, authStore, localCredentials, knowledge, proposals, comments, notifications, assist } = deps;
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
   const app = new Hono();
   const isSecure = config.baseUrl.startsWith('https://');
@@ -1669,6 +1673,82 @@ export function createWebApiRoutes(deps: {
     try {
       const deleted = comments.deleteComment(getPrincipal(c), c.req.param('id'));
       return c.json({ deleted });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // People and agents who can be @mentioned, for the comment box's suggestions.
+  app.get('/people', (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const workspace = c.req.query('workspace') || undefined;
+      const people = mentionDirectory(authStore)
+        // Only those who could read a page in this workspace: mentioning anyone else tells nobody.
+        .filter((t) => !workspace || t.workspaces.includes('*') || t.workspaces.includes(workspace))
+        .map(({ kind, handle, name }) => ({ kind, handle, name }));
+      return c.json({ people });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // In-app notifications for whoever is signed in.
+  const notificationReader = (principal: AuthPrincipal) => ({
+    recipients: [recipientFor(principal)],
+    canRead: (ws: string) => principal.workspaces.includes('*') || principal.workspaces.includes(ws),
+  });
+  const notificationWithNames = (n: Notification, names: NameResolver) => ({
+    ...n,
+    actor_name: names.userName(n.actor),
+    actor_client_name: n.actor_client ? names.clientName(n.actor_client) : null,
+  });
+
+  app.get('/notifications', (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const { recipients, canRead } = notificationReader(principal);
+      const limit = c.req.query('limit') ? Number.parseInt(c.req.query('limit')!, 10) : 30;
+      const list = notifications.list(recipients, {
+        unreadOnly: c.req.query('unread') === '1' || c.req.query('unread') === 'true',
+        limit: Number.isFinite(limit) ? limit : 30,
+        before: c.req.query('before') || undefined,
+        canRead,
+      });
+      const names = createNameResolver(authStore);
+      return c.json({
+        notifications: list.map((n) => notificationWithNames(n, names)),
+        unread_count: notifications.unreadCount(recipients, canRead),
+      });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/notifications/unread-count', (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const { recipients, canRead } = notificationReader(principal);
+      return c.json({ unread_count: notifications.unreadCount(recipients, canRead) });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/notifications/read', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const body = z
+        .object({ ids: z.array(z.string().min(1)).max(500).optional(), all: z.boolean().optional() })
+        .refine((b) => b.all || (b.ids && b.ids.length > 0), { message: 'Send ids or all: true' })
+        .parse(await c.req.json());
+      const { recipients, canRead } = notificationReader(principal);
+      const marked = notifications.markRead(recipients, body.all ? 'all' : body.ids!);
+      return c.json({ marked, unread_count: notifications.unreadCount(recipients, canRead) });
     } catch (err) {
       return handleApiError(c, err);
     }
