@@ -38,6 +38,8 @@ import type {
   ExtensionCaller,
   ExtensionRegistry,
   ExtensionTokenIssuer,
+  CommentService,
+  NotificationStore,
   IngestionService,
   KnowledgeExplainer,
   KnowledgeService,
@@ -52,6 +54,7 @@ import {
   FollowUpTicketDraftSchema,
   callExtensionTool,
   captureBrainstorm,
+  clientRecipient,
   extractPageActions,
   listExtensionPrompts,
   listExtensionTools,
@@ -72,6 +75,7 @@ const SERVER_INSTRUCTIONS = [
   '7. Call get_schema once before writing typed data. Record facts other agents will query (status, owner, dates) as properties, and connections between pages as typed relations (depends_on, implements, decided_in ...). If a write returns ONTOLOGY_VIOLATION, fix the listed fields using the allowed values and retry.',
   '8. Inspect verification_status, status, and superseded_by on search_knowledge and read_page results. If a page is superseded, prefer and read the target of superseded_by. Explicitly tell the user when relying on unverified, expired, or pending_proposal pages, and cite the canonical page_path and Git revision SHA. In voice or mobile sessions, pass compact: true on search_knowledge and read_page to keep payloads concise.',
   '9. For structured cross-agent reconciliation, query reconciled facts with query_knowledge and provenance with explain_claim; submit structured, hybrid, or raw observations via ingest_observation (pass idempotency_key to safely retry); and use reconcile_claims to list conflicts, reconcile normalized observations, or propose resolutions for human review (human governance remains on authenticated REST/Web UI endpoints).',
+  '10. People can @mention you in page comments. Call list_notifications at the start of a session, answer in the thread with add_comment (reply_to), and mark_notifications_read when done.',
 ].join('\n');
 
 function okResult(payload: unknown): CallToolResult {
@@ -125,6 +129,7 @@ const READ_ONLY_DEMO_TOOLS = new Set([
   'get_schema',
   'list_freshness',
   'list_proposals',
+  'list_comments',
   'list_trash',
   'suggest_route',
   'query_knowledge',
@@ -137,6 +142,10 @@ export function createDistralMcpServer(deps: {
   baseUrl?: string;
   knowledge: KnowledgeService;
   proposals: ProposalService;
+  /** Page comment threads. When absent the comment tools are not registered. */
+  comments?: CommentService;
+  /** In-app notifications. When absent the notification tools are not registered. */
+  notifications?: NotificationStore;
   reconciliation: ReconciliationStore;
   ingestion: IngestionService;
   reconciliationPipeline: ReconciliationPipeline;
@@ -152,6 +161,8 @@ export function createDistralMcpServer(deps: {
   const {
     knowledge,
     proposals,
+    comments,
+    notifications,
     reconciliation,
     ingestion,
     reconciliationPipeline,
@@ -713,11 +724,163 @@ export function createDistralMcpServer(deps: {
         change_summary: z.string().optional(),
         use_llm_assist: z.boolean().optional(),
         include_mermaid_suggestion: z.boolean().optional(),
+        reviewers: z
+          .array(z.string().min(1).max(200))
+          .max(20)
+          .optional()
+          .describe(
+            'People or agents to ask for a review, by @handle (usually the part of their email before the @). They are notified. Without reviewers, the page\'s watchers are told.',
+          ),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     async (args) => runTool(() => proposals.proposeChange(principal, args)),
   );
+
+  // Page comment threads: agents read the discussion on a page, join it, and close threads
+  // they have dealt with. Merging a comment into the page stays a human action in the web app.
+  if (comments) {
+    server.registerTool(
+      'list_comments',
+      {
+        title: 'List Page Comments',
+        description:
+          'List the comment threads on a page, newest first, each with its replies oldest first. Read them before editing a page that people are discussing, and answer open questions with add_comment.',
+        inputSchema: {
+          page_path: z.string().min(1).describe('Canonical page path, e.g. wiki/team/auth-spec.md'),
+          status: z.enum(['open', 'resolved', 'merged']).optional().describe('Only threads with this status'),
+          proposal_id: z
+            .string()
+            .min(1)
+            .optional()
+            .describe('Only the discussion on this proposed change (page_path is its target page).'),
+        },
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      },
+      async (args) => runTool(async () => ({ threads: comments.listComments(principal, args) })),
+    );
+
+    server.registerTool(
+      'add_comment',
+      {
+        title: 'Comment on a Page',
+        description:
+          'Start a comment thread on a page, or reply to one with reply_to. Use it to ask people a question, explain a change you made, or flag something for review instead of editing the page directly. Mention someone with @ and their handle (usually the part of their email before the @) to notify them. A reply to a resolved thread opens it again.',
+        inputSchema: {
+          page_path: z.string().min(1).optional().describe('Page to comment on. Required when starting a thread.'),
+          reply_to: z.string().min(1).optional().describe('Comment id of the thread to reply to.'),
+          proposal_id: z
+            .string()
+            .min(1)
+            .optional()
+            .describe('Start the thread on this proposed change instead of the page, e.g. to answer review feedback.'),
+          body: z.string().min(1).max(5000),
+          section_heading: z.string().optional().describe('Heading of the section the thread is about (new threads only).'),
+          quote_text: z.string().max(2000).optional().describe('Exact text the thread is about (new threads only).'),
+          suggested_markdown: z
+            .string()
+            .max(15000)
+            .optional()
+            .describe('Markdown a person can merge into the section with one click (new threads only).'),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      },
+      async (args) =>
+        runTool(async () => {
+          if (!args.page_path && !args.reply_to && !args.proposal_id) {
+            throw new ValidationError('Send page_path to start a thread, or reply_to to answer one.');
+          }
+          const onProposal =
+            args.proposal_id && !args.reply_to ? proposals.getProposal(principal, args.proposal_id) : null;
+          const comment = await comments.createComment(principal, {
+            ...(onProposal
+              ? { proposal_id: onProposal.id, workspace: onProposal.workspace, page_path: onProposal.target_path }
+              : {}),
+            page_path: onProposal ? onProposal.target_path : args.page_path,
+            parent_id: args.reply_to,
+            body: args.body,
+            section_heading: args.section_heading,
+            quote_text: args.quote_text,
+            suggested_markdown: args.suggested_markdown,
+          });
+          return { comment };
+        }),
+    );
+
+    server.registerTool(
+      'resolve_comment',
+      {
+        title: 'Resolve or Reopen a Comment Thread',
+        description:
+          'Mark a comment thread resolved once its question is answered or its change is made, or reopen it. Pass the id of the comment that starts the thread.',
+        inputSchema: {
+          comment_id: z.string().min(1),
+          action: z.enum(['resolve', 'reopen']),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      },
+      async (args) =>
+        runTool(() =>
+          comments.resolveComment(principal, {
+            comment_id: args.comment_id,
+            action: args.action,
+            actor: principal.subject,
+            client: principal.clientId,
+          }),
+        ),
+    );
+  }
+
+  // Notifications addressed to this agent: @mentions and replies in threads it wrote in.
+  if (notifications) {
+    const recipients = [clientRecipient(principal.clientId)];
+    const canRead = (ws: string) => principal.workspaces.includes('*') || principal.workspaces.includes(ws);
+    server.registerTool(
+      'list_notifications',
+      {
+        title: 'List Notifications',
+        description:
+          'List notifications for this agent, newest first: comments that @mention it, and replies in comment threads it wrote in. Check them at the start of a session and answer with add_comment, then mark them read.',
+        inputSchema: {
+          unread_only: z.boolean().optional().describe('Only notifications not marked read yet (default true).'),
+          limit: z.number().int().min(1).max(100).optional(),
+        },
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      },
+      async (args) =>
+        runTool(async () => ({
+          notifications: notifications.list(recipients, {
+            unreadOnly: args.unread_only ?? true,
+            limit: args.limit,
+            canRead,
+          }),
+          unread_count: notifications.unreadCount(recipients, canRead),
+        })),
+    );
+
+    server.registerTool(
+      'mark_notifications_read',
+      {
+        title: 'Mark Notifications Read',
+        description: 'Mark notifications read once you have dealt with them: pass their ids, or all: true.',
+        inputSchema: {
+          ids: z.array(z.string().min(1)).max(500).optional(),
+          all: z.boolean().optional(),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      },
+      async (args) =>
+        runTool(async () => {
+          if (!args.all && !(args.ids && args.ids.length > 0)) {
+            throw new ValidationError('Send ids, or all: true.');
+          }
+          return {
+            marked: notifications.markRead(recipients, args.all ? 'all' : args.ids!),
+            unread_count: notifications.unreadCount(recipients, canRead),
+          };
+        }),
+    );
+  }
 
   // 12. list_proposals
   server.registerTool(

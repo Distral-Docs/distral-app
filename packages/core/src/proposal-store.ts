@@ -104,7 +104,20 @@ export interface ProposeChangeInput {
   change_summary?: string;
   use_llm_assist?: boolean;
   include_mermaid_suggestion?: boolean;
+  /** @handles to ask for a review. Not stored by the proposal itself; see ProposalEvent. */
+  reviewers?: string[];
 }
+
+/** What happened to a proposal, sent after it is stored (notifications use it). */
+export type ProposalEvent =
+  | {
+      type: 'created';
+      proposal: ChangeProposal;
+      principal: AuthPrincipal;
+      /** @handles of people or agents asked to review, passed through from the request. */
+      reviewers: string[];
+    }
+  | { type: 'resolved'; proposal: ChangeProposal; principal: AuthPrincipal };
 
 export interface ResolveProposalInput {
   proposal_id: string;
@@ -120,6 +133,7 @@ export class ProposalService {
   private readonly knowledge: KnowledgeService;
   private readonly router: TopicRouter;
   private readonly assist?: LlmAssistProvider;
+  private readonly listeners: Array<(event: ProposalEvent) => void> = [];
 
   constructor(deps: {
     db: DatabaseSync;
@@ -140,6 +154,21 @@ export class ProposalService {
 
   init(): void {
     migrate(this.db, 'proposals', PROPOSAL_MIGRATIONS);
+  }
+
+  /** Listens for new and resolved proposals. A listener that throws changes nothing. */
+  onEvent(listener: (event: ProposalEvent) => void): void {
+    this.listeners.push(listener);
+  }
+
+  private emit(event: ProposalEvent): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(event);
+      } catch {
+        // Best effort: the proposal is already stored.
+      }
+    }
   }
 
   private followMovedPage(from: string, to: string): void {
@@ -231,7 +260,15 @@ export class ProposalService {
     return deterministic;
   }
 
-  async proposeChange(
+  async proposeChange(principal: AuthPrincipal, input: ProposeChangeInput): Promise<ChangeProposal> {
+    const proposal = await this.createProposal(principal, input);
+    if (proposal.status === 'pending_review') {
+      this.emit({ type: 'created', proposal, principal, reviewers: input.reviewers ?? [] });
+    }
+    return proposal;
+  }
+
+  private async createProposal(
     principal: AuthPrincipal,
     input: ProposeChangeInput,
   ): Promise<ChangeProposal> {
@@ -590,7 +627,13 @@ export class ProposalService {
     return proposal;
   }
 
-  async resolveProposal(
+  async resolveProposal(principal: AuthPrincipal, input: ResolveProposalInput): Promise<ChangeProposal> {
+    const resolved = await this.resolveProposalInner(principal, input);
+    this.emit({ type: 'resolved', proposal: resolved, principal });
+    return resolved;
+  }
+
+  private async resolveProposalInner(
     principal: AuthPrincipal,
     input: ResolveProposalInput,
   ): Promise<ChangeProposal> {

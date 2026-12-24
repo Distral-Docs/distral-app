@@ -32,6 +32,14 @@ import {
   type CommentService,
   type ExtensionEventDispatcher,
   type ExtensionRegistry,
+  type Notification,
+  type NotificationStore,
+  type WatchStore,
+  type ReviewStore,
+  type EmailStore,
+  EMAIL_CATEGORIES,
+  type CommentThread,
+  COMMENT_BODY_MAX,
   type IngestionService,
   type KnowledgeExplainer,
   type KnowledgeProjector,
@@ -45,6 +53,9 @@ import {
 } from '@distral/core';
 import { createReconciliationRoutes } from './reconciliation-routes.js';
 import { createExtensionRoutes } from './extension-routes.js';
+import { createNameResolver, withAuthorNames, type NameResolver } from './people.js';
+import { mentionDirectory, recipientFor, requestReviewers } from '../collaboration.js';
+import { checkUnsubscribeToken, type EmailNotifier } from '../email/notifier.js';
 import { createLiveRoutes, type LiveDeps } from '../live/routes.js';
 import { COMMUNITY_FEATURES, describeFeatures, type FeatureSet } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
@@ -323,6 +334,11 @@ export function createWebApiRoutes(deps: {
   knowledge: KnowledgeService;
   proposals: ProposalService;
   comments: CommentService;
+  notifications: NotificationStore;
+  watches: WatchStore;
+  reviews: ReviewStore;
+  emails: EmailStore;
+  emailNotifier: EmailNotifier;
   assist: LlmAssistProvider;
   /** Shared with the OAuth sign-in page so both count toward the same limit. */
   failedSignIns?: WindowCounter;
@@ -349,8 +365,8 @@ export function createWebApiRoutes(deps: {
   /** Presence and page-change streams under /api/live. Off when not given. */
   live?: Pick<LiveDeps, 'presence' | 'events' | 'docs' | 'keepaliveMs'>;
 }): Hono {
-  const { config, authStore, localCredentials, knowledge, proposals, comments, assist } = deps;
   const isExtensionEnabled = deps.extensions ? (id: string) => deps.extensions!.isEnabled(id) : undefined;
+  const { config, authStore, localCredentials, knowledge, proposals, comments, notifications, watches, reviews, emails, emailNotifier, assist } = deps;
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
   const app = new Hono();
   const isSecure = config.baseUrl.startsWith('https://');
@@ -580,6 +596,36 @@ export function createWebApiRoutes(deps: {
       return null;
     }
   }
+
+  // The link at the bottom of every notification email. GET asks; POST (the button, or a mail
+  // app's one-click List-Unsubscribe) turns every email category off. No sign-in needed: the
+  // link carries a token only the server can make.
+  const unsubscribePage = (title: string, body: string) =>
+    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:420px;margin:15vh auto;padding:0 24px;color:#1d1d1f"><h1 style="font-size:20px">${title}</h1>${body}</body></html>`;
+  const unsubscribeTarget = (c: Context) => {
+    const r = c.req.query('r') ?? '';
+    const t = c.req.query('t') ?? '';
+    return r.startsWith('user:') && checkUnsubscribeToken(config.jwtSecret, r, t) ? r : null;
+  };
+  app.get('/notifications/unsubscribe', (c) => {
+    const recipient = unsubscribeTarget(c);
+    if (!recipient) return c.html(unsubscribePage('Link not valid', '<p>This unsubscribe link is not valid.</p>'), 400);
+    const action = `${config.basePath}/api/notifications/unsubscribe?${new URLSearchParams({ r: c.req.query('r')!, t: c.req.query('t')! })}`;
+    return c.html(
+      unsubscribePage(
+        'Stop notification emails?',
+        `<p>You'll still see notifications in Distral. You can turn emails back on under Notifications.</p>
+<form method="post" action="${action.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"><button type="submit" style="padding:8px 14px;font-size:14px">Stop all emails</button></form>`,
+      ),
+    );
+  });
+  app.post('/notifications/unsubscribe', (c) => {
+    const recipient = unsubscribeTarget(c);
+    if (!recipient) return c.html(unsubscribePage('Link not valid', '<p>This unsubscribe link is not valid.</p>'), 400);
+    emails.setPrefs(recipient, { direct: 'off', reviews: 'off', watching: 'off' });
+    return c.html(unsubscribePage('Emails stopped', '<p>You won’t get notification emails from this Distral any more.</p>'));
+  });
 
   // Require authentication for all remaining /api routes
   app.use('*', async (c, next) => {
@@ -1162,16 +1208,18 @@ export function createWebApiRoutes(deps: {
         knowledge.policy.assertWorkspaceAccess(principal, workspace);
       }
       const limit = c.req.query('limit') ? Number.parseInt(c.req.query('limit')!, 10) : 30;
-      const names = new Map<string, string>();
-      const userName = (subject: string) => {
-        if (!names.has(subject)) {
-          const u = authStore.users.findBySubject(subject);
-          names.set(subject, u?.display_name ?? u?.email ?? subject);
-        }
-        return names.get(subject)!;
-      };
+      const names = createNameResolver(authStore);
+      const userName = (subject: string) => names.userName(subject);
+      // ?path= one page's changes; ?watching=1 changes to the pages you watch. Both leave out reads.
+      const pagePath = c.req.query('path') ? normalizeWikiPath(c.req.query('path')!) : undefined;
+      const watching = c.req.query('watching') === '1' || c.req.query('watching') === 'true';
+      const pagePaths = pagePath
+        ? [pagePath]
+        : watching
+          ? watches.watchedBy(recipientFor(principal)).map((w) => w.page_path)
+          : undefined;
       const entries = knowledge.audit
-        .query({ workspace, limit })
+        .query({ workspace, limit, pagePaths, ...(pagePaths ? { outcome: 'committed' as const } : {}) })
         .filter((e) => principal.workspaces.includes('*') || principal.workspaces.includes(e.workspace))
         // Who made the change: the signed-in user behind the credential, by name.
         .map((e) => ({ ...e, user_name: userName(e.subject) }));
@@ -1226,6 +1274,7 @@ export function createWebApiRoutes(deps: {
           change_summary: z.string().optional(),
           use_llm_assist: z.boolean().optional(),
           include_mermaid_suggestion: z.boolean().optional(),
+          reviewers: z.array(z.string().min(1).max(200)).max(20).optional(),
         })
         .parse(await c.req.json());
 
@@ -1265,6 +1314,78 @@ export function createWebApiRoutes(deps: {
         client: 'distral-web-ui',
       });
       return c.json(updated);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // Review details for a proposed change: who proposed it, who was asked to review, and its
+  // discussion threads.
+  const reviewDetails = (proposalId: string, principal: AuthPrincipal) => {
+    const proposal = proposals.getProposal(principal, proposalId);
+    const names = createNameResolver(authStore);
+    const directory = new Map(mentionDirectory(authStore).map((t) => [t.recipient, t]));
+    const describe = (recipient: string) => {
+      const t = directory.get(recipient);
+      if (t) return { recipient, kind: t.kind, handle: t.handle, name: t.name };
+      const [type, id] = [recipient.slice(0, recipient.indexOf(':')), recipient.slice(recipient.indexOf(':') + 1)];
+      return type === 'client'
+        ? { recipient, kind: 'agent' as const, handle: null, name: names.clientName(id) }
+        : { recipient, kind: 'person' as const, handle: null, name: names.userName(id) };
+    };
+    const author = reviews.author(proposal.id);
+    return {
+      proposal_id: proposal.id,
+      author: author
+        ? {
+            ...describe(author.recipient),
+            on_behalf_of: author.actor_type === 'agent' ? names.userName(author.subject) : null,
+          }
+        : null,
+      reviewers: reviews.reviewers(proposal.id).map((r) => ({ ...describe(r.recipient), requested_at: r.requested_at })),
+      threads: comments
+        .listComments(principal, { page_path: proposal.target_path, proposal_id: proposal.id })
+        .map(threadWithNames),
+    };
+  };
+
+  app.get('/proposals/:id/review', (c) => {
+    try {
+      return c.json(reviewDetails(c.req.param('id'), getPrincipal(c)));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/proposals/:id/reviewers', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:write');
+      const body = z.object({ handles: z.array(z.string().min(1).max(200)).min(1).max(20) }).parse(await c.req.json());
+      const proposal = proposals.getProposal(principal, c.req.param('id'));
+      if (proposal.status !== 'pending_review') {
+        throw new ValidationError(`This proposal was already ${proposal.status}.`);
+      }
+      const res = requestReviewers({ reviews, notifications, authStore, principal, proposal, handles: body.handles });
+      return c.json({
+        added: res.added.map((t) => t.handle),
+        unknown: res.unknown,
+        cannot_read: res.cannot_read,
+        ...reviewDetails(proposal.id, principal),
+      });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.delete('/proposals/:id/reviewers', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:write');
+      const body = z.object({ recipient: z.string().min(1) }).parse(await c.req.json());
+      const proposal = proposals.getProposal(principal, c.req.param('id'));
+      reviews.remove(proposal.id, body.recipient);
+      return c.json(reviewDetails(proposal.id, principal));
     } catch (err) {
       return handleApiError(c, err);
     }
@@ -1591,7 +1712,21 @@ export function createWebApiRoutes(deps: {
     }
   });
 
-  // Inline margin comments + 1-click Merge into Doc & Resolve
+  // Page comment threads: replies, edits, resolve, and 1-click Merge into Doc
+  const threadWithNames = (thread: CommentThread) => {
+    const names = createNameResolver(authStore);
+    return {
+      ...withAuthorNames(thread, names),
+      replies: thread.replies.map((r) => withAuthorNames(r, names)),
+    };
+  };
+
+  /** Where a thread on a proposed change lives: the proposal's target page and workspace. */
+  const proposalThreadTarget = (principal: AuthPrincipal, proposalId: string) => {
+    const proposal = proposals.getProposal(principal, proposalId);
+    return { proposal_id: proposal.id, page_path: proposal.target_path, workspace: proposal.workspace };
+  };
+
   app.get('/comments', (c) => {
     try {
       const page_path = c.req.query('path') ?? '';
@@ -1599,8 +1734,17 @@ export function createWebApiRoutes(deps: {
       const status = rawStatus
         ? z.enum(['open', 'resolved', 'merged']).parse(rawStatus)
         : undefined;
-      const list = comments.listComments(getPrincipal(c), { page_path, status });
-      return c.json({ comments: list });
+      const proposal_id = c.req.query('proposal') || undefined;
+      const list = comments.listComments(getPrincipal(c), { page_path, status, proposal_id });
+      return c.json({ comments: list.map(threadWithNames) });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/comments/:id', (c) => {
+    try {
+      return c.json({ thread: threadWithNames(comments.getThread(getPrincipal(c), c.req.param('id'))) });
     } catch (err) {
       return handleApiError(c, err);
     }
@@ -1610,16 +1754,40 @@ export function createWebApiRoutes(deps: {
     try {
       const body = z
         .object({
-          page_path: z.string().min(1),
+          page_path: z.string().min(1).optional(),
+          parent_id: z.string().min(1).optional(),
+          proposal_id: z.string().min(1).optional(),
           section_heading: z.string().optional(),
-          quote_text: z.string().optional(),
-          body: z.string().min(1).max(5000),
+          quote_text: z.string().max(2000).optional(),
+          body: z.string().min(1).max(COMMENT_BODY_MAX),
           suggested_markdown: z.string().max(15000).optional(),
+        })
+        .refine((b) => b.page_path || b.parent_id || b.proposal_id, {
+          message: 'page_path, parent_id or proposal_id is required',
         })
         .parse(await c.req.json());
 
-      const comment = await comments.createComment(getPrincipal(c), body);
-      return c.json({ comment }, 201);
+      const principal = getPrincipal(c);
+      const comment = await comments.createComment(principal, {
+        ...body,
+        ...(body.proposal_id && !body.parent_id ? proposalThreadTarget(principal, body.proposal_id) : {}),
+      });
+      return c.json({ comment: withAuthorNames(comment, createNameResolver(authStore)) }, 201);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.patch('/comments/:id', async (c) => {
+    try {
+      const body = z
+        .object({
+          body: z.string().min(1).max(COMMENT_BODY_MAX).optional(),
+          suggested_markdown: z.string().max(15000).optional(),
+        })
+        .parse(await c.req.json());
+      const comment = comments.editComment(getPrincipal(c), { comment_id: c.req.param('id'), ...body });
+      return c.json({ comment: withAuthorNames(comment, createNameResolver(authStore)) });
     } catch (err) {
       return handleApiError(c, err);
     }
@@ -1643,7 +1811,7 @@ export function createWebApiRoutes(deps: {
         actor: principal.subject,
         client: 'distral-web-ui',
       });
-      return c.json(res);
+      return c.json({ ...res, comment: withAuthorNames(res.comment, createNameResolver(authStore)) });
     } catch (err) {
       return handleApiError(c, err);
     }
@@ -1653,6 +1821,185 @@ export function createWebApiRoutes(deps: {
     try {
       const deleted = comments.deleteComment(getPrincipal(c), c.req.param('id'));
       return c.json({ deleted });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // People and agents who can be @mentioned, for the comment box's suggestions.
+  app.get('/people', (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const workspace = c.req.query('workspace') || undefined;
+      const people = mentionDirectory(authStore)
+        // Only those who could read a page in this workspace: mentioning anyone else tells nobody.
+        .filter((t) => !workspace || t.workspaces.includes('*') || t.workspaces.includes(workspace))
+        .map(({ kind, handle, name }) => ({ kind, handle, name }));
+      return c.json({ people });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // Page watching: whether you watch a page, and turning it on or off.
+  app.get('/watch', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      const page = await knowledge.readPage(principal, { page_path: c.req.query('path') ?? '' });
+      const watch = watches.get(recipientFor(principal), page.page_path);
+      return c.json({
+        page_path: page.page_path,
+        watching: Boolean(watch && !watch.muted),
+        reason: watch && !watch.muted ? watch.reason : null,
+        watchers: watches.watchers(page.page_path).length,
+      });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.put('/watch', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      const body = z.object({ page_path: z.string().min(1), watching: z.boolean() }).parse(await c.req.json());
+      const page = await knowledge.readPage(principal, { page_path: body.page_path });
+      const me = recipientFor(principal);
+      if (body.watching) watches.watch(me, page.page_path, page.frontmatter.workspace);
+      else watches.unwatch(me, page.page_path, page.frontmatter.workspace);
+      return c.json({
+        page_path: page.page_path,
+        watching: body.watching,
+        reason: body.watching ? 'manual' : null,
+        watchers: watches.watchers(page.page_path).length,
+      });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/watches', (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const canRead = (ws: string) => principal.workspaces.includes('*') || principal.workspaces.includes(ws);
+      return c.json({ watches: watches.watchedBy(recipientFor(principal)).filter((w) => canRead(w.workspace)) });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // In-app notifications for whoever is signed in.
+  const notificationReader = (principal: AuthPrincipal) => ({
+    recipients: [recipientFor(principal)],
+    canRead: (ws: string) => principal.workspaces.includes('*') || principal.workspaces.includes(ws),
+  });
+  const notificationWithNames = (n: Notification, names: NameResolver) => ({
+    ...n,
+    actor_name: names.userName(n.actor),
+    actor_client_name: n.actor_client ? names.clientName(n.actor_client) : null,
+  });
+
+  app.get('/notifications', (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const { recipients, canRead } = notificationReader(principal);
+      const limit = c.req.query('limit') ? Number.parseInt(c.req.query('limit')!, 10) : 30;
+      const list = notifications.list(recipients, {
+        unreadOnly: c.req.query('unread') === '1' || c.req.query('unread') === 'true',
+        limit: Number.isFinite(limit) ? limit : 30,
+        before: c.req.query('before') || undefined,
+        canRead,
+      });
+      const names = createNameResolver(authStore);
+      return c.json({
+        notifications: list.map((n) => notificationWithNames(n, names)),
+        unread_count: notifications.unreadCount(recipients, canRead),
+      });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // Email settings for whoever is signed in. Agents have no email.
+  const emailSettings = (principal: AuthPrincipal) => {
+    const user = principal.actorType === 'agent' ? null : authStore.users.findBySubject(principal.subject);
+    return {
+      email_enabled: emailNotifier.transport.enabled,
+      transport: emailNotifier.transport.kind,
+      email: user?.email ?? null,
+      prefs: emails.prefs(recipientFor(principal)),
+      digest_hour_utc: config.email.digestHourUtc,
+    };
+  };
+
+  app.get('/notifications/preferences', (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      return c.json(emailSettings(principal));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.put('/notifications/preferences', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const mode = z.enum(['instant', 'digest', 'off']);
+      const body = z
+        .object(Object.fromEntries(EMAIL_CATEGORIES.map((k) => [k, mode.optional()])) as Record<
+          (typeof EMAIL_CATEGORIES)[number],
+          z.ZodOptional<typeof mode>
+        >)
+        .strict()
+        .parse(await c.req.json());
+      emails.setPrefs(recipientFor(principal), body);
+      return c.json(emailSettings(principal));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // Sends your own unread notifications now (or says there are none), to check email works.
+  app.post('/notifications/test-email', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const settings = emailSettings(principal);
+      if (!settings.email_enabled) throw new ValidationError('Email is off on this server (EMAIL_TRANSPORT=none).');
+      if (!settings.email) throw new ValidationError('Your account has no email address.');
+      const sent = await emailNotifier.sendTest(recipientFor(principal));
+      return c.json({ sent, to: settings.email, transport: settings.transport });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/notifications/unread-count', (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const { recipients, canRead } = notificationReader(principal);
+      return c.json({ unread_count: notifications.unreadCount(recipients, canRead) });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/notifications/read', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const body = z
+        .object({ ids: z.array(z.string().min(1)).max(500).optional(), all: z.boolean().optional() })
+        .refine((b) => b.all || (b.ids && b.ids.length > 0), { message: 'Send ids or all: true' })
+        .parse(await c.req.json());
+      const { recipients, canRead } = notificationReader(principal);
+      const marked = notifications.markRead(recipients, body.all ? 'all' : body.ids!);
+      return c.json({ marked, unread_count: notifications.unreadCount(recipients, canRead) });
     } catch (err) {
       return handleApiError(c, err);
     }
