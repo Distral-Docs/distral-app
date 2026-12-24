@@ -114,7 +114,15 @@ describe('ExtensionCaller', () => {
 
   it('checks addresses written as IPs too', async () => {
     const caller = new ExtensionCaller();
-    for (const baseUrl of ['http://169.254.169.254', 'http://[fe80::1]']) {
+    for (const baseUrl of [
+      'http://169.254.169.254',
+      'http://[fe80::1]',
+      'http://[::ffff:169.254.169.254]',
+      'http://[::ffff:a9fe:a9fe]',
+      'http://[0:0:0:0:0:ffff:a9fe:a9fe]',
+      'http://[64:ff9b::169.254.169.254]',
+      'http://0.1.2.3',
+    ]) {
       await expect(caller.post({ extensionId: 'acme.x', baseUrl, endpoint: '/x', secret: 's', payload: {} })).rejects.toThrow(
         /may not reach/,
       );
@@ -132,7 +140,22 @@ describe('ExtensionCaller', () => {
   });
 
   it('knows which addresses are private', () => {
-    for (const ip of ['10.1.2.3', '127.0.0.1', '172.20.0.1', '192.168.1.1', '100.64.0.1', '::1', 'fd12::1', '::ffff:10.0.0.1']) {
+    for (const ip of [
+      '0.1.2.3',
+      '10.1.2.3',
+      '127.0.0.1',
+      '169.254.169.254',
+      '172.20.0.1',
+      '192.168.1.1',
+      '100.64.0.1',
+      '::1',
+      'fd12::1',
+      '::ffff:10.0.0.1',
+      '::ffff:a9fe:a9fe',
+      '::ffff:7f00:1',
+      '0:0:0:0:0:ffff:7f00:1',
+      '64:ff9b::169.254.169.254',
+    ]) {
       expect(isPrivateAddress(ip), ip).toBe(true);
     }
     for (const ip of ['8.8.8.8', '172.32.0.1', '2001:4860::8888']) expect(isPrivateAddress(ip), ip).toBe(false);

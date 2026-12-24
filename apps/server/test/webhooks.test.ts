@@ -229,11 +229,43 @@ describe('outgoing webhooks', () => {
 
 describe('webhook pieces', () => {
   it('knows private addresses', () => {
-    for (const a of ['10.0.0.1', '127.0.0.1', '169.254.169.254', '172.20.1.1', '192.168.1.1', '100.64.0.1', '0.0.0.0', '::1', 'fd00::1', 'fe80::1', '::ffff:127.0.0.1']) {
+    for (const a of [
+      '10.0.0.1',
+      '127.0.0.1',
+      '169.254.169.254',
+      '172.20.1.1',
+      '192.168.1.1',
+      '100.64.0.1',
+      '0.0.0.0',
+      '0.1.2.3',
+      '::1',
+      'fd00::1',
+      'fe80::1',
+      '::ffff:127.0.0.1',
+      '::ffff:a9fe:a9fe',
+      '::ffff:7f00:1',
+      '0:0:0:0:0:ffff:7f00:1',
+      '64:ff9b::127.0.0.1',
+    ]) {
       expect(isPrivateAddress(a), a).toBe(true);
     }
     for (const a of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111', '172.32.0.1']) expect(isPrivateAddress(a), a).toBe(false);
     expect(() => checkWebhookUrl('http://192.168.1.5:8080/x', true)).not.toThrow();
+    expect(() => checkWebhookUrl('https://[::ffff:169.254.169.254]/hook', true)).toThrow(/link-local|metadata/);
+    expect(() => checkWebhookUrl('https://[64:ff9b::169.254.169.254]/hook', true)).toThrow(/link-local|metadata/);
+  });
+
+  it('caps oversized webhook response bodies cleanly', async () => {
+    const server = http.createServer((_req, res) => {
+      res.statusCode = 200;
+      res.end('x'.repeat(200_000));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    cleanups.push(() => new Promise<void>((r) => server.close(() => r())));
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/hook`;
+    const res = await safePost(url, '{}', {}, { allowPrivate: true });
+    expect(res.status).toBe(200);
+    expect(res.body.length).toBe(2048);
   });
 
   it('refuses a name that resolves to a private address', async () => {

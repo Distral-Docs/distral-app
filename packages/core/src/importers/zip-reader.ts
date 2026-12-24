@@ -34,8 +34,8 @@ export interface ZipLimits {
 
 export const DEFAULT_ZIP_LIMITS: ZipLimits = {
   maxEntries: 50_000,
-  maxTotalBytes: 2 * 1024 * 1024 * 1024,
-  maxEntryBytes: 512 * 1024 * 1024,
+  maxTotalBytes: 256 * 1024 * 1024,
+  maxEntryBytes: 64 * 1024 * 1024,
 };
 
 export interface ZipEntry {

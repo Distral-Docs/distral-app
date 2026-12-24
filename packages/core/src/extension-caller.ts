@@ -62,23 +62,123 @@ export function verifyExtensionSignature(
   });
 }
 
+function expandIpv6Bytes(ip: string): Uint8Array | null {
+  if (!net.isIPv6(ip)) return null;
+  const clean = ip.toLowerCase().split('%')[0]!;
+  const halves = clean.split('::');
+  if (halves.length > 2) return null;
+  const parseSide = (side: string): number[] | null => {
+    if (!side) return [];
+    const parts = side.split(':');
+    const out: number[] = [];
+    for (let i = 0; i < parts.length; i += 1) {
+      const part = parts[i]!;
+      if (part.includes('.')) {
+        if (i !== parts.length - 1 || !net.isIPv4(part)) return null;
+        const octs = part.split('.').map(Number);
+        out.push(((octs[0]! << 8) | octs[1]!) & 0xffff, ((octs[2]! << 8) | octs[3]!) & 0xffff);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
+        out.push(Number.parseInt(part, 16));
+      }
+    }
+    return out;
+  };
+  const left = parseSide(halves[0]!);
+  if (!left) return null;
+  let groups: number[];
+  if (halves.length === 2) {
+    const right = parseSide(halves[1]!);
+    if (!right || left.length + right.length >= 8) return null;
+    groups = [...left, ...new Array<number>(8 - left.length - right.length).fill(0), ...right];
+  } else {
+    if (left.length !== 8) return null;
+    groups = left;
+  }
+  const bytes = new Uint8Array(16);
+  for (let i = 0; i < 8; i += 1) {
+    bytes[i * 2] = (groups[i]! >>> 8) & 0xff;
+    bytes[i * 2 + 1] = groups[i]! & 0xff;
+  }
+  return bytes;
+}
+
+function bytesAllZero(bytes: Uint8Array, start: number, end: number): boolean {
+  for (let i = start; i < end; i += 1) if (bytes[i] !== 0) return false;
+  return true;
+}
+
+function extractEmbeddedIpv4(bytes: Uint8Array): string | null {
+  const isV4Mapped = bytesAllZero(bytes, 0, 10) && bytes[10] === 0xff && bytes[11] === 0xff;
+  const isV4Translated = bytesAllZero(bytes, 0, 8) && bytes[8] === 0xff && bytes[9] === 0xff && bytes[10] === 0 && bytes[11] === 0;
+  const isNat64 =
+    bytes[0] === 0x00 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b && bytesAllZero(bytes, 4, 12);
+  const isV4Compatible =
+    bytesAllZero(bytes, 0, 12) && !(bytesAllZero(bytes, 12, 15) && (bytes[15] === 0 || bytes[15] === 1));
+  if (isV4Mapped || isV4Translated || isNat64 || isV4Compatible) {
+    return `${bytes[12]}.${bytes[13]}.${bytes[14]}.${bytes[15]}`;
+  }
+  return null;
+}
+
+function isAwsIpv6Imds(bytes: Uint8Array): boolean {
+  return (
+    bytes[0] === 0xfd &&
+    bytes[1] === 0x00 &&
+    bytes[2] === 0x0e &&
+    bytes[3] === 0xc2 &&
+    bytesAllZero(bytes, 4, 14) &&
+    bytes[14] === 0x02 &&
+    bytes[15] === 0x54
+  );
+}
+
 /** Addresses no extension call may reach: cloud metadata services and other link-local ranges. */
 function isLinkLocal(ip: string): boolean {
-  if (net.isIPv4(ip)) return ip.startsWith('169.254.') || ip === '0.0.0.0';
-  const v6 = ip.toLowerCase();
-  if (v6.startsWith('::ffff:')) return isLinkLocal(v6.slice(7));
-  return v6.startsWith('fe8') || v6.startsWith('fe9') || v6.startsWith('fea') || v6.startsWith('feb') || v6 === '::' || v6 === 'fd00:ec2::254';
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number) as [number, number];
+    return a === 0 || (a === 169 && b === 254);
+  }
+  const bytes = expandIpv6Bytes(ip);
+  if (!bytes) return true;
+  const embedded = extractEmbeddedIpv4(bytes);
+  if (embedded) return isLinkLocal(embedded);
+  if (bytesAllZero(bytes, 0, 16)) return true; // ::
+  if (bytes[0] === 0xfe && (bytes[1]! & 0xc0) === 0x80) return true; // fe80::/10 link-local
+  return isAwsIpv6Imds(bytes);
 }
 
 /** Loopback and private ranges. Allowed unless the operator blocks them. */
 export function isPrivateAddress(ip: string): boolean {
   if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number) as [number, number];
-    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+    const [a, b, c] = ip.split('.').map(Number) as [number, number, number];
+    return (
+      a === 0 ||
+      a === 10 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+      (a === 192 && b === 168) ||
+      (a === 198 && (b === 18 || b === 19)) ||
+      (a === 198 && b === 51 && c === 100) ||
+      (a === 203 && b === 0 && c === 113) ||
+      a >= 224
+    );
   }
-  const v6 = ip.toLowerCase();
-  if (v6.startsWith('::ffff:')) return isPrivateAddress(v6.slice(7));
-  return v6 === '::1' || v6.startsWith('fc') || v6.startsWith('fd');
+  const bytes = expandIpv6Bytes(ip);
+  if (!bytes) return true;
+  const embedded = extractEmbeddedIpv4(bytes);
+  if (embedded) return isPrivateAddress(embedded);
+  if (bytesAllZero(bytes, 0, 15) && (bytes[15] === 0 || bytes[15] === 1)) return true; // :: and ::1
+  if ((bytes[0]! & 0xfe) === 0xfc) return true; // fc00::/7 unique local
+  if (bytes[0] === 0xfe && (bytes[1]! & 0xc0) === 0x80) return true; // fe80::/10 link-local
+  if (bytes[0] === 0xff) return true; // ff00::/8 multicast
+  if (bytes[0] === 0x20 && bytes[1] === 0x01 && bytes[2] === 0x0d && bytes[3] === 0xb8) return true; // 2001:db8::/32
+  if (bytes[0] === 0x01 && bytes[1] === 0x00 && bytesAllZero(bytes, 2, 8)) return true; // 100::/64
+  if (bytes[0] === 0x00 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b && bytesAllZero(bytes, 4, 12)) return true; // 64:ff9b::/96
+  return false;
 }
 
 export interface ExtensionCallerOptions {

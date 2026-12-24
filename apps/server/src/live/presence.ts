@@ -18,6 +18,7 @@ export interface PresenceMember {
 interface Connection extends PresenceMember {
   subject: string;
   lastSeen: number;
+  canEdit: boolean;
 }
 
 export type PresenceListener = (members: PresenceMember[]) => void;
@@ -62,23 +63,25 @@ export class PresenceHub {
 
   join(
     pageId: string,
-    who: { subject: string; name: string; kind: 'human' | 'agent'; state: PresenceState },
+    who: { subject: string; name: string; kind: 'human' | 'agent'; state: PresenceState; canEdit?: boolean },
   ): PresenceMember {
     const room = this.rooms.get(pageId) ?? new Map<string, Connection>();
     if (room.size >= MAX_CONNECTIONS_PER_PAGE || this.total >= MAX_CONNECTIONS_TOTAL) {
       throw new PresenceLimitError('Too many people have this page open right now.');
     }
+    const canEdit = who.canEdit ?? true;
     const key = userKey(who.subject);
     const conn: Connection = {
       conn_id: randomUUID(),
       user_key: key,
       name: who.name,
       kind: who.kind,
-      state: who.state,
+      state: who.state === 'editing' && !canEdit ? 'viewing' : who.state,
       color: colorFor(key),
       joined_at: new Date(this.now()).toISOString(),
       subject: who.subject,
       lastSeen: this.now(),
+      canEdit,
     };
     room.set(conn.conn_id, conn);
     this.rooms.set(pageId, room);
@@ -92,8 +95,9 @@ export class PresenceHub {
     const conn = this.rooms.get(pageId)?.get(connId);
     if (!conn || conn.subject !== subject) return false;
     conn.lastSeen = this.now();
-    if (state && state !== conn.state) {
-      conn.state = state;
+    const nextState = state === 'editing' && !conn.canEdit ? 'viewing' : state;
+    if (nextState && nextState !== conn.state) {
+      conn.state = nextState;
       this.notify(pageId);
     }
     return true;
@@ -156,6 +160,6 @@ export class PresenceHub {
 }
 
 function publicMember(conn: Connection): PresenceMember {
-  const { subject: _subject, lastSeen: _lastSeen, ...rest } = conn;
+  const { subject: _subject, lastSeen: _lastSeen, canEdit: _canEdit, ...rest } = conn;
   return { ...rest };
 }

@@ -76,5 +76,6 @@ describe('extension blocks', () => {
   it('joins base URL and render path without leaving the base path', () => {
     expect(blockUrl('https://x.example.com', '/b')).toBe('https://x.example.com/b');
     expect(blockUrl('https://x.example.com/svc/', '/b')).toBe('https://x.example.com/svc/b');
+    expect(() => blockUrl('https://x.example.com', '//evil.example/x')).toThrow(/leaves the extension's service/);
   });
 });
