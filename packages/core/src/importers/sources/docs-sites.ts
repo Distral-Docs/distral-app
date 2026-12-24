@@ -26,6 +26,18 @@ const CALLOUTS: Record<string, string> = {
   failure: 'Failure', bug: 'Bug', example: 'Example', quote: 'Quote', error: 'Error', hint: 'Hint',
 };
 
+
+/** Plain text of a component title: tags removed until none are left, stray brackets escaped. */
+function stripTags(text: string): string {
+  let out = text;
+  let previous: string;
+  do {
+    previous = out;
+    out = out.replace(/<\/?[^<>]*>/g, '');
+  } while (out !== previous);
+  return out.replace(/</g, '&lt;').replace(/>/g, '&gt;').trim();
+}
+
 function calloutHeader(kind: string, title?: string): string {
   const label = CALLOUTS[kind.toLowerCase()] ?? kind.charAt(0).toUpperCase() + kind.slice(1);
   return title && title.trim() && title.trim().toLowerCase() !== kind.toLowerCase() ? `**${label}: ${title.trim()}**` : `**${label}**`;
@@ -207,7 +219,7 @@ export function rewriteMdxComponents(markdown: string, path: string, issues: Imp
       else if (rule.kind === 'card') result = ['', cardLine(frame.tag, body.join(' ').trim()), ''];
       else {
         const title = rule.attr ? attr(frame.tag, rule.attr) : body.shift();
-        const head = title ? (rule.heading ? `${'#'.repeat(rule.heading)} ${title}` : `**${title.replace(/<\/?[^>]+>/g, '').trim()}**`) : '';
+        const head = title ? (rule.heading ? `${'#'.repeat(rule.heading)} ${title}` : `**${stripTags(title)}**`) : '';
         result = ['', ...(head ? [head, ''] : []), ...body, ''];
       }
       emit(result);
