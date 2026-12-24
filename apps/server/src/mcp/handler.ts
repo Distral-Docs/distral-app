@@ -7,6 +7,8 @@ import type {
   IngestionService,
   KnowledgeExplainer,
   KnowledgeService,
+  CommentService,
+  NotificationStore,
   ProposalService,
   ReconciliationPipeline,
   ReconciliationStore,
@@ -20,6 +22,8 @@ export function createMcpHandler(deps: {
   baseUrl?: string;
   knowledge: KnowledgeService;
   proposals: ProposalService;
+  comments?: CommentService;
+  notifications?: NotificationStore;
   reconciliation: ReconciliationStore;
   ingestion: IngestionService;
   reconciliationPipeline: ReconciliationPipeline;
@@ -35,6 +39,8 @@ export function createMcpHandler(deps: {
     baseUrl,
     knowledge,
     proposals,
+    comments,
+    notifications,
     reconciliation,
     ingestion,
     reconciliationPipeline,
@@ -51,6 +57,8 @@ export function createMcpHandler(deps: {
       baseUrl,
       knowledge,
       proposals,
+    comments,
+    notifications,
       reconciliation,
       ingestion,
       reconciliationPipeline,
