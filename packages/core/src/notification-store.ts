@@ -58,6 +58,14 @@ export const NOTIFICATION_KINDS = [
   'page_comment',
   /** Someone changed, moved, deleted or restored a page the recipient watches. */
   'page_updated',
+  /** Someone asked the recipient to review a proposed change. */
+  'review_requested',
+  /** A change was proposed to a page the recipient watches (or, with no watchers, administers). */
+  'proposal_created',
+  /** A proposed change the recipient made or was asked to review was approved or rejected. */
+  'proposal_resolved',
+  /** Someone started a discussion on a proposed change the recipient made or reviews. */
+  'proposal_comment',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 

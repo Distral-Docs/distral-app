@@ -32,6 +32,7 @@ import {
   type Notification,
   type NotificationStore,
   type WatchStore,
+  type ReviewStore,
   type CommentThread,
   COMMENT_BODY_MAX,
   type IngestionService,
@@ -47,7 +48,7 @@ import {
 } from '@distral/core';
 import { createReconciliationRoutes } from './reconciliation-routes.js';
 import { createNameResolver, withAuthorNames, type NameResolver } from './people.js';
-import { mentionDirectory, recipientFor } from '../collaboration.js';
+import { mentionDirectory, recipientFor, requestReviewers } from '../collaboration.js';
 import { createLiveRoutes, type LiveDeps } from '../live/routes.js';
 import { COMMUNITY_FEATURES, describeFeatures, type FeatureSet } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
@@ -323,6 +324,7 @@ export function createWebApiRoutes(deps: {
   comments: CommentService;
   notifications: NotificationStore;
   watches: WatchStore;
+  reviews: ReviewStore;
   assist: LlmAssistProvider;
   /** Shared with the OAuth sign-in page so both count toward the same limit. */
   failedSignIns?: WindowCounter;
@@ -345,7 +347,7 @@ export function createWebApiRoutes(deps: {
   /** Presence and page-change streams under /api/live. Off when not given. */
   live?: Pick<LiveDeps, 'presence' | 'events' | 'docs' | 'keepaliveMs'>;
 }): Hono {
-  const { config, authStore, localCredentials, knowledge, proposals, comments, notifications, watches, assist } = deps;
+  const { config, authStore, localCredentials, knowledge, proposals, comments, notifications, watches, reviews, assist } = deps;
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
   const app = new Hono();
   const isSecure = config.baseUrl.startsWith('https://');
@@ -1223,6 +1225,7 @@ export function createWebApiRoutes(deps: {
           change_summary: z.string().optional(),
           use_llm_assist: z.boolean().optional(),
           include_mermaid_suggestion: z.boolean().optional(),
+          reviewers: z.array(z.string().min(1).max(200)).max(20).optional(),
         })
         .parse(await c.req.json());
 
@@ -1262,6 +1265,78 @@ export function createWebApiRoutes(deps: {
         client: 'distral-web-ui',
       });
       return c.json(updated);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // Review details for a proposed change: who proposed it, who was asked to review, and its
+  // discussion threads.
+  const reviewDetails = (proposalId: string, principal: AuthPrincipal) => {
+    const proposal = proposals.getProposal(principal, proposalId);
+    const names = createNameResolver(authStore);
+    const directory = new Map(mentionDirectory(authStore).map((t) => [t.recipient, t]));
+    const describe = (recipient: string) => {
+      const t = directory.get(recipient);
+      if (t) return { recipient, kind: t.kind, handle: t.handle, name: t.name };
+      const [type, id] = [recipient.slice(0, recipient.indexOf(':')), recipient.slice(recipient.indexOf(':') + 1)];
+      return type === 'client'
+        ? { recipient, kind: 'agent' as const, handle: null, name: names.clientName(id) }
+        : { recipient, kind: 'person' as const, handle: null, name: names.userName(id) };
+    };
+    const author = reviews.author(proposal.id);
+    return {
+      proposal_id: proposal.id,
+      author: author
+        ? {
+            ...describe(author.recipient),
+            on_behalf_of: author.actor_type === 'agent' ? names.userName(author.subject) : null,
+          }
+        : null,
+      reviewers: reviews.reviewers(proposal.id).map((r) => ({ ...describe(r.recipient), requested_at: r.requested_at })),
+      threads: comments
+        .listComments(principal, { page_path: proposal.target_path, proposal_id: proposal.id })
+        .map(threadWithNames),
+    };
+  };
+
+  app.get('/proposals/:id/review', (c) => {
+    try {
+      return c.json(reviewDetails(c.req.param('id'), getPrincipal(c)));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/proposals/:id/reviewers', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:write');
+      const body = z.object({ handles: z.array(z.string().min(1).max(200)).min(1).max(20) }).parse(await c.req.json());
+      const proposal = proposals.getProposal(principal, c.req.param('id'));
+      if (proposal.status !== 'pending_review') {
+        throw new ValidationError(`This proposal was already ${proposal.status}.`);
+      }
+      const res = requestReviewers({ reviews, notifications, authStore, principal, proposal, handles: body.handles });
+      return c.json({
+        added: res.added.map((t) => t.handle),
+        unknown: res.unknown,
+        cannot_read: res.cannot_read,
+        ...reviewDetails(proposal.id, principal),
+      });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.delete('/proposals/:id/reviewers', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:write');
+      const body = z.object({ recipient: z.string().min(1) }).parse(await c.req.json());
+      const proposal = proposals.getProposal(principal, c.req.param('id'));
+      reviews.remove(proposal.id, body.recipient);
+      return c.json(reviewDetails(proposal.id, principal));
     } catch (err) {
       return handleApiError(c, err);
     }
@@ -1597,6 +1672,12 @@ export function createWebApiRoutes(deps: {
     };
   };
 
+  /** Where a thread on a proposed change lives: the proposal's target page and workspace. */
+  const proposalThreadTarget = (principal: AuthPrincipal, proposalId: string) => {
+    const proposal = proposals.getProposal(principal, proposalId);
+    return { proposal_id: proposal.id, page_path: proposal.target_path, workspace: proposal.workspace };
+  };
+
   app.get('/comments', (c) => {
     try {
       const page_path = c.req.query('path') ?? '';
@@ -1604,7 +1685,8 @@ export function createWebApiRoutes(deps: {
       const status = rawStatus
         ? z.enum(['open', 'resolved', 'merged']).parse(rawStatus)
         : undefined;
-      const list = comments.listComments(getPrincipal(c), { page_path, status });
+      const proposal_id = c.req.query('proposal') || undefined;
+      const list = comments.listComments(getPrincipal(c), { page_path, status, proposal_id });
       return c.json({ comments: list.map(threadWithNames) });
     } catch (err) {
       return handleApiError(c, err);
@@ -1625,15 +1707,22 @@ export function createWebApiRoutes(deps: {
         .object({
           page_path: z.string().min(1).optional(),
           parent_id: z.string().min(1).optional(),
+          proposal_id: z.string().min(1).optional(),
           section_heading: z.string().optional(),
           quote_text: z.string().max(2000).optional(),
           body: z.string().min(1).max(COMMENT_BODY_MAX),
           suggested_markdown: z.string().max(15000).optional(),
         })
-        .refine((b) => b.page_path || b.parent_id, { message: 'page_path or parent_id is required' })
+        .refine((b) => b.page_path || b.parent_id || b.proposal_id, {
+          message: 'page_path, parent_id or proposal_id is required',
+        })
         .parse(await c.req.json());
 
-      const comment = await comments.createComment(getPrincipal(c), body);
+      const principal = getPrincipal(c);
+      const comment = await comments.createComment(principal, {
+        ...body,
+        ...(body.proposal_id && !body.parent_id ? proposalThreadTarget(principal, body.proposal_id) : {}),
+      });
       return c.json({ comment: withAuthorNames(comment, createNameResolver(authStore)) }, 201);
     } catch (err) {
       return handleApiError(c, err);

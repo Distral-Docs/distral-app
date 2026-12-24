@@ -696,6 +696,7 @@ export function App() {
                 setDrawerOpen(true);
                 selectPage(pagePath);
               }}
+              onOpenReviews={() => navigate({ kind: 'activity' })}
               onNavigate={() => setMobileNavOpen(false)}
             />
           )

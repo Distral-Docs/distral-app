@@ -255,6 +255,8 @@ export interface PageComment {
   id: string;
   /** The thread this replies to; null for the comment that starts a thread. */
   parent_id: string | null;
+  /** Set when the thread discusses a proposed change rather than the page. */
+  proposal_id?: string | null;
   page_path: string;
   workspace: string;
   section_heading: string | null;
@@ -275,6 +277,21 @@ export interface PageComment {
   merged_revision: string | null;
 }
 
+/** Someone asked to review, or who proposed, a change. */
+export interface ReviewParticipant {
+  recipient: string;
+  kind: 'person' | 'agent';
+  handle: string | null;
+  name: string;
+}
+
+export interface ProposalReview {
+  proposal_id: string;
+  author: (ReviewParticipant & { on_behalf_of: string | null }) | null;
+  reviewers: Array<ReviewParticipant & { requested_at: string }>;
+  threads: CommentThread[];
+}
+
 /** A thread: the comment that starts it with its replies, oldest first. */
 export interface CommentThread extends PageComment {
   replies: PageComment[];
@@ -289,7 +306,16 @@ export interface MentionTarget {
 
 export interface AppNotification {
   id: string;
-  kind: 'mention' | 'reply' | 'thread_resolved' | 'page_comment' | 'page_updated';
+  kind:
+    | 'mention'
+    | 'reply'
+    | 'thread_resolved'
+    | 'page_comment'
+    | 'page_updated'
+    | 'review_requested'
+    | 'proposal_created'
+    | 'proposal_resolved'
+    | 'proposal_comment';
   actor: string;
   actor_name: string;
   actor_type: 'human' | 'agent';
@@ -993,6 +1019,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  proposalReview: (id: string) => apiFetch<ProposalReview>(`/api/proposals/${encodeURIComponent(id)}/review`),
+  requestReviewers: (id: string, handles: string[]) =>
+    apiFetch<ProposalReview & { added: string[]; unknown: string[]; cannot_read: string[] }>(
+      `/api/proposals/${encodeURIComponent(id)}/reviewers`,
+      { method: 'POST', body: JSON.stringify({ handles }) },
+    ),
+  removeReviewer: (id: string, recipient: string) =>
+    apiFetch<ProposalReview>(`/api/proposals/${encodeURIComponent(id)}/reviewers`, {
+      method: 'DELETE',
+      body: JSON.stringify({ recipient }),
+    }),
   listTokens: () => apiFetch<{ tokens: PatMetadata[] }>('/api/admin/tokens'),
   createToken: (body: {
     label: string;
@@ -1049,6 +1086,7 @@ export const api = {
   createComment: (body: {
     page_path?: string;
     parent_id?: string;
+    proposal_id?: string;
     section_heading?: string;
     quote_text?: string;
     body: string;

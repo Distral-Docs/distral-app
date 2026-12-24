@@ -51,6 +51,16 @@ export const PAGE_COMMENT_MIGRATIONS: readonly Migration[] = [
         ON page_comments(parent_id, created_at);
       `),
   },
+  {
+    version: 3,
+    name: 'comment threads on proposed changes',
+    up: (db) =>
+      db.exec(`
+      ALTER TABLE page_comments ADD COLUMN proposal_id TEXT;
+      CREATE INDEX IF NOT EXISTS idx_page_comments_proposal
+        ON page_comments(proposal_id, created_at);
+      `),
+  },
 ];
 
 /** Longest comment body accepted, in characters. */
@@ -62,6 +72,8 @@ export interface PageComment {
   id: string;
   /** The thread this comment replies to; null for the comment that starts a thread. */
   parent_id: string | null;
+  /** Set when the thread discusses a proposed change rather than the page itself. */
+  proposal_id: string | null;
   page_path: string;
   workspace: string;
   section_heading: string | null;
@@ -92,6 +104,13 @@ export interface CreateCommentInput {
   page_path?: string;
   /** Reply to this thread. A reply to a reply joins the same thread. */
   parent_id?: string;
+  /**
+   * Start the thread on a proposed change to the page. The caller checks that the proposal
+   * exists and targets this page.
+   */
+  proposal_id?: string;
+  /** With proposal_id, for a proposal that creates a page: the workspace it would go in. */
+  workspace?: string;
   section_heading?: string;
   quote_text?: string;
   body: string;
@@ -117,6 +136,7 @@ function rowToComment(row: Record<string, unknown>): PageComment {
   return {
     id: String(row.id),
     parent_id: row.parent_id ? String(row.parent_id) : null,
+    proposal_id: row.proposal_id ? String(row.proposal_id) : null,
     page_path: String(row.page_path),
     workspace: String(row.workspace),
     section_heading: row.section_heading ? String(row.section_heading) : null,
@@ -287,7 +307,12 @@ export class CommentService {
    */
   listComments(
     principal: AuthPrincipal,
-    input: { page_path: string; status?: CommentStatus },
+    input: {
+      page_path: string;
+      status?: CommentStatus;
+      /** Only threads on this proposed change. Without it, proposal threads are left out. */
+      proposal_id?: string;
+    },
   ): CommentThread[] {
     this.knowledge.policy.assertScope(principal, 'knowledge:read');
     const normalizedPath = normalizeWikiPath(input.page_path);
@@ -308,6 +333,7 @@ export class CommentService {
       repliesByThread.set(c.parent_id, list);
     }
     return roots
+      .filter((t) => (input.proposal_id ? t.proposal_id === input.proposal_id : !t.proposal_id))
       .filter((t) => !input.status || t.status === input.status)
       .map((t) => ({ ...t, replies: repliesByThread.get(t.id) ?? [] }));
   }
@@ -350,6 +376,7 @@ export class CommentService {
       comment = {
         id: `cmt_${randomUUID().slice(0, 12)}`,
         parent_id: thread.id,
+        proposal_id: thread.proposal_id,
         page_path: thread.page_path,
         workspace: thread.workspace,
         section_heading: null,
@@ -372,11 +399,20 @@ export class CommentService {
       }
     } else {
       if (!input.page_path) throw new ValidationError('page_path is required to start a thread.');
-      const page = await this.knowledge.readPage(principal, { page_path: input.page_path });
+      let page: { page_path: string; frontmatter: { workspace: string } };
+      try {
+        page = await this.knowledge.readPage(principal, { page_path: input.page_path });
+      } catch (err) {
+        // A proposal to create a page has no page yet; its thread lives at the proposed path.
+        if (!(err instanceof NotFoundError) || !input.proposal_id || !input.workspace) throw err;
+        this.knowledge.policy.assertWorkspaceAccess(principal, input.workspace);
+        page = { page_path: normalizeWikiPath(input.page_path), frontmatter: { workspace: input.workspace } };
+      }
       this.knowledge.policy.assertWorkspaceWrite(principal, page.frontmatter.workspace);
       comment = {
         id: `cmt_${randomUUID().slice(0, 12)}`,
         parent_id: null,
+        proposal_id: input.proposal_id?.trim() || null,
         page_path: page.page_path,
         workspace: page.frontmatter.workspace,
         section_heading: input.section_heading?.trim() || null,
@@ -396,14 +432,15 @@ export class CommentService {
     this.db
       .prepare(
         `INSERT INTO page_comments (
-          id, parent_id, page_path, workspace, section_heading, quote_text, body,
+          id, parent_id, proposal_id, page_path, workspace, section_heading, quote_text, body,
           suggested_markdown, author, author_type, author_client, status, created_at,
           edited_at, resolved_at, resolved_by, merged_revision
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         comment.id,
         comment.parent_id,
+        comment.proposal_id,
         comment.page_path,
         comment.workspace,
         comment.section_heading,

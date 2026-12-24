@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AtSign, Bell, CheckCheck, CheckCircle2, FilePen, MessageSquare, MessageSquareReply } from 'lucide-react';
+import { AtSign, Bell, CheckCheck, CheckCircle2, FilePen, GitPullRequestDraft, MessageSquare, MessageSquareReply, UserCheck } from 'lucide-react';
 import { api, type AppNotification } from '../api';
 import { formatCommentTime } from '../ui/comment-logic';
 import { describeNotification } from '../ui/mentions';
@@ -13,6 +13,10 @@ const KIND_ICON = {
   thread_resolved: CheckCircle2,
   page_comment: MessageSquare,
   page_updated: FilePen,
+  review_requested: UserCheck,
+  proposal_created: GitPullRequestDraft,
+  proposal_resolved: CheckCircle2,
+  proposal_comment: MessageSquare,
 } as const;
 
 /**
@@ -23,10 +27,13 @@ const KIND_ICON = {
 export function NotificationsMenu({
   pageTitles,
   onOpenThread,
+  onOpenReviews,
   onNavigate,
 }: {
   pageTitles?: ReadonlyMap<string, string>;
   onOpenThread: (pagePath: string, threadId: string | null) => void;
+  /** Opens Review & Activity, for notifications about proposed changes. */
+  onOpenReviews?: () => void;
   /** Called after choosing a notification, e.g. to close the mobile sidebar. */
   onNavigate?: () => void;
 }) {
@@ -89,7 +96,10 @@ export function NotificationsMenu({
         .catch(() => {});
     }
     setOpen(false);
-    if (n.page_path) onOpenThread(n.page_path, n.thread_id);
+    const aboutProposal = n.proposal_id && n.kind !== 'reply' && n.kind !== 'mention';
+    // An approved proposal is now part of the page; anything else about a proposal is in Review.
+    if (aboutProposal && !(n.kind === 'proposal_resolved' && n.excerpt.startsWith('Approved')) && onOpenReviews) onOpenReviews();
+    else if (n.page_path) onOpenThread(n.page_path, n.proposal_id ? null : n.thread_id);
     onNavigate?.();
   }
 
@@ -153,7 +163,7 @@ export function NotificationsMenu({
               <div className="px-3 py-6 text-center text-xs text-[var(--ink-muted)]">Loading…</div>
             ) : !items || items.length === 0 ? (
               <div className="px-3 py-8 text-center text-xs text-[var(--ink-muted)]">
-                Nothing yet. You'll see @mentions, replies, and changes to pages you watch here.
+                Nothing yet. You'll see @mentions, replies, review requests and changes to pages you watch here.
               </div>
             ) : (
               <ul>

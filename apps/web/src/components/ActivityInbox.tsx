@@ -20,6 +20,7 @@ import { formatSpaceName, type ThemeMode } from '../ui/platform';
 import { countChanges, parseUnifiedDiff } from '../ui/diff';
 import { DiffViewer } from './DiffViewer';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { ProposalReviewPanel } from './ProposalReviewPanel';
 import { useModeCopy } from './DeveloperMode';
 
 const OPERATION_LABEL: Record<string, string> = {
@@ -76,6 +77,8 @@ export function ActivityInbox({
     };
   }, [filter, activity]);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // Notes for the proposer, by proposal id, sent with approve or keep-current.
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [verifyingPath, setVerifyingPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [flashId, setFlashId] = useState<string | null>(null);
@@ -93,7 +96,8 @@ export function ActivityInbox({
     setError(null);
     setBusyId(id);
     try {
-      const updated = await api.resolveProposal(id, { action });
+      const note = notes[id]?.trim();
+      const updated = await api.resolveProposal(id, { action, ...(note ? { resolution_note: note } : {}) });
       if (action === 'approve') {
         setFlashId(updated.id);
         setTimeout(() => setFlashId(null), 1300);
@@ -481,6 +485,14 @@ export function ActivityInbox({
                     <div className="border-t border-[var(--border-subtle)]">
                       <DiffViewer diff={prop.unified_diff} flush />
                     </div>
+
+                    <ProposalReviewPanel
+                      proposalId={prop.id}
+                      workspace={prop.workspace}
+                      canWrite={canWrite}
+                      note={notes[prop.id] ?? ''}
+                      onNoteChange={(text) => setNotes((prev) => ({ ...prev, [prop.id]: text }))}
+                    />
 
                     {canWrite && (
                       <div className="px-5 py-3 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">

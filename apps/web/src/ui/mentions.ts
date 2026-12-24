@@ -77,6 +77,14 @@ export function describeNotification(n: Pick<AppNotification, 'kind' | 'actor_na
       return `${who} commented on a page you watch`;
     case 'page_updated':
       return `${who} changed a page you watch`;
+    case 'review_requested':
+      return `${who} asked you to review a change`;
+    case 'proposal_created':
+      return `${who} proposed a change to review`;
+    case 'proposal_resolved':
+      return `${who} finished reviewing a change`;
+    case 'proposal_comment':
+      return `${who} commented on a proposed change`;
     default:
       return who;
   }
