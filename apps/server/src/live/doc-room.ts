@@ -93,6 +93,7 @@ export class LiveDocRoom {
   tooLarge = false;
   /** The snapshot a live save is committing right now; its own commit isn't news to merge. */
   saving: LiveSnapshot | null = null;
+  private disposed = false;
   /** Who has typed into the live text since it last reached Git. */
   readonly editorsSinceBase = new Set<string>();
   /** When the live text last changed. */
@@ -139,6 +140,10 @@ export class LiveDocRoom {
 
   get memberCount(): number {
     return this.members.size;
+  }
+
+  get isDisposed(): boolean {
+    return this.disposed;
   }
 
   /** Whether this connection may change the live text. */
@@ -268,6 +273,7 @@ export class LiveDocRoom {
   }
 
   dispose(): void {
+    this.disposed = true;
     if (this.persistTimer) clearTimeout(this.persistTimer);
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.persistTimer = null;
@@ -319,6 +325,7 @@ function peekVarUint(bytes: Uint8Array, pos: number): number {
 export class LiveDocRegistry {
   private readonly rooms = new Map<string, LiveDocRoom>();
   private readonly loading = new Map<string, Promise<LiveDocRoom | null>>();
+  private readonly persistChains = new Map<string, Promise<void>>();
 
   constructor(
     private readonly dir: string,
@@ -373,7 +380,7 @@ export class LiveDocRegistry {
     if (operation === 'delete') {
       room.close('deleted');
       this.rooms.delete(pageId);
-      await this.remove(pageId);
+      await this.enqueuePersist(pageId, () => this.remove(pageId));
       return;
     }
     const page = await this.pages.load(pageId);
@@ -466,15 +473,30 @@ export class LiveDocRegistry {
     };
   }
 
+  private enqueuePersist(pageId: string, task: () => Promise<void>): Promise<void> {
+    const prev = this.persistChains.get(pageId) ?? Promise.resolve();
+    const next = prev.catch(() => {}).then(task);
+    const tracked = next.finally(() => {
+      if (this.persistChains.get(pageId) === tracked) {
+        this.persistChains.delete(pageId);
+      }
+    });
+    this.persistChains.set(pageId, tracked);
+    return next;
+  }
+
   private async persist(room: LiveDocRoom): Promise<void> {
-    const files = this.files(room.pageId);
-    if (!room.isDirty()) {
-      await this.remove(room.pageId);
-      return;
-    }
-    await fs.mkdir(this.dir, { recursive: true });
-    await writeAtomic(files.update, Buffer.from(Y.encodeStateAsUpdate(room.doc)));
-    await writeAtomic(files.base, Buffer.from(JSON.stringify(savedBase(room))));
+    await this.enqueuePersist(room.pageId, async () => {
+      if (room.isDisposed) return;
+      const files = this.files(room.pageId);
+      if (!room.isDirty()) {
+        await this.remove(room.pageId);
+        return;
+      }
+      await fs.mkdir(this.dir, { recursive: true });
+      await writeAtomic(files.update, Buffer.from(Y.encodeStateAsUpdate(room.doc)));
+      await writeAtomic(files.base, Buffer.from(JSON.stringify(savedBase(room))));
+    });
   }
 
   private async readSaved(pageId: string): Promise<Saved | null> {
@@ -503,9 +525,14 @@ export class LiveDocRegistry {
 }
 
 async function writeAtomic(file: string, data: Buffer): Promise<void> {
-  const tmp = `${file}.${process.pid}.tmp`;
-  await fs.writeFile(tmp, data);
-  await fs.rename(tmp, file);
+  const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(tmp, data);
+    await fs.rename(tmp, file);
+  } catch (err) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    throw err;
+  }
 }
 
 /**
