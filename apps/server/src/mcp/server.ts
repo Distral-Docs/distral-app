@@ -3,6 +3,7 @@ import { internalError } from '../internal-error.js';
 import { DISTRAL_VERSION } from '../version.js';
 import { logger } from '../observability/logger.js';
 import { withSpan } from '../observability/tracing.js';
+import { FULL_TOOLSET_FILTER, type ParsedToolsetFilter } from './toolsets.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import {
@@ -157,6 +158,8 @@ export function createDistralMcpServer(deps: {
   principal: AuthPrincipal;
   /** True on public read-only previews: registers only read-only tools. */
   readOnlyDemo?: boolean;
+  /** Optional toolset filter (`?tools=...` or `X-Distral-Tools`). Defaults to full surface. */
+  toolsets?: ParsedToolsetFilter;
   /** Called after every tool call with its outcome and duration. */
   onToolCall?: (tool: string, outcome: 'ok' | 'error', seconds: number) => void;
   /** Enabled extensions add their tools and prompts. Left out on read-only demos. */
@@ -173,12 +176,23 @@ export function createDistralMcpServer(deps: {
     knowledgeExplainer,
     principal,
     readOnlyDemo = false,
+    toolsets = FULL_TOOLSET_FILTER,
     onToolCall,
   } = deps;
 
-  const instructions = readOnlyDemo
-    ? `${SERVER_INSTRUCTIONS}\nNOTE: This is a read-only live preview instance. Only read-only tools are available; mutations and authentication are disabled.`
-    : SERVER_INSTRUCTIONS;
+  const instructionNotes: string[] = [];
+  if (readOnlyDemo) {
+    instructionNotes.push(
+      'NOTE: This is a read-only live preview instance. Only read-only tools are available; mutations and authentication are disabled.',
+    );
+  }
+  if (!toolsets.isFull) {
+    instructionNotes.push(
+      `NOTE: This connection is scoped to toolset(s): ${toolsets.raw}. Only the tools in this profile are available.`,
+    );
+  }
+  const instructions =
+    instructionNotes.length > 0 ? `${SERVER_INSTRUCTIONS}\n${instructionNotes.join('\n')}` : SERVER_INSTRUCTIONS;
 
   const server = new McpServer(
     {
@@ -215,6 +229,9 @@ export function createDistralMcpServer(deps: {
   const registerTool = server.registerTool.bind(server) as unknown as RegisterTool;
   (server as unknown as { registerTool: RegisterTool }).registerTool = (name, config, handler) => {
     if (readOnlyDemo && !READ_ONLY_DEMO_TOOLS.has(name)) {
+      return undefined;
+    }
+    if (!toolsets.isFull && !name.includes('__') && !toolsets.allowedBuiltins.has(name)) {
       return undefined;
     }
     return registerTool(name, config, async (...args: unknown[]) => {
@@ -337,12 +354,39 @@ export function createDistralMcpServer(deps: {
   );
 
   // 2. read_page
+  type LoadedPage = Awaited<ReturnType<KnowledgeService['readPage']>>;
+  const formatReadPage = (page: LoadedPage, pendingCount: number, compact: boolean) => {
+    const verification_status = deriveVerificationStatus(page.freshness, pendingCount > 0);
+    if (compact) {
+      return {
+        page_path: page.page_path,
+        title: page.frontmatter.title,
+        workspace: page.frontmatter.workspace,
+        page_type: page.frontmatter.page_type,
+        status: page.frontmatter.status,
+        verification_status,
+        verified_at: page.verified_at,
+        verified_by: page.verified_by,
+        superseded_by: page.superseded_by,
+        revision: page.revision,
+        content_hash: page.content_hash,
+        content_markdown: page.content_markdown,
+        ...(pendingCount > 0 ? { pending_proposal_count: pendingCount } : {}),
+      };
+    }
+    return {
+      ...page,
+      verification_status,
+      ...(pendingCount > 0 ? { pending_proposal_count: pendingCount } : {}),
+    };
+  };
+
   server.registerTool(
     'read_page',
     {
       title: 'Read Canonical Page',
       description:
-        'Read a canonical Markdown page with typed frontmatter, current revision SHA, content_hash, backlinks, optional recent commits, verification_status, verified_at, verified_by, and superseded_by. Pass compact: true for voice/mobile sessions.',
+        'Read one canonical Markdown page (page_path or page_id) or batch-read up to 10 pages (page_paths / page_ids) with typed frontmatter, current revision SHA, content_hash, backlinks, optional recent commits, verification_status, verified_at, verified_by, and superseded_by. Pass compact: true for voice/mobile sessions or smaller batch payloads.',
       inputSchema: {
         page_path: z
           .string()
@@ -350,6 +394,18 @@ export function createDistralMcpServer(deps: {
           .optional()
           .describe('Canonical path under wiki/, e.g. wiki/heimdall/architecture.md'),
         page_id: z.string().min(1).optional().describe('Stable page ID, e.g. dst_heimdall_arch'),
+        page_paths: z
+          .array(z.string().min(1))
+          .min(1)
+          .max(10)
+          .optional()
+          .describe('Batch mode: up to 10 canonical wiki/ paths to read in one call (mutually exclusive with page_path/page_id)'),
+        page_ids: z
+          .array(z.string().min(1))
+          .min(1)
+          .max(10)
+          .optional()
+          .describe('Batch mode: up to 10 stable page IDs to read in one call (mutually exclusive with page_path/page_id)'),
         include_backlinks: z.boolean().optional().describe('Include backlinks (default true)'),
         include_recent_revisions: z
           .boolean()
@@ -364,13 +420,97 @@ export function createDistralMcpServer(deps: {
     },
     async (args) =>
       runTool(async () => {
-        const { compact, ...readArgs } = args;
+        const { compact, page_paths, page_ids, ...readArgs } = args;
+        const isBatch = (page_paths && page_paths.length > 0) || (page_ids && page_ids.length > 0);
+        if (isBatch) {
+          if (readArgs.page_path || readArgs.page_id) {
+            throw new ValidationError(
+              'Use either page_path/page_id for a single page or page_paths/page_ids for a batch read, not both.',
+            );
+          }
+          knowledge.policy.assertScope(principal, 'knowledge:read');
+
+          const targets: Array<{ kind: 'path' | 'id'; ref: string }> = [];
+          const seenTargets = new Set<string>();
+          for (const ref of page_paths ?? []) {
+            const key = `path:${ref}`;
+            if (!seenTargets.has(key)) {
+              seenTargets.add(key);
+              targets.push({ kind: 'path', ref });
+            }
+          }
+          for (const ref of page_ids ?? []) {
+            const key = `id:${ref}`;
+            if (!seenTargets.has(key)) {
+              seenTargets.add(key);
+              targets.push({ kind: 'id', ref });
+            }
+          }
+          if (targets.length > 10) {
+            throw new ValidationError('Batch read_page supports at most 10 pages per call.');
+          }
+
+          const loaded: LoadedPage[] = [];
+          const seenPagePaths = new Set<string>();
+          const errors: Array<{ ref: string; error: string; message: string }> = [];
+          for (const target of targets) {
+            try {
+              const page = await knowledge.readPage(principal, {
+                ...(target.kind === 'path' ? { page_path: target.ref } : { page_id: target.ref }),
+                include_backlinks: compact === true ? false : readArgs.include_backlinks,
+                include_recent_revisions: compact === true ? false : readArgs.include_recent_revisions,
+              });
+              if (!seenPagePaths.has(page.page_path)) {
+                seenPagePaths.add(page.page_path);
+                loaded.push(page);
+              }
+            } catch (err) {
+              if (err instanceof DistralError) {
+                errors.push({ ref: target.ref, error: err.code, message: err.message });
+              } else {
+                throw err;
+              }
+            }
+          }
+
+          const pendingCounts = proposals.getPendingProposalCountsByPath(loaded.map((p) => p.page_path));
+          const pages = loaded.map((p) =>
+            formatReadPage(p, pendingCounts.get(p.page_path) ?? 0, compact === true),
+          );
+          const workspaces = new Set(loaded.map((p) => p.frontmatter.workspace));
+          const workspace =
+            workspaces.size === 1
+              ? loaded[0]!.frontmatter.workspace
+              : workspaces.size > 1
+                ? 'multi'
+                : principal.workspaces.includes('*')
+                  ? 'all'
+                  : (principal.workspaces[0] ?? 'default');
+          const audit_receipt = await recordReadReceipt({
+            tool: 'read_page',
+            args,
+            workspace,
+            returnedPages: loaded.map((p) => ({
+              page_id: p.frontmatter.id,
+              page_path: p.page_path,
+              content_hash: p.content_hash,
+            })),
+            summary: `MCP read_page batch (${loaded.length}/${targets.length} pages)`,
+          });
+          return {
+            pages,
+            errors,
+            requested: targets.length,
+            returned: pages.length,
+            audit_receipt,
+          };
+        }
+
         const page = await knowledge.readPage(principal, {
           ...readArgs,
           ...(compact === true ? { include_backlinks: false, include_recent_revisions: false } : {}),
         });
         const pendingCount = proposals.getPendingProposalCountsByPath([page.page_path]).get(page.page_path) ?? 0;
-        const verification_status = deriveVerificationStatus(page.freshness, pendingCount > 0);
         const audit_receipt = await recordReadReceipt({
           tool: 'read_page',
           args,
@@ -384,28 +524,8 @@ export function createDistralMcpServer(deps: {
           ],
           summary: `MCP read_page ${page.page_path}`,
         });
-        if (compact === true) {
-          return {
-            page_path: page.page_path,
-            title: page.frontmatter.title,
-            workspace: page.frontmatter.workspace,
-            page_type: page.frontmatter.page_type,
-            status: page.frontmatter.status,
-            verification_status,
-            verified_at: page.verified_at,
-            verified_by: page.verified_by,
-            superseded_by: page.superseded_by,
-            revision: page.revision,
-            content_hash: page.content_hash,
-            content_markdown: page.content_markdown,
-            ...(pendingCount > 0 ? { pending_proposal_count: pendingCount } : {}),
-            audit_receipt,
-          };
-        }
         return {
-          ...page,
-          verification_status,
-          ...(pendingCount > 0 ? { pending_proposal_count: pendingCount } : {}),
+          ...formatReadPage(page, pendingCount, compact === true),
           audit_receipt,
         };
       }),
@@ -1802,56 +1922,58 @@ export function createDistralMcpServer(deps: {
   }
 
   // Prompt for voice and mobile brainstorming capture
-  server.registerPrompt(
-    'capture-voice-brainstorm',
-    {
-      title: 'Capture Voice Brainstorm to Doc & Follow-up Tickets',
-      description:
-        'Guides a voice or mobile assistant to distill a spoken brainstorming session into a canonical Distral page plus structured follow-up ticket drafts.',
-      argsSchema: {
-        topic: z.string().describe('Short topic or title of the brainstorm'),
-        workspace: z.string().optional().describe('Target workspace slug'),
-        target_page: z.string().optional().describe('Existing page path under wiki/ to update'),
-        create_follow_up_tickets: z
-          .boolean()
-          .optional()
-          .describe('Include a structured Follow-up Tickets section ready for tracker sync (default true)'),
+  if (toolsets.isFull || toolsets.allowedBuiltins.has('capture_brainstorm')) {
+    server.registerPrompt(
+      'capture-voice-brainstorm',
+      {
+        title: 'Capture Voice Brainstorm to Doc & Follow-up Tickets',
+        description:
+          'Guides a voice or mobile assistant to distill a spoken brainstorming session into a canonical Distral page plus structured follow-up ticket drafts.',
+        argsSchema: {
+          topic: z.string().describe('Short topic or title of the brainstorm'),
+          workspace: z.string().optional().describe('Target workspace slug'),
+          target_page: z.string().optional().describe('Existing page path under wiki/ to update'),
+          create_follow_up_tickets: z
+            .boolean()
+            .optional()
+            .describe('Include a structured Follow-up Tickets section ready for tracker sync (default true)'),
+        },
       },
-    },
-    async ({ topic, workspace, target_page, create_follow_up_tickets }) => {
-      const includeTickets = create_follow_up_tickets !== false;
-      const lines = [
-        `Distill the spoken brainstorm on "${topic}" into a canonical Distral Docs page.`,
-        target_page
-          ? `1. Call read_page on "${target_page}" with compact: true to stay within voice context budgets and check existing truth (verification_status, superseded_by, revision).`
-          : `1. Call search_knowledge for "${topic}"${workspace ? ` in workspace "${workspace}"` : ''} with compact: true (and read_page with compact: true if a match exists) to stay within voice context budgets and check verification_status and superseded_by.`,
-        '2. Synthesize spoken points into structured decisions, rejected alternatives, specifics/numbers, and open questions. Never dump raw speech transcripts unless explicitly requested.',
-        ...(includeTickets
-          ? [
-              '3. Extract concrete follow-up tickets (title, priority, owner, tracker, acceptance_criteria) for the `## Follow-up Tickets` table, ready for human review and Linear/Jira/GitHub handoff.',
-            ]
-          : ['3. Omit follow-up tickets unless the user asks for them.']),
-        '4. Call `capture_brainstorm` with authorization_basis: { mode: "user_directed", user_intent_summary: "Capture voice brainstorm" } (or `create_page`/`update_page` preserving `<!-- distral:lock -->` and `<!-- human:lock -->` blocks). Call `extract_actions` with `compact: true` if you need to read back tickets for Linear or GitHub.',
-        '5. Confirm aloud in 2 concise sentences using the returned `voice_confirmation` (page path and short Git revision SHA or proposal ID).',
-      ];
-      return {
-        messages: [
-          {
-            role: 'user',
-            content: {
-              type: 'text',
-              text: lines.join('\n'),
+      async ({ topic, workspace, target_page, create_follow_up_tickets }) => {
+        const includeTickets = create_follow_up_tickets !== false;
+        const lines = [
+          `Distill the spoken brainstorm on "${topic}" into a canonical Distral Docs page.`,
+          target_page
+            ? `1. Call read_page on "${target_page}" with compact: true to stay within voice context budgets and check existing truth (verification_status, superseded_by, revision).`
+            : `1. Call search_knowledge for "${topic}"${workspace ? ` in workspace "${workspace}"` : ''} with compact: true (and read_page with compact: true if a match exists) to stay within voice context budgets and check verification_status and superseded_by.`,
+          '2. Synthesize spoken points into structured decisions, rejected alternatives, specifics/numbers, and open questions. Never dump raw speech transcripts unless explicitly requested.',
+          ...(includeTickets
+            ? [
+                '3. Extract concrete follow-up tickets (title, priority, owner, tracker, acceptance_criteria) for the `## Follow-up Tickets` table, ready for human review and Linear/Jira/GitHub handoff.',
+              ]
+            : ['3. Omit follow-up tickets unless the user asks for them.']),
+          '4. Call `capture_brainstorm` with authorization_basis: { mode: "user_directed", user_intent_summary: "Capture voice brainstorm" } (or `create_page`/`update_page` preserving `<!-- distral:lock -->` and `<!-- human:lock -->` blocks). Call `extract_actions` with `compact: true` if you need to read back tickets for Linear or GitHub.',
+          '5. Confirm aloud in 2 concise sentences using the returned `voice_confirmation` (page path and short Git revision SHA or proposal ID).',
+        ];
+        return {
+          messages: [
+            {
+              role: 'user',
+              content: {
+                type: 'text',
+                text: lines.join('\n'),
+              },
             },
-          },
-        ],
-      };
-    },
-  );
+          ],
+        };
+      },
+    );
+  }
 
   // Extension tools and prompts, from extensions an admin turned on. Each tool is served by the
   // extension's own service: Distral checks the arguments, signs the request and passes the answer
   // back. Names are `<extension>__<tool>`, so they can't collide with the tools above.
-  if (deps.extensions && !readOnlyDemo) {
+  if (deps.extensions && !readOnlyDemo && toolsets.includeExtensions) {
     const { registry, caller, distralUrl, issueToken } = deps.extensions;
     for (const entry of listExtensionTools(registry, principal)) {
       const { tool, extension } = entry;

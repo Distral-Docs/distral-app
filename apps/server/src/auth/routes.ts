@@ -39,6 +39,7 @@ import type { AuthStore } from './store.js';
 import { RELAY_REFUSED_MESSAGE, type ConnectRelayPolicy } from './connect-relay.js';
 import { clientIp, createFailedSignInCounter, WindowCounter } from './rate-limit.js';
 import { trimCharEnd } from '@distral/shared';
+import { parseToolsetSpec } from '../mcp/toolsets.js';
 import { ROLE_SCOPES, SignInRefusedError, userForSignIn } from './users.js';
 import { escapeHtml, ICONS, linkStrip, renderAuthPage, renderMessagePage } from './auth-page.js';
 import {
@@ -126,6 +127,29 @@ export function canonicalResource(uri: string): string {
     return `${u.protocol}//${u.host}${trimCharEnd(u.pathname, '/')}${u.search}`;
   } catch {
     return trimCharEnd(uri, '/');
+  }
+}
+
+/**
+ * Validates an RFC 8707 resource URI against the MCP endpoint URL. Accepts either the bare
+ * `/mcp` resource or `/mcp?tools=<valid-spec>`, always returning the canonical bare `mcpResourceUrl`
+ * so issued JWTs stay audience-bound to the MCP endpoint.
+ */
+function resolveMcpResource(rawUri: string, mcpResourceUrl: string): string | null {
+  try {
+    const u = new URL(rawUri);
+    if (u.hash) return null;
+    const base = `${u.protocol}//${u.host}${trimCharEnd(u.pathname, '/')}`;
+    if (base !== mcpResourceUrl) return null;
+    if (!u.search) return mcpResourceUrl;
+    for (const key of u.searchParams.keys()) {
+      if (key !== 'tools') return null;
+    }
+    const toolValues = u.searchParams.getAll('tools');
+    if (toolValues.length !== 1) return null;
+    return parseToolsetSpec(toolValues[0]).ok ? mcpResourceUrl : null;
+  } catch {
+    return null;
   }
 }
 
@@ -499,7 +523,7 @@ export function createOAuthRoutes(deps: {
     const codeChallenge = input.code_challenge;
     const codeChallengeMethod = input.code_challenge_method;
     const state = input.state ?? '';
-    const resource = canonicalResource(input.resource ?? mcpResourceUrl);
+    const resource = input.resource ? resolveMcpResource(input.resource, mcpResourceUrl) : mcpResourceUrl;
 
     if (!clientId || !redirectUri) {
       return { ok: false as const, error: 'invalid_request', desc: 'client_id and redirect_uri are required' };
@@ -531,7 +555,7 @@ export function createOAuthRoutes(deps: {
         desc: 'PKCE with code_challenge and code_challenge_method=S256 is required (OAuth 2.1)',
       };
     }
-    if (resource !== mcpResourceUrl) {
+    if (!resource) {
       return {
         ok: false as const,
         error: 'invalid_target',
@@ -951,7 +975,7 @@ export function createOAuthRoutes(deps: {
         return c.json({ error: 'invalid_grant', error_description: 'Invalid or expired authorization code' }, 400);
       }
 
-      if (params.resource && canonicalResource(params.resource) !== codeRec.resource) {
+      if (params.resource && resolveMcpResource(params.resource, mcpResourceUrl) !== codeRec.resource) {
         return c.json({ error: 'invalid_target', error_description: 'Resource mismatch' }, 400);
       }
 
