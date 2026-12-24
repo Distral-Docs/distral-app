@@ -157,6 +157,8 @@ export interface DistralAppOptions {
   mcpSseKeepaliveMs?: number;
   /** Interval for SSE keepalive comments on /api/live streams (tests shorten it). */
   liveKeepaliveMs?: number;
+  /** How imports reach Notion and Confluence (tests answer for them). */
+  importFetch?: importers.FetchLike;
 }
 
 export async function createDistralApp(
@@ -261,6 +263,7 @@ export async function createDistralApp(
     dir: path.join(config.dataDir, 'import-staging'),
     knowledge,
     maxBytes: config.importMaxBytes,
+    ...(options.importFetch ? { fetch: options.importFetch } : {}),
   });
   void imports.sweep().catch(() => undefined);
 

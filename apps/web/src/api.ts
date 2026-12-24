@@ -494,7 +494,7 @@ export interface ImportReport {
 
 export interface ImportSession {
   id: string;
-  state: 'uploading' | 'uploaded' | 'planned' | 'running' | 'done' | 'failed' | 'interrupted';
+  state: 'fetching' | 'uploading' | 'uploaded' | 'planned' | 'running' | 'done' | 'failed' | 'interrupted';
   workspace: string;
   source: string;
   folder: string | null;
@@ -1052,6 +1052,12 @@ export const api = {
     apiFetch<{ sources: ImportSourceInfo[]; max_bytes: number; chunk_bytes: number }>('/api/import/sources'),
   createImportSession: (body: { workspace: string; filename: string; size: number; source?: string; folder?: string }) =>
     apiFetch<ImportSession>('/api/import/sessions', { method: 'POST', body: JSON.stringify(body) }),
+  /** Fetches pages from Notion or Confluence with the person's token; the server uses it for this fetch only. */
+  fetchImportFromApi: (
+    body:
+      | { provider: 'notion'; workspace: string; folder?: string; token: string }
+      | { provider: 'confluence'; workspace: string; folder?: string; token: string; site_url: string; email: string; space_key: string },
+  ) => apiFetch<ImportSession>('/api/import/fetch', { method: 'POST', body: JSON.stringify(body) }),
   uploadImportPart: (id: string, offset: number, part: Blob) =>
     apiFetch<ImportSession>(`/api/import/sessions/${encodeURIComponent(id)}/upload?offset=${offset}`, {
       method: 'PUT',
