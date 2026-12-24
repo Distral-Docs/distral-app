@@ -5,6 +5,21 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.18.0](https://github.com/Distral-Docs/distral-app/compare/v0.17.0...v0.18.0) (2026-12-24)
+
+
+### Features
+
+* **mcp:** add toolset profiles and batch read_page ([916f6c7](https://github.com/Distral-Docs/distral-app/commit/916f6c7c7b266578ad16146f387c687a1a7171e5ae408fafec62c4f552132690))
+* **mcp:** add toolset profiles and batch read_page ([9c8a758](https://github.com/Distral-Docs/distral-app/commit/9c8a758ffb638ce7c6969116b5f5ec72f2ee155449458f7e0a58abea1eb9e2d2))
+
+
+### Bug fixes
+
+* **security:** harden SSRF IPv6 checks, live presence ACL, event actors, and SMTP/ZIP limits ([a18c235](https://github.com/Distral-Docs/distral-app/commit/a18c2351ba706cf14d1de8032cda2be4917a8ffbfcf506e5a210800e8740a2a1))
+* **security:** harden SSRF IPv6 checks, live presence ACL, event actors, and SMTP/ZIP limits ([f6ce649](https://github.com/Distral-Docs/distral-app/commit/f6ce649327cfa05706dc2dbfadcdd34b1b941dd4d46040dc28d42286d159c6d3))
+* **smtp:** verify IP-literal TLS SANs without setting SNI servername ([cff25f3](https://github.com/Distral-Docs/distral-app/commit/cff25f3633226ff2b27283cbaa8fb09275ab9dee9bab3099db4ffbefd09766a8))
+
 ## [0.17.0](https://github.com/Distral-Docs/distral-app/compare/v0.16.0...v0.17.0) (2026-12-24)
 
 
