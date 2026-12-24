@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import {
+  AuthorizationError,
   ChangeOperationSchema,
   ConflictError,
   NotFoundError,
@@ -320,6 +321,7 @@ export class ProposalService {
         operation,
         ws,
         input.authorization_basis,
+        { proposal: true },
       );
 
       const expectedRev = input.expected_revision ?? sourcePage.revision;
@@ -440,6 +442,7 @@ export class ProposalService {
         'create',
         workspace,
         input.authorization_basis,
+        { proposal: true },
       );
       unifiedDiff = computeUnifiedDiff('', proposedMarkdown, normalizedPath);
     } else {
@@ -454,6 +457,7 @@ export class ProposalService {
         'update',
         workspace,
         input.authorization_basis,
+        { proposal: true },
       );
 
       proposedTitle = input.title ?? current.frontmatter.title;
@@ -634,6 +638,9 @@ export class ProposalService {
     input: ResolveProposalInput,
   ): Promise<ChangeProposal> {
     this.knowledge.policy.assertScope(principal, 'knowledge:write');
+    if (principal.proposeOnly) {
+      throw new AuthorizationError('PROPOSALS_ONLY', 'This credential can suggest changes but not approve or reject them.');
+    }
     const proposal = this.getProposal(principal, input.proposal_id);
     if (proposal.status !== 'pending_review') {
       throw new ValidationError(

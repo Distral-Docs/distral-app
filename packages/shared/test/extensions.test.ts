@@ -85,6 +85,12 @@ describe('extension manifests', () => {
     expect(issuesOf(manifest({ contributes: { themes: [] } as never })).length).toBeGreaterThan(0);
   });
 
+  it('says plainly when a field is missing or unknown', () => {
+    const { version: _v, ...noVersion } = manifest();
+    expect(issuesOf(noVersion)).toContainEqual({ path: 'version', message: 'Missing' });
+    expect(issuesOf({ ...manifest(), colour: 'red' })[0]!.message).toMatch(/^Not a known field:.*colour/);
+  });
+
   it('rejects an unsupported api_version', () => {
     expect(issuesOf(manifest({ api_version: 'distral.extension/v0' as never }))[0]!.path).toBe('api_version');
   });

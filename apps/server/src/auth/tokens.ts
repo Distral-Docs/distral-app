@@ -45,6 +45,9 @@ export async function mintAccessToken(
     client_id: principal.clientId,
     actor_type: principal.actorType ?? 'agent',
     ...(principal.taskPolicyId ? { task_policy_id: principal.taskPolicyId } : {}),
+    // Only extension callback tokens carry their write grant; other tokens get it from the user record.
+    ...(principal.clientId.startsWith('ext:') && principal.writeWorkspaces ? { write_workspaces: principal.writeWorkspaces } : {}),
+    ...(principal.clientId.startsWith('ext:') && principal.proposeOnly ? { propose_only: true } : {}),
   })
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setIssuer(config.baseUrl)
@@ -93,6 +96,10 @@ export async function verifyAccessToken(
       authType: 'oauth',
       taskPolicyId: typeof payload.task_policy_id === 'string' ? payload.task_policy_id : undefined,
       actorType: payload.actor_type === 'human' ? 'human' : 'agent',
+      ...(String(payload.client_id ?? '').startsWith('ext:') && Array.isArray(payload.write_workspaces)
+        ? { writeWorkspaces: payload.write_workspaces.map((w) => String(w)) }
+        : {}),
+      ...(String(payload.client_id ?? '').startsWith('ext:') && payload.propose_only === true ? { proposeOnly: true } : {}),
     };
   } catch {
     return null;
@@ -170,4 +177,55 @@ export function dropIfClientDeleted(principal: AuthPrincipal | null, store: Auth
   if (!principal) return null;
   if (principal.clientId.startsWith(ADMIN_CLIENT_PREFIX) && !store.getClient(principal.clientId)) return null;
   return principal;
+}
+
+/** Client ids of extension callback tokens start with this. */
+export const EXTENSION_CLIENT_PREFIX = 'ext:';
+/** How long an extension callback token works. A new one comes with every call. */
+export const EXTENSION_TOKEN_TTL_SECONDS = 600;
+
+/**
+ * The principal an extension acts as when it calls Distral back: exactly the page
+ * permissions an admin granted, in the workspaces it is on for. Null when it was
+ * granted none of them, so no token is sent.
+ */
+export function extensionPrincipal(ext: { id: string; granted_permissions: string[]; workspaces: string[] }): AuthPrincipal | null {
+  const read = ext.granted_permissions.includes('pages:read');
+  const write = ext.granted_permissions.includes('pages:write');
+  const propose = ext.granted_permissions.includes('pages:propose');
+  if (!read && !write && !propose) return null;
+  const scopes: Scope[] = [];
+  if (read) scopes.push('knowledge:read');
+  if (write || propose) scopes.push('knowledge:write');
+  return {
+    subject: `extension:${ext.id}`,
+    clientId: `${EXTENSION_CLIENT_PREFIX}${ext.id}`,
+    scopes,
+    workspaces: ext.workspaces,
+    writeWorkspaces: write || propose ? ext.workspaces : [],
+    authType: 'oauth',
+    actorType: 'agent',
+    ...(propose && !write ? { proposeOnly: true } : {}),
+  };
+}
+
+/** A callback token for an extension, or null when it has no page permissions. */
+export async function mintExtensionToken(
+  config: ServerConfig,
+  ext: { id: string; granted_permissions: string[]; workspaces: string[] },
+): Promise<{ token: string; expires_at: string } | null> {
+  const principal = extensionPrincipal(ext);
+  if (!principal) return null;
+  const token = await mintAccessToken(config, principal, `${config.baseUrl}/mcp`, EXTENSION_TOKEN_TTL_SECONDS);
+  return { token, expires_at: new Date(Date.now() + EXTENSION_TOKEN_TTL_SECONDS * 1000).toISOString() };
+}
+
+/** Extension tokens stop working as soon as the extension is switched off or removed. */
+export function dropIfExtensionOff(
+  principal: AuthPrincipal | null,
+  isEnabled: ((id: string) => boolean) | undefined,
+): AuthPrincipal | null {
+  if (!principal || !principal.clientId.startsWith(EXTENSION_CLIENT_PREFIX)) return principal;
+  if (!isEnabled) return null;
+  return isEnabled(principal.clientId.slice(EXTENSION_CLIENT_PREFIX.length)) ? principal : null;
 }

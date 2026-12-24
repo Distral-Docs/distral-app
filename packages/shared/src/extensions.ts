@@ -334,6 +334,13 @@ function issuePath(parts: ReadonlyArray<PropertyKey>): string {
   return out || '(manifest)';
 }
 
+/** Zod's wording for a missing field is "expected string, received undefined"; say it plainly. */
+function friendlyIssueMessage(issue: { code: string; message: string }): string {
+  if (issue.code === 'invalid_type' && /received undefined$/.test(issue.message)) return 'Missing';
+  if (issue.code === 'unrecognized_keys') return issue.message.replace(/^Unrecognized keys?:/, 'Not a known field:');
+  return issue.message;
+}
+
 /** The permissions each contribution needs to work at all. */
 export function requiredPermissions(contributes: ExtensionContributions): ExtensionPermission[] {
   const need = new Set<ExtensionPermission>();
@@ -409,7 +416,7 @@ export function parseExtensionManifest(
   if (!parsed.success) {
     return {
       ok: false,
-      issues: parsed.error.issues.map((issue) => ({ path: issuePath(issue.path), message: issue.message })),
+      issues: parsed.error.issues.map((issue) => ({ path: issuePath(issue.path), message: friendlyIssueMessage(issue) })),
     };
   }
   const manifest = parsed.data;
@@ -607,6 +614,11 @@ export const ExtensionEventSchema = z.object({
     /** Page Markdown, only for handlers granted events:content that asked for it. */
     markdown: z.string().optional(),
   }),
+  /** The Distral server's public URL. */
+  distral_url: z.string().optional(),
+  /** A short-lived token for calling Distral back, as in ExtensionCallContext. Only with a page permission. */
+  distral_token: z.string().optional(),
+  distral_token_expires_at: z.string().optional(),
 });
 export type ExtensionEvent = z.infer<typeof ExtensionEventSchema>;
 
@@ -636,6 +648,15 @@ export const ExtensionCallContextSchema = z.object({
   actor: ExtensionEventActorSchema,
   /** The Distral server's public URL, for building links back to pages. */
   distral_url: z.string(),
+  /**
+   * A short-lived bearer token for calling Distral back (its MCP endpoint or
+   * /api), acting as the extension with exactly the page permissions an admin
+   * granted. Only sent when one of pages:read, pages:propose or pages:write was
+   * granted. Don't store it; a new one comes with every call.
+   */
+  distral_token: z.string().optional(),
+  /** When distral_token stops working (ISO time). */
+  distral_token_expires_at: z.string().optional(),
 });
 export type ExtensionCallContext = z.infer<typeof ExtensionCallContextSchema>;
 

@@ -112,7 +112,7 @@ function fakeNotion() {
   const fetch = async (url: string, init?: RequestInit): Promise<Response> => {
     const u = new URL(url);
     calls.push(`${init?.method ?? 'GET'} ${u.pathname}`);
-    if (u.hostname.endsWith('amazonaws.com')) {
+    if (u.hostname === 'prod-files-secure.s3.us-west-2.amazonaws.com') {
       expect(new Headers(init?.headers).get('authorization')).toBeNull();
       return new Response(PNG, { headers: { 'content-type': 'image/png' } });
     }
