@@ -425,6 +425,7 @@ export async function createDistralApp(
       ingestion,
       reconciliationPipeline,
       knowledgeExplainer,
+      imports,
       readOnlyDemo: config.readOnlyDemo,
       metrics,
       ...(options.mcpSseKeepaliveMs ? { sseKeepaliveMs: options.mcpSseKeepaliveMs } : {}),

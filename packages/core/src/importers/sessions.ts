@@ -7,6 +7,7 @@ import {
   OntologyViolationError,
   ValidationError,
   type AuthPrincipal,
+  type AuthorizationBasis,
   type PropertyValue,
 } from '@distral/shared';
 import type { KnowledgeService } from '../knowledge-service.js';
@@ -344,67 +345,23 @@ export class ImportSessionService {
     plan: ImportPlan,
     files: { get(path: string): { data: Uint8Array } | undefined },
   ): Promise<void> {
-    const actor = principal.subject;
-    const client = 'distral-import';
-    const label = plan.report.sourceLabel;
-    const basis = { mode: 'user_directed' as const, user_intent_summary: `Import from ${label} (${session.filename})` };
     try {
-      const todo = plan.pages.filter((p) => !session.createdPages[p.key]);
-      const neededAssets = new Set(todo.flatMap((p) => p.assetKeys));
-      const urls = new Map<string, string>();
-      for (const asset of plan.assets) {
-        if (!neededAssets.has(asset.key)) continue;
-        const file = files.get(asset.key);
-        if (!file) continue;
-        try {
-          const res = await this.knowledge.uploadAsset(principal, {
-            workspace: session.workspace,
-            filename: asset.filename,
-            data: Buffer.from(file.data.buffer, file.data.byteOffset, file.data.byteLength),
-            actor,
-            client,
-            authorization_basis: basis,
-          });
-          urls.set(asset.key, res.url);
-        } catch (err) {
-          session.runIssues.push({ kind: 'warning', sourcePath: asset.sourcePath, message: `The image could not be uploaded: ${messageOf(err)}` });
-        }
-      }
-
       let sinceSave = 0;
-      for (const page of todo) {
-        session.progress.current = page.path;
-        const properties: Record<string, PropertyValue> = { ...page.properties };
-        if (page.createdAt) properties.source_created = page.createdAt;
-        if (page.updatedAt) properties.source_updated = page.updatedAt;
-        if (page.author) properties.source_author = page.author;
-        const input = {
-          page_path: page.path,
-          title: page.title,
-          workspace: session.workspace,
-          page_type: page.pageType,
-          tags: page.tags,
-          content_markdown: renderPageBody(page, urls) || `*(This page was empty in ${label}.)*`,
-          sources: page.sources,
-          properties,
-          actor,
-          client,
-          authorization_basis: basis,
-          change_summary: `Imported "${page.title}" from ${label}`,
-        };
-        try {
-          const res = await this.createWithFallbacks(principal, input, page.sourcePath, session.runIssues);
-          session.createdPages[page.key] = res.page_path;
-        } catch (err) {
-          session.runIssues.push({ kind: 'warning', sourcePath: page.sourcePath, message: `The page could not be created: ${messageOf(err)}` });
-        }
-        session.progress.done += 1;
-        sinceSave += 1;
-        if (sinceSave >= 10) {
-          sinceSave = 0;
-          await this.save(session);
-        }
-      }
+      await executeImportPlan(this.knowledge, principal, plan, files, {
+        intent: `Import from ${plan.report.sourceLabel} (${session.filename})`,
+        alreadyCreated: session.createdPages,
+        issues: session.runIssues,
+        onPage: async (page, createdPath) => {
+          if (createdPath) session.createdPages[page.key] = createdPath;
+          session.progress.done += 1;
+          session.progress.current = page.path;
+          sinceSave += 1;
+          if (sinceSave >= 10) {
+            sinceSave = 0;
+            await this.save(session);
+          }
+        },
+      });
       session.progress.current = null;
       session.state = 'done';
       await this.save(session);
@@ -415,34 +372,117 @@ export class ImportSessionService {
       await this.save(session).catch(() => undefined);
     }
   }
+}
 
-  private async createWithFallbacks(
-    principal: AuthPrincipal,
-    input: Parameters<KnowledgeService['createPage']>[1],
-    sourcePath: string,
-    issues: ImportIssue[],
-  ) {
+/**
+ * Creates the pages of a plan, uploading the images they use first. Pages in
+ * `alreadyCreated` (by key) are skipped. Problems with one page or image are
+ * added to `issues` and the rest carry on. Used by import sessions and by the
+ * `import_documents` MCP tool.
+ */
+export async function executeImportPlan(
+  knowledge: KnowledgeService,
+  principal: AuthPrincipal,
+  plan: ImportPlan,
+  files: { get(path: string): { data: Uint8Array } | undefined },
+  options: {
+    intent: string;
+    /** The basis a caller already gave, such as an assistant's tool call; else the intent counts as the user's. */
+    authorization?: AuthorizationBasis;
+    actor?: string;
+    client?: string;
+    alreadyCreated?: Record<string, string>;
+    issues: ImportIssue[];
+    onPage?: (page: ImportPlan['pages'][number], createdPath: string | null) => void | Promise<void>;
+  },
+): Promise<{ created: Record<string, string> }> {
+  const actor = options.actor ?? principal.subject;
+  const client = options.client ?? 'distral-import';
+  const label = plan.report.sourceLabel;
+  const basis: AuthorizationBasis = options.authorization ?? { mode: 'user_directed', user_intent_summary: options.intent };
+  const done = options.alreadyCreated ?? {};
+  const created: Record<string, string> = {};
+  const todo = plan.pages.filter((p) => !done[p.key]);
+  const neededAssets = new Set(todo.flatMap((p) => p.assetKeys));
+  const urls = new Map<string, string>();
+  for (const asset of plan.assets) {
+    if (!neededAssets.has(asset.key)) continue;
+    const file = files.get(asset.key);
+    if (!file) continue;
     try {
-      return await this.knowledge.createPage(principal, input);
+      const res = await knowledge.uploadAsset(principal, {
+        workspace: plan.workspace,
+        filename: asset.filename,
+        data: Buffer.from(file.data.buffer, file.data.byteOffset, file.data.byteLength),
+        actor,
+        client,
+        authorization_basis: basis,
+      });
+      urls.set(asset.key, res.url);
     } catch (err) {
-      if (err instanceof OntologyViolationError && input.properties && Object.keys(input.properties).length) {
-        // The wiki's ontology rejects some properties: keep them readable in the page instead.
-        const table = Object.entries(input.properties)
-          .map(([k, v]) => `| ${escapeCell(k)} | ${escapeCell(Array.isArray(v) ? v.join(', ') : String(v))} |`)
-          .join('\n');
-        issues.push({
-          kind: 'warning',
-          sourcePath,
-          message: "This wiki's ontology didn't accept the page's properties, so they were added to the page as a table instead.",
-        });
-        return await this.knowledge.createPage(principal, {
-          ...input,
-          properties: {},
-          content_markdown: `${input.content_markdown}\n\n| Property | Value |\n| --- | --- |\n${table}`,
-        });
-      }
-      throw err;
+      options.issues.push({ kind: 'warning', sourcePath: asset.sourcePath, message: `The image could not be uploaded: ${messageOf(err)}` });
     }
+  }
+
+  for (const page of todo) {
+    const properties: Record<string, PropertyValue> = { ...page.properties };
+    if (page.createdAt) properties.source_created = page.createdAt;
+    if (page.updatedAt) properties.source_updated = page.updatedAt;
+    if (page.author) properties.source_author = page.author;
+    const input = {
+      page_path: page.path,
+      title: page.title,
+      workspace: plan.workspace,
+      page_type: page.pageType,
+      tags: page.tags,
+      content_markdown: renderPageBody(page, urls) || `*(This page was empty in ${label}.)*`,
+      sources: page.sources,
+      properties,
+      actor,
+      client,
+      authorization_basis: basis,
+      change_summary: `Imported "${page.title}" from ${label}`,
+    };
+    let createdPath: string | null = null;
+    try {
+      const res = await createWithFallbacks(knowledge, principal, input, page.sourcePath, options.issues);
+      createdPath = res.page_path;
+      created[page.key] = res.page_path;
+    } catch (err) {
+      options.issues.push({ kind: 'warning', sourcePath: page.sourcePath, message: `The page could not be created: ${messageOf(err)}` });
+    }
+    await options.onPage?.(page, createdPath);
+  }
+  return { created };
+}
+
+async function createWithFallbacks(
+  knowledge: KnowledgeService,
+  principal: AuthPrincipal,
+  input: Parameters<KnowledgeService['createPage']>[1],
+  sourcePath: string,
+  issues: ImportIssue[],
+) {
+  try {
+    return await knowledge.createPage(principal, input);
+  } catch (err) {
+    if (err instanceof OntologyViolationError && input.properties && Object.keys(input.properties).length) {
+      // The wiki's ontology rejects some properties: keep them readable in the page instead.
+      const table = Object.entries(input.properties)
+        .map(([k, v]) => `| ${escapeCell(k)} | ${escapeCell(Array.isArray(v) ? v.join(', ') : String(v))} |`)
+        .join('\n');
+      issues.push({
+        kind: 'warning',
+        sourcePath,
+        message: "This wiki's ontology didn't accept the page's properties, so they were added to the page as a table instead.",
+      });
+      return await knowledge.createPage(principal, {
+        ...input,
+        properties: {},
+        content_markdown: `${input.content_markdown}\n\n| Property | Value |\n| --- | --- |\n${table}`,
+      });
+    }
+    throw err;
   }
 }
 

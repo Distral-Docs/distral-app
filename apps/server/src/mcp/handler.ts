@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type {
   IngestionService,
+  importers,
   KnowledgeExplainer,
   KnowledgeService,
   ProposalService,
@@ -21,6 +22,8 @@ export function createMcpHandler(deps: {
   ingestion: IngestionService;
   reconciliationPipeline: ReconciliationPipeline;
   knowledgeExplainer: KnowledgeExplainer;
+  /** Export imports in progress, so an assistant can follow one. */
+  imports?: importers.ImportSessionService;
   readOnlyDemo?: boolean;
   metrics?: DistralMetrics;
   /** How often a listening GET /mcp stream gets an SSE comment (tests shorten it). */
@@ -34,6 +37,7 @@ export function createMcpHandler(deps: {
     ingestion,
     reconciliationPipeline,
     knowledgeExplainer,
+    imports,
     readOnlyDemo = false,
     metrics,
   } = deps;
@@ -50,6 +54,7 @@ export function createMcpHandler(deps: {
       ingestion,
       reconciliationPipeline,
       knowledgeExplainer,
+      ...(imports ? { imports } : {}),
       principal,
       readOnlyDemo,
       onToolCall: metrics

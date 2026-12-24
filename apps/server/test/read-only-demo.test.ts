@@ -124,6 +124,7 @@ describe('READ_ONLY_DEMO mode', () => {
       'get_revision',
       'get_schema',
       'list_freshness',
+      'list_import_sources',
       'list_pages',
       'list_proposals',
       'list_trash',
