@@ -941,6 +941,7 @@ export function PageEditor({
                       onChange={setContent}
                       pages={pages}
                       onUploadImage={handleUploadImage}
+                      workspace={currentWorkspace}
                     />
                     <CanvasCursorMarkers containerRef={canvasWrapRef} cursors={liveEditor.cursors} markdown={content} />
                   </div>
@@ -1072,7 +1073,7 @@ export function PageEditor({
 
                     {editorView === 'split' && !showTheirs && (
                       <div className="p-6 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg shadow-[var(--shadow-xs)] min-h-[24rem]">
-                        <MarkdownRenderer markdown={effectiveContent} theme={theme} />
+                        <MarkdownRenderer markdown={effectiveContent} theme={theme} workspace={currentWorkspace} />
                       </div>
                     )}
                   </div>

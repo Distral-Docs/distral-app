@@ -22,9 +22,14 @@ export function inlineScriptHashes(html: string): string[] {
   return [...hashes];
 }
 
-export function buildWebCsp(scriptHashes: string[]): string {
+/**
+ * `frameOrigins` are the origins of enabled extensions with editor blocks, which the app shows in
+ * sandboxed iframes. Everything else stays unframeable.
+ */
+export function buildWebCsp(scriptHashes: string[], frameOrigins: string[] = []): string {
   return [
     "default-src 'self'",
+    ['frame-src', "'self'", ...frameOrigins].join(' '),
     ['script-src', "'self'", ...scriptHashes].join(' '),
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",

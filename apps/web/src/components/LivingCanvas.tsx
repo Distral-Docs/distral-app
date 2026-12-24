@@ -28,6 +28,7 @@ import {
   Trash2,
   Upload,
   X,
+  Puzzle,
 } from 'lucide-react';
 import type { ThemeMode } from '../ui/platform';
 import { useModeCopy } from './DeveloperMode';
@@ -99,6 +100,8 @@ import {
   type History,
 } from '../ui/editor-history';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { ExtensionBlockFrame } from './ExtensionBlockFrame';
+import { findBlock, useExtensionBlocks } from '../ui/extension-blocks';
 import type { RichFocusTarget, RichKeyInfo, RichPasteInfo, RichTextField as RichTextFieldType } from './RichTextField';
 import { domToPasteTree, htmlHasStructure, parseTsv, pastedUrl, pasteTreeToBlocks } from '../ui/paste-html';
 import { isCaretOnFirstLine, isCaretOnLastLine, LinkableTextarea } from './WikilinkMenu';
@@ -110,6 +113,8 @@ interface SlashOption {
   label: string;
   description: string;
   keywords: string;
+  /** For an extension's block: a code block preset to its `ext:` fence and starting source. */
+  preset?: { id: string; language: string; code: string };
 }
 
 const SLASH_OPTIONS: SlashOption[] = [
@@ -436,9 +441,12 @@ export function LivingCanvas({
   onChange,
   pages = [],
   onUploadImage,
+  workspace,
 }: {
   markdown: string;
   theme: ThemeMode;
+  /** Workspace of the page, so only extension blocks allowed there are offered and shown. */
+  workspace?: string;
   onChange: (nextMarkdown: string) => void;
   /** Pages offered when typing `[[` in prose blocks. */
   pages?: LinkablePage[];
@@ -462,6 +470,20 @@ export function LivingCanvas({
   }, []);
   const RichTextField = rich?.Field ?? (() => null);
   const [blocks, setBlocks] = useState<DocBlock[]>(() => parseMarkdownBlocks(markdown));
+  const extensionBlocks = useExtensionBlocks();
+  const extensionSlashOptions = useMemo<SlashOption[]>(
+    () =>
+      (extensionBlocks ?? [])
+        .filter((b) => !workspace || b.workspaces.includes('*') || b.workspaces.includes(workspace))
+        .map((b) => ({
+          kind: 'code' as const,
+          label: b.title,
+          description: b.description ?? `Block from ${b.extension_name}`,
+          keywords: `extension block ${b.extension_name} ${b.name}`.toLowerCase(),
+          preset: { id: b.info, language: b.info, code: b.initial_source },
+        })),
+    [extensionBlocks, workspace],
+  );
   const lastEmittedRef = useRef<string>(markdown);
   const historyRef = useRef<History<CanvasSnapshot>>(createHistory({ blocks, focus: null }));
 
@@ -817,8 +839,14 @@ export function LivingCanvas({
     return false;
   };
 
-  const insertBlockAt = (anchorId: string, kind: DocBlockKind, mode: 'replace' | 'insert_after') => {
-    const created = createDefaultBlock(kind);
+  const insertBlockAt = (
+    anchorId: string,
+    kind: DocBlockKind,
+    mode: 'replace' | 'insert_after',
+    preset?: SlashOption['preset'],
+  ) => {
+    const base = createDefaultBlock(kind);
+    const created: DocBlock = preset && base.kind === 'code' ? { ...base, language: preset.language, code: preset.code } : base;
     const next = [...blocks];
     const idx = next.findIndex((b) => b.id === anchorId);
     if (idx === -1) {
@@ -967,14 +995,15 @@ export function LivingCanvas({
   const filteredSlashOptions = useMemo(() => {
     if (!slashTarget) return [];
     const q = slashTarget.filter.trim().toLowerCase();
-    if (!q) return SLASH_OPTIONS;
-    return SLASH_OPTIONS.filter(
+    const all = [...SLASH_OPTIONS, ...extensionSlashOptions];
+    if (!q) return all;
+    return all.filter(
       (opt) =>
         opt.label.toLowerCase().includes(q) ||
         opt.description.toLowerCase().includes(q) ||
         opt.keywords.toLowerCase().includes(q),
     );
-  }, [slashTarget]);
+  }, [slashTarget, extensionSlashOptions]);
 
   const renderSlashMenu = (blockId: string) => {
     if (!slashTarget || slashTarget.blockId !== blockId) return null;
@@ -999,21 +1028,21 @@ export function LivingCanvas({
               const selected = idx === slashIndex;
               return (
                 <button
-                  key={opt.kind}
-                  id={`slash-${blockId}-${opt.kind}`}
+                  key={opt.preset?.id ?? opt.kind}
+                  id={`slash-${blockId}-${opt.preset ? opt.preset.id.replace(/[^a-z0-9-]/gi, '-') : opt.kind}`}
                   type="button"
                   role="option"
                   aria-selected={selected}
                   tabIndex={-1}
                   onMouseDown={(e) => e.preventDefault()}
                   onMouseEnter={() => setSlashIndex(idx)}
-                  onClick={() => insertBlockAt(blockId, opt.kind, slashTarget.mode)}
+                  onClick={() => insertBlockAt(blockId, opt.kind, slashTarget.mode, opt.preset)}
                   className={`w-full text-left px-2.5 py-1.5 rounded-sm flex items-center gap-2.5 transition-colors cursor-pointer ${
                     selected ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]'
                   }`}
                 >
                   <span className="w-7 h-7 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)] flex items-center justify-center shrink-0">
-                    <SlashIcon kind={opt.kind} />
+                    {opt.preset ? <Puzzle className="w-4 h-4" aria-hidden="true" /> : <SlashIcon kind={opt.kind} />}
                   </span>
                   <div className="min-w-0">
                     <div className="text-xs font-medium text-[var(--ink-primary)] truncate">
@@ -1800,7 +1829,7 @@ export function LivingCanvas({
                     }
                     if (e.key === 'Enter') {
                       const chosen = filteredSlashOptions[slashIndex];
-                      if (chosen) insertBlockAt(block.id, chosen.kind, slashTarget.mode);
+                      if (chosen) insertBlockAt(block.id, chosen.kind, slashTarget.mode, chosen.preset);
                       return true;
                     }
                     if (e.key === 'Escape') {
@@ -1878,7 +1907,7 @@ export function LivingCanvas({
                       if (e.key === 'Enter') {
                         e.preventDefault();
                         const chosen = filteredSlashOptions[slashIndex];
-                        if (chosen) insertBlockAt(block.id, chosen.kind, slashTarget.mode);
+                        if (chosen) insertBlockAt(block.id, chosen.kind, slashTarget.mode, chosen.preset);
                         return;
                       }
                       if (e.key === 'Escape') {
@@ -2602,7 +2631,7 @@ export function LivingCanvas({
                       b.kind === 'code' ? { ...b, language: e.target.value } : b,
                     )
                   }
-                  className="bg-transparent text-xs font-mono text-white placeholder:text-[#9CA3AF] focus:outline-none w-28"
+                  className={`bg-transparent text-xs font-mono text-white placeholder:text-[#9CA3AF] focus:outline-none ${block.language.startsWith('ext:') ? 'w-64' : 'w-28'}`}
                 />
                 <span id={`code-hint-${block.id}`} className="hidden sm:inline ml-auto text-2xs text-[#9CA3AF]">
                   Tab indents · Esc then Tab moves on
@@ -2642,6 +2671,22 @@ export function LivingCanvas({
                 }}
                 className="field-compact app-scroll p-3.5 text-sm font-mono bg-transparent text-[var(--code-ink)] placeholder:text-[#6B7280] focus:outline-none resize-none [tab-size:4]"
               />
+              {(() => {
+                const extBlock = findBlock(extensionBlocks, block.language, workspace);
+                if (!extBlock) return null;
+                return (
+                  <div className="px-3 pb-3 bg-[var(--bg-card)]">
+                    <ExtensionBlockFrame
+                      block={extBlock}
+                      source={block.code}
+                      theme={theme}
+                      onSourceChange={(next) =>
+                        updateBlock(block.id, (b) => (b.kind === 'code' ? { ...b, code: next } : b))
+                      }
+                    />
+                  </div>
+                );
+              })()}
             </div>
           )}
 

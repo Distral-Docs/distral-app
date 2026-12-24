@@ -10,6 +10,7 @@ import {
   ExtensionCaller,
   ExtensionEventDispatcher,
   extensionImportSources,
+  extensionBlockOrigins,
   ExtensionRegistry,
   GitKnowledgeStore,
   IngestionService,
@@ -566,11 +567,8 @@ export async function createDistralApp(
 
   // Static Web/PWA reader assets (when apps/web is built)
   const webDistDir = resolveWebDistDir(config.webDistDir);
-  const staticSecurityHeaders = webDistDir
-    ? webStaticSecurityHeaders(
-        buildWebCsp(inlineScriptHashes(fs.readFileSync(path.join(webDistDir, 'index.html'), 'utf8'))),
-      )
-    : null;
+  const indexScriptHashes = webDistDir ? inlineScriptHashes(fs.readFileSync(path.join(webDistDir, 'index.html'), 'utf8')) : [];
+  const staticSecurityHeaders = webDistDir ? webStaticSecurityHeaders(buildWebCsp(indexScriptHashes)) : null;
   const indexHtml = webDistDir
     ? prepareIndexHtml(fs.readFileSync(path.join(webDistDir, 'index.html'), 'utf8'), basePath)
     : null;
@@ -579,6 +577,11 @@ export async function createDistralApp(
       status,
       headers: {
         ...staticSecurityHeaders,
+        // The app page may frame the editor blocks of enabled extensions, read per response so
+        // enabling or removing one applies at the next page load.
+        ...(staticSecurityHeaders
+          ? webStaticSecurityHeaders(buildWebCsp(indexScriptHashes, extensionBlockOrigins(extensions)))
+          : {}),
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-cache',
       },

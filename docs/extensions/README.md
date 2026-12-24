@@ -7,8 +7,8 @@ file formats, notifications and sync targets, and custom editor blocks.
 > **Status:** this page describes the extension API, `distral.extension/v1`.
 > The contract (manifest, permissions, events and runtime calls) is in place,
 > and admins can install, enable and grant extensions. MCP tools, prompts and
-> page events and importers are live. Templates, ontology additions and editor
-> blocks are accepted in manifests and switched on in the next milestones.
+> page events, importers and editor blocks are live. Templates and ontology
+> additions are accepted in manifests and switched on in a later milestone.
 
 ## How extensions run
 
@@ -294,6 +294,24 @@ reach into the page around it) and talks to it by `postMessage`:
 | | `distral:block:update` with a new `source` (editable blocks only) |
 
 Any other message is ignored.
+
+Where blocks show up, once an admin enables the extension:
+
+- **Reading a page:** the fence is drawn as the block, in workspaces the
+  extension is allowed in. Elsewhere, signed out (share links) or with the
+  extension off, the fence is shown as ordinary code, so nothing is lost.
+- **Editing:** the block's title is in the `/` menu. Inserting it adds the
+  fence with the block's `initial_source`. The code field stays editable and
+  the block is drawn under it. An editable block's `distral:block:update`
+  changes the draft only; the person still saves the page.
+- **Framing:** the app page's Content-Security-Policy `frame-src` lists the
+  origins of enabled extensions with blocks, read on every page load, so
+  enabling or removing one needs no restart and nothing else can be framed.
+
+The block page is served by your service. Send your own CSP with it; the SDK's
+`blockPage()` and `BLOCK_CSP` do that, and include the bridge script that wraps
+these messages as `distral.onInit`, `distral.onTheme`, `distral.resize` and
+`distral.update`.
 
 ## Requests from Distral
 

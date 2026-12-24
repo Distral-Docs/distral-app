@@ -32,6 +32,7 @@ import {
 import { ActivityInbox } from './components/ActivityInbox';
 import { BrandMark } from './components/BrandMark';
 import { ContextDrawer } from './components/ContextDrawer';
+import { workspaceOfPath } from './ui/extension-blocks';
 import { ImportTriage } from './components/ImportTriage';
 import { GraphView } from './components/GraphView';
 import { ReconciliationView } from './components/ReconciliationView';
@@ -1408,6 +1409,7 @@ export function App() {
                     {/* Reading Canvas */}
                     <MarkdownRenderer
                       markdown={page.content_markdown}
+                      workspace={workspaceOfPath(page.page_path)}
                       pageTitle={page.frontmatter.title}
                       pageTitles={pageTitles}
                       theme={theme}

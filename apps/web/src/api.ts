@@ -607,6 +607,22 @@ export class ApiError extends Error {
   }
 }
 
+/** An editor block from an installed extension, shown in a sandboxed frame. */
+export interface ExtensionBlockInfo {
+  /** Fence info string, `ext:<extension id>/<block name>`. */
+  info: string;
+  extension_id: string;
+  extension_name: string;
+  name: string;
+  title: string;
+  description?: string;
+  url: string;
+  default_height: number;
+  initial_source: string;
+  editable: boolean;
+  workspaces: string[];
+}
+
 /** One tool an export can come from, as the server lists them. */
 export interface ImportSourceInfo {
   id: string;
@@ -1146,6 +1162,7 @@ export const api = {
     }),
   listUsers: () => apiFetch<{ users: DistralUser[] }>('/api/admin/users'),
   listExtensions: () => apiFetch<ExtensionsOverview>('/api/admin/extensions'),
+  extensionBlocks: () => apiFetch<{ blocks: ExtensionBlockInfo[] }>('/api/extensions/blocks'),
   reloadExtensions: () => apiFetch<ExtensionsOverview>('/api/admin/extensions/reload', { method: 'POST' }),
   installExtension: (manifest: unknown) =>
     apiFetch<{ extension: InstalledExtension }>('/api/admin/extensions', {
