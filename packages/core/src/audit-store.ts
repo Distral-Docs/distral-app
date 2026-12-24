@@ -368,7 +368,15 @@ export class AuditStore {
     };
   }
 
-  query(options?: { commitSha?: string; workspace?: string; limit?: number }): AuditRecord[] {
+  query(options?: {
+    commitSha?: string;
+    workspace?: string;
+    /** Only records that touched one of these pages. An empty list matches nothing. */
+    pagePaths?: string[];
+    /** Only records with this outcome, e.g. 'committed' to leave out reads. */
+    outcome?: AuditRecord['outcome'];
+    limit?: number;
+  }): AuditRecord[] {
     const limit = Math.min(Math.max(options?.limit ?? 25, 1), 100);
     const clauses: string[] = [];
     const params: Array<string | number> = [];
@@ -380,6 +388,15 @@ export class AuditStore {
     if (options?.workspace) {
       clauses.push('workspace = ?');
       params.push(options.workspace);
+    }
+    if (options?.pagePaths) {
+      if (options.pagePaths.length === 0) return [];
+      clauses.push(`(${options.pagePaths.map(() => 'instr(page_paths_json, ?) > 0').join(' OR ')})`);
+      params.push(...options.pagePaths.map((p) => JSON.stringify(p)));
+    }
+    if (options?.outcome) {
+      clauses.push('outcome = ?');
+      params.push(options.outcome);
     }
 
     const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';

@@ -253,6 +253,10 @@ export interface PatMetadata {
 
 export interface PageComment {
   id: string;
+  /** The thread this replies to; null for the comment that starts a thread. */
+  parent_id: string | null;
+  /** Set when the thread discusses a proposed change rather than the page. */
+  proposal_id?: string | null;
   page_path: string;
   workspace: string;
   section_heading: string | null;
@@ -260,11 +264,80 @@ export interface PageComment {
   body: string;
   suggested_markdown: string | null;
   author: string;
+  /** Display name of the author (or of the person whose agent wrote it). */
+  author_name: string;
+  author_type: 'human' | 'agent';
+  /** The app an agent comment came from, e.g. "Claude Code". */
+  author_client_name: string | null;
   status: 'open' | 'resolved' | 'merged';
   created_at: string;
+  edited_at: string | null;
   resolved_at: string | null;
   resolved_by: string | null;
   merged_revision: string | null;
+}
+
+/** Someone asked to review, or who proposed, a change. */
+export interface ReviewParticipant {
+  recipient: string;
+  kind: 'person' | 'agent';
+  handle: string | null;
+  name: string;
+}
+
+export interface ProposalReview {
+  proposal_id: string;
+  author: (ReviewParticipant & { on_behalf_of: string | null }) | null;
+  reviewers: Array<ReviewParticipant & { requested_at: string }>;
+  threads: CommentThread[];
+}
+
+/** A thread: the comment that starts it with its replies, oldest first. */
+export interface CommentThread extends PageComment {
+  replies: PageComment[];
+}
+
+/** Someone who can be @mentioned in a comment. */
+export interface MentionTarget {
+  kind: 'person' | 'agent';
+  handle: string;
+  name: string;
+}
+
+export type EmailMode = 'instant' | 'digest' | 'off';
+export type EmailCategory = 'direct' | 'reviews' | 'watching';
+export interface EmailSettings {
+  email_enabled: boolean;
+  transport: string;
+  email: string | null;
+  prefs: Record<EmailCategory, EmailMode>;
+  digest_hour_utc: number;
+}
+
+export interface AppNotification {
+  id: string;
+  kind:
+    | 'mention'
+    | 'reply'
+    | 'thread_resolved'
+    | 'page_comment'
+    | 'page_updated'
+    | 'review_requested'
+    | 'proposal_created'
+    | 'proposal_resolved'
+    | 'proposal_comment';
+  actor: string;
+  actor_name: string;
+  actor_type: 'human' | 'agent';
+  actor_client_name: string | null;
+  workspace: string;
+  page_path: string | null;
+  comment_id: string | null;
+  thread_id: string | null;
+  proposal_id: string | null;
+  excerpt: string;
+  created_at: string;
+  read_at: string | null;
 }
 
 export interface RawCaptureResponse {
@@ -1023,6 +1096,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  proposalReview: (id: string) => apiFetch<ProposalReview>(`/api/proposals/${encodeURIComponent(id)}/review`),
+  requestReviewers: (id: string, handles: string[]) =>
+    apiFetch<ProposalReview & { added: string[]; unknown: string[]; cannot_read: string[] }>(
+      `/api/proposals/${encodeURIComponent(id)}/reviewers`,
+      { method: 'POST', body: JSON.stringify({ handles }) },
+    ),
+  removeReviewer: (id: string, recipient: string) =>
+    apiFetch<ProposalReview>(`/api/proposals/${encodeURIComponent(id)}/reviewers`, {
+      method: 'DELETE',
+      body: JSON.stringify({ recipient }),
+    }),
   listTokens: () => apiFetch<{ tokens: PatMetadata[] }>('/api/admin/tokens'),
   createToken: (body: {
     label: string;
@@ -1104,9 +1188,11 @@ export const api = {
   readRaw: (rawPath: string) =>
     apiFetch<RawCaptureResponse>(`/api/raw?path=${encodeURIComponent(rawPath)}`),
   listComments: (pagePath: string) =>
-    apiFetch<{ comments: PageComment[] }>(`/api/comments?path=${encodeURIComponent(pagePath)}`),
+    apiFetch<{ comments: CommentThread[] }>(`/api/comments?path=${encodeURIComponent(pagePath)}`),
   createComment: (body: {
-    page_path: string;
+    page_path?: string;
+    parent_id?: string;
+    proposal_id?: string;
     section_heading?: string;
     quote_text?: string;
     body: string;
@@ -1114,6 +1200,44 @@ export const api = {
   }) =>
     apiFetch<{ comment: PageComment }>('/api/comments', {
       method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getWatch: (pagePath: string) =>
+    apiFetch<{ page_path: string; watching: boolean; reason: string | null; watchers: number }>(
+      `/api/watch?path=${encodeURIComponent(pagePath)}`,
+    ),
+  setWatch: (pagePath: string, watching: boolean) =>
+    apiFetch<{ page_path: string; watching: boolean; reason: string | null; watchers: number }>('/api/watch', {
+      method: 'PUT',
+      body: JSON.stringify({ page_path: pagePath, watching }),
+    }),
+  watchedActivity: (limit = 40) =>
+    apiFetch<{ entries: AuditRecord[] }>(`/api/activity?watching=1&limit=${limit}`),
+  listPeople: (workspace?: string) =>
+    apiFetch<{ people: MentionTarget[] }>(
+      `/api/people${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ''}`,
+    ),
+  listNotifications: (opts: { unread?: boolean; limit?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (opts.unread) qs.set('unread', '1');
+    if (opts.limit) qs.set('limit', String(opts.limit));
+    const q = qs.toString();
+    return apiFetch<{ notifications: AppNotification[]; unread_count: number }>(`/api/notifications${q ? `?${q}` : ''}`);
+  },
+  unreadNotificationCount: () => apiFetch<{ unread_count: number }>('/api/notifications/unread-count'),
+  markNotificationsRead: (body: { ids?: string[]; all?: boolean }) =>
+    apiFetch<{ marked: number; unread_count: number }>('/api/notifications/read', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getEmailSettings: () => apiFetch<EmailSettings>('/api/notifications/preferences'),
+  setEmailPrefs: (prefs: Partial<Record<EmailCategory, EmailMode>>) =>
+    apiFetch<EmailSettings>('/api/notifications/preferences', { method: 'PUT', body: JSON.stringify(prefs) }),
+  sendTestEmail: () =>
+    apiFetch<{ sent: boolean; to: string; transport: string }>('/api/notifications/test-email', { method: 'POST' }),
+  editComment: (id: string, body: { body?: string; suggested_markdown?: string }) =>
+    apiFetch<{ comment: PageComment }>(`/api/comments/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
       body: JSON.stringify(body),
     }),
   resolveComment: (
