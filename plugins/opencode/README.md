@@ -9,7 +9,7 @@ opencode mcp add distral --url https://mcp.distral.app/mcp
 opencode mcp auth distral
 ```
 
-For a self-hosted server or Distral Cloud workspace, replace the URL with `https://docs.example.com/mcp` or `https://cloud.distral.app/w/<workspace>/mcp`.
+For a self-hosted server or Distral Cloud workspace, replace the URL with `https://docs.example.com/mcp` or `https://cloud.distral.app/w/<workspace>/mcp`. Append `?tools=coding` (or `?tools=reader` / `?tools=voice`) to trim tool-schema context.
 
 ## Manual `opencode.json`
 

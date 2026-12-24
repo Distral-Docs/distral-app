@@ -24,7 +24,7 @@ Copy [`mcp.json`](./mcp.json) to `.cursor/mcp.json` (project) or `~/.cursor/mcp.
 }
 ```
 
-Cursor completes OAuth 2.1 automatically on first connect. For headless or token-based access, add `"headers": { "Authorization": "Bearer dst_pat_REPLACE_WITH_TOKEN" }`.
+Cursor completes OAuth 2.1 automatically on first connect. For headless or token-based access, add `"headers": { "Authorization": "Bearer dst_pat_REPLACE_WITH_TOKEN" }`. Append `?tools=coding` (or `?tools=reader` / `?tools=voice`) to the `/mcp` URL to scope the exposed toolset profile.
 
 ## Rules & skills
 

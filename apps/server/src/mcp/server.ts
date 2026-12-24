@@ -64,7 +64,7 @@ import {
   toolListingSchema,
 } from '@distral/core';
 
-const SERVER_INSTRUCTIONS = [
+const SERVER_INSTRUCTIONS_BASE = [
   'Distral Docs is the persistent, model-agnostic canonical knowledge base.',
   'The assistant thinks; the user directs persistence; Distral remembers.',
   'Rules for assistants and coding agents:',
@@ -72,13 +72,15 @@ const SERVER_INSTRUCTIONS = [
   '2. Write concise, structured Markdown documentation (decisions, rationale, architecture, implementation notes, tests/evidence, limitations, follow-ups) — never dump full chat transcripts.',
   '3. Every mutation (create_page, update_page, link_pages, move_page, delete_page, restore_page) requires an explicit authorization_basis (user_directed with user_intent_summary, or scoped_task_policy with policy_id and task_ref).',
   '4. Always pass expected_revision (or expected_content_hash) on update_page, link_pages, move_page and delete_page. If you receive REVISION_CONFLICT, re-read the page, reconcile your changes in context, and retry without overwriting another agent.',
-  '5. Preserve <!-- human:lock --> ... <!-- /human:lock --> blocks verbatim.',
+  '5. Preserve <!-- distral:lock --> ... <!-- /distral:lock --> (and legacy <!-- human:lock --> ... <!-- /human:lock -->) blocks verbatim.',
   '6. Raw source capture (capture_raw_source) is opt-in and disabled by default; do not use it as the normal save path.',
   '7. Call get_schema once before writing typed data. Record facts other agents will query (status, owner, dates) as properties, and connections between pages as typed relations (depends_on, implements, decided_in ...). If a write returns ONTOLOGY_VIOLATION, fix the listed fields using the allowed values and retry.',
   '8. Inspect verification_status, status, and superseded_by on search_knowledge and read_page results. If a page is superseded, prefer and read the target of superseded_by. Explicitly tell the user when relying on unverified, expired, or pending_proposal pages, and cite the canonical page_path and Git revision SHA. In voice or mobile sessions, pass compact: true on search_knowledge and read_page to keep payloads concise.',
   '9. For structured cross-agent reconciliation, query reconciled facts with query_knowledge and provenance with explain_claim; submit structured, hybrid, or raw observations via ingest_observation (pass idempotency_key to safely retry); and use reconcile_claims to list conflicts, reconcile normalized observations, or propose resolutions for human review (human governance remains on authenticated REST/Web UI endpoints).',
-  '10. People can @mention you in page comments. Call list_notifications at the start of a session, answer in the thread with add_comment (reply_to), and mark_notifications_read when done.',
 ].join('\n');
+
+const SERVER_INSTRUCTIONS_COLLAB_RULE =
+  '10. People can @mention you in page comments. Call list_notifications at the start of a session, answer in the thread with add_comment (reply_to), and mark_notifications_read when done.';
 
 function okResult(payload: unknown): CallToolResult {
   return {
@@ -180,19 +182,21 @@ export function createDistralMcpServer(deps: {
     onToolCall,
   } = deps;
 
-  const instructionNotes: string[] = [];
+  const instructionLines: string[] = [SERVER_INSTRUCTIONS_BASE];
+  if (toolsets.isFull || toolsets.allowedBuiltins.has('list_notifications')) {
+    instructionLines.push(SERVER_INSTRUCTIONS_COLLAB_RULE);
+  }
   if (readOnlyDemo) {
-    instructionNotes.push(
+    instructionLines.push(
       'NOTE: This is a read-only live preview instance. Only read-only tools are available; mutations and authentication are disabled.',
     );
   }
   if (!toolsets.isFull) {
-    instructionNotes.push(
+    instructionLines.push(
       `NOTE: This connection is scoped to toolset(s): ${toolsets.raw}. Only the tools in this profile are available.`,
     );
   }
-  const instructions =
-    instructionNotes.length > 0 ? `${SERVER_INSTRUCTIONS}\n${instructionNotes.join('\n')}` : SERVER_INSTRUCTIONS;
+  const instructions = instructionLines.join('\n');
 
   const server = new McpServer(
     {
@@ -1700,38 +1704,40 @@ export function createDistralMcpServer(deps: {
   );
 
   // Prompt for coding-agent Linear-to-Distral handoff
-  server.registerPrompt(
-    'document-implementation',
-    {
-      title: 'Document Completed Issue in Distral',
-      description:
-        'Guides a coding agent to distill implemented work, decisions, test evidence, and limitations into canonical Distral pages.',
-      argsSchema: {
-        issue_ref: z.string().describe('Issue or PR reference, e.g. ATR-56'),
-        target_page: z.string().optional().describe('Known target page path under wiki/'),
-      },
-    },
-    async ({ issue_ref, target_page }) => ({
-      messages: [
-        {
-          role: 'user',
-          content: {
-            type: 'text',
-            text: [
-              `Prepare a concise, human-readable Distral Docs update for ${issue_ref}.`,
-              target_page
-                ? `First call read_page on "${target_page}" to get its current content and revision.`
-                : `First call search_knowledge / list_pages to locate the relevant canonical page(s) and their current revisions.`,
-              'Include: what changed, why, affected components/files, API/schema/architecture implications, key decisions, limitations, test evidence, and open follow-ups.',
-              'Do NOT dump raw chat transcripts. Pass expected_revision and sources=[{ type: "linear_issue", ref: "' +
-                issue_ref +
-                '" }].',
-            ].join('\n'),
-          },
+  if (toolsets.isFull || toolsets.allowedBuiltins.has('update_page')) {
+    server.registerPrompt(
+      'document-implementation',
+      {
+        title: 'Document Completed Issue in Distral',
+        description:
+          'Guides a coding agent to distill implemented work, decisions, test evidence, and limitations into canonical Distral pages.',
+        argsSchema: {
+          issue_ref: z.string().describe('Issue or PR reference, e.g. ATR-56'),
+          target_page: z.string().optional().describe('Known target page path under wiki/'),
         },
-      ],
-    }),
-  );
+      },
+      async ({ issue_ref, target_page }) => ({
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: [
+                `Prepare a concise, human-readable Distral Docs update for ${issue_ref}.`,
+                target_page
+                  ? `First call read_page on "${target_page}" to get its current content and revision.`
+                  : `First call search_knowledge / list_pages to locate the relevant canonical page(s) and their current revisions.`,
+                'Include: what changed, why, affected components/files, API/schema/architecture implications, key decisions, limitations, test evidence, and open follow-ups.',
+                'Do NOT dump raw chat transcripts. Pass expected_revision and sources=[{ type: "linear_issue", ref: "' +
+                  issue_ref +
+                  '" }].',
+              ].join('\n'),
+            },
+          },
+        ],
+      }),
+    );
+  }
 
   // capture_brainstorm (voice & mobile 1-tap structured capture)
   server.registerTool(

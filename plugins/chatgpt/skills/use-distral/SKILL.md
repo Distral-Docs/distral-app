@@ -10,10 +10,12 @@ Distral Docs is the user's canonical knowledge base. Pages are Markdown, version
 ## Look things up
 
 1. Call `search_knowledge` with 1–3 specific terms from the question (pass `compact: true` on voice or mobile turns).
-2. `read_page` the results that matter (also supports `compact: true`), then answer from what the pages say. Name the pages you used and note `verification_status` / `superseded_by` when present.
+2. `read_page` the results that matter (supports `compact: true`, and batch `page_paths`/`page_ids` up to 10 pages in one call), then answer from what the pages say. Name the pages you used and note `verification_status` / `superseded_by` when present.
 3. For current facts, historical beliefs, or conflicting claims across assistants, call `query_knowledge` (modes: `entities`, `current_claims`, `historical_belief`, `valid_at`, `diff_beliefs`, `related`) and `explain_claim` to explain *why* Distral believes a fact (evidence, lineages, supersession history, open conflicts).
 4. If you need deduplicated action items or follow-up tickets from a page, call `extract_actions` (`compact: true` for voice/mobile).
-5. If nothing relevant exists, say so. Don't invent content or page paths. Read calls return hash-chained `audit_receipt` metadata you can cite for traceability.
+5. In collaborative workspaces, check `list_notifications` for `@mentions`, answer with `add_comment` (`reply_to`), resolve with `resolve_comment`, and clear with `mark_notifications_read`.
+6. When asked to migrate existing docs, use `list_import_sources`, `import_documents` (dry-run first), and `get_import_status`.
+7. If nothing relevant exists, say so. Don't invent content or page paths. Read calls return hash-chained `audit_receipt` metadata you can cite for traceability.
 
 ## Save only when asked
 
