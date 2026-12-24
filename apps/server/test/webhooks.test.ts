@@ -192,7 +192,7 @@ describe('outgoing webhooks', () => {
       expect(res.status, url).toBe(400);
     }
     const slack = await admin('POST', '/api/admin/webhooks', { name: 'x', kind: 'slack', url: 'https://example.com/services/a/b/c', events: ['page.created'] });
-    expect(slack.json.message).toMatch(/hooks\.slack\.com/);
+    expect(slack.json.message).toContain('https://hooks.slack.com/services/');
     expect((await bob('GET', '/api/admin/webhooks')).status).toBe(403);
     expect((await bob('POST', '/api/admin/webhooks', { name: 'x', kind: 'webhook', url: 'https://example.com/x', events: ['page.created'] })).status).toBe(403);
   });
