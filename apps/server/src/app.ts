@@ -14,6 +14,7 @@ import {
   KnowledgeService,
   LlmAssistProvider,
   EmailStore,
+  WebhookStore,
   NotificationStore,
   PageShareService,
   ReviewStore,
@@ -37,6 +38,9 @@ import { createOAuthRoutes } from './auth/routes.js';
 import { ensureLocalAdminUser } from './auth/users.js';
 import { wireCommentNotifications, wirePageWatching, wireProposalReviews } from './collaboration.js';
 import { EmailNotifier } from './email/notifier.js';
+import { EventSource } from './events/source.js';
+import { WebhookDispatcher } from './webhooks/dispatcher.js';
+import type { safePost } from './webhooks/safe-post.js';
 import { createEmailTransport, type EmailTransport } from './email/transport.js';
 import {
   BASELINE_SECURITY_HEADERS,
@@ -73,6 +77,9 @@ export interface DistralAppInstance {
   reviews: ReviewStore;
   emails: EmailStore;
   emailNotifier: EmailNotifier;
+  webhooks: WebhookStore;
+  webhookDispatcher: WebhookDispatcher;
+  events: EventSource;
   shares: PageShareService;
   reconciliation: ReconciliationStore;
   ingestion: IngestionService;
@@ -171,6 +178,8 @@ export interface DistralAppOptions {
   emailTransport?: EmailTransport;
   /** Interval for SSE keepalive comments on /api/live streams (tests shorten it). */
   liveKeepaliveMs?: number;
+  /** Replaces the HTTP POST outgoing webhooks make (tests). */
+  webhookPost?: typeof safePost;
 }
 
 export async function createDistralApp(
@@ -345,6 +354,25 @@ export async function createDistralApp(
     pageTitle: async (path) => (await knowledge.store.readPageFile(path)).frontmatter.title || null,
   });
   if (!config.readOnlyDemo) emailNotifier.start();
+  // One stream of page, comment and proposal events for outgoing webhooks and Slack.
+  const webhooks = new WebhookStore(stateDb);
+  webhooks.init();
+  const events = new EventSource({
+    audit: auditStore,
+    comments,
+    proposals,
+    pageTitle: async (path) => (await knowledge.store.readPageFile(path)).frontmatter.title || null,
+  });
+  const webhookDispatcher = new WebhookDispatcher({
+    store: webhooks,
+    events,
+    authStore,
+    baseUrl: config.baseUrl,
+    secret: config.jwtSecret,
+    allowPrivate: config.webhooks.allowPrivateNetworks,
+    ...(options.webhookPost ? { post: options.webhookPost } : {}),
+  });
+  if (!config.readOnlyDemo) webhookDispatcher.start();
   // In local mode the built-in admin account is the first owner (once claimed or configured).
   if (config.authMode === 'local' && !localCredentials.isSetupRequired()) {
     ensureLocalAdminUser(authStore, localCredentials.getUsername());
@@ -487,6 +515,8 @@ export async function createDistralApp(
       reviews,
       emails,
       emailNotifier,
+      webhooks,
+      webhookDispatcher,
       assist,
       failedSignIns,
       features,
@@ -599,6 +629,9 @@ export async function createDistralApp(
     reviews,
     emails,
     emailNotifier,
+    webhooks,
+    webhookDispatcher,
+    events,
     shares,
     reconciliation,
     ingestion,
@@ -617,6 +650,7 @@ export async function createDistralApp(
     liveDocs,
     close() {
       emailNotifier.stop();
+      webhookDispatcher.stop();
       presence.close();
       liveDocs.closeAll();
       searchIndex.close();

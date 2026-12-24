@@ -304,6 +304,36 @@ export interface MentionTarget {
   name: string;
 }
 
+export type WebhookKind = 'webhook' | 'slack';
+export interface WebhookInfo {
+  id: string;
+  name: string;
+  kind: WebhookKind;
+  url_hint: string;
+  events: string[];
+  workspaces: string[];
+  enabled: boolean;
+  created_by: string;
+  created_at: string;
+  last_status: 'pending' | 'sent' | 'failed' | null;
+  last_error: string | null;
+  last_delivery_at: string | null;
+  failures_in_a_row: number;
+}
+export interface WebhookDeliveryInfo {
+  id: string;
+  webhook_id: string;
+  event_id: string;
+  event_type: string;
+  status: 'pending' | 'sent' | 'failed';
+  attempts: number;
+  next_attempt_at: string;
+  response_status: number | null;
+  error: string | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
 export type EmailMode = 'instant' | 'digest' | 'off';
 export type EmailCategory = 'direct' | 'reviews' | 'watching';
 export interface EmailSettings {
@@ -1068,6 +1098,24 @@ export const api = {
       method: 'DELETE',
     }),
   getConnectRelay: () => apiFetch<ConnectRelaySetting>('/api/admin/connect-relay'),
+  listWebhooks: () =>
+    apiFetch<{ webhooks: WebhookInfo[]; event_types: string[]; allow_private_networks: boolean }>('/api/admin/webhooks'),
+  createWebhook: (body: { name: string; kind: WebhookKind; url: string; events: string[]; workspaces: string[] }) =>
+    apiFetch<{ webhook: WebhookInfo; signing_secret?: string }>('/api/admin/webhooks', { method: 'POST', body: JSON.stringify(body) }),
+  updateWebhook: (id: string, body: { name?: string; url?: string; events?: string[]; workspaces?: string[]; enabled?: boolean }) =>
+    apiFetch<{ webhook: WebhookInfo }>(`/api/admin/webhooks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteWebhook: (id: string) => apiFetch<{ deleted: boolean }>(`/api/admin/webhooks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  testWebhook: (id: string) =>
+    apiFetch<{ delivery: WebhookDeliveryInfo }>(`/api/admin/webhooks/${encodeURIComponent(id)}/test`, { method: 'POST' }),
+  rotateWebhookSecret: (id: string) =>
+    apiFetch<{ signing_secret: string }>(`/api/admin/webhooks/${encodeURIComponent(id)}/rotate-secret`, { method: 'POST' }),
+  webhookDeliveries: (id: string) =>
+    apiFetch<{ deliveries: WebhookDeliveryInfo[] }>(`/api/admin/webhooks/${encodeURIComponent(id)}/deliveries`),
+  redeliverWebhook: (id: string, deliveryId: string) =>
+    apiFetch<{ delivery: WebhookDeliveryInfo }>(
+      `/api/admin/webhooks/${encodeURIComponent(id)}/deliveries/${encodeURIComponent(deliveryId)}/redeliver`,
+      { method: 'POST' },
+    ),
   setConnectRelay: (mode: 'allow' | 'deny') =>
     apiFetch<ConnectRelaySetting & { revoked_refresh_tokens: number }>('/api/admin/connect-relay', {
       method: 'PUT',

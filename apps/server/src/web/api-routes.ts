@@ -32,6 +32,8 @@ import {
   type Notification,
   type NotificationStore,
   type WatchStore,
+  type WebhookDelivery,
+  type WebhookStore,
   type ReviewStore,
   type EmailStore,
   EMAIL_CATEGORIES,
@@ -52,8 +54,10 @@ import { createReconciliationRoutes } from './reconciliation-routes.js';
 import { createNameResolver, withAuthorNames, type NameResolver } from './people.js';
 import { mentionDirectory, recipientFor, requestReviewers } from '../collaboration.js';
 import { checkUnsubscribeToken, type EmailNotifier } from '../email/notifier.js';
+import { webhookView, type WebhookDispatcher } from '../webhooks/dispatcher.js';
+import { WebhookUrlError } from '../webhooks/safe-post.js';
 import { createLiveRoutes, type LiveDeps } from '../live/routes.js';
-import { COMMUNITY_FEATURES, describeFeatures, type FeatureSet } from '@distral/shared';
+import { COMMUNITY_FEATURES, describeFeatures, EXTENSION_EVENT_TYPES, ExtensionEventTypeSchema, type FeatureSet } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import { ADMIN_CLIENT_PREFIX, type AuthStore } from '../auth/store.js';
 import type { LocalCredentials } from '../auth/local-credentials.js';
@@ -330,6 +334,8 @@ export function createWebApiRoutes(deps: {
   reviews: ReviewStore;
   emails: EmailStore;
   emailNotifier: EmailNotifier;
+  webhooks: WebhookStore;
+  webhookDispatcher: WebhookDispatcher;
   assist: LlmAssistProvider;
   /** Shared with the OAuth sign-in page so both count toward the same limit. */
   failedSignIns?: WindowCounter;
@@ -352,7 +358,7 @@ export function createWebApiRoutes(deps: {
   /** Presence and page-change streams under /api/live. Off when not given. */
   live?: Pick<LiveDeps, 'presence' | 'events' | 'docs' | 'keepaliveMs'>;
 }): Hono {
-  const { config, authStore, localCredentials, knowledge, proposals, comments, notifications, watches, reviews, emails, emailNotifier, assist } = deps;
+  const { config, authStore, localCredentials, knowledge, proposals, comments, notifications, watches, reviews, emails, emailNotifier, webhooks, webhookDispatcher, assist } = deps;
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
   const app = new Hono();
   const isSecure = config.baseUrl.startsWith('https://');
@@ -1555,6 +1561,113 @@ export function createWebApiRoutes(deps: {
       knowledge.policy.assertScope(getPrincipal(c), 'admin');
       const revoked = authStore.revokePat(c.req.param('id'));
       return c.json({ revoked });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  // Outgoing webhooks and Slack channels (admins only). See docs/webhooks.md.
+  const webhookBody = z.object({
+    name: z.string().trim().min(1).max(80),
+    kind: z.enum(['webhook', 'slack']),
+    url: z.string().min(1).max(2048),
+    events: z.array(ExtensionEventTypeSchema).min(1),
+    workspaces: z.array(z.string().min(1).max(64)).min(1).default(['*']),
+  });
+  const asWebhookError = (err: unknown) => (err instanceof WebhookUrlError ? new ValidationError(err.message) : err);
+  const deliveryView = (d: WebhookDelivery) => {
+    const { payload, ...rest } = d;
+    return { ...rest, event: JSON.parse(payload) as unknown };
+  };
+
+  app.get('/admin/webhooks', (c) => {
+    try {
+      knowledge.policy.assertScope(getPrincipal(c), 'admin');
+      return c.json({
+        webhooks: webhooks.list().map(webhookView),
+        event_types: EXTENSION_EVENT_TYPES,
+        allow_private_networks: config.webhooks.allowPrivateNetworks,
+      });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/admin/webhooks', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'admin');
+      const body = webhookBody.parse(await c.req.json());
+      const { webhook, signingSecret } = webhookDispatcher.create({ ...body, createdBy: principal.subject });
+      return c.json({ webhook: webhookView(webhook), ...(signingSecret ? { signing_secret: signingSecret } : {}) }, 201);
+    } catch (err) {
+      return handleApiError(c, asWebhookError(err));
+    }
+  });
+
+  app.patch('/admin/webhooks/:id', async (c) => {
+    try {
+      knowledge.policy.assertScope(getPrincipal(c), 'admin');
+      const body = webhookBody.omit({ kind: true }).partial().extend({ enabled: z.boolean().optional() }).strict().parse(await c.req.json());
+      const updated = webhookDispatcher.update(c.req.param('id'), body);
+      if (!updated) throw new NotFoundError('No such webhook');
+      return c.json({ webhook: webhookView(updated) });
+    } catch (err) {
+      return handleApiError(c, asWebhookError(err));
+    }
+  });
+
+  app.delete('/admin/webhooks/:id', (c) => {
+    try {
+      knowledge.policy.assertScope(getPrincipal(c), 'admin');
+      if (!webhooks.remove(c.req.param('id'))) throw new NotFoundError('No such webhook');
+      return c.json({ deleted: true });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/admin/webhooks/:id/rotate-secret', (c) => {
+    try {
+      knowledge.policy.assertScope(getPrincipal(c), 'admin');
+      const secret = webhookDispatcher.rotateSecret(c.req.param('id'));
+      if (!secret) throw new NotFoundError('No such webhook, or it is a Slack channel (Slack links have no signing secret)');
+      return c.json({ signing_secret: secret });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/admin/webhooks/:id/test', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'admin');
+      const delivery = await webhookDispatcher.sendTest(c.req.param('id'), principal);
+      if (!delivery) throw new NotFoundError('No such webhook');
+      return c.json({ delivery: deliveryView(delivery) });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/admin/webhooks/:id/deliveries', (c) => {
+    try {
+      knowledge.policy.assertScope(getPrincipal(c), 'admin');
+      if (!webhooks.get(c.req.param('id'))) throw new NotFoundError('No such webhook');
+      return c.json({ deliveries: webhooks.deliveries(c.req.param('id')).map(deliveryView) });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/admin/webhooks/:id/deliveries/:deliveryId/redeliver', async (c) => {
+    try {
+      knowledge.policy.assertScope(getPrincipal(c), 'admin');
+      const d = webhooks.getDelivery(c.req.param('deliveryId'));
+      if (!d || d.webhook_id !== c.req.param('id')) throw new NotFoundError('No such delivery');
+      webhooks.redeliver(d.id);
+      await webhookDispatcher.tick();
+      return c.json({ delivery: deliveryView(webhooks.getDelivery(d.id)!) });
     } catch (err) {
       return handleApiError(c, err);
     }

@@ -82,6 +82,8 @@ never do. Every email has an unsubscribe link (and a one-click `List-Unsubscribe
 works without signing in and turns all emails off. Failed sends are retried, five tries at most.
 The queue lives in `state.db` (tables `notification_prefs`, `email_queue`).
 
+To send these events to Slack or another tool instead of a person, see [webhooks.md](webhooks.md).
+
 ## Watching pages
 
 **Watch** in a page's header follows that page. You also start watching a page when you create,
