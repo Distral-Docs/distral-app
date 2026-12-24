@@ -1,6 +1,6 @@
 {
   "name": "distral-docs",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "Connect Cursor to your Distral Docs knowledge base: look up decisions, architecture and specs before you work, and record what you built and why after.",
   "author": {
     "name": "Distral Docs",
