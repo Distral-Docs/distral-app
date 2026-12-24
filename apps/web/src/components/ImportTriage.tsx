@@ -19,6 +19,7 @@ import {
 } from '../api';
 import type { ThemeMode } from '../ui/platform';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { ExportImport } from './ExportImport';
 
 interface StagedDoc {
   filename: string;
@@ -182,10 +183,10 @@ export function ImportTriage({
             tabIndex={-1}
             className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)] focus:outline-none"
           >
-            Import &amp; Confluence Triage
+            Import
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            Convert HTML exports and Markdown into clean canonical pages—automatically sorting fresh canon, overlapping drafts (N → 1), and stale zombies.
+            Bring a whole wiki over from another tool, or sort a few documents into fresh canon, merges with existing pages (N → 1), and stale zombies.
           </p>
         </div>
 
@@ -209,9 +210,25 @@ export function ImportTriage({
         </div>
       )}
 
+      {/* Whole exports from other tools */}
+      {stage === 'intake' && (
+        <ExportImport
+          workspace={workspace}
+          onOpenPage={onOpenPage}
+          onImported={(created) => onExecuted({ created, proposals_created: [], archived: [], skipped: 0 })}
+          {...(onNotify ? { onNotify } : {})}
+        />
+      )}
+
       {/* Stage 1: Intake */}
       {stage === 'intake' && (
         <div className="space-y-6">
+          <div className="pt-6 border-t border-[var(--border-subtle)]">
+            <h2 className="text-sm font-semibold text-[var(--ink-primary)]">Sort a few documents</h2>
+            <p className="mt-1 text-xs text-[var(--ink-muted)]">
+              Single Markdown or HTML files are checked against your existing pages before anything is created.
+            </p>
+          </div>
           <div
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
@@ -225,7 +242,7 @@ export function ImportTriage({
             </div>
             <div>
               <div className="text-sm font-semibold text-[var(--ink-primary)]">
-                Drop Markdown, Confluence HTML, or Notion exports here
+                Drop Markdown or HTML files here
               </div>
               <p className="mt-1 text-xs text-[var(--ink-muted)]">
                 Supports <code>.md</code>, <code>.markdown</code>, <code>.html</code>, and <code>.txt</code> files up to 50 documents per batch.

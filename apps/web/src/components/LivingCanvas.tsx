@@ -1,8 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   ArrowDown,
   ArrowUp,
   CheckSquare,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  CopyPlus,
+  MoreHorizontal,
+  Info,
+  ListCollapse,
   Code2,
   GitBranch,
   GripVertical,
@@ -22,30 +32,61 @@ import {
 import type { ThemeMode } from '../ui/platform';
 import { useModeCopy } from './DeveloperMode';
 import {
+  CALLOUT_BLOCK_KINDS,
   clampIndent,
   createDefaultBlock,
+  IMAGE_WIDTHS,
   listItemMarkers,
+  nextTableAlign,
   parseMarkdownBlocks,
   serializeMarkdownBlocks,
   type DocBlock,
+  type CalloutBlockKind,
   type DocBlockKind,
+  type HeadingLevel,
+  type TableAlign,
 } from '../ui/markdown-blocks';
 import {
   adjacentFocusTarget,
+  appendTableColumn,
   appendTableRow,
   backspaceEmptyItem,
+  clearBlockToParagraph,
   deleteTableColumn,
+  deleteTableRow,
+  detectIndentUnit,
+  duplicateBlock,
+  enterAtEndOfQuote,
   enterInItem,
+  exitBlockBelow,
+  indentCodeLines,
+  insertPastedBlocks,
+  insertTableColumn,
+  insertTableRow,
+  pasteIntoItems,
+  pasteTableGrid,
   indentItem,
   mergeParagraphIntoPrevious,
+  moveBlockBy,
   moveBlockTo,
+  moveTableColumn,
+  moveTableRow,
+  newlineKeepingIndent,
   removeBlockFocusPrevious,
+  setTableColumnAlign,
+  splitItemTexts,
   splitParagraph,
+  splitParagraphTexts,
   tableEnterTarget,
   tableTabTarget,
+  TURN_INTO_SOURCES,
+  turnBlockInto,
   type BlockOpResult,
+  type TurnIntoTarget,
   type CellPos,
   type FocusTarget,
+  type PastedItem,
+  type TextEdit,
 } from '../ui/block-ops';
 import {
   canRedo,
@@ -58,8 +99,11 @@ import {
   type History,
 } from '../ui/editor-history';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import type { RichFocusTarget, RichKeyInfo, RichPasteInfo, RichTextField as RichTextFieldType } from './RichTextField';
+import { domToPasteTree, htmlHasStructure, parseTsv, pastedUrl, pasteTreeToBlocks } from '../ui/paste-html';
 import { isCaretOnFirstLine, isCaretOnLastLine, LinkableTextarea } from './WikilinkMenu';
 import type { LinkablePage } from '../ui/editor-logic';
+import { reconcileBlocks } from '../live/block-reconcile';
 
 interface SlashOption {
   kind: DocBlockKind;
@@ -74,7 +118,9 @@ const SLASH_OPTIONS: SlashOption[] = [
   { kind: 'checklist', label: 'Checklist', description: 'Interactive task items', keywords: 'todo task checkbox check' },
   { kind: 'table', label: 'Decision Table', description: 'Structured comparison grid', keywords: 'table decision matrix grid' },
   { kind: 'list', label: 'Bullet / Numbered List', description: 'Structured list items', keywords: 'ul ol list bullets' },
-  { kind: 'blockquote', label: 'Callout Quote', description: 'Highlighted key note', keywords: 'quote callout note' },
+  { kind: 'blockquote', label: 'Quote', description: 'Quoted text with a bar beside it', keywords: 'quote blockquote cite' },
+  { kind: 'callout', label: 'Callout', description: 'Note, tip, warning or caution box', keywords: 'callout note tip info warning caution important alert admonition' },
+  { kind: 'toggle', label: 'Toggle', description: 'Title that opens to show more', keywords: 'toggle collapse expand details accordion fold' },
   { kind: 'code', label: 'Code Block', description: 'Syntax container with language', keywords: 'code snippet pre fence' },
   { kind: 'mermaid', label: 'Mermaid Diagram', description: 'Live architecture flowchart', keywords: 'mermaid diagram chart flow' },
   { kind: 'image', label: 'Image Upload', description: 'PNG, JPEG, WebP or GIF committed to Git', keywords: 'image img photo screenshot diagram upload' },
@@ -104,6 +150,10 @@ function SlashIcon({ kind }: { kind: DocBlockKind }) {
       return <Lock className="w-4 h-4 text-[var(--status-amber)]" aria-hidden="true" />;
     case 'divider':
       return <Minus className="w-4 h-4" aria-hidden="true" />;
+    case 'callout':
+      return <Info className="w-4 h-4" aria-hidden="true" />;
+    case 'toggle':
+      return <ListCollapse className="w-4 h-4" aria-hidden="true" />;
     default:
       return <Pilcrow className="w-4 h-4" aria-hidden="true" />;
   }
@@ -127,6 +177,259 @@ function noModifiers(e: KeyboardEvent<TextField>): boolean {
   return !e.metaKey && !e.ctrlKey && !e.altKey;
 }
 
+const IS_APPLE =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
+const MOD_LABEL = IS_APPLE ? '⌘' : 'Ctrl+';
+
+/**
+ * Types text into a field at the caret, replacing the selection, the way the browser's own paste
+ * would: through the field's input event, so React state and the field's undo both see it.
+ */
+function insertTextAtCaret(field: TextField, text: string): void {
+  field.focus();
+  if (typeof document.execCommand === 'function' && document.execCommand('insertText', false, text)) return;
+  const start = field.selectionStart ?? field.value.length;
+  const end = field.selectionEnd ?? start;
+  const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  setter?.call(field, field.value.slice(0, start) + text + field.value.slice(end));
+  field.setSelectionRange(start + text.length, start + text.length);
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/**
+ * Applies an edit to a text field as one native insertion, so the browser's own undo and
+ * the canvas's onChange both see it, then restores the selection the edit asks for.
+ */
+function applyTextEdit(field: TextField, edit: TextEdit): void {
+  const before = field.value;
+  const after = edit.text;
+  let start = 0;
+  while (start < before.length && start < after.length && before[start] === after[start]) start += 1;
+  let endBefore = before.length;
+  let endAfter = after.length;
+  while (endBefore > start && endAfter > start && before[endBefore - 1] === after[endAfter - 1]) {
+    endBefore -= 1;
+    endAfter -= 1;
+  }
+  field.setSelectionRange(start, endBefore);
+  insertTextAtCaret(field, after.slice(start, endAfter));
+  field.setSelectionRange(edit.selectionStart, edit.selectionEnd);
+}
+
+/** Languages the code block suggests; any other fence info string still works. */
+const CODE_LANGUAGES = [
+  'bash', 'c', 'cpp', 'csharp', 'css', 'diff', 'dockerfile', 'go', 'graphql', 'html', 'java',
+  'javascript', 'json', 'jsx', 'kotlin', 'markdown', 'php', 'python', 'ruby', 'rust', 'shell',
+  'sql', 'swift', 'toml', 'tsx', 'typescript', 'yaml',
+];
+
+/** The image size choices, plus the image's own width when it isn't one of them. */
+function imageSizeOptions(width: number | undefined): { width: number | undefined; label: string }[] {
+  const labels = ['Small', 'Medium', 'Large'];
+  const options: { width: number | undefined; label: string }[] = IMAGE_WIDTHS.map((w, i) => ({
+    width: w,
+    label: labels[i] ?? `${w} px`,
+  }));
+  options.push({ width: undefined, label: 'Full width' });
+  if (width && !options.some((o) => o.width === width)) options.push({ width, label: `${width} px` });
+  return options;
+}
+
+interface MenuItem {
+  label: string;
+  onSelect: () => void;
+  disabled?: boolean;
+  danger?: boolean;
+}
+
+/**
+ * A small button-and-menu for a table column or row. Opens on click, Enter or Space;
+ * arrow keys move between items, Escape closes and returns focus to the button.
+ */
+function TableAxisMenu({ label, items, className }: { label: string; items: MenuItem[]; className?: string }) {
+  const [open, setOpen] = useState(false);
+  // The table scrolls sideways and clips what overflows it, so the menu is placed on the
+  // page itself, under the button, and closes if the page scrolls.
+  const [place, setPlace] = useState<{ top: number; right: number } | null>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (rect) setPlace({ top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right) });
+    const onDown = (e: MouseEvent) => {
+      if (!menuRef.current?.contains(e.target as Node) && !buttonRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onScroll = (e: Event) => {
+      if (!menuRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onScroll);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [open]);
+  useEffect(() => {
+    if (open && place) menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not([disabled])')?.focus();
+  }, [open, place]);
+  const close = () => {
+    setOpen(false);
+    buttonRef.current?.focus();
+  };
+  const onMenuKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const enabled = Array.from(
+      menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])') ?? [],
+    );
+    const at = enabled.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const delta = e.key === 'ArrowDown' ? 1 : -1;
+      enabled[(at + delta + enabled.length) % enabled.length]?.focus();
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      (e.key === 'Home' ? enabled[0] : enabled[enabled.length - 1])?.focus();
+    } else if (e.key === 'Tab') {
+      setOpen(false);
+    }
+  };
+  return (
+    <span className="relative inline-flex">
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        title={label}
+        onClick={() => {
+          setPlace(null);
+          setOpen((v) => !v);
+        }}
+        className={`p-0.5 rounded-sm text-[var(--ink-faint)] hover:text-[var(--ink-primary)] cursor-pointer ${className ?? ''} ${open ? '!opacity-100' : ''}`}
+      >
+        <MoreHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+      </button>
+      {open && place && (
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label={label}
+          onKeyDown={onMenuKey}
+          style={{ position: 'fixed', top: place.top, right: place.right }}
+          className="z-50 min-w-[168px] max-h-[60vh] overflow-y-auto py-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] text-xs font-normal text-left"
+        >
+          {items.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              role="menuitem"
+              disabled={item.disabled}
+              onClick={() => {
+                setOpen(false);
+                item.onSelect();
+              }}
+              className={`block w-full px-3 py-1.5 text-left cursor-pointer disabled:opacity-40 disabled:cursor-default hover:bg-[var(--bg-subtle)] focus:bg-[var(--bg-subtle)] focus:outline-none ${
+                item.danger ? 'text-[var(--status-red)]' : 'text-[var(--ink-primary)]'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  );
+}
+
+/** ⌘Enter on a Mac, Ctrl+Enter elsewhere: leave a multi-line block for a new paragraph below. */
+function isExitKey(e: KeyboardEvent<TextField>): boolean {
+  return e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
+}
+
+const HEADING_PLACEHOLDERS: Record<HeadingLevel, string> = {
+  1: 'Heading 1',
+  2: 'Heading 2',
+  3: 'Heading 3',
+  4: 'Heading 4',
+  5: 'Heading 5',
+  6: 'Heading 6',
+};
+
+const HEADING_TEXT_CLASSES: Record<HeadingLevel, string> = {
+  1: 'text-xl tracking-[-0.025em] leading-[1.25]',
+  2: 'text-lg tracking-[-0.02em] leading-[1.3]',
+  3: 'text-base tracking-[-0.01em] leading-[1.35]',
+  4: 'text-base leading-[1.4]',
+  5: 'text-sm leading-[1.45]',
+  6: 'text-sm leading-[1.45] text-[var(--ink-secondary)]',
+};
+
+const CALLOUT_LABELS: Record<CalloutBlockKind, string> = {
+  note: 'Note',
+  tip: 'Tip',
+  important: 'Important',
+  warning: 'Warning',
+  caution: 'Caution',
+};
+
+const TURN_INTO_OPTIONS: { value: string; label: string; target: TurnIntoTarget }[] = [
+  { value: 'paragraph', label: 'Text', target: { kind: 'paragraph' } },
+  { value: 'h1', label: 'Heading 1', target: { kind: 'heading', level: 1 } },
+  { value: 'h2', label: 'Heading 2', target: { kind: 'heading', level: 2 } },
+  { value: 'h3', label: 'Heading 3', target: { kind: 'heading', level: 3 } },
+  { value: 'bullets', label: 'Bulleted list', target: { kind: 'list', ordered: false } },
+  { value: 'numbers', label: 'Numbered list', target: { kind: 'list', ordered: true } },
+  { value: 'tasks', label: 'To-do list', target: { kind: 'checklist' } },
+  { value: 'quote', label: 'Quote', target: { kind: 'blockquote' } },
+  { value: 'callout', label: 'Callout', target: { kind: 'callout' } },
+  { value: 'toggle', label: 'Toggle', target: { kind: 'toggle' } },
+  { value: 'code', label: 'Code', target: { kind: 'code' } },
+];
+
+/** What a block was turned into, for the screen reader announcement. */
+function turnIntoLabel(target: TurnIntoTarget): string {
+  if (target.kind === 'heading') return `Heading ${target.level}`;
+  if (target.kind === 'list') return target.ordered ? 'Numbered list' : 'Bulleted list';
+  return TURN_INTO_OPTIONS.find((o) => o.target.kind === target.kind)?.label ?? 'Text';
+}
+
+/** ⌘⌥0 to ⌘⌥3 (Ctrl+Alt elsewhere), as in Notion: text and headings 1 to 3. */
+function turnIntoShortcut(e: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): TurnIntoTarget | null {
+  if (!(e.metaKey || e.ctrlKey) || !e.altKey || e.shiftKey) return null;
+  // With Option held, Mac keyboards report a symbol as the key, so read the physical key.
+  const digit = /^Digit([0-3])$/.exec(e.code)?.[1] ?? (/^[0-3]$/.test(e.key) ? e.key : null);
+  if (digit === null) return null;
+  if (digit === '0') return { kind: 'paragraph' };
+  return { kind: 'heading', level: Number(digit) as 1 | 2 | 3 };
+}
+
+const ALIGN_LABELS: Record<'default' | 'left' | 'center' | 'right', string> = {
+  default: 'Default alignment',
+  left: 'Aligned left',
+  center: 'Centered',
+  right: 'Aligned right',
+};
+
+function alignClass(align: TableAlign | undefined): string {
+  if (align === 'center') return 'text-center';
+  if (align === 'right') return 'text-right';
+  return 'text-left';
+}
+
+function AlignIcon({ align }: { align: TableAlign | undefined }) {
+  if (align === 'center') return <AlignCenter className="w-3 h-3" aria-hidden="true" />;
+  if (align === 'right') return <AlignRight className="w-3 h-3" aria-hidden="true" />;
+  return <AlignLeft className={`w-3 h-3 ${align === 'left' ? '' : 'opacity-50'}`} aria-hidden="true" />;
+}
+
 export function LivingCanvas({
   markdown,
   theme,
@@ -142,6 +445,22 @@ export function LivingCanvas({
   onUploadImage?: (file: File) => Promise<{ url: string; alt: string } | null>;
 }) {
   const lockCopy = useModeCopy();
+  // The formatted-text editor (ProseMirror) loads in its own chunk when the canvas opens; until it
+  // arrives, a moment at most, fields show their Markdown as before.
+  const [rich, setRich] = useState<{
+    Field: typeof RichTextFieldType;
+    isRichCompatible: (markdown: string) => boolean;
+  } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void Promise.all([import('./RichTextField'), import('../ui/inline-markdown')]).then(([field, md]) => {
+      if (alive) setRich({ Field: field.RichTextField, isRichCompatible: md.isRichCompatible });
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const RichTextField = rich?.Field ?? (() => null);
   const [blocks, setBlocks] = useState<DocBlock[]>(() => parseMarkdownBlocks(markdown));
   const lastEmittedRef = useRef<string>(markdown);
   const historyRef = useRef<History<CanvasSnapshot>>(createHistory({ blocks, focus: null }));
@@ -154,6 +473,14 @@ export function LivingCanvas({
   } | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
   const [editingMermaidId, setEditingMermaidId] = useState<string | null>(null);
+  const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
+  // Spoken by screen readers after block changes that move focus or change the page's shape.
+  const [announcement, setAnnouncement] = useState('');
+  const say = (message: string) =>
+    // A trailing non-breaking space makes the same message count as new when repeated.
+    setAnnouncement((prev) => (prev === message ? `${message}\u00a0` : message));
+  /** Set by Escape in a code block, so the next Tab leaves the field instead of indenting. */
+  const codeTabReleased = useRef(false);
   const [uploadingBlockId, setUploadingBlockId] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   // Prose blocks show rendered Markdown until they're focused (Obsidian's Live Preview).
@@ -177,7 +504,11 @@ export function LivingCanvas({
     image: 'Image',
     human_lock: 'Locked',
     divider: 'Divider',
+    callout: 'Callout',
+    toggle: 'Toggle',
   };
+  // Toggles open in the editor unless closed here; the saved page always starts closed.
+  const [closedToggles, setClosedToggles] = useState<ReadonlySet<string>>(() => new Set());
 
   const requestFocus = (target: FocusTarget | null) => {
     if (!target) return;
@@ -193,20 +524,28 @@ export function LivingCanvas({
     requestAnimationFrame(() => {
       const container = document.querySelector<HTMLElement>(`[data-block-id="${target.blockId}"]`);
       if (!container) return;
-      let field: TextField | null = null;
+      let el: HTMLElement | null = null;
       if (target.itemIndex !== undefined) {
-        field = container.querySelector<HTMLInputElement>(
-          `[data-item-index="${target.itemIndex}"] input[type="text"]`,
-        );
+        el = container.querySelector<HTMLElement>(`[data-item-index="${target.itemIndex}"] [data-field]`);
       } else if (target.cell) {
-        field = container.querySelector<HTMLInputElement>(
-          `[data-cell="${target.cell.row}:${target.cell.col}"]`,
-        );
+        el = container.querySelector<HTMLElement>(`[data-cell="${target.cell.row}:${target.cell.col}"]`);
       }
-      field ??=
+      el ??=
+        container.querySelector<HTMLElement>('[data-primary-field]') ??
+        container.querySelector<HTMLElement>('[data-rich-field]') ??
         container.querySelector<HTMLTextAreaElement>('textarea') ??
         container.querySelector<HTMLInputElement>('input[type="text"]');
-      if (!field) return;
+      if (!el) return;
+      const rich = (el as RichFocusTarget).__richFocus;
+      if (rich) {
+        rich(target.offset === undefined ? 'end' : target.offset);
+        return;
+      }
+      if (!(el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) {
+        el.focus();
+        return;
+      }
+      const field: TextField = el;
       field.focus();
       const len = field.value.length;
       const at = target.offset === undefined || target.offset === 'end' ? len : Math.min(target.offset, len);
@@ -246,10 +585,12 @@ export function LivingCanvas({
   useEffect(() => {
     if (markdown !== lastEmittedRef.current) {
       lastEmittedRef.current = markdown;
-      const parsed = parseMarkdownBlocks(markdown);
+      // Keep the ids of blocks that survived (someone else typing), so the field in use stays put.
+      const parsed = reconcileBlocks(blocks, parseMarkdownBlocks(markdown), (b) => serializeMarkdownBlocks([b]));
       historyRef.current = createHistory({ blocks: parsed, focus: null });
       setBlocks(parsed);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [markdown]);
 
   /**
@@ -322,11 +663,13 @@ export function LivingCanvas({
     const [item] = copy.splice(idx, 1);
     copy.splice(target, 0, item!);
     commitBlocks(copy);
+    say(`Moved ${delta < 0 ? 'up' : 'down'}, now ${target + 1} of ${blocks.length}`);
   };
 
   const removeBlock = (id: string, focusPrevious = false) => {
     const result = removeBlockFocusPrevious(blocks, id);
     commitBlocks(result.blocks, focusPrevious ? { focus: result.focus } : {});
+    if (!focusPrevious) say('Block deleted');
   };
 
   const replaceBlockWith = (blockId: string, created: DocBlock) => {
@@ -339,9 +682,9 @@ export function LivingCanvas({
   };
 
   const tryAutoConvertParagraph = (blockId: string, val: string): boolean => {
-    const headingMatch = val.match(/^(#{1,3}) (.*)$/);
+    const headingMatch = val.match(/^(#{1,6}) (.*)$/);
     if (headingMatch && !val.includes('\n')) {
-      const level = headingMatch[1]!.length as 1 | 2 | 3;
+      const level = headingMatch[1]!.length as HeadingLevel;
       const base = createDefaultBlock('heading');
       if (base.kind === 'heading') {
         replaceBlockWith(blockId, { ...base, level, text: headingMatch[2] ?? '' });
@@ -391,10 +734,11 @@ export function LivingCanvas({
         return true;
       }
     }
-    if (val === '```') {
+    const fenceMatch = val.match(/^(```|~~~)([^\s`]*)$/);
+    if (fenceMatch && fenceMatch[2]!.length === 0) {
       const base = createDefaultBlock('code');
       if (base.kind === 'code') {
-        replaceBlockWith(blockId, { ...base, language: 'ts', code: '' });
+        replaceBlockWith(blockId, { ...base, ...(fenceMatch[1] === '~~~' ? { fence: '~~~' } : {}) });
         return true;
       }
     }
@@ -414,6 +758,65 @@ export function LivingCanvas({
     return false;
   };
 
+  /** Where the caret goes in a block just added: its first item, its first header cell, or its text. */
+  const focusForNewBlock = (created: DocBlock): FocusTarget => {
+    if (created.kind === 'list' || created.kind === 'checklist') {
+      return { blockId: created.id, itemIndex: 0, offset: 'end' };
+    }
+    if (created.kind === 'table') return { blockId: created.id, cell: { row: -1, col: 0 }, offset: 0 };
+    return { blockId: created.id, offset: 'end' };
+  };
+
+  /**
+   * Keys shared by multi-line blocks (quote, locked section, code): ⌘/Ctrl+Enter leaves for a
+   * new paragraph, and Backspace in an empty block turns it into a paragraph. True when used.
+   */
+  /**
+   * Code-editor keys in a code block: Tab and Shift+Tab indent and outdent (after Escape,
+   * Tab moves focus on as usual, so keyboard users are never trapped), and Enter keeps the
+   * line's indentation.
+   */
+  const handleCodeKey = (e: KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    if (isComposing(e)) return false;
+    const el = e.currentTarget;
+    if (e.key === 'Escape') {
+      codeTabReleased.current = true;
+      return false;
+    }
+    const released = codeTabReleased.current;
+    codeTabReleased.current = false;
+    if (e.key === 'Tab' && !e.altKey && !e.metaKey && !e.ctrlKey) {
+      if (released) return true;
+      e.preventDefault();
+      const unit = detectIndentUnit(el.value);
+      applyTextEdit(el, indentCodeLines(el.value, el.selectionStart, el.selectionEnd, unit, e.shiftKey));
+      return true;
+    }
+    if (e.key === 'Enter' && noModifiers(e) && !e.shiftKey) {
+      e.preventDefault();
+      applyTextEdit(el, newlineKeepingIndent(el.value, el.selectionStart, el.selectionEnd));
+      return true;
+    }
+    return false;
+  };
+
+  const handleMultilineBlockKey = (e: KeyboardEvent<TextField>, blockId: string): boolean => {
+    if (isComposing(e)) return false;
+    if (isExitKey(e)) {
+      e.preventDefault();
+      applyResult(exitBlockBelow(blocks, blockId));
+      return true;
+    }
+    const el = e.currentTarget;
+    if (e.key === 'Backspace' && noModifiers(e) && el.selectionStart === 0 && el.selectionEnd === 0) {
+      if (applyResult(clearBlockToParagraph(blocks, blockId))) {
+        e.preventDefault();
+        return true;
+      }
+    }
+    return false;
+  };
+
   const insertBlockAt = (anchorId: string, kind: DocBlockKind, mode: 'replace' | 'insert_after') => {
     const created = createDefaultBlock(kind);
     const next = [...blocks];
@@ -427,7 +830,8 @@ export function LivingCanvas({
     }
     setSlashTarget(null);
     setSlashIndex(0);
-    commitBlocks(next, { focus: { blockId: created.id, offset: 'end', ...(created.kind === 'list' || created.kind === 'checklist' ? { itemIndex: 0 } : {}) } });
+    if (created.kind === 'mermaid') setEditingMermaidId(created.id);
+    commitBlocks(next, { focus: focusForNewBlock(created) });
   };
 
   /**
@@ -578,8 +982,9 @@ export function LivingCanvas({
 
     return (
       <div
+        id={`slash-menu-${blockId}`}
         role="listbox"
-        aria-label="Insert block command menu"
+        aria-label="Insert block"
         className="mt-2 w-72 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] p-1.5 z-30"
       >
         <div className="px-2.5 py-1 text-2xs font-medium text-[var(--ink-muted)] flex items-center justify-between">
@@ -595,7 +1000,12 @@ export function LivingCanvas({
               return (
                 <button
                   key={opt.kind}
+                  id={`slash-${blockId}-${opt.kind}`}
                   type="button"
+                  role="option"
+                  aria-selected={selected}
+                  tabIndex={-1}
+                  onMouseDown={(e) => e.preventDefault()}
                   onMouseEnter={() => setSlashIndex(idx)}
                   onClick={() => insertBlockAt(blockId, opt.kind, slashTarget.mode)}
                   className={`w-full text-left px-2.5 py-1.5 rounded-sm flex items-center gap-2.5 transition-colors cursor-pointer ${
@@ -625,13 +1035,326 @@ export function LivingCanvas({
 
   const appendBlock = (kind: DocBlockKind) => {
     const created = createDefaultBlock(kind);
-    commitBlocks([...blocks, created], {
-      focus: {
-        blockId: created.id,
-        offset: 'end',
-        ...(created.kind === 'list' || created.kind === 'checklist' ? { itemIndex: 0 } : {}),
-      },
-    });
+    if (created.kind === 'mermaid') setEditingMermaidId(created.id);
+    commitBlocks([...blocks, created], { focus: focusForNewBlock(created) });
+  };
+
+  const [pasteNote, setPasteNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!pasteNote) return;
+    const t = window.setTimeout(() => setPasteNote(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [pasteNote]);
+
+  /**
+   * Pasting into a text field: keeps headings, lists, tables, links and formatting from other
+   * apps, splits pasted Markdown into blocks, links selected text to a pasted address, and fills
+   * tables from spreadsheets. Code and other plain fields keep the browser's own paste.
+   */
+  const handleRichPaste = (e: ClipboardEvent<HTMLDivElement>, html: string, text: string) => {
+    const field = (e.target as HTMLElement).closest<HTMLElement>('[data-paste="rich"]');
+    if (!field || e.nativeEvent.defaultPrevented) return;
+    // Formatted fields handle their own paste (`pasteIntoRich`).
+    if (!(field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement)) return;
+    const blockId = field.closest<HTMLElement>('[data-block-id]')?.dataset.blockId;
+    const block = blocks.find((b) => b.id === blockId);
+    if (!block) return;
+    const selStart = field.selectionStart ?? field.value.length;
+    const selEnd = field.selectionEnd ?? selStart;
+    const singleLine = field instanceof HTMLInputElement || block.kind === 'heading';
+
+    // A web address pasted over selected text links that text.
+    const url = pastedUrl(text);
+    if (url && selStart !== selEnd) {
+      e.preventDefault();
+      const label = field.value.slice(Math.min(selStart, selEnd), Math.max(selStart, selEnd));
+      insertTextAtCaret(field, `[${label}](${url})`);
+      return;
+    }
+
+    let converted: DocBlock[] | null = null;
+    let skippedImages = 0;
+    if (html && typeof DOMParser !== 'undefined') {
+      const tree = domToPasteTree(new DOMParser().parseFromString(html, 'text/html').body);
+      if (htmlHasStructure(tree)) {
+        const result = pasteTreeToBlocks(tree);
+        converted = result.blocks;
+        skippedImages = result.skippedImages;
+      }
+    }
+    if (skippedImages > 0) {
+      setPasteNote(
+        skippedImages === 1
+          ? "One picture on the clipboard couldn't come along. Drop or paste the image file itself to add it."
+          : `${skippedImages} pictures on the clipboard couldn't come along. Drop or paste the image files themselves to add them.`,
+      );
+    }
+
+    // Table cells: a grid fills the table from this cell; anything else goes in as one line.
+    const cell = field.dataset.cell?.split(':').map(Number);
+    if (block.kind === 'table' && cell && cell.length === 2) {
+      const table = converted?.find((b) => b.kind === 'table');
+      const grid =
+        table && table.kind === 'table' ? [table.headers, ...table.rows] : (parseTsv(text) ?? null);
+      if (grid && (grid.length > 1 || (grid[0]?.length ?? 0) > 1)) {
+        e.preventDefault();
+        applyResult(pasteTableGrid(blocks, block.id, { row: cell[0]!, col: cell[1]! }, grid));
+        return;
+      }
+    }
+
+    // List and to-do items: several lines become several items.
+    const itemIndex = Number(field.closest<HTMLElement>('[data-item-index]')?.dataset.itemIndex);
+    if ((block.kind === 'list' || block.kind === 'checklist') && Number.isInteger(itemIndex)) {
+      const fromHtml = converted?.flatMap((b): PastedItem[] =>
+        b.kind === 'list' || b.kind === 'checklist'
+          ? b.items.map((it) => ({ text: it.text, indent: it.indent, ...('checked' in it ? { checked: it.checked } : {}) }))
+          : b.kind === 'paragraph' || b.kind === 'heading'
+            ? b.text.split('\n').map((t) => ({ text: t }))
+            : [],
+      );
+      const lines =
+        fromHtml && fromHtml.length > 0
+          ? fromHtml
+          : text
+              .replace(/\r\n?/g, '\n')
+              .split('\n')
+              .filter((l) => l.trim() !== '')
+              .map((l) => {
+                const m = l.match(/^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[([ xX])\]\s+)?(.*)$/);
+                return m
+                  ? { text: m[3]!, indent: Math.floor(m[1]!.replace(/\t/g, '  ').length / 2), ...(m[2] ? { checked: m[2] !== ' ' } : {}) }
+                  : { text: l.trim() };
+              });
+      if (lines.length > 1) {
+        e.preventDefault();
+        applyResult(pasteIntoItems(blocks, block.id, itemIndex, selStart, selEnd, lines));
+        return;
+      }
+      if (lines.length === 1 && converted) {
+        e.preventDefault();
+        insertTextAtCaret(field, lines[0]!.text);
+      }
+      return;
+    }
+
+    // Plain text that is Markdown with structure (a list, a heading, a table) becomes blocks.
+    if (!converted && block.kind === 'paragraph' && /\n/.test(text.trim())) {
+      const parsed = parseMarkdownBlocks(text.replace(/\r\n?/g, '\n'));
+      if (parsed.length > 1 || (parsed[0] && parsed[0].kind !== 'paragraph')) converted = parsed;
+    }
+    if (!converted || converted.length === 0) return;
+
+    const onlyText = converted.length === 1 && converted[0]!.kind === 'paragraph';
+    if (onlyText || singleLine) {
+      const flat = onlyText
+        ? (converted[0] as Extract<DocBlock, { kind: 'paragraph' }>).text
+        : serializeMarkdownBlocks(converted).trim();
+      e.preventDefault();
+      insertTextAtCaret(field, singleLine ? flat.replace(/\s*\n+\s*/g, ' ') : flat);
+      return;
+    }
+    if (block.kind === 'paragraph') {
+      e.preventDefault();
+      applyResult(insertPastedBlocks(blocks, block.id, selStart, selEnd, converted));
+      return;
+    }
+    // Quotes, callouts, toggles and locked sections hold Markdown: paste it as Markdown text.
+    e.preventDefault();
+    insertTextAtCaret(field, serializeMarkdownBlocks(converted).trim());
+  };
+
+  // Fields shown as formatted text stay that way for this edit, even if a keystroke makes their
+  // Markdown unusual, so focus never jumps between two kinds of field mid-word.
+  const richIds = useRef(new Set<string>());
+  const useRich = (key: string, text: string): boolean => {
+    if (!rich) return false;
+    if (richIds.current.has(key)) return true;
+    if (!rich.isRichCompatible(text)) return false;
+    richIds.current.add(key);
+    return true;
+  };
+
+  /** Arrow keys at a formatted field's top or bottom edge move to the block above or below. */
+  const richArrow = (e: globalThis.KeyboardEvent, info: RichKeyInfo, blockId: string): boolean => {
+    if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return false;
+    const up = e.key === 'ArrowUp';
+    if (up ? !info.atTopEdge : !info.atBottomEdge) return false;
+    const target = adjacentFocusTarget(blocks, blockId, up ? -1 : 1);
+    if (!target) return false;
+    requestFocus(target);
+    return true;
+  };
+
+  const plainKey = (e: globalThis.KeyboardEvent) => !e.metaKey && !e.ctrlKey && !e.altKey;
+
+  /** Keys in a formatted list or to-do item: the same behaviour as the plain item fields. */
+  const richItemKey = (
+    e: globalThis.KeyboardEvent,
+    info: RichKeyInfo,
+    block: Extract<DocBlock, { kind: 'list' } | { kind: 'checklist' }>,
+    itemIdx: number,
+  ): boolean => {
+    if (!plainKey(e)) return false;
+    if (e.key === 'Enter' && !e.shiftKey) {
+      const { before, after } = info.split();
+      return applyResult(splitItemTexts(blocks, block.id, itemIdx, before, after));
+    }
+    if (e.key === 'Backspace' && info.empty) return applyResult(backspaceEmptyItem(blocks, block.id, itemIdx));
+    if (e.key === 'Tab') {
+      const next = indentItem(blocks, block.id, itemIdx, e.shiftKey ? -1 : 1);
+      if (next) commitBlocks(next);
+      return true;
+    }
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey) {
+      const ni = itemIdx + (e.key === 'ArrowUp' ? -1 : 1);
+      if (ni >= 0 && ni < block.items.length) {
+        requestFocus({ blockId: block.id, itemIndex: ni, offset: 'end' });
+        return true;
+      }
+      return richArrow(e, info, block.id);
+    }
+    return false;
+  };
+
+  /** Keys in a formatted table cell: Tab and Enter walk the cells, arrows move between rows. */
+  const richCellKey = (
+    e: globalThis.KeyboardEvent,
+    info: RichKeyInfo,
+    block: Extract<DocBlock, { kind: 'table' }>,
+    pos: CellPos,
+  ): boolean => {
+    if (!plainKey(e)) return false;
+    const rowCount = block.rows.length;
+    const goTo = (target: CellPos | 'append' | null): boolean => {
+      if (!target) return false;
+      if (target === 'append') {
+        const next = appendTableRow(blocks, block.id);
+        if (next) {
+          commitBlocks(next, {
+            focus: { blockId: block.id, cell: { row: rowCount, col: e.key === 'Enter' ? pos.col : 0 }, offset: 0 },
+          });
+        }
+      } else requestFocus({ blockId: block.id, cell: target, offset: 'end' });
+      return true;
+    };
+    if (e.key === 'Tab') return goTo(tableTabTarget(rowCount, block.headers.length, pos, e.shiftKey ? 'prev' : 'next')) || true;
+    if (e.key === 'Enter' && !e.shiftKey) return goTo(tableEnterTarget(rowCount, pos));
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey) {
+      const row = pos.row + (e.key === 'ArrowUp' ? -1 : 1);
+      if (row >= -1 && row < rowCount) return goTo({ row, col: pos.col });
+      return richArrow(e, info, block.id);
+    }
+    return false;
+  };
+
+  /**
+   * Paste into a formatted field: the same rules as the plain fields (links over a selection,
+   * structure from other apps, Markdown as blocks, lists and spreadsheets), using the text
+   * before and after the selection as Markdown.
+   */
+  const pasteIntoRich = (
+    e: globalThis.ClipboardEvent,
+    info: RichPasteInfo,
+    block: DocBlock,
+    where: { itemIndex?: number; cell?: CellPos } = {},
+  ): boolean => {
+    const data = e.clipboardData;
+    if (!data) return false;
+    const html = data.getData('text/html');
+    const text = data.getData('text/plain');
+    if (onUploadImage && !text.trim() && !/<table[\s>]/i.test(html)) {
+      const file = Array.from(data.items ?? [])
+        .find((it) => it.type.startsWith('image/'))
+        ?.getAsFile();
+      if (file) {
+        void handleImageFileForBlock(null, file);
+        return true;
+      }
+    }
+    const url = pastedUrl(text);
+    if (url && !info.selectionEmpty) {
+      info.linkSelection(url);
+      return true;
+    }
+    let converted: DocBlock[] | null = null;
+    if (html && typeof DOMParser !== 'undefined') {
+      const tree = domToPasteTree(new DOMParser().parseFromString(html, 'text/html').body);
+      if (htmlHasStructure(tree)) {
+        const result = pasteTreeToBlocks(tree);
+        converted = result.blocks;
+        if (result.skippedImages > 0) {
+          setPasteNote(
+            result.skippedImages === 1
+              ? "One picture on the clipboard couldn't come along. Drop or paste the image file itself to add it."
+              : `${result.skippedImages} pictures on the clipboard couldn't come along. Drop or paste the image files themselves to add them.`,
+          );
+        }
+      }
+    }
+    if (block.kind === 'table' && where.cell) {
+      const table = converted?.find((b) => b.kind === 'table');
+      const grid = table && table.kind === 'table' ? [table.headers, ...table.rows] : parseTsv(text);
+      if (grid && (grid.length > 1 || (grid[0]?.length ?? 0) > 1)) {
+        applyResult(pasteTableGrid(blocks, block.id, where.cell, grid));
+        return true;
+      }
+    }
+    if ((block.kind === 'list' || block.kind === 'checklist') && where.itemIndex !== undefined) {
+      const fromHtml = converted?.flatMap((b): PastedItem[] =>
+        b.kind === 'list' || b.kind === 'checklist'
+          ? b.items.map((it) => ({ text: it.text, indent: it.indent, ...('checked' in it ? { checked: it.checked } : {}) }))
+          : b.kind === 'paragraph' || b.kind === 'heading'
+            ? b.text.split('\n').map((t) => ({ text: t }))
+            : [],
+      );
+      const lines =
+        fromHtml && fromHtml.length > 0
+          ? fromHtml
+          : text
+              .replace(/\r\n?/g, '\n')
+              .split('\n')
+              .filter((l) => l.trim() !== '')
+              .map((l) => {
+                const m = l.match(/^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[([ xX])\]\s+)?(.*)$/);
+                return m
+                  ? { text: m[3]!, indent: Math.floor(m[1]!.replace(/\t/g, '  ').length / 2), ...(m[2] ? { checked: m[2] !== ' ' } : {}) }
+                  : { text: l.trim() };
+              });
+      if (lines.length > 1) {
+        const { before, after } = info.split();
+        const temp = blocks.map((b) =>
+          b.id === block.id && (b.kind === 'list' || b.kind === 'checklist')
+            ? { ...b, items: b.items.map((it, i) => (i === where.itemIndex ? { ...it, text: before + after } : it)) }
+            : b,
+        ) as DocBlock[];
+        applyResult(pasteIntoItems(temp, block.id, where.itemIndex, before.length, before.length, lines));
+        return true;
+      }
+      if (lines.length === 1 && converted) {
+        info.insertMarkdown(lines[0]!.text);
+        return true;
+      }
+      return false;
+    }
+    if (!converted && block.kind === 'paragraph' && /\n/.test(text.trim())) {
+      const parsed = parseMarkdownBlocks(text.replace(/\r\n?/g, '\n'));
+      if (parsed.length > 1 || (parsed[0] && parsed[0].kind !== 'paragraph')) converted = parsed;
+    }
+    if (!converted || converted.length === 0) return false;
+    const onlyText = converted.length === 1 && converted[0]!.kind === 'paragraph';
+    if (onlyText) {
+      info.insertMarkdown((converted[0] as Extract<DocBlock, { kind: 'paragraph' }>).text);
+      return true;
+    }
+    if (block.kind !== 'paragraph') {
+      info.insertMarkdown(serializeMarkdownBlocks(converted).trim().replace(/\s*\n+\s*/g, ' '));
+      return true;
+    }
+    const { before, after } = info.split();
+    const temp = blocks.map((b) => (b.id === block.id ? { ...b, text: before + after } : b)) as DocBlock[];
+    applyResult(insertPastedBlocks(temp, block.id, before.length, before.length, converted));
+    return true;
   };
 
   const focusOrAppendParagraph = () => {
@@ -652,10 +1375,36 @@ export function LivingCanvas({
       }`}
       onKeyDown={(e) => {
         const action = historyActionForKey(e);
-        if (!action) return;
-        e.preventDefault();
-        if (action === 'undo') undo();
-        else redo();
+        if (action) {
+          e.preventDefault();
+          if (action === 'undo') undo();
+          else redo();
+          return;
+        }
+        const blockId = (e.target as HTMLElement).closest<HTMLElement>('[data-block-id]')?.dataset.blockId;
+        if (!blockId || e.nativeEvent.isComposing) return;
+        const mod = e.metaKey || e.ctrlKey;
+        if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'd') {
+          // ⌘D / Ctrl+D duplicates the block, as in Notion.
+          e.preventDefault();
+          if (applyResult(duplicateBlock(blocks, blockId))) say('Block duplicated');
+          return;
+        }
+        if (mod && e.shiftKey && !e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+          e.preventDefault();
+          const next = moveBlockBy(blocks, blockId, e.key === 'ArrowUp' ? -1 : 1);
+          if (next) {
+            commitBlocks(next, { focus: { blockId, offset: 'end' } });
+            const at = next.findIndex((b) => b.id === blockId);
+            say(`Moved ${e.key === 'ArrowUp' ? 'up' : 'down'}, now ${at + 1} of ${next.length}`);
+          }
+          return;
+        }
+        const target = turnIntoShortcut(e);
+        if (target) {
+          e.preventDefault();
+          if (applyResult(turnBlockInto(blocks, blockId, target))) say(`Turned into ${turnIntoLabel(target)}`);
+        }
       }}
       onDragOver={(e) => {
         if (onUploadImage && e.dataTransfer.types.includes('Files')) {
@@ -674,21 +1423,40 @@ export function LivingCanvas({
         }
       }}
       onPaste={(e) => {
-        if (!onUploadImage) return;
-        const imageItem = Array.from(e.clipboardData?.items ?? []).find((it) =>
-          it.type.startsWith('image/'),
-        );
-        const file = imageItem?.getAsFile();
-        if (file) {
-          e.preventDefault();
-          void handleImageFileForBlock(null, file);
+        const data = e.clipboardData;
+        if (!data) return;
+        const html = data.getData('text/html');
+        const text = data.getData('text/plain');
+        // A copied picture comes alone; a spreadsheet adds a picture of its cells beside the text.
+        if (onUploadImage && !text.trim() && !/<table[\s>]/i.test(html)) {
+          const file = Array.from(data.items ?? [])
+            .find((it) => it.type.startsWith('image/'))
+            ?.getAsFile();
+          if (file) {
+            e.preventDefault();
+            void handleImageFileForBlock(null, file);
+            return;
+          }
         }
+        handleRichPaste(e, html, text);
       }}
     >
       {/* Whisper-Quiet Single-Row Insert Hairline */}
       <div
         role="toolbar"
         aria-label="Insert content block"
+        onKeyDown={(e) => {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+          const items = Array.from(
+            e.currentTarget.querySelectorAll<HTMLElement>('button, input[type="file"]'),
+          );
+          const at = items.indexOf(document.activeElement as HTMLElement);
+          if (at === -1) return;
+          e.preventDefault();
+          const next =
+            e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (at + (e.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length;
+          items[next]?.focus();
+        }}
         className="flex flex-wrap items-center gap-0.5 py-1.5 mb-3 border-y border-[var(--border-subtle)] text-[var(--ink-secondary)] max-w-full"
       >
         {(
@@ -750,10 +1518,22 @@ export function LivingCanvas({
       </div>
 
 
+      <div role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </div>
+
+      {pasteNote && (
+        <div role="status" className="mb-2 px-3 py-2 rounded-sm text-xs text-[var(--ink-secondary)] bg-[var(--status-amber-bg)] border border-[var(--status-amber-border)]">
+          {pasteNote}
+        </div>
+      )}
+
       {blocks.map((block, idx) => (
         <div
           key={block.id}
           data-block-id={block.id}
+          role="group"
+          aria-label={`${block.kind === 'heading' ? `Heading ${block.level}` : BLOCK_KIND_LABELS[block.kind]}, block ${idx + 1} of ${blocks.length}`}
           onDragOver={(e) => {
             if (!draggingId || !e.dataTransfer.types.includes(BLOCK_DRAG_TYPE)) return;
             e.preventDefault();
@@ -831,10 +1611,10 @@ export function LivingCanvas({
 
           <div className="flex-1 min-w-0">
             {/* Hover/focus controls sit above the block's top edge so they take no room in the flow */}
-            <div className="absolute -top-3.5 right-2 z-10 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity">
+            <div className="block-bar absolute -top-3.5 right-2 z-10 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity">
               {block.kind === 'heading' ? (
                 <div role="group" aria-label="Heading level" className="inline-flex items-center gap-0.5 mr-0.5">
-                  {([1, 2, 3] as const).map((lvl) => (
+                  {(block.level > 4 ? ([1, 2, 3, 4, block.level] as const) : ([1, 2, 3, 4] as const)).map((lvl) => (
                     <button
                       key={lvl}
                       type="button"
@@ -842,7 +1622,7 @@ export function LivingCanvas({
                       onClick={() =>
                         updateBlock(
                           block.id,
-                          (b) => (b.kind === 'heading' ? { ...b, level: lvl } : b),
+                          (b) => (b.kind === 'heading' ? { ...b, level: lvl as HeadingLevel } : b),
                           false,
                         )
                       }
@@ -861,11 +1641,43 @@ export function LivingCanvas({
                   {BLOCK_KIND_LABELS[block.kind]}
                 </span>
               )}
+              {TURN_INTO_SOURCES.has(block.kind) && (
+                <select
+                  aria-label="Turn into"
+                  title="Turn into another kind of block"
+                  value=""
+                  onChange={(e) => {
+                    const opt = TURN_INTO_OPTIONS.find((o) => o.value === e.target.value);
+                    if (opt && applyResult(turnBlockInto(blocks, block.id, opt.target))) say(`Turned into ${opt.label}`);
+                  }}
+                  className="max-w-[6.5rem] bg-transparent text-2xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)] rounded-sm px-1 py-0.5 cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+                >
+                  <option value="" disabled>
+                    Turn into…
+                  </option>
+                  {TURN_INTO_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (applyResult(duplicateBlock(blocks, block.id))) say('Block duplicated');
+                }}
+                title={`Duplicate · ${MOD_LABEL}D`}
+                aria-label="Duplicate block"
+                className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] cursor-pointer"
+              >
+                <CopyPlus className="w-3 h-3" aria-hidden="true" />
+              </button>
               <button
                 type="button"
                 disabled={idx === 0}
                 onClick={() => moveBlock(block.id, -1)}
-                title="Move up"
+                title={`Move up · ${MOD_LABEL}⇧↑`}
                 aria-label="Move block up"
                 className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] disabled:opacity-25 cursor-pointer"
               >
@@ -875,7 +1687,7 @@ export function LivingCanvas({
                 type="button"
                 disabled={idx === blocks.length - 1}
                 onClick={() => moveBlock(block.id, 1)}
-                title="Move down"
+                title={`Move down · ${MOD_LABEL}⇧↓`}
                 aria-label="Move block down"
                 className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-card)] disabled:opacity-25 cursor-pointer"
               >
@@ -893,11 +1705,36 @@ export function LivingCanvas({
             </div>
 
           {/* Block Body — pure uninterrupted typography */}
-          {block.kind === 'heading' && (
+          {block.kind === 'heading' &&
+            (useRich(block.id, block.text) ? (
+              <RichTextField
+                singleLine
+                value={block.text}
+                ariaLabel="Heading text"
+                placeholder={HEADING_PLACEHOLDERS[block.level]}
+                pages={pages}
+                className={`text-[var(--ink-primary)] font-semibold ${HEADING_TEXT_CLASSES[block.level]}`}
+                onChange={(val) =>
+                  updateBlock(block.id, (b) => (b.kind === 'heading' ? { ...b, text: val } : b))
+                }
+                onPaste={(e, info) => pasteIntoRich(e, info, block)}
+                onKey={(e, info) => {
+                  if (e.key === 'Enter' && plainKey(e) && !e.shiftKey) {
+                    insertBlockAt(block.id, 'paragraph', 'insert_after');
+                    return true;
+                  }
+                  if (e.key === 'Backspace' && plainKey(e) && info.empty) {
+                    return applyResult(clearBlockToParagraph(blocks, block.id));
+                  }
+                  return richArrow(e, info, block.id);
+                }}
+              />
+            ) : (
             <textarea
               rows={1}
-              aria-label="Heading text"
-              placeholder={block.level === 1 ? 'Heading 1' : block.level === 2 ? 'Section heading' : 'Subsection heading'}
+              data-paste="rich"
+                  aria-label="Heading text"
+              placeholder={HEADING_PLACEHOLDERS[block.level]}
               value={block.text}
               onChange={(e) =>
                 updateBlock(block.id, (b) =>
@@ -909,25 +1746,84 @@ export function LivingCanvas({
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   insertBlockAt(block.id, 'paragraph', 'insert_after');
-                } else if (e.key === 'Backspace' && !block.text && blocks.length > 1) {
+                } else if (e.key === 'Backspace' && !block.text && noModifiers(e)) {
+                  // An empty heading becomes a paragraph first, as in Notion; Backspace again removes it.
                   e.preventDefault();
-                  removeBlock(block.id, true);
+                  applyResult(clearBlockToParagraph(blocks, block.id));
                 } else {
                   handleArrowNav(e, block.id);
                 }
               }}
-              className={`field-compact w-full bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] font-semibold focus:outline-none resize-none overflow-hidden ${
-                block.level === 1
-                  ? 'text-xl tracking-[-0.025em] leading-[1.25]'
-                  : block.level === 2
-                    ? 'text-lg tracking-[-0.02em] leading-[1.3]'
-                    : 'text-base tracking-[-0.01em] leading-[1.35]'
-              }`}
+              className={`field-compact w-full bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] font-semibold focus:outline-none resize-none overflow-hidden ${HEADING_TEXT_CLASSES[block.level]}`}
             />
-          )}
+            ))}
 
           {block.kind === 'paragraph' &&
-            (showsPreview(block, block.text) ? (
+            (useRich(block.id, block.text) ? (
+              <RichTextField
+                value={block.text}
+                ariaLabel="Paragraph"
+                placeholder="Start writing, type '/' for blocks, or '[[' to link a page…"
+                pages={pages}
+                className="text-base leading-[1.72] text-[var(--ink-body)]"
+                dataAttrs={
+                  slashTarget?.blockId === block.id && filteredSlashOptions.length > 0
+                    ? {
+                        'aria-haspopup': 'listbox',
+                        'aria-expanded': 'true',
+                        'aria-controls': `slash-menu-${block.id}`,
+                        'aria-activedescendant': filteredSlashOptions[slashIndex]
+                          ? `slash-${block.id}-${filteredSlashOptions[slashIndex]!.kind}`
+                          : '',
+                      }
+                    : {}
+                }
+                onFocus={() => onProseFocus(block.id)}
+                onBlur={() => onProseBlur(block.id)}
+                onChange={(val) => {
+                  if (tryAutoConvertParagraph(block.id, val)) return;
+                  updateBlock(block.id, (b) => (b.kind === 'paragraph' ? { ...b, text: val } : b));
+                  if (val.startsWith('/')) {
+                    setSlashIndex(0);
+                    setSlashTarget({ blockId: block.id, mode: 'replace', filter: val.slice(1) });
+                  } else if (slashTarget?.blockId === block.id && slashTarget.mode === 'replace') {
+                    setSlashTarget(null);
+                  }
+                }}
+                onPaste={(e, info) => pasteIntoRich(e, info, block)}
+                onKey={(e, info) => {
+                  if (slashTarget?.blockId === block.id && filteredSlashOptions.length > 0) {
+                    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                      const d = e.key === 'ArrowDown' ? 1 : -1;
+                      setSlashIndex((i) => (i + d + filteredSlashOptions.length) % filteredSlashOptions.length);
+                      return true;
+                    }
+                    if (e.key === 'Enter') {
+                      const chosen = filteredSlashOptions[slashIndex];
+                      if (chosen) insertBlockAt(block.id, chosen.kind, slashTarget.mode);
+                      return true;
+                    }
+                    if (e.key === 'Escape') {
+                      setSlashTarget(null);
+                      return true;
+                    }
+                  }
+                  if (e.key === 'Enter' && !e.shiftKey && plainKey(e)) {
+                    const { before, after } = info.split();
+                    return applyResult(splitParagraphTexts(blocks, block.id, before, after));
+                  }
+                  if (e.key === 'Backspace' && plainKey(e) && info.atStart) {
+                    if (applyResult(mergeParagraphIntoPrevious(blocks, block.id))) return true;
+                    if (info.empty && blocks.length > 1) {
+                      removeBlock(block.id, true);
+                      return true;
+                    }
+                    return false;
+                  }
+                  return richArrow(e, info, block.id);
+                }}
+              />
+            ) : showsPreview(block, block.text) ? (
               <div className="text-base leading-[1.72] text-[var(--ink-body)]">
                 {renderLivePreview(block, block.text, 'paragraph')}
               </div>
@@ -936,6 +1832,14 @@ export function LivingCanvas({
                 <LinkableTextarea
                   pages={pages}
                   richFormatting
+                  commandMenu={{
+                    open: slashTarget?.blockId === block.id && filteredSlashOptions.length > 0,
+                    listId: `slash-menu-${block.id}`,
+                    activeId: filteredSlashOptions[slashIndex]
+                      ? `slash-${block.id}-${filteredSlashOptions[slashIndex]!.kind}`
+                      : undefined,
+                  }}
+                  data-paste="rich"
                   aria-label="Paragraph"
                   value={block.text}
                   placeholder="Start writing, type '/' for blocks, or '[[' to link a page…"
@@ -1039,11 +1943,34 @@ export function LivingCanvas({
                     }
                     className="w-4 h-4 rounded-sm accent-[var(--accent)] cursor-pointer shrink-0"
                   />
+                  {useRich(`${block.id}:i${itemIdx}`, item.text) ? (
+                    <div className="flex-1 min-w-0">
+                      <RichTextField
+                        singleLine
+                        value={item.text}
+                        placeholder="To-do"
+                        ariaLabel={`Task ${itemIdx + 1}`}
+                        pages={pages}
+                        dataAttrs={{ 'data-field': '' }}
+                        className={`text-base ${item.checked ? 'line-through text-[var(--ink-muted)]' : 'text-[var(--ink-body)]'}`}
+                        onChange={(val) =>
+                          updateBlock(block.id, (b) => {
+                            if (b.kind !== 'checklist') return b;
+                            return { ...b, items: b.items.map((it, i) => (i === itemIdx ? { ...it, text: val } : it)) };
+                          })
+                        }
+                        onPaste={(e, info) => pasteIntoRich(e, info, block, { itemIndex: itemIdx })}
+                        onKey={(e, info) => richItemKey(e, info, block, itemIdx)}
+                      />
+                    </div>
+                  ) : (
                   <input
                     type="text"
+                    data-field
                     value={item.text}
-                    placeholder="Task item…"
-                    aria-label={`Task ${itemIdx + 1}`}
+                    placeholder="To-do"
+                    data-paste="rich"
+                  aria-label={`Task ${itemIdx + 1}`}
                     onChange={(e) =>
                       updateBlock(block.id, (b) => {
                         if (b.kind !== 'checklist') return b;
@@ -1056,8 +1983,9 @@ export function LivingCanvas({
                     onKeyDown={(e) => handleItemKeyDown(e, block, itemIdx)}
                     className={`w-full bg-transparent text-base focus:outline-none ${
                       item.checked ? 'line-through text-[var(--ink-muted)]' : 'text-[var(--ink-body)]'
-                    }`}
+                    } placeholder:text-[var(--ink-faint)]`}
                   />
+                  )}
                 </div>
               ))}
               <button
@@ -1110,13 +2038,37 @@ export function LivingCanvas({
                     className="flex items-baseline gap-2.5"
                     style={{ paddingInlineStart: `${clampIndent(item.indent) * 1.5}rem` }}
                   >
-                    <span className="text-xs font-mono text-[var(--ink-faint)] min-w-4 text-right shrink-0">
+                    <span aria-hidden="true" className="text-xs font-mono text-[var(--ink-faint)] min-w-4 text-right shrink-0">
                       {markers[itemIdx]}
                     </span>
+                    {useRich(`${block.id}:i${itemIdx}`, item.text) ? (
+                      <div className="flex-1 min-w-0">
+                        <RichTextField
+                          singleLine
+                          value={item.text}
+                          placeholder="List item"
+                          ariaLabel={`List item ${itemIdx + 1}`}
+                          pages={pages}
+                          dataAttrs={{ 'data-field': '' }}
+                          className="text-base text-[var(--ink-body)]"
+                          onChange={(val) =>
+                            updateBlock(block.id, (b) => {
+                              if (b.kind !== 'list') return b;
+                              return { ...b, items: b.items.map((it, i) => (i === itemIdx ? { ...it, text: val } : it)) };
+                            })
+                          }
+                          onPaste={(e, info) => pasteIntoRich(e, info, block, { itemIndex: itemIdx })}
+                          onKey={(e, info) => richItemKey(e, info, block, itemIdx)}
+                        />
+                      </div>
+                    ) : (
                     <input
                       type="text"
+                      data-field
                       value={item.text}
-                      aria-label={`List item ${itemIdx + 1}`}
+                      placeholder="List item"
+                      data-paste="rich"
+                  aria-label={`List item ${itemIdx + 1}`}
                       onChange={(e) =>
                         updateBlock(block.id, (b) => {
                           if (b.kind !== 'list') return b;
@@ -1127,8 +2079,9 @@ export function LivingCanvas({
                         })
                       }
                       onKeyDown={(e) => handleItemKeyDown(e, block, itemIdx)}
-                      className="w-full bg-transparent text-base text-[var(--ink-body)] focus:outline-none"
+                      className="w-full bg-transparent text-base text-[var(--ink-body)] placeholder:text-[var(--ink-faint)] focus:outline-none"
                     />
+                    )}
                   </div>
                 ));
               })()}
@@ -1144,11 +2097,33 @@ export function LivingCanvas({
                       {block.headers.map((head, colIdx) => (
                         <th key={colIdx} className="min-w-[120px] p-2 border-b border-[var(--border-subtle)]">
                           <div className="group/col flex items-center gap-1">
+                            {useRich(`${block.id}:h${colIdx}`, head) ? (
+                              <div className="flex-1 min-w-0">
+                                <RichTextField
+                                  singleLine
+                                  value={head}
+                                  placeholder={`Column ${colIdx + 1}`}
+                                  ariaLabel={`Table header ${colIdx + 1}`}
+                                  pages={pages}
+                                  dataAttrs={{ 'data-cell': `-1:${colIdx}` }}
+                                  className={`font-semibold text-[var(--ink-secondary)] ${alignClass(block.align?.[colIdx])}`}
+                                  onChange={(val) =>
+                                    updateBlock(block.id, (b) =>
+                                      b.kind === 'table' ? { ...b, headers: b.headers.map((h, i) => (i === colIdx ? val : h)) } : b,
+                                    )
+                                  }
+                                  onPaste={(e, info) => pasteIntoRich(e, info, block, { cell: { row: -1, col: colIdx } })}
+                                  onKey={(e, info) => richCellKey(e, info, block, { row: -1, col: colIdx })}
+                                />
+                              </div>
+                            ) : (
                             <input
                               type="text"
                               value={head}
                               data-cell={`-1:${colIdx}`}
-                              aria-label={`Table header ${colIdx + 1}`}
+                              placeholder={`Column ${colIdx + 1}`}
+                              data-paste="rich"
+                  aria-label={`Table header ${colIdx + 1}`}
                               onChange={(e) =>
                                 updateBlock(block.id, (b) => {
                                   if (b.kind !== 'table') return b;
@@ -1159,22 +2134,88 @@ export function LivingCanvas({
                                 })
                               }
                               onKeyDown={(e) => handleCellKeyDown(e, block, { row: -1, col: colIdx })}
-                              className="w-full bg-transparent font-semibold text-[var(--ink-secondary)] focus:outline-none"
+                              className={`w-full bg-transparent font-semibold text-[var(--ink-secondary)] placeholder:text-[var(--ink-faint)] placeholder:font-normal focus:outline-none ${alignClass(block.align?.[colIdx])}`}
                             />
-                            {block.headers.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const next = deleteTableColumn(blocks, block.id, colIdx);
-                                  if (next) commitBlocks(next);
-                                }}
-                                title="Delete column"
-                                aria-label={`Delete column ${colIdx + 1}${head ? ` (${head})` : ''}`}
-                                className="p-0.5 rounded-sm text-[var(--ink-faint)] opacity-0 group-hover/col:opacity-100 focus:opacity-100 hover:text-[var(--status-red)] cursor-pointer"
-                              >
-                                <X className="w-3 h-3" aria-hidden="true" />
-                              </button>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = setTableColumnAlign(
+                                  blocks,
+                                  block.id,
+                                  colIdx,
+                                  nextTableAlign(block.align?.[colIdx]),
+                                );
+                                if (next) commitBlocks(next);
+                              }}
+                              title={`${ALIGN_LABELS[block.align?.[colIdx] ?? 'default']} · click to change`}
+                              aria-label={`Column ${colIdx + 1} alignment: ${ALIGN_LABELS[block.align?.[colIdx] ?? 'default']}`}
+                              className={`p-0.5 rounded-sm text-[var(--ink-faint)] hover:text-[var(--ink-primary)] cursor-pointer ${
+                                block.align?.[colIdx] ? 'opacity-100' : 'opacity-0 group-hover/col:opacity-100 focus:opacity-100'
+                              }`}
+                            >
+                              <AlignIcon align={block.align?.[colIdx]} />
+                            </button>
+                            <TableAxisMenu
+                              label={`Column ${colIdx + 1} options${head ? ` (${head})` : ''}`}
+                              className="touch-visible opacity-0 group-hover/col:opacity-100 focus:opacity-100"
+                              items={[
+                                {
+                                  label: 'Insert column left',
+                                  onSelect: () => {
+                                    const next = insertTableColumn(blocks, block.id, colIdx);
+                                    if (next) {
+                                      commitBlocks(next, { focus: { blockId: block.id, cell: { row: -1, col: colIdx }, offset: 0 } });
+                                      say('Column inserted');
+                                    }
+                                  },
+                                },
+                                {
+                                  label: 'Insert column right',
+                                  onSelect: () => {
+                                    const next = insertTableColumn(blocks, block.id, colIdx + 1);
+                                    if (next) {
+                                      commitBlocks(next, { focus: { blockId: block.id, cell: { row: -1, col: colIdx + 1 }, offset: 0 } });
+                                      say('Column inserted');
+                                    }
+                                  },
+                                },
+                                {
+                                  label: 'Move column left',
+                                  disabled: colIdx === 0,
+                                  onSelect: () => {
+                                    const next = moveTableColumn(blocks, block.id, colIdx, -1);
+                                    if (next) {
+                                      commitBlocks(next, { focus: { blockId: block.id, cell: { row: -1, col: colIdx - 1 }, offset: 'end' } });
+                                      say('Column moved left');
+                                    }
+                                  },
+                                },
+                                {
+                                  label: 'Move column right',
+                                  disabled: colIdx === block.headers.length - 1,
+                                  onSelect: () => {
+                                    const next = moveTableColumn(blocks, block.id, colIdx, 1);
+                                    if (next) {
+                                      commitBlocks(next, { focus: { blockId: block.id, cell: { row: -1, col: colIdx + 1 }, offset: 'end' } });
+                                      say('Column moved right');
+                                    }
+                                  },
+                                },
+                                {
+                                  label: 'Delete column',
+                                  danger: true,
+                                  disabled: block.headers.length < 2,
+                                  onSelect: () => {
+                                    const next = deleteTableColumn(blocks, block.id, colIdx);
+                                    if (next) {
+                                      commitBlocks(next, { focus: { blockId: block.id, cell: { row: -1, col: Math.max(0, colIdx - 1) }, offset: 'end' } });
+                                      say('Column deleted');
+                                    }
+                                  },
+                                },
+                              ]}
+                            />
                           </div>
                         </th>
                       ))}
@@ -1183,14 +2224,39 @@ export function LivingCanvas({
                   </thead>
                   <tbody className="divide-y divide-[var(--border-subtle)]">
                     {block.rows.map((row, rowIdx) => (
-                      <tr key={rowIdx}>
+                      <tr key={rowIdx} className="group/row">
                         {block.headers.map((_, colIdx) => (
                           <td key={colIdx} className="min-w-[120px] p-2">
+                            {useRich(`${block.id}:c${rowIdx}:${colIdx}`, row[colIdx] ?? '') ? (
+                              <RichTextField
+                                singleLine
+                                value={row[colIdx] ?? ''}
+                                ariaLabel={`Row ${rowIdx + 1} Column ${colIdx + 1}`}
+                                pages={pages}
+                                dataAttrs={{ 'data-cell': `${rowIdx}:${colIdx}` }}
+                                className={`text-[var(--ink-body)] ${alignClass(block.align?.[colIdx])}`}
+                                onChange={(val) =>
+                                  updateBlock(block.id, (b) =>
+                                    b.kind === 'table'
+                                      ? {
+                                          ...b,
+                                          rows: b.rows.map((r, ri) =>
+                                            ri === rowIdx ? r.map((c, ci) => (ci === colIdx ? val : c)) : r,
+                                          ),
+                                        }
+                                      : b,
+                                  )
+                                }
+                                onPaste={(e, info) => pasteIntoRich(e, info, block, { cell: { row: rowIdx, col: colIdx } })}
+                                onKey={(e, info) => richCellKey(e, info, block, { row: rowIdx, col: colIdx })}
+                              />
+                            ) : (
                             <input
                               type="text"
                               value={row[colIdx] ?? ''}
                               data-cell={`${rowIdx}:${colIdx}`}
-                              aria-label={`Row ${rowIdx + 1} Column ${colIdx + 1}`}
+                              data-paste="rich"
+                  aria-label={`Row ${rowIdx + 1} Column ${colIdx + 1}`}
                               onChange={(e) =>
                                 updateBlock(block.id, (b) => {
                                   if (b.kind !== 'table') return b;
@@ -1203,31 +2269,72 @@ export function LivingCanvas({
                                 })
                               }
                               onKeyDown={(e) => handleCellKeyDown(e, block, { row: rowIdx, col: colIdx })}
-                              className="w-full bg-transparent text-[var(--ink-body)] focus:outline-none"
+                              className={`w-full bg-transparent text-[var(--ink-body)] focus:outline-none ${alignClass(block.align?.[colIdx])}`}
                             />
+                            )}
                           </td>
                         ))}
                         <td className="p-1 text-center">
-                          {block.rows.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateBlock(
-                                  block.id,
-                                  (b) =>
-                                    b.kind === 'table'
-                                      ? { ...b, rows: b.rows.filter((_, i) => i !== rowIdx) }
-                                      : b,
-                                  false,
-                                )
-                              }
-                              title="Remove row"
-                              aria-label={`Remove row ${rowIdx + 1}`}
-                              className="p-1 text-[var(--ink-faint)] hover:text-[var(--status-red)] cursor-pointer"
-                            >
-                              <Trash2 className="w-3 h-3" aria-hidden="true" />
-                            </button>
-                          )}
+                          <TableAxisMenu
+                            label={`Row ${rowIdx + 1} options`}
+                            className="touch-visible opacity-0 group-hover/row:opacity-100 focus:opacity-100"
+                            items={[
+                              {
+                                label: 'Insert row above',
+                                onSelect: () => {
+                                  const next = insertTableRow(blocks, block.id, rowIdx);
+                                  if (next) {
+                                    commitBlocks(next, { focus: { blockId: block.id, cell: { row: rowIdx, col: 0 }, offset: 0 } });
+                                    say('Row inserted');
+                                  }
+                                },
+                              },
+                              {
+                                label: 'Insert row below',
+                                onSelect: () => {
+                                  const next = insertTableRow(blocks, block.id, rowIdx + 1);
+                                  if (next) {
+                                    commitBlocks(next, { focus: { blockId: block.id, cell: { row: rowIdx + 1, col: 0 }, offset: 0 } });
+                                    say('Row inserted');
+                                  }
+                                },
+                              },
+                              {
+                                label: 'Move row up',
+                                disabled: rowIdx === 0,
+                                onSelect: () => {
+                                  const next = moveTableRow(blocks, block.id, rowIdx, -1);
+                                  if (next) {
+                                    commitBlocks(next, { focus: { blockId: block.id, cell: { row: rowIdx - 1, col: 0 }, offset: 'end' } });
+                                    say('Row moved up');
+                                  }
+                                },
+                              },
+                              {
+                                label: 'Move row down',
+                                disabled: rowIdx === block.rows.length - 1,
+                                onSelect: () => {
+                                  const next = moveTableRow(blocks, block.id, rowIdx, 1);
+                                  if (next) {
+                                    commitBlocks(next, { focus: { blockId: block.id, cell: { row: rowIdx + 1, col: 0 }, offset: 'end' } });
+                                    say('Row moved down');
+                                  }
+                                },
+                              },
+                              {
+                                label: 'Delete row',
+                                danger: true,
+                                disabled: block.rows.length < 2,
+                                onSelect: () => {
+                                  const next = deleteTableRow(blocks, block.id, rowIdx);
+                                  if (next) {
+                                    commitBlocks(next, { focus: { blockId: block.id, cell: { row: Math.max(0, Math.min(rowIdx, block.rows.length - 2)), col: 0 }, offset: 'end' } });
+                                    say('Row deleted');
+                                  }
+                                },
+                              },
+                            ]}
+                          />
                         </td>
                       </tr>
                     ))}
@@ -1247,20 +2354,14 @@ export function LivingCanvas({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    updateBlock(
-                      block.id,
-                      (b) =>
-                        b.kind === 'table'
-                          ? {
-                              ...b,
-                              headers: [...b.headers, `Column ${b.headers.length + 1}`],
-                              rows: b.rows.map((r) => [...r, '']),
-                            }
-                          : b,
-                      false,
-                    )
-                  }
+                  onClick={() => {
+                    const next = appendTableColumn(blocks, block.id);
+                    if (next) {
+                      commitBlocks(next, {
+                        focus: { blockId: block.id, cell: { row: -1, col: block.headers.length }, offset: 0 },
+                      });
+                    }
+                  }}
                   className="hover:text-[var(--accent)] cursor-pointer"
                 >
                   + Add column
@@ -1280,7 +2381,9 @@ export function LivingCanvas({
                 <LinkableTextarea
                   pages={pages}
                   richFormatting
-                  aria-label="Callout quote"
+                  data-paste="rich"
+                  aria-label="Quote"
+                  placeholder="Quote"
                   value={block.text}
                   onFocus={() => onProseFocus(block.id)}
                   onBlur={() => onProseBlur(block.id)}
@@ -1290,6 +2393,14 @@ export function LivingCanvas({
                     )
                   }
                   onKeyDown={(e) => {
+                    if (handleMultilineBlockKey(e, block.id)) return;
+                    if (e.key === 'Enter' && !e.shiftKey && noModifiers(e) && !isComposing(e)) {
+                      // Enter on the empty last line leaves the quote; elsewhere it adds a line.
+                      if (applyResult(enterAtEndOfQuote(blocks, block.id, e.currentTarget.selectionStart ?? 0))) {
+                        e.preventDefault();
+                        return;
+                      }
+                    }
                     handleArrowNav(e, block.id);
                   }}
                   className="field-compact app-scroll bg-transparent text-base text-[var(--ink-secondary)] focus:outline-none resize-none"
@@ -1298,24 +2409,226 @@ export function LivingCanvas({
             </div>
           )}
 
+          {block.kind === 'callout' && (
+            <div className={`doc-callout doc-callout-${block.callout} !my-0 !max-w-none`}>
+              <div className="flex items-center gap-2 mb-1">
+                <select
+                  aria-label="Callout kind"
+                  value={block.callout}
+                  onChange={(e) =>
+                    updateBlock(
+                      block.id,
+                      (b) => (b.kind === 'callout' ? { ...b, callout: e.target.value as CalloutBlockKind } : b),
+                      false,
+                    )
+                  }
+                  className="bg-transparent text-sm font-semibold text-[var(--callout-ink)] rounded-sm cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--callout-ink)]"
+                >
+                  {CALLOUT_BLOCK_KINDS.map((k) => (
+                    <option key={k} value={k}>
+                      {CALLOUT_LABELS[k]}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={block.title}
+                  data-paste="rich"
+                  aria-label="Callout title"
+                  placeholder="Title (optional)"
+                  onChange={(e) =>
+                    updateBlock(block.id, (b) => (b.kind === 'callout' ? { ...b, title: e.target.value } : b))
+                  }
+                  onKeyDown={(e) => {
+                    if (isComposing(e)) return;
+                    if (e.key === 'Enter' && noModifiers(e)) {
+                      e.preventDefault();
+                      requestFocus({ blockId: block.id, offset: 'end' });
+                      return;
+                    }
+                    handleArrowNav(e, block.id);
+                  }}
+                  className="flex-1 min-w-0 bg-transparent text-sm font-semibold text-[var(--callout-ink)] placeholder:text-[var(--ink-faint)] placeholder:font-normal focus:outline-none"
+                />
+              </div>
+              {showsPreview(block, block.text) ? (
+                <div className="text-base text-[var(--ink-body)]">
+                  {renderLivePreview(block, block.text, 'callout')}
+                </div>
+              ) : (
+                <LinkableTextarea
+                  pages={pages}
+                  richFormatting
+                  data-primary-field
+                  data-paste="rich"
+                  aria-label={`${CALLOUT_LABELS[block.callout]} callout text`}
+                  placeholder="Callout text"
+                  value={block.text}
+                  onFocus={() => onProseFocus(block.id)}
+                  onBlur={() => onProseBlur(block.id)}
+                  onValueChange={(val) =>
+                    updateBlock(block.id, (b) => (b.kind === 'callout' ? { ...b, text: val } : b))
+                  }
+                  onKeyDown={(e) => {
+                    if (handleMultilineBlockKey(e, block.id)) return;
+                    if (e.key === 'Enter' && !e.shiftKey && noModifiers(e) && !isComposing(e)) {
+                      if (applyResult(enterAtEndOfQuote(blocks, block.id, e.currentTarget.selectionStart ?? 0))) {
+                        e.preventDefault();
+                        return;
+                      }
+                    }
+                    handleArrowNav(e, block.id);
+                  }}
+                  className="field-compact app-scroll bg-transparent text-base text-[var(--ink-body)] placeholder:text-[var(--ink-faint)] focus:outline-none resize-none"
+                />
+              )}
+            </div>
+          )}
+
+          {block.kind === 'toggle' && (
+            <div className="rounded-lg">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-expanded={!closedToggles.has(block.id)}
+                  aria-label={closedToggles.has(block.id) ? 'Open toggle' : 'Close toggle'}
+                  onClick={() =>
+                    setClosedToggles((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(block.id)) next.delete(block.id);
+                      else next.add(block.id);
+                      return next;
+                    })
+                  }
+                  className="p-0.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                >
+                  {closedToggles.has(block.id) ? (
+                    <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                  )}
+                </button>
+                <input
+                  type="text"
+                  data-primary-field
+                  value={block.summary}
+                  data-paste="rich"
+                  aria-label="Toggle title"
+                  placeholder="Toggle title"
+                  onChange={(e) =>
+                    updateBlock(block.id, (b) => (b.kind === 'toggle' ? { ...b, summary: e.target.value } : b))
+                  }
+                  onKeyDown={(e) => {
+                    if (isComposing(e)) return;
+                    if (e.key === 'Enter' && noModifiers(e)) {
+                      // Enter opens the toggle and moves into its body.
+                      e.preventDefault();
+                      setClosedToggles((prev) => {
+                        const next = new Set(prev);
+                        next.delete(block.id);
+                        return next;
+                      });
+                      window.requestAnimationFrame(() => {
+                        document
+                          .querySelector<HTMLTextAreaElement>(`[data-block-id="${block.id}"] textarea`)
+                          ?.focus();
+                      });
+                      return;
+                    }
+                    if (e.key === 'Backspace' && noModifiers(e) && !block.summary && !block.text) {
+                      e.preventDefault();
+                      applyResult(clearBlockToParagraph(blocks, block.id));
+                      return;
+                    }
+                    handleArrowNav(e, block.id);
+                  }}
+                  className="flex-1 min-w-0 bg-transparent text-base font-medium text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] placeholder:font-normal focus:outline-none"
+                />
+              </div>
+              {!closedToggles.has(block.id) && (
+                <div className="pl-7 mt-1 border-l border-[var(--border-subtle)] ml-[0.6rem]">
+                  {showsPreview(block, block.text) ? (
+                    <div className="text-base text-[var(--ink-body)]">
+                      {renderLivePreview(block, block.text, 'toggle content')}
+                    </div>
+                  ) : (
+                    <LinkableTextarea
+                      pages={pages}
+                      richFormatting
+                      data-paste="rich"
+                  aria-label="Toggle content"
+                      placeholder="Content shown when the toggle is open"
+                      value={block.text}
+                      onFocus={() => onProseFocus(block.id)}
+                      onBlur={() => onProseBlur(block.id)}
+                      onValueChange={(val) =>
+                        updateBlock(block.id, (b) => (b.kind === 'toggle' ? { ...b, text: val } : b))
+                      }
+                      onKeyDown={(e) => {
+                        if (isComposing(e)) return;
+                        if (isExitKey(e)) {
+                          e.preventDefault();
+                          applyResult(exitBlockBelow(blocks, block.id));
+                          return;
+                        }
+                        if (e.key === 'Enter' && !e.shiftKey && noModifiers(e)) {
+                          if (applyResult(enterAtEndOfQuote(blocks, block.id, e.currentTarget.selectionStart ?? 0))) {
+                            e.preventDefault();
+                            return;
+                          }
+                        }
+                        handleArrowNav(e, block.id);
+                      }}
+                      className="field-compact app-scroll bg-transparent text-base text-[var(--ink-body)] placeholder:text-[var(--ink-faint)] focus:outline-none resize-none"
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {block.kind === 'code' && (
             <div className="rounded-lg border border-[var(--code-border)] bg-[var(--code-bg)] overflow-hidden">
               <div className="px-3 py-1.5 bg-[var(--code-header-bg)] border-b border-white/10 flex items-center gap-2">
-                <span className="text-2xs font-mono text-[#9CA3AF]">lang:</span>
                 <input
                   type="text"
                   value={block.language}
-                  placeholder="ts"
+                  aria-label="Code language"
+                  placeholder="Language"
+                  list="code-language-options"
+                  spellCheck={false}
                   onChange={(e) =>
                     updateBlock(block.id, (b) =>
                       b.kind === 'code' ? { ...b, language: e.target.value } : b,
                     )
                   }
-                  className="bg-transparent text-xs font-mono text-white focus:outline-none w-24"
+                  className="bg-transparent text-xs font-mono text-white placeholder:text-[#9CA3AF] focus:outline-none w-28"
                 />
+                <span id={`code-hint-${block.id}`} className="hidden sm:inline ml-auto text-2xs text-[#9CA3AF]">
+                  Tab indents · Esc then Tab moves on
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(block.code).then(() => {
+                      setCopiedCodeId(block.id);
+                      window.setTimeout(() => setCopiedCodeId((id) => (id === block.id ? null : id)), 1500);
+                    });
+                  }}
+                  aria-label="Copy code"
+                  className="sm:ml-0 ml-auto inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-2xs text-[#9CA3AF] hover:text-white cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" aria-hidden="true" />
+                  <span aria-live="polite">{copiedCodeId === block.id ? 'Copied' : 'Copy'}</span>
+                </button>
               </div>
               <textarea
-                aria-label="Code"
+                aria-label={block.language ? `Code (${block.language})` : 'Code'}
+                aria-describedby={`code-hint-${block.id}`}
+                placeholder="Code"
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
                 value={block.code}
                 onChange={(e) =>
                   updateBlock(block.id, (b) =>
@@ -1323,9 +2636,11 @@ export function LivingCanvas({
                   )
                 }
                 onKeyDown={(e) => {
+                  if (handleCodeKey(e)) return;
+                  if (handleMultilineBlockKey(e, block.id)) return;
                   handleArrowNav(e, block.id);
                 }}
-                className="field-compact app-scroll p-3.5 text-sm font-mono bg-transparent text-[var(--code-ink)] focus:outline-none resize-none"
+                className="field-compact app-scroll p-3.5 text-sm font-mono bg-transparent text-[var(--code-ink)] placeholder:text-[#6B7280] focus:outline-none resize-none [tab-size:4]"
               />
             </div>
           )}
@@ -1377,7 +2692,9 @@ export function LivingCanvas({
                 <LinkableTextarea
                   pages={pages}
                   richFormatting
+                  data-paste="rich"
                   aria-label="Locked section"
+                  placeholder="Text AI assistants can't change"
                   value={block.text}
                   onFocus={() => onProseFocus(block.id)}
                   onBlur={() => onProseBlur(block.id)}
@@ -1387,6 +2704,13 @@ export function LivingCanvas({
                     )
                   }
                   onKeyDown={(e) => {
+                    if (handleMultilineBlockKey(e, block.id)) return;
+                    if (e.key === 'Enter' && !e.shiftKey && noModifiers(e) && !isComposing(e)) {
+                      if (applyResult(enterAtEndOfQuote(blocks, block.id, e.currentTarget.selectionStart ?? 0))) {
+                        e.preventDefault();
+                        return;
+                      }
+                    }
                     handleArrowNav(e, block.id);
                   }}
                   className="field-compact app-scroll bg-transparent text-base text-[var(--ink-body)] focus:outline-none resize-none"
@@ -1403,14 +2727,44 @@ export function LivingCanvas({
                     src={block.src}
                     alt={block.alt || 'Document image'}
                     title={block.title || undefined}
+                    width={block.width}
                     className="max-h-[380px] max-w-full rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)] object-contain"
                   />
+                  <div role="radiogroup" aria-label="Image size" className="inline-flex rounded-sm border border-[var(--border-subtle)] overflow-hidden text-2xs">
+                    {imageSizeOptions(block.width)
+                      .map((opt) => {
+                        const active = (block.width ?? undefined) === opt.width;
+                        return (
+                          <button
+                            key={opt.label}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            title={opt.width ? `${opt.width} pixels wide` : 'As wide as the page'}
+                            onClick={() =>
+                              updateBlock(block.id, (b) => {
+                                if (b.kind !== 'image') return b;
+                                const { width: _old, ...rest } = b;
+                                return opt.width ? { ...rest, width: opt.width } : rest;
+                              }, false)
+                            }
+                            className={`px-2.5 py-1 cursor-pointer border-l first:border-l-0 border-[var(--border-subtle)] ${
+                              active
+                                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
+                                : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                  </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <input
                       type="text"
                       value={block.alt}
-                      placeholder="Image alt text / caption…"
-                      aria-label="Image caption"
+                      placeholder="Describe the image for screen readers (alt text)"
+                      aria-label="Image alt text"
                       onChange={(e) =>
                         updateBlock(block.id, (b) =>
                           b.kind === 'image' ? { ...b, alt: e.target.value } : b,
@@ -1490,6 +2844,12 @@ export function LivingCanvas({
           </div>
         </div>
       ))}
+
+      <datalist id="code-language-options">
+        {CODE_LANGUAGES.map((lang) => (
+          <option key={lang} value={lang} />
+        ))}
+      </datalist>
 
       {/* Clickable Open Paper Below Last Block */}
       <div
