@@ -19,7 +19,7 @@ One memory for every assistant you think with. Brainstorm in Claude, ChatGPT or 
 
 | You want to | Do this |
 | --- | --- |
-| Try it without installing | Open the read-only live preview at [demo.distral.app](https://demo.distral.app) (read-only MCP: `https://demo.distral.app/mcp`, no sign-in needed) |
+| Try it without installing | Open the always-free, read-only preview at [demo.distral.app](https://demo.distral.app) (sample data, no sign-in; read-only MCP: `https://demo.distral.app/mcp`) |
 | Run your own server | `curl -fsSL https://distral.app/install \| bash` ([Quickstart](#quickstart)) |
 | **Claude Code** | `claude plugin marketplace add Distral-Docs/distral-plugin && claude plugin install distral-docs@distral` (or in-session `/plugin install distral-docs --marketplace Distral-Docs/distral-plugin`, [plugin](plugins/distral-docs/README.md)) |
 | **Cursor** | [One-click install](cursor://anysphere.cursor-deeplink/mcp/install?name=distral&config=eyJ1cmwiOiJodHRwczovL21jcC5kaXN0cmFsLmFwcC9tY3AifQ==) · or install from the Cursor Marketplace / [`plugins/cursor`](plugins/cursor/README.md) |
@@ -36,15 +36,17 @@ Which clients have been tested, and how, is tracked per client in [docs/client-c
 | | What it is | Status |
 | --- | --- | --- |
 | **Community** | Everything in this repository outside `ee/`: the wiki, MCP server, OAuth and OIDC sign-in, roles, search and the web app. Apache-2.0. | Available, free |
-| **Cloud** | Distral hosted for you: one sign-in at `cloud.distral.app`, a private container per workspace with nightly backups, and your workspace's MCP endpoint at `https://cloud.distral.app/w/<workspace>/mcp`. | Invite-only beta. Ask at support@distral.app |
+| **Managed Cloud** | Sign in at [cloud.distral.app](https://cloud.distral.app) and create a workspace from your account. Standard workspaces sleep after 30 idle minutes by default and wake on the next request, including MCP at `https://cloud.distral.app/w/<workspace>/mcp`. Dedicated/Warm keeps one container running. | Invite-only beta. Ask at support@distral.app |
 | **Enterprise** | Paid features under [`ee/`](ee/README.md), such as SCIM provisioning, enforced single sign-on and audit log export, switched on by a license. | In development |
 
 ### Distral Connect (`mcp.distral.app`)
 
-[`apps/gateway`](apps/gateway/README.md) runs the hosted front door at `https://mcp.distral.app/mcp`. Claude, ChatGPT and other MCP clients connect to that one URL; the person types their own server's address, signs in on that Distral's own page, and the gateway relays their MCP requests from then on. A **Continue with Distral Cloud** choice is built in and appears once the gateway's `CLOUD_URL` is set, which waits on the Cloud reviewer workspace (ATR-110); until then, Cloud workspaces connect at their own address. It keeps encrypted tokens and link metadata, never request or response bodies. Self-hosted servers allow it by default and can turn it off with `CONNECT_RELAY=deny` or the admin switch under **MCP & API Keys → Distral Connect** ([details](docs/deployment-and-oidc.md#distral-connect-mcpdistralapp)).
+[`apps/gateway`](apps/gateway/README.md) runs the hosted front door at `https://mcp.distral.app/mcp`. Choose **Continue with Distral Cloud** when offered (`CLOUD_URL` set), or enter your self-hosted server's address. Sign in on your Distral's own page. The gateway relays MCP requests and keeps encrypted tokens and link metadata, never request or response bodies. Self-hosted servers allow it by default and can turn it off with `CONNECT_RELAY=deny` or the admin switch under **MCP & API Keys → Distral Connect** ([details](docs/deployment-and-oidc.md#distral-connect-mcpdistralapp)).
 
 ## Architecture Overview
 
+- **[Public demo](docs/deploy/demo-cloud-run.md):** Cloud Run can scale to zero (`min-instances=0`). Each instance starts with the same bundled sample Git repository and prebuilt SQLite databases, with no external database.
+- **[Managed Cloud](docs/deployment-and-oidc.md#managed-cloud):** the control plane queues provisioning in Neon. A worker runs `tenantctl` on a shared VM and marks the workspace ready. Each workspace keeps Git, SQLite and Yjs drafts on persistent disk even when its container stops. Successful sign-in starts prewarming; the first request after idle may still take a few seconds.
 - **Canonical Storage (`@distral/core`):**
   - `_schema/workspace-policy.yaml`, `_schema/taxonomy.yaml`, `_schema/page-schema.json`: versioned schemas and mutation/task policies.
   - `wiki/<workspace>/*.md`: human-readable Markdown pages with typed YAML frontmatter, source references, relationships, `<!-- human:lock -->` blocks, and `superseded_decisions`.

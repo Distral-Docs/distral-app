@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Context } from 'hono';
-import { BackendError, type BackendClient } from './backend.js';
+import { BackendError, WorkspaceUnavailable, type BackendClient } from './backend.js';
 import type { GatewayConfig } from './config.js';
 import type { SecretBox } from './crypto.js';
 import type { GatewayTokens } from './oauth.js';
@@ -223,6 +223,11 @@ export class Relay {
         upstream = await send(fresh);
       }
     } catch (err) {
+      if (err instanceof WorkspaceUnavailable) {
+        // Discovery or refresh reached the Cloud router first. Keep the link and let the client retry.
+        if (err.retryAfter) c.header('retry-after', err.retryAfter);
+        return c.json({ error: err.code, message: err.message }, 503);
+      }
       log({ level: 'error', msg: 'relay failed', request_id: requestId, link: link.id, backend: hostOf(link.backend_base), error: String(err) });
       return c.json({ error: 'bad_gateway', error_description: 'Could not reach your Distral server' }, 502);
     }
@@ -248,6 +253,10 @@ export class Relay {
     for (const h of FORWARD_RESPONSE_HEADERS) {
       const v = upstream.headers.get(h);
       if (v) out.set(h, v);
+    }
+    if (upstream.status === 503 && this.backend.isCloudWorkspace(link.backend_base)) {
+      const retryAfter = upstream.headers.get('retry-after');
+      if (retryAfter) out.set('retry-after', retryAfter);
     }
     if (upstream.ok && isInitializeRequest(body)) {
       const declared = Number(upstream.headers.get('content-length') ?? 0);

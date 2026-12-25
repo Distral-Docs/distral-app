@@ -13,6 +13,8 @@ What runs where:
 | Sign-in from GitHub | Workload Identity Federation (no service account keys) |
 | Edge | Cloudflare, proxied, SSL Full (strict) |
 
+The deployment workflow sets `min-instances=0` for the gateway. This is independent of [Managed Cloud workspace provisioning and sleep](../deployment-and-oidc.md#managed-cloud): workspace containers run on a shared VM. Dedicated/Warm keeps one workspace container running, not a gateway instance. A first call can still encounter gateway or database startup latency.
+
 Commands below use these shell variables. Set them first, using your own project ID.
 
 > **zsh users (the macOS default):** the commands below have no `#` comment lines, so they paste cleanly. If you add your own comments, run `setopt interactivecomments` first, or zsh treats `#` lines as commands.
@@ -129,7 +131,7 @@ In the repository's **Settings → Environments**, create `gateway-production`. 
 | `GCP_RUNTIME_SERVICE_ACCOUNT` | `gateway-runtime@<project-id>.iam.gserviceaccount.com` |
 | `GCP_ARTIFACT_REPOSITORY` | `distral` |
 | `GATEWAY_BASE_URL` | `https://mcp.distral.app` |
-| `CLOUD_URL` | Optional. Leave unset until Distral Cloud is live, then `https://cloud.distral.app`. It shows **Continue with Distral Cloud** on the sign-in page. |
+| `CLOUD_URL` | Set to `https://cloud.distral.app` to show **Continue with Distral Cloud**. Leave unset for self-hosted connections only. |
 | `GATEWAY_SERVICE` | Optional, default `mcp-frontdoor` |
 | `GATEWAY_MAX_INSTANCES` | Optional, default `10` |
 | `OPENAI_APPS_CHALLENGE` | Optional. The ChatGPT app submission's domain-verification token |
@@ -163,3 +165,5 @@ Releases can also deploy, if you set the repository variable `GATEWAY_AUTO_DEPLO
 4. Add a rate-limiting rule for `POST /oauth/register`, for example 30 requests per IP per hour. The gateway's own limit counts per instance, so the edge rule is the real one.
 
 Check it end to end: `curl https://mcp.distral.app/.well-known/oauth-authorization-server` should show `"issuer":"https://mcp.distral.app"`.
+
+For Cloud connections, verify that the Cloud control plane accepts the gateway callback at `https://mcp.distral.app/oauth/cloud/callback`. Connect an invited account and make a read-only MCP call after its Standard workspace has gone idle. The router can take up to five seconds to forward the request. If it returns a [workspace `503`](../../apps/gateway/README.md#waking-a-workspace), the edge must preserve the JSON and `Retry-After` header. Don't configure automatic POST retries or substitute an HTML error page. No additional wake credentials are needed.

@@ -20,7 +20,7 @@ export GATEWAY_BASE_URL=https://mcp.distral.app
 export GATEWAY_JWT_SECRET=$(openssl rand -base64 48)
 export GATEWAY_ENCRYPTION_KEY=$(openssl rand -base64 32)
 export GATEWAY_DATABASE=/data/gateway.db
-export CLOUD_URL=https://cloud.distral.app   # leave unset until Distral Cloud is live
+export CLOUD_URL=https://cloud.distral.app   # omit for a self-hosted-only gateway
 npm run build --workspace=@distral/gateway && npm start --workspace=@distral/gateway
 ```
 
@@ -48,7 +48,15 @@ Everyone on Distral Cloud signs in at one address, `cloud.distral.app`, and thei
 2. The Cloud control plane signs them in (or sees they already are), picks their workspace (a chooser only when they belong to several), and sends them back to the `redirect_uri` with `state` and `workspace=<name>`, or `error=access_denied`. It must only ever redirect to the gateway's own callback.
 3. The gateway checks that the cookie matches `state` and that the name is a plain workspace name, then signs the person in at `CLOUD_URL/w/<workspace>` exactly as it does for any other Distral: OAuth metadata at `/.well-known/oauth-authorization-server/w/<workspace>` (RFC 8414), its own registration, PKCE, and the workspace's consent page. The workspace's login is single sign-on through the control plane, so there's no second password.
 
-The workspace name only decides where the person signs in. The workspace's own OAuth server still decides whether they're a member, so a forged name gets nobody into a workspace they don't belong to. The path-based layout depends on the Cloud router and the tenant's `BASE_PATH` support (ATR-63); until then `CLOUD_URL` stays unset and the button is hidden.
+The workspace name only decides where the person signs in. The workspace's own OAuth server still decides whether they're a member. The router forwards the path unchanged; the tenant's `BASE_URL` includes `/w/<workspace>`.
+
+### Waking a workspace
+
+[Managed Cloud Standard](../../docs/deployment-and-oidc.md#managed-cloud) stops an idle workspace container after 30 minutes by default. Successful login prewarms it. A routed request, including an MCP call, OAuth discovery or token refresh, also triggers wake. The gateway uses the existing workspace URL and credentials; it needs no worker access or separate wake endpoint. Dedicated/Warm keeps one container running on the shared VM.
+
+The Cloud router waits up to five seconds to forward the original request once. If the workspace isn't ready, MCP clients can receive HTTP `503` with `Retry-After: 3` and JSON such as `{"error":"workspace_waking","message":"Your workspace is waking up."}`. The other router codes are `workspace_starting` and `workspace_error`. The gateway also returns these responses when discovery or refresh encounters them before an MCP call. It keeps the link and doesn't replay a POST on `503`. Respect `Retry-After`; don't assume an unrelated network timeout means a write never ran.
+
+During browser sign-in, temporary discovery or registration failures show the sign-in page with HTTP `503` and `Retry-After`. A failed single-use code exchange returns the OAuth error `temporarily_unavailable` to the client so it can restart authorization.
 
 ## Self-hosted servers
 
@@ -70,7 +78,7 @@ People with their own Distral server can use the same URL: on the sign-in page t
 The hosted front door follows the Managed Cloud GCP plan (ATR-98, ATR-63). The image is `ghcr.io/distral-docs/distral-gateway` (built from `apps/gateway/Dockerfile`), and the one-time setup and the deploy workflow are in [docs/deploy/gateway-cloud-run.md](../../docs/deploy/gateway-cloud-run.md).
 
 - **Runtime:** Cloud Run service `mcp-frontdoor` at `mcp.distral.app`, proxied by Cloudflare (orange cloud, SSL Full (strict)). Cloud Run sets `PORT`; `HOST` already defaults to `0.0.0.0`. Raise the request timeout (up to 60 minutes) so streamed MCP responses aren't cut at the default 5 minutes.
-- **Cloud workspaces:** every workspace lives on one host, at `https://cloud.distral.app/w/<workspace>` (see below). There are no per-workspace hostnames.
+- **Cloud workspaces:** tenants share one public origin, `https://cloud.distral.app/w/<workspace>`. Their containers run on a tenant VM, separately from this Cloud Run service.
 - **Secrets:** `GATEWAY_JWT_SECRET` and `GATEWAY_ENCRYPTION_KEY` come from GCP Secret Manager at runtime, never from the image.
 - **Cloudflare rules:** no Access interstitials or bot challenges on `/.well-known/*`, `/oauth/*` or `/mcp`, since AI clients can't solve them. Add an edge rate limit on `/oauth/register`; the gateway's own per-IP limit is a second line.
 - **Storage:** set `GATEWAY_DATABASE_URL` to the Neon database's **pooled** connection string (the host with `-pooler`, plus `sslmode=require`), stored in Secret Manager. Pick the Neon region closest to the Cloud Run region. Tables are prefixed `gateway_`, so the gateway can share a database with the control plane. Neon's pooler runs in transaction mode, and the gateway only uses transaction-scoped locks, so that is safe. A sleeping Neon compute adds a few hundred ms to the first request after idle. Cloud SQL or AlloyDB stay an option for enterprise needs later: it's the same code with a different URL. Never run Cloud Run on SQLite: its disk is wiped on restart and instances can't share it.

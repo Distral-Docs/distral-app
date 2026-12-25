@@ -2,7 +2,7 @@
 
 A Distral Cloud workspace for the people who review Distral's listings in the Claude and ChatGPT directories. Reviewers add `https://mcp.distral.app/mcp`, pick **Continue with Distral Cloud**, and sign in at `cloud.distral.app` with an email and password (no MFA, as both directories require). The workspace is seeded with sample pages and one open proposal, so every test case in [docs/connectors/README.md](../../docs/connectors/README.md#listing-copy) has data.
 
-It is an ordinary Cloud workspace, so it uses the same steps as any other: [Add a workspace](https://github.com/Distral-Docs/distral-cloud/blob/main/docs/tenant-host.md#5-add-a-workspace) in distral-cloud. **Continue with Distral Cloud** only shows on the `mcp.distral.app` sign-in page when the gateway's `CLOUD_URL` is set ([gateway README](../../apps/gateway/README.md#distral-cloud)).
+Ordinary [Managed Cloud](../../docs/deployment-and-oidc.md#managed-cloud) workspaces are provisioned automatically from an invited account. The manual operator workflow below is for a seeded reviewer workspace with a bootstrap token. Don't also create `review` through the account page. **Continue with Distral Cloud** only shows on the `mcp.distral.app` sign-in page when the gateway's `CLOUD_URL` is set ([gateway README](../../apps/gateway/README.md#distral-cloud)).
 
 ## 1. Account and workspace
 
@@ -12,7 +12,7 @@ With the control plane's database URL set, in a distral-cloud checkout:
 export CLOUD_DATABASE_URL='<Neon pooled connection string>'
 npm run build --workspace=@distral-cloud/control-plane
 npm run --silent admin --workspace=@distral-cloud/control-plane -- create-user --email reviewer@distral.app --name "Directory reviewer"
-npm run --silent admin --workspace=@distral-cloud/control-plane -- create-workspace --name review --owner reviewer@distral.app | tail -n +2 > review.env
+npm run --silent admin --workspace=@distral-cloud/control-plane -- create-workspace --manual --name review --owner reviewer@distral.app | tail -n +2 > review.env
 ```
 
 `create-user` prints the reviewer's password once. Keep it somewhere safe: it goes into both submission forms. The reviewer owns this workspace and no other, so the test cases that write and resolve proposals work.
@@ -38,11 +38,11 @@ SEED_BASE_URL=https://cloud.distral.app/w/review SEED_PAT='<the DISTRAL_BOOTSTRA
 
 It prints one `added` line per page and one for the proposal; running it again skips what's there.
 
-## 4. Check it, then open Cloud sign-in on the gateway
+## 4. Check direct and gateway sign-in
 
 First check the workspace directly: in Claude, add `https://cloud.distral.app/w/review/mcp` as a custom connector, sign in as `reviewer@distral.app`, and ask "Search Distral for pages about onboarding."
 
-Then set the `CLOUD_URL` variable to `https://cloud.distral.app` in the distral-app `gateway-production` environment and redeploy the gateway ([deploy-gateway.yml](../../.github/workflows/deploy-gateway.yml)), as ATR-110 plans. Until it's set, **Continue with Distral Cloud** is hidden.
+Check that `CLOUD_URL` is `https://cloud.distral.app` in the distral-app `gateway-production` environment. If you change it, [redeploy the gateway](../../docs/deploy/gateway-cloud-run.md) for the change to take effect.
 
 From your own ChatGPT or Claude: add `https://mcp.distral.app/mcp`, pick **Continue with Distral Cloud**, sign in as `reviewer@distral.app`, and ask "Search Distral for pages about onboarding."
 
