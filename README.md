@@ -21,12 +21,15 @@ One memory for every assistant you think with. Brainstorm in Claude, ChatGPT or 
 | --- | --- |
 | Try it without installing | Open the read-only live preview at [demo.distral.app](https://demo.distral.app) (read-only MCP: `https://demo.distral.app/mcp`, no sign-in needed) |
 | Run your own server | `curl -fsSL https://distral.app/install \| bash` ([Quickstart](#quickstart)) |
-| Add Distral to Claude or ChatGPT | Add the connector URL `https://mcp.distral.app/mcp`, type your own server's address and sign in on its page ([Distral Connect](#distral-connect-mcpdistralapp)). Or add your server's own `https://<your-host>/mcp` as a custom connector. A Distral Cloud workspace has its own address, `https://cloud.distral.app/w/<workspace>/mcp`. |
-| Use Claude Code | `/plugin install distral-docs --marketplace Distral-Docs/distral-plugin` ([plugin](plugins/distral-docs/README.md)) |
-| Use Gemini CLI | `gemini extensions install https://github.com/Distral-Docs/distral-plugin` ([extension](plugins/gemini-cli/README.md)) |
-| Use Cursor, VS Code or another MCP client | Point it at `https://<your-host>/mcp`; the web app's **MCP & API Keys → Connect a client** panel gives ready-to-paste setup ([client guide](docs/client-compatibility.md#client-configuration-examples)) |
+| **Claude Code** | `claude plugin marketplace add Distral-Docs/distral-plugin && claude plugin install distral-docs@distral` (or in-session `/plugin install distral-docs --marketplace Distral-Docs/distral-plugin`, [plugin](plugins/distral-docs/README.md)) |
+| **Cursor** | [One-click install](cursor://anysphere.cursor-deeplink/mcp/install?name=distral&config=eyJ1cmwiOiJodHRwczovL21jcC5kaXN0cmFsLmFwcC9tY3AifQ==) · or install from the Cursor Marketplace / [`plugins/cursor`](plugins/cursor/README.md) |
+| **VS Code / GitHub Copilot** | [One-click install](vscode:mcp/install?%7B%22name%22%3A%22distral%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fmcp.distral.app%2Fmcp%22%7D) · or `code --add-mcp '{"name":"distral","type":"http","url":"https://mcp.distral.app/mcp"}'` (swap URL for self-hosted `https://<your-host>/mcp`) |
+| **Gemini CLI** | `gemini extensions install https://github.com/Distral-Docs/distral-plugin` ([extension](plugins/gemini-cli/README.md)) |
+| **ChatGPT** | Settings → Plugins / Apps → Add custom MCP server → `https://mcp.distral.app/mcp` (OAuth 2.1, [package](plugins/chatgpt/README.md)) |
+| **Claude Web / Desktop** | Add custom connector `https://mcp.distral.app/mcp` (OAuth 2.1, [Distral Connect](#distral-connect-mcpdistralapp)), or your self-hosted `https://<your-host>/mcp` |
+| Other clients | Point at `https://<your-host>/mcp` (or `https://cloud.distral.app/w/<workspace>/mcp`); see [docs/client-compatibility.md](docs/client-compatibility.md#client-configuration-examples). Append `?tools=coding`, `?tools=voice`, or `?tools=reader` on direct `/mcp` URLs to trim tool-schema context. |
 
-Which clients have been tested, and how, is tracked per client in [docs/client-compatibility.md](docs/client-compatibility.md).
+Which clients have been tested, and how, is tracked per client in [docs/client-compatibility.md](docs/client-compatibility.md). Directory submission drafts live in [docs/directory-listings.md](docs/directory-listings.md).
 
 ## Editions
 

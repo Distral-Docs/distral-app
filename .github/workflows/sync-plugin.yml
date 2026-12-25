@@ -85,8 +85,29 @@ jobs:
           git add -A plugins/distral-docs plugins/antigravity plugins/chatgpt plugins/codex plugins/cursor plugins/opencode plugins/jetbrains plugins/windsurf plugins/warp plugins/microsoft-copilot plugins/perplexity plugins/grok plugins/deepseek plugins/meta-ai .claude-plugin/marketplace.json .cursor-plugin/marketplace.json .agents/plugins/marketplace.json gemini-extension.json GEMINI.md
           if git diff --cached --quiet; then
             echo "distral-plugin is already in sync with ${INPUT_TAG:-$INPUT_REF}."
+          else
+            label="${INPUT_TAG:-$INPUT_REF}"
+            git commit -m "chore: sync plugins to ${label}"
+            git push origin main
+          fi
+
+      - name: Create GitHub Release for stable tag
+        env:
+          GH_TOKEN: ${{ secrets.PLUGIN_SYNC_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Skipping GitHub Release for non-stable tag '${INPUT_TAG:-<empty>}'."
             exit 0
           fi
-          label="${INPUT_TAG:-$INPUT_REF}"
-          git commit -m "chore: sync plugins to ${label}"
-          git push origin main
+          if gh release view "$INPUT_TAG" --repo Distral-Docs/distral-plugin >/dev/null 2>&1; then
+            echo "Release ${INPUT_TAG} already exists in Distral-Docs/distral-plugin."
+            exit 0
+          fi
+          cd distral-plugin
+          if [ -z "$(git ls-remote --tags origin "refs/tags/${INPUT_TAG}")" ]; then
+            git tag "$INPUT_TAG"
+            git push origin "$INPUT_TAG"
+          fi
+          gh release create "$INPUT_TAG" --repo Distral-Docs/distral-plugin --title "$INPUT_TAG" --generate-notes

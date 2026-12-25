@@ -1,0 +1,17 @@
+# Smithery configuration for Distral Docs (remote Streamable HTTP MCP server)
+# Connect to Distral Connect at https://mcp.distral.app/mcp (OAuth 2.1) or your
+# own self-hosted /mcp endpoint.
+startCommand:
+  type: http
+  url: https://mcp.distral.app/mcp
+  configSchema:
+    type: object
+    properties:
+      tools:
+        type: string
+        title: Toolset Profile
+        description: >-
+          Optional comma-separated toolset profile to scope exposed MCP tools
+          (e.g. coding, voice, reader, core,reconcile, or full). Defaults to full.
+    required: []
+  exampleConfig: {}
