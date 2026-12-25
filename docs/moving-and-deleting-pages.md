@@ -7,11 +7,12 @@ Pages can be moved, renamed, deleted and restored from the web app, the REST API
 `move_page` (MCP), `POST /api/page/move` (REST), or **⋯ → Rename or move…** on a page. In the sidebar, drag a page onto a folder to move it there.
 
 - Give `new_path`, `title`, or both, plus `expected_revision` (or `expected_content_hash`).
-- The page keeps its id. Git records the file as a rename, so `git log --follow` keeps its history.
+- The page keeps its id. Git records the file as a rename, so `git log --follow` keeps its history. The page's history in Distral goes back through moves and stays in the trash too.
 - In the same commit, every other page that pointed at the old path is updated:
-  - `[[wikilinks]]` in the body, keeping each link's style (with or without `wiki/` and `.md`). A link label that repeated the old title follows a rename; other labels stay.
+  - `[[wikilinks]]` in the body, keeping each link's style (with or without `wiki/` and `.md`) and any `#heading`. Links shown as code stay as written. A link label that repeated the old title follows a rename; other labels stay.
   - `related`, `supersedes`, `superseded_by` and typed `relations`. Relations that use the page id need no change.
-- Comments and pending proposals on the page follow it to the new path.
+- Comments and pending proposals on the page follow it to the new path. A proposal can still be approved after the move, or after other edits, as long as they didn't change the same text.
+- The old path is free for a new page, which gets an id of its own.
 - Moving into another workspace sets the page's `workspace` to match.
 
 A move is refused when:

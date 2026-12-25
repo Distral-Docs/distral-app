@@ -9,7 +9,11 @@ import {
   evaluatePageFreshness,
   extractWikilinks,
   inferWorkspaceFromPath,
+  isUnspacedTerm,
   normalizeWikiPath,
+  searchTerms,
+  sha256,
+  splitWikiTarget,
   type PageFrontmatter,
   type PageType,
   type VerificationStatus,
@@ -156,6 +160,8 @@ export interface SearchIndex {
   }): Promise<void>;
   removePage(pagePath: string): void;
   rebuildFromStore(store: GitKnowledgeStore): Promise<{ indexedPages: number; indexedRaw: number }>;
+  /** Brings the index up to date with the files, reading Git only for those that differ. */
+  syncWithStore(store: GitKnowledgeStore): Promise<{ indexed: number; removed: number }>;
   search(query: SearchQuery): Promise<SearchHit[]>;
   /**
    * How many wiki pages (not raw captures) contain each term, plus the total
@@ -196,15 +202,10 @@ export interface SearchIndex {
 }
 
 function buildFtsMatchQuery(rawQuery: string): string | null {
-  const tokens = rawQuery
-    .toLowerCase()
-    .split(/[^a-z0-9_]+/i)
-    .map((t) => t.trim())
-    .filter((t) => t.length > 0);
-  if (tokens.length === 0) {
+  const unique = [...new Set(searchTerms(rawQuery).words)].slice(0, 12);
+  if (unique.length === 0) {
     return null;
   }
-  const unique = [...new Set(tokens)].slice(0, 12);
   return unique.map((tok) => `"${tok}"*`).join(' OR ');
 }
 
@@ -238,10 +239,8 @@ function cosineSimilarity(a: number[], b: Float32Array): number {
 function makeSnippet(text: string, query: string): string {
   const collapsed = text.replace(/\s+/g, ' ').trim();
   if (collapsed.length <= 240) return collapsed;
-  const terms = query
-    .toLowerCase()
-    .split(/[^a-z0-9_]+/i)
-    .filter((t) => t.length >= 2);
+  const { words, fragments } = searchTerms(query);
+  const terms = [...words.filter((t) => t.length >= 2), ...fragments];
   const lower = collapsed.toLowerCase();
   let matchIdx = -1;
   for (const term of terms) {
@@ -477,37 +476,61 @@ export class SqliteSearchIndex implements SearchIndex {
     });
 
     const wikiFiles = await store.listWikiFiles('wiki');
-    let indexedPages = 0;
-    for (const wikiFile of wikiFiles) {
-      const page = await store.readPageFile(wikiFile);
-      await this.indexWikiPage({
-        pagePath: page.pagePath,
-        frontmatter: page.frontmatter,
-        body: page.body,
-        contentHash: page.contentHash,
-        revision: page.revision,
-      });
-      indexedPages++;
-    }
-
     const rawFiles = await store.listRawFiles();
-    let indexedRaw = 0;
-    for (const rawFile of rawFiles) {
-      const raw = await store.readRawCaptureFile(rawFile);
-      const wsMatch = raw.raw.match(/^Workspace:\s*(.+)$/m);
-      await this.indexRawCapture({
-        rawPath: raw.rawPath,
-        title: raw.title,
-        workspace: wsMatch?.[1]?.trim() || 'default',
-        body: raw.raw,
-        contentHash: raw.contentHash,
-        revision: raw.revision,
-        updatedAt: raw.updatedAt,
-      });
-      indexedRaw++;
-    }
+    const revisions = await store.listFileRevisions();
+    for (const wikiFile of wikiFiles) await this.indexPageFile(store, wikiFile, revisions.get(wikiFile));
+    for (const rawFile of rawFiles) await this.indexRawFile(store, rawFile);
+    return { indexedPages: wikiFiles.length, indexedRaw: rawFiles.length };
+  }
 
-    return { indexedPages, indexedRaw };
+  async syncWithStore(store: GitKnowledgeStore): Promise<{ indexed: number; removed: number }> {
+    const rows = this.db.prepare('SELECT path, content_hash FROM pages').all() as unknown as Array<{
+      path: string;
+      content_hash: string;
+    }>;
+    const known = new Map(rows.map((r) => [r.path, r.content_hash]));
+    const wikiFiles = await store.listWikiFiles('wiki');
+    let indexed = 0;
+    for (const file of [...wikiFiles, ...(await store.listRawFiles())]) {
+      const before = known.get(file);
+      known.delete(file);
+      try {
+        if (before === sha256(await store.readRawRepoFile(file))) continue;
+        if (file.startsWith('raw/')) await this.indexRawFile(store, file);
+        else await this.indexPageFile(store, file);
+        indexed += 1;
+      } catch {
+        // One file that isn't a valid page (edited by hand, say) must not stop the server from
+        // starting. Opening the page still reports what is wrong with it.
+      }
+    }
+    for (const gone of known.keys()) this.removePage(gone);
+    return { indexed, removed: known.size };
+  }
+
+  private async indexPageFile(store: GitKnowledgeStore, wikiFile: string, revision?: string): Promise<void> {
+    const page = await store.readPageContent(wikiFile);
+    await this.indexWikiPage({
+      pagePath: page.pagePath,
+      frontmatter: page.frontmatter,
+      body: page.body,
+      contentHash: page.contentHash,
+      revision: revision ?? (await store.getFileRevision(page.pagePath)),
+    });
+  }
+
+  private async indexRawFile(store: GitKnowledgeStore, rawFile: string): Promise<void> {
+    const raw = await store.readRawCaptureFile(rawFile);
+    const wsMatch = raw.raw.match(/^Workspace:\s*(.+)$/m);
+    await this.indexRawCapture({
+      rawPath: raw.rawPath,
+      title: raw.title,
+      workspace: wsMatch?.[1]?.trim() || 'default',
+      body: raw.raw,
+      contentHash: raw.contentHash,
+      revision: raw.revision,
+      updatedAt: raw.updatedAt,
+    });
   }
 
   async search(query: SearchQuery): Promise<SearchHit[]> {
@@ -598,6 +621,59 @@ export class SqliteSearchIndex implements SearchIndex {
       }
     }
 
+    // The full-text index only splits text at spaces, so it can't find a word inside
+    // Japanese, Chinese or Thai text. Those are matched by the pairs of characters they contain.
+    const fragmentRanks = new Map<string, { rank: number; row: CandidateRow }>();
+    const fragments = [...new Set(searchTerms(query.query).fragments)].slice(0, 40);
+    if (fragments.length > 0) {
+      const needed = Math.min(Math.ceil(fragments.length / 2), 3);
+      const hits = fragments
+        .map(() => "(instr(lower(c.heading_path || ' ' || c.content), ?) > 0)")
+        .join(' + ');
+      const rows = this.db
+        .prepare(
+          `
+        SELECT * FROM (
+          SELECT
+            c.id AS chunk_id,
+            p.path AS page_path,
+            p.page_id AS page_id,
+            p.title AS title,
+            p.workspace AS workspace,
+            p.page_type AS page_type,
+            p.status AS status,
+            p.tags_json AS tags_json,
+            p.frontmatter_json AS frontmatter_json,
+            c.heading_path AS heading_path,
+            c.content AS content,
+            p.updated_at AS updated_at,
+            p.revision AS revision,
+            p.is_raw AS is_raw,
+            ${hits} AS hits
+          FROM chunks c
+          JOIN pages p ON p.path = c.page_path
+          WHERE ${filterSql}
+        )
+        WHERE hits >= ?
+        ORDER BY hits DESC, length(content) ASC
+        LIMIT 60
+      `,
+        )
+        .all(...fragments, ...filterParams, needed) as unknown as CandidateRow[];
+      let rank = 1;
+      for (const row of rows) {
+        if (query.tags && query.tags.length > 0) {
+          const pageTags = JSON.parse(row.tags_json) as string[];
+          if (!query.tags.every((t) => pageTags.includes(t))) {
+            continue;
+          }
+        }
+        if (!fragmentRanks.has(row.page_path)) {
+          fragmentRanks.set(row.page_path, { rank: rank++, row });
+        }
+      }
+    }
+
     const vecRanks = new Map<string, { rank: number; row: CandidateRow }>();
     if (this.embedder && query.query.trim()) {
       const [queryVec] = await this.embedder.embed([query.query]);
@@ -658,7 +734,7 @@ export class SqliteSearchIndex implements SearchIndex {
         row: entry.row,
       });
     }
-    for (const [pagePath, entry] of vecRanks.entries()) {
+    for (const [pagePath, entry] of [...fragmentRanks, ...vecRanks]) {
       const prev = combined.get(pagePath);
       const vecScore = 1 / (RRF_K + entry.rank);
       if (prev) {
@@ -749,9 +825,19 @@ export class SqliteSearchIndex implements SearchIndex {
        JOIN pages p ON p.path = c.page_path
        WHERE chunks_fts MATCH ? AND p.is_raw = 0${wsSql}`,
     );
+    const fragmentStmt = this.db.prepare(
+      `SELECT COUNT(DISTINCT c.page_path) AS n
+       FROM chunks c
+       JOIN pages p ON p.path = c.page_path
+       WHERE instr(lower(c.heading_path || ' ' || c.content), ?) > 0 AND p.is_raw = 0${wsSql}`,
+    );
     const df = new Map<string, number>();
     for (const term of new Set(terms)) {
-      const clean = term.replace(/[^a-z0-9_]/gi, '');
+      if (isUnspacedTerm(term)) {
+        df.set(term, (fragmentStmt.get(term, ...wsParams) as unknown as { n: number }).n);
+        continue;
+      }
+      const clean = term.replace(/[^\p{L}\p{M}\p{N}_]/gu, '');
       if (!clean) continue;
       const row = stmt.get(`"${clean}"`, ...wsParams) as unknown as { n: number };
       df.set(term, row.n);
@@ -762,14 +848,18 @@ export class SqliteSearchIndex implements SearchIndex {
   getBacklinks(pagePath: string, pageId?: string): LinkRecord[] {
     const normalized = normalizeWikiPath(pagePath);
     const stem = normalized.replace(/^wiki\//, '').replace(/\.md$/, '');
-    const candidates = [normalized, `wiki/${stem}`, stem];
+    const candidates = [normalized, `wiki/${stem}`, stem, `${stem}.md`];
     if (pageId) candidates.push(pageId);
     const placeholders = candidates.map(() => '?').join(',');
     const rows = this.db
       .prepare(
-        `SELECT source_path, target_path, link_type FROM links WHERE target_path IN (${placeholders}) ORDER BY source_path ASC`,
+        `SELECT source_path, target_path, link_type FROM links
+         WHERE target_path IN (${placeholders})
+            OR (link_type = 'wikilink' AND instr(target_path, '#') > 1
+                AND rtrim(substr(target_path, 1, instr(target_path, '#') - 1)) IN (${placeholders}))
+         ORDER BY source_path ASC`,
       )
-      .all(...candidates) as unknown as LinkRecord[];
+      .all(...candidates, ...candidates) as unknown as LinkRecord[];
     return rows;
   }
 

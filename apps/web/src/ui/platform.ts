@@ -166,7 +166,7 @@ export function runViewTransition(updateDom: () => void, focusElementId?: string
   };
 
   const doc = document as Document & {
-    startViewTransition?: (cb: () => void) => { finished: Promise<void> };
+    startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> };
   };
 
   if (typeof doc.startViewTransition !== 'function') {
@@ -184,7 +184,10 @@ export function runViewTransition(updateDom: () => void, focusElementId?: string
       updateDom();
     }
   });
-  transition.finished.finally(focusTarget);
+  // The browser skips the animation when it can't run (the window was resized, the tab is
+  // hidden) and rejects these. The page has changed all the same, so that isn't an error.
+  transition.ready.catch(() => undefined);
+  transition.finished.catch(() => undefined).finally(focusTarget);
 }
 
 /**

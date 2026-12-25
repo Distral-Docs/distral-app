@@ -4,6 +4,7 @@ import {
   PageTypeSchema,
   PolicyError,
   ValidationError,
+  workspaceForNewPage,
   type AuthPrincipal,
   type PageType,
   type SourceRef,
@@ -307,7 +308,9 @@ export async function captureBrainstorm(
   }
 
   const wsPolicy = await deps.knowledge.policy.loadWorkspacePolicy();
-  const workspace = input.workspace ?? wsPolicy.default_workspace;
+  const workspace = input.page_path
+    ? workspaceForNewPage(input.page_path, input.workspace, wsPolicy.default_workspace)
+    : (input.workspace ?? wsPolicy.default_workspace);
   deps.knowledge.policy.assertWorkspaceWrite(principal, workspace);
   deps.knowledge.policy.assertMutationAuthorization(
     principal,

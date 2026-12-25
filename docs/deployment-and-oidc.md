@@ -215,7 +215,7 @@ To restore from an online backup, clone `repo.bundle` back into `/data/repo` (`g
 After restoring (with or without `index.db`):
 
 1. `GET /ready` returns HTTP `200` with `repo`, `index_db`, `state_db`, and `auth_db` healthy.
-2. Startup automatically rebuilds `/data/index.db` from `/data/repo` when missing or empty.
+2. Startup automatically rebuilds `/data/index.db` from `/data/repo` when missing or empty. Otherwise it compares the index with the files and indexes the pages that differ, for example after a crash or a `git pull` made while the server was stopped. A write that a crash cut short is undone.
 3. `search_knowledge` and `read_page` return restored pages with accurate `verification_status` (`verified`, `expired`, `unverified`, or `pending_proposal`) and `superseded_by` links.
 4. `list_proposals` preserves pending review proposals, `GET /api/comments` preserves page comments, and `state.db` `audit_log` preserves historical audit entries.
 

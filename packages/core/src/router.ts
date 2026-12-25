@@ -1,4 +1,4 @@
-import { trimChar } from '@distral/shared';
+import { isUnspacedTerm, searchTerms, slugifyTitle } from '@distral/shared';
 import type { AuthPrincipal, RoutingCandidate, RoutingSuggestion } from '@distral/shared';
 import type { GitKnowledgeStore } from './git-store.js';
 import type { PolicyEngine } from './policy.js';
@@ -13,9 +13,7 @@ export interface RouteSuggestInput {
 }
 
 function slugifyPathSegment(input: string): string {
-  return (
-    trimChar(input.toLowerCase().replace(/[^a-z0-9]+/g, '-'), '-').slice(0, 64) || 'untitled-note'
-  );
+  return slugifyTitle(input) || 'untitled-note';
 }
 
 const STOPWORDS = new Set(
@@ -35,18 +33,26 @@ const STOPWORDS = new Set(
  * which is what agents' paraphrases need.
  */
 function stem(word: string): string {
+  if (isUnspacedTerm(word)) return word;
   let w = word;
   if (w.length > 4 && w.endsWith('ies')) w = `${w.slice(0, -3)}y`;
   else if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') && !w.endsWith('us')) w = w.slice(0, -1);
   return w.length > 5 ? w.slice(0, 5) : w;
 }
 
-/** Content words of a text, lowercased, without stopwords or bare numbers. */
+/**
+ * Content words of a text, lowercased, without stopwords or bare numbers. Text in
+ * scripts without spaces counts by pairs of characters; pairs of hiragana alone
+ * are mostly grammar, so they are left out like stopwords.
+ */
 function contentWords(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((t) => t.length >= 2 && !STOPWORDS.has(t) && !/^\d+$/.test(t));
+  const { words, fragments } = searchTerms(text.replaceAll('_', ' '));
+  return [
+    ...words
+      .map((w) => w.normalize('NFD').replace(/([a-z])\p{M}+/gu, '$1').normalize('NFC'))
+      .filter((w) => w.length >= 2 && !STOPWORDS.has(w) && !/^\d+$/.test(w)),
+    ...fragments.filter((f) => !/^\p{Script=Hiragana}+$/u.test(f)),
+  ];
 }
 
 function stems(text: string): Set<string> {

@@ -7,6 +7,7 @@ import {
   NotFoundError,
   OntologyViolationError,
   PageFrontmatterSchema,
+  PageIdSchema,
   PolicyError,
   ValidationError,
   derivePageIdFromPath,
@@ -19,8 +20,10 @@ import {
   extractHumanLocks,
   normalizeWikiPath,
   serializeCanonicalMarkdown,
+  splitWikiTarget,
   trimChar,
   validateHumanLocksPreserved,
+  workspaceForNewPage,
   type AuthPrincipal,
   type AuthorizationBasis,
   type FreshnessEvaluation,
@@ -374,6 +377,9 @@ export class KnowledgeService {
     const existing = this.index.listIndexedPages(['*']);
     if (existing.length === 0) {
       await this.index.rebuildFromStore(this.store);
+    } else {
+      // A server that was killed may have committed a page it never got to index.
+      await this.index.syncWithStore(this.store);
     }
   }
 
@@ -718,7 +724,9 @@ export class KnowledgeService {
       }
       if (byPath.has(normalized)) return normalized;
       // Exists but outside the caller's workspaces: say nothing about it.
-      return this.index.findPage(target) ? 'hidden' : null;
+      if (this.index.findPage(target)) return 'hidden';
+      const { page, heading } = splitWikiTarget(target);
+      return heading && page ? resolve(page.trimEnd()) : null;
     };
     const edges: Array<{ source: string; target: string; kind: 'relation' | 'related' | 'supersedes' | 'wikilink'; rel?: string }> = [];
     const unresolved: Array<{ source: string; target: string; kind: string }> = [];
@@ -809,6 +817,27 @@ export class KnowledgeService {
     return issues;
   }
 
+  private async pageIdTaken(pageId: string): Promise<boolean> {
+    if (this.index.findPageById(pageId)) return true;
+    return (await this.store.listTrashedPageIds()).has(pageId);
+  }
+
+  /**
+   * An id for a page about to be created at a path. Usually the path spelled as
+   * an id, but a page keeps its id for good (share links and references use it),
+   * so when a moved or trashed page already has that one, the new page gets a
+   * suffix instead. Call it while holding the write lock.
+   */
+  async newPageId(pagePath: string): Promise<string> {
+    const derived = derivePageIdFromPath(pagePath);
+    if (PageIdSchema.safeParse(derived).success && !(await this.pageIdTaken(derived))) return derived;
+    const stem = PageIdSchema.safeParse(`${derived.slice(0, 77)}_000000`).success ? derived.slice(0, 77) : 'dst_page';
+    for (;;) {
+      const id = `${stem}_${randomBytes(3).toString('hex')}`;
+      if (!(await this.pageIdTaken(id))) return id;
+    }
+  }
+
   async createPage(
     principal: AuthPrincipal,
     input: CreatePageInput,
@@ -833,8 +862,7 @@ export class KnowledgeService {
     assertValidDiagrams(input.content_markdown);
     const normalizedPath = assertNewPagePath(input.page_path);
     const policy = await this.policy.loadWorkspacePolicy();
-    const workspace =
-      input.workspace || inferWorkspaceFromPath(normalizedPath, policy.default_workspace);
+    const workspace = workspaceForNewPage(normalizedPath, input.workspace, policy.default_workspace);
 
     this.policy.assertWorkspaceAccess(principal, workspace);
     this.policy.assertMutationAuthorization(
@@ -850,7 +878,6 @@ export class KnowledgeService {
       throw new ValidationError(`Page type "${pageType}" is not enabled in workspace policy`);
     }
 
-    const pageId = input.page_id ?? derivePageIdFromPath(normalizedPath);
     const taskRef =
       input.authorization_basis.mode === 'scoped_task_policy'
         ? input.authorization_basis.task_ref
@@ -876,10 +903,15 @@ export class KnowledgeService {
         );
       }
 
-      const existingById = this.index.findPageById(pageId);
-      if (existingById) {
-        throw new ValidationError(`Page ID "${pageId}" already exists at ${existingById.path}`);
+      if (input.page_id && (await this.pageIdTaken(input.page_id))) {
+        const holder = this.index.findPageById(input.page_id);
+        throw new ValidationError(
+          holder
+            ? `Page ID "${input.page_id}" already exists at ${holder.path}`
+            : `Page ID "${input.page_id}" belongs to a page in the trash`,
+        );
       }
+      const pageId = input.page_id ?? (await this.newPageId(normalizedPath));
 
       const now = new Date().toISOString();
       const frontmatter: PageFrontmatter = {
@@ -928,7 +960,7 @@ export class KnowledgeService {
       );
       await this.clearStaged(stagedAssets);
 
-      const saved = await this.store.readPageFile(normalizedPath);
+      const saved = await this.store.readPageContent(normalizedPath);
       await this.index.indexWikiPage({
         pagePath: saved.pagePath,
         frontmatter: saved.frontmatter,
@@ -1149,7 +1181,7 @@ export class KnowledgeService {
       );
       await this.clearStaged(stagedAssets);
 
-      const saved = await this.store.readPageFile(normalizedPath);
+      const saved = await this.store.readPageContent(normalizedPath);
       await this.index.indexWikiPage({
         pagePath: saved.pagePath,
         frontmatter: saved.frontmatter,
@@ -1384,7 +1416,7 @@ export class KnowledgeService {
       });
 
       for (const write of writes) {
-        const saved = await this.store.readPageFile(write.relPath);
+        const saved = await this.store.readPageContent(write.relPath);
         await this.index.indexWikiPage({
           pagePath: saved.pagePath,
           frontmatter: saved.frontmatter,
@@ -1524,7 +1556,7 @@ export class KnowledgeService {
           if (otherPath === fromPath) continue;
           let other;
           try {
-            other = await this.store.readPageFile(otherPath);
+            other = await this.store.readPageContent(otherPath);
           } catch {
             continue; // unreadable pages are reported by validation, not here
           }
@@ -1595,7 +1627,7 @@ export class KnowledgeService {
 
       if (toPath !== fromPath) this.index.removePage(fromPath);
       for (const p of reindex) {
-        const saved = await this.store.readPageFile(p);
+        const saved = await this.store.readPageContent(p);
         await this.index.indexWikiPage({
           pagePath: saved.pagePath,
           frontmatter: saved.frontmatter,
@@ -1809,13 +1841,11 @@ export class KnowledgeService {
           `A page already exists at "${targetPath}". Restore it to another path with restore_to.`,
         );
       }
-      const clash = this.index.findPageById(trashed.frontmatter.id);
-      if (clash) {
-        throw await this.pathTakenError(
-          clash.path,
-          `Another page (${clash.path}) now has this page's id "${trashed.frontmatter.id}".`,
-        );
-      }
+      // Only wikis from before ids were kept unique can have a new page with the trashed
+      // page's id. Both pages stay, and the restored one gets an id of its own.
+      const pageId = this.index.findPageById(trashed.frontmatter.id)
+        ? await this.newPageId(targetPath)
+        : trashed.frontmatter.id;
 
       const {
         deleted_at: _deletedAt,
@@ -1825,6 +1855,7 @@ export class KnowledgeService {
       } = trashed.frontmatter;
       const restored: PageFrontmatter = {
         ...rest,
+        id: pageId,
         workspace: toWs,
         updated_at: new Date().toISOString(),
         last_modified_by: { actor: input.actor, client: input.client },
@@ -1846,7 +1877,7 @@ export class KnowledgeService {
         },
       );
 
-      const saved = await this.store.readPageFile(targetPath);
+      const saved = await this.store.readPageContent(targetPath);
       await this.index.indexWikiPage({
         pagePath: saved.pagePath,
         frontmatter: saved.frontmatter,
@@ -2133,7 +2164,7 @@ export class KnowledgeService {
         },
       );
 
-      const saved = await this.store.readPageFile(normalizedPath);
+      const saved = await this.store.readPageContent(normalizedPath);
       await this.index.indexWikiPage({
         pagePath: saved.pagePath,
         frontmatter: saved.frontmatter,

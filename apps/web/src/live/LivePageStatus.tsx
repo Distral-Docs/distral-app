@@ -74,7 +74,7 @@ export function LivePageStatus({
           Unsaved draft
         </button>
       )}
-      <PresenceAvatars members={live.others} />
+      <PresenceAvatars members={live.others} className="hidden sm:flex" />
     </div>
   );
 }

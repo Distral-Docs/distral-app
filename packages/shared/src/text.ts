@@ -213,3 +213,136 @@ export function findHumanLockBlocks(markdown: string): Array<{ index: number; en
     pos = end;
   }
 }
+
+/**
+ * Where a page's Markdown is code: fenced blocks (also inside quotes and list
+ * items) and inline code spans, as [start, end) offsets in order. Text in these
+ * ranges is shown as written, so a `[[link]]` there is not a link.
+ */
+export function findCodeRanges(markdown: string): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  let fence: { char: string; length: number; start: number } | null = null;
+  let proseStart = 0;
+  let pos = 0;
+  while (pos < markdown.length) {
+    const newline = markdown.indexOf('\n', pos);
+    const lineEnd = newline === -1 ? markdown.length : newline;
+    const next = newline === -1 ? markdown.length : newline + 1;
+    const marker = fenceMarker(markdown.slice(pos, lineEnd));
+    if (fence) {
+      if (marker && marker.bare && marker.char === fence.char && marker.length >= fence.length) {
+        out.push([fence.start, next]);
+        fence = null;
+        proseStart = next;
+      }
+    } else if (marker && marker.opens) {
+      addCodeSpans(markdown, proseStart, pos, out);
+      fence = { char: marker.char, length: marker.length, start: pos };
+    } else if (markdown.slice(pos, lineEnd).trim() === '') {
+      // A blank line ends the paragraph, and an inline code span can't cross it.
+      addCodeSpans(markdown, proseStart, pos, out);
+      proseStart = next;
+    }
+    pos = next;
+  }
+  if (fence) out.push([fence.start, markdown.length]);
+  else addCodeSpans(markdown, proseStart, markdown.length, out);
+  return out;
+}
+
+/** The ``` or ~~~ run that starts a line, after any quote or list markers. */
+function fenceMarker(line: string): { char: string; length: number; bare: boolean; opens: boolean } | null {
+  let i = 0;
+  for (;;) {
+    while (i < line.length && (isSpace(line[i]!) || line[i] === '>')) i += 1;
+    let j = i;
+    if (line[j] === '-' || line[j] === '*' || line[j] === '+') {
+      j += 1;
+    } else {
+      while (j < line.length && line[j]! >= '0' && line[j]! <= '9') j += 1;
+      if (j === i || (line[j] !== '.' && line[j] !== ')')) break;
+      j += 1;
+    }
+    if (j >= line.length || !isSpace(line[j]!)) break;
+    i = j;
+  }
+  const char = line[i];
+  if (char !== '`' && char !== '~') return null;
+  let end = i;
+  while (end < line.length && line[end] === char) end += 1;
+  if (end - i < 3) return null;
+  const rest = line.slice(end);
+  return { char, length: end - i, bare: rest.trim() === '', opens: char === '~' || !rest.includes('`') };
+}
+
+/** Adds the inline code spans of one paragraph: a run of backticks up to the next run of the same length. */
+function addCodeSpans(markdown: string, from: number, to: number, out: Array<[number, number]>): void {
+  const runs: Array<{ start: number; end: number; escaped: boolean }> = [];
+  for (let i = markdown.indexOf('`', from); i !== -1 && i < to; i = markdown.indexOf('`', i)) {
+    let end = i;
+    while (end < to && markdown[end] === '`') end += 1;
+    let slashes = 0;
+    while (i - 1 - slashes >= from && markdown[i - 1 - slashes] === '\\') slashes += 1;
+    runs.push({ start: i, end, escaped: slashes % 2 === 1 });
+    i = end;
+  }
+  // The next run of the same length, worked out from the back so each run is looked at once.
+  const closing = new Array<number>(runs.length).fill(-1);
+  const latest = new Map<number, number>();
+  for (let r = runs.length - 1; r >= 0; r -= 1) {
+    const length = runs[r]!.end - runs[r]!.start;
+    // An escaped backtick is text, so only the rest of its run can open a span.
+    closing[r] = latest.get(runs[r]!.escaped ? length - 1 : length) ?? -1;
+    latest.set(length, r);
+  }
+  for (let r = 0; r < runs.length; r += 1) {
+    const close = closing[r]!;
+    if (close === -1) continue;
+    out.push([runs[r]!.start, runs[close]!.end]);
+    r = close;
+  }
+}
+
+/** Letters of scripts written without spaces between words. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー]+/gu;
+
+/**
+ * The searchable parts of a text in any language. `words` are runs of letters,
+ * digits and underscores, lowercased. Chinese, Japanese, Thai and similar
+ * scripts have no spaces between words, so their runs become overlapping pairs
+ * of characters in `fragments` instead ("返金方針" gives 返金, 金方, 方針).
+ */
+export function searchTerms(text: string): { words: string[]; fragments: string[] } {
+  const words: string[] = [];
+  const fragments: string[] = [];
+  for (const run of text.normalize('NFC').toLowerCase().match(/[\p{L}\p{M}\p{N}_]+/gu) ?? []) {
+    const spaced = run.replace(UNSPACED, (part) => {
+      const chars = [...part];
+      if (chars.length === 1) fragments.push(part);
+      for (let i = 0; i + 1 < chars.length; i += 1) fragments.push(chars[i]! + chars[i + 1]!);
+      return ' ';
+    });
+    for (const word of spaced.split(' ')) if (word) words.push(word);
+  }
+  return { words, fragments };
+}
+
+/** True when a term came from a script without spaces (see `searchTerms`). */
+export function isUnspacedTerm(term: string): boolean {
+  return term.search(UNSPACED) !== -1;
+}
+
+/**
+ * A file name for a title in any language: letters and digits joined by "-",
+ * lowercased, with accents taken off Latin letters. Empty when the title has neither.
+ */
+export function slugifyTitle(title: string, maxLength = 64): string {
+  const plain = title
+    .normalize('NFKD')
+    .replace(/([a-z])\p{M}+/giu, '$1')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-');
+  // Cut by character, not by UTF-16 unit, so a rare character is never split in half.
+  return trimChar([...trimChar(plain, '-')].slice(0, maxLength).join(''), '-');
+}

@@ -62,7 +62,7 @@ export function WatchButton({ pagePath, onNotify }: { pagePath: string; onNotify
       disabled={busy || watching === null}
       aria-pressed={Boolean(watching)}
       title={title}
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-sm transition cursor-pointer disabled:opacity-60 ${
+      className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium rounded-sm transition cursor-pointer disabled:opacity-60 ${
         watching
           ? 'text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
           : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'

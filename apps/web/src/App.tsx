@@ -815,14 +815,14 @@ export function App() {
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              className="lg:hidden p-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm cursor-pointer"
+              className="lg:hidden shrink-0 p-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm cursor-pointer"
               aria-label="Open navigation"
             >
               <Menu className="w-4 h-4" />
             </button>
 
             {/* The sidebar (and its logo) is hidden on small screens, so the mark rides in the header. */}
-            <BrandMark className="lg:hidden w-5 h-5" />
+            <BrandMark className="lg:hidden shrink-0 w-5 h-5 max-[359px]:hidden" />
 
             <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm text-[var(--ink-muted)] min-w-0">
               {view === 'activity' ? (
@@ -874,8 +874,9 @@ export function App() {
             </nav>
           </div>
 
+          {/* On a phone only what the navigation menu doesn't have stays, so everything fits. */}
           {view === 'reader' && page && (
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
               {!isDemo && (
                 <LivePageStatus
                   pageId={page.page_id}
@@ -903,7 +904,7 @@ export function App() {
                   onClick={() => setVoiceCaptureOpen(true)}
                   title="Capture a voice brainstorm into docs and follow-up tickets"
                   aria-label="Open voice capture"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
+                  className="hidden sm:inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium rounded-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
                 >
                   <Mic className="w-3.5 h-3.5" aria-hidden="true" />
                   <span className="hidden md:inline">Voice</span>
@@ -917,7 +918,7 @@ export function App() {
                     setHistoryOpen((prev) => !prev);
                     setSelectedRevSha(null);
                   }}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-sm transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium rounded-sm transition cursor-pointer ${
                     historyOpen
                       ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                       : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
@@ -925,7 +926,7 @@ export function App() {
                 >
                   <History className="w-3.5 h-3.5" aria-hidden="true" />
                   <span className="hidden sm:inline">{copy.historyButton}</span>
-                  <span className="tabular text-2xs opacity-80">({revisionCount})</span>
+                  <span className="hidden sm:inline tabular text-2xs opacity-80">({revisionCount})</span>
                 </button>
               )}
 
@@ -936,7 +937,7 @@ export function App() {
                   type="button"
                   onClick={() => setShareOpen(true)}
                   title="Share a read-only link to this page"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium rounded-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
                 >
                   <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
                   <span className="hidden sm:inline">Share</span>
@@ -952,7 +953,7 @@ export function App() {
                       setView('editor');
                     });
                   }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] bg-[var(--bg-card)] hover:bg-[var(--bg-subtle)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] rounded-sm shadow-[var(--shadow-xs)] transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] bg-[var(--bg-card)] hover:bg-[var(--bg-subtle)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] rounded-sm shadow-[var(--shadow-xs)] transition cursor-pointer"
                 >
                   <Pencil className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
                   <span>Edit</span>
@@ -966,7 +967,7 @@ export function App() {
                   aria-haspopup="menu"
                   onClick={() => setExportMenuOpen((prev) => !prev)}
                   title="Export Markdown, ZIP bundle, or Swiss PDF"
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-sm transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium rounded-sm transition cursor-pointer ${
                     exportMenuOpen
                       ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                       : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
@@ -1124,7 +1125,7 @@ export function App() {
                 onClick={() => navigate({ kind: 'graph', focus: page.page_path })}
                 title="Show this page in the knowledge graph"
                 aria-label="Show this page in the knowledge graph"
-                className="p-1.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
+                className="hidden sm:block p-1.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
               >
                 <Network className="w-4 h-4" aria-hidden="true" />
               </button>

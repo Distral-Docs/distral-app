@@ -2,12 +2,11 @@ import {
   HumanLockViolationError,
   NotFoundError,
   ValidationError,
-  derivePageIdFromPath,
   findHumanLockBlocks,
   inferWorkspaceFromPath,
   normalizeWikiPath,
   serializeCanonicalMarkdown,
-  trimChar,
+  slugifyTitle,
   validateHumanLocksPreserved,
   type Claim,
   type ClaimEvidenceProfile,
@@ -43,11 +42,7 @@ function escapeMarkdownCell(value: unknown): string {
 }
 
 function slugifyEntityName(entity: Pick<Entity, 'id' | 'canonical_name'>): string {
-  const slug = trimChar(entity.canonical_name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), '-').slice(
-    0,
-    60,
-  );
-  return slug || entity.id.slice(0, 20);
+  return slugifyTitle(entity.canonical_name, 60) || entity.id.slice(0, 20);
 }
 
 /**
@@ -396,7 +391,7 @@ export class KnowledgeProjector {
         };
       }
 
-      const pageId = derivePageIdFromPath(targetPath);
+      const pageId = await this.knowledge.newPageId(targetPath);
       const frontmatter: PageFrontmatter = {
         id: pageId,
         title: entity.canonical_name,
