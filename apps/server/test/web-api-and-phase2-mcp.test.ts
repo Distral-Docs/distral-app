@@ -211,11 +211,18 @@ describe('Phase 2 MCP Tools & Phase 3 Web/PWA REST API (ATR-58 + ATR-59)', () =>
     expect(resolved.status).toBe('approved');
     expect(resolved.committed_revision).toBeTruthy();
 
-    // 10. Activity feed records mutations
+    // 10. Activity feed records mutations and hides MCP read receipts unless requested
+    await client.callTool({ name: 'list_pages', arguments: {} });
     const actRes = (await fetch(`${baseUrl}/api/activity`, { headers: apiHeaders }).then((r) =>
       r.json(),
     )) as { entries: Array<{ outcome: string }> };
     expect(actRes.entries.length).toBeGreaterThanOrEqual(3);
+    expect(actRes.entries.some((e) => e.outcome === 'read')).toBe(false);
+
+    const actWithReads = (await fetch(`${baseUrl}/api/activity?include_reads=1`, { headers: apiHeaders }).then((r) =>
+      r.json(),
+    )) as { entries: Array<{ outcome: string }> };
+    expect(actWithReads.entries.some((e) => e.outcome === 'read')).toBe(true);
 
     // 11. Phase 4 Web API: margin comments + merge into doc + import analyze/execute + raw list
     const cmtCreate = await fetch(`${baseUrl}/api/comments`, {

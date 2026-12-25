@@ -170,7 +170,7 @@ export interface AuditRecord {
   pagePaths: string[];
   sources: SourceRef[];
   commitSha?: string;
-  outcome: 'committed' | 'rejected' | 'conflict' | 'staged';
+  outcome: 'committed' | 'rejected' | 'conflict' | 'staged' | 'read';
   errorCode?: string;
   summary: string;
   /** Display name of the user behind the credential (activity feed only). */
@@ -1153,8 +1153,10 @@ export const api = {
     apiFetch<{ mode: 'detail'; revision: RevisionDetail; audit_records: AuditRecord[] }>(
       `/api/revisions/${encodeURIComponent(sha)}`,
     ),
-  activity: (limit = 40) =>
-    apiFetch<{ entries: AuditRecord[] }>(`/api/activity?limit=${limit}`),
+  activity: (limit = 40, options?: { includeReads?: boolean }) =>
+    apiFetch<{ entries: AuditRecord[] }>(
+      `/api/activity?limit=${limit}${options?.includeReads ? '&include_reads=1' : ''}`,
+    ),
   proposals: (status?: string) =>
     apiFetch<{ proposals: ChangeProposal[] }>(
       status ? `/api/proposals?status=${encodeURIComponent(status)}` : '/api/proposals',

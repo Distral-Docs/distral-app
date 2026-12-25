@@ -1236,15 +1236,26 @@ export function createWebApiRoutes(deps: {
       const names = createNameResolver(authStore);
       const userName = (subject: string) => names.userName(subject);
       // ?path= one page's changes; ?watching=1 changes to the pages you watch. Both leave out reads.
+      // The general feed hides read receipts by default unless ?include_reads=1 is passed.
       const pagePath = c.req.query('path') ? normalizeWikiPath(c.req.query('path')!) : undefined;
       const watching = c.req.query('watching') === '1' || c.req.query('watching') === 'true';
+      const includeReads = c.req.query('include_reads') === '1' || c.req.query('include_reads') === 'true';
       const pagePaths = pagePath
         ? [pagePath]
         : watching
           ? watches.watchedBy(recipientFor(principal)).map((w) => w.page_path)
           : undefined;
       const entries = knowledge.audit
-        .query({ workspace, limit, pagePaths, ...(pagePaths ? { outcome: 'committed' as const } : {}) })
+        .query({
+          workspace,
+          limit,
+          pagePaths,
+          ...(pagePaths
+            ? { outcome: 'committed' as const }
+            : !includeReads
+              ? { excludeOutcome: 'read' as const }
+              : {}),
+        })
         .filter((e) => principal.workspaces.includes('*') || principal.workspaces.includes(e.workspace))
         // Who made the change: the signed-in user behind the credential, by name.
         .map((e) => ({ ...e, user_name: userName(e.subject) }));

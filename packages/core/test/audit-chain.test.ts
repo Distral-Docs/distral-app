@@ -181,4 +181,34 @@ describe('AuditStore hash-chained receipts (ATR-116)', () => {
     expect(audit.verifyChain().valid).toBe(true);
     db.close();
   });
+
+  it('excludes matching outcomes before applying limit without breaking the chain', () => {
+    const db = new DatabaseSync(':memory:');
+    const audit = new AuditStore(db);
+    audit.init();
+
+    const base = {
+      actor: 'alice',
+      client: 'mcp',
+      subject: 'alice@local',
+      workspace: 'eng',
+      pageIds: ['pg_1'],
+      pagePaths: ['wiki/eng/a.md'],
+      sources: [],
+    };
+    const r1 = audit.record({ ...base, operation: 'create', outcome: 'committed', summary: 'first edit' });
+    const r2 = audit.record({ ...base, operation: 'update', outcome: 'rejected', summary: 'blocked edit' });
+    audit.record({ ...base, operation: 'mcp:search_knowledge', outcome: 'read', summary: 'read 1' });
+    audit.record({ ...base, operation: 'mcp:read_page', outcome: 'read', summary: 'read 2' });
+    audit.record({ ...base, operation: 'mcp:list_pages', outcome: 'read', summary: 'read 3' });
+
+    const withoutReads = audit.query({ excludeOutcome: 'read', limit: 2 });
+    expect(withoutReads.map((r) => r.id)).toEqual([r2.id, r1.id]);
+
+    const withReads = audit.query({ limit: 5 });
+    expect(withReads).toHaveLength(5);
+    expect(withReads.filter((r) => r.outcome === 'read')).toHaveLength(3);
+    expect(audit.verifyChain().valid).toBe(true);
+    db.close();
+  });
 });
