@@ -254,6 +254,60 @@ jobs:
           exit-code: "1"
           trivyignores: .trivyignore
 
+  # Single required status check for branch protection so docs/plugin-only PRs
+  # pass when heavy path-gated jobs are skipped.
+  ci-gate:
+    needs: [changes, test-and-build, simulation, docker-build, gateway-image]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify required CI results
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          RUN_APP: ${{ needs.changes.outputs.run_app }}
+          RUN_GATEWAY: ${{ needs.changes.outputs.run_gateway }}
+          TEST: ${{ needs.test-and-build.result }}
+          SIM: ${{ needs.simulation.result }}
+          DOCKER: ${{ needs.docker-build.result }}
+          GATEWAY: ${{ needs.gateway-image.result }}
+        run: |
+          set -euo pipefail
+          echo "changes=$CHANGES run_app=$RUN_APP run_gateway=$RUN_GATEWAY test=$TEST sim=$SIM docker=$DOCKER gateway=$GATEWAY"
+          if [ "$CHANGES" != "success" ]; then
+            echo "::error::changes job did not succeed (result=$CHANGES)"
+            exit 1
+          fi
+          check_exact() {
+            local name="$1" actual="$2" expected="$3"
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::${name} expected ${expected}, got ${actual}"
+              exit 1
+            fi
+          }
+          check_pass_or_skip() {
+            local name="$1" actual="$2"
+            if [ "$actual" != "success" ] && [ "$actual" != "skipped" ]; then
+              echo "::error::${name} expected success or skipped, got ${actual}"
+              exit 1
+            fi
+          }
+          if [ "$RUN_APP" = "true" ]; then
+            check_exact "test-and-build" "$TEST" "success"
+            check_exact "simulation" "$SIM" "success"
+            check_exact "docker-build" "$DOCKER" "success"
+            check_exact "gateway-image" "$GATEWAY" "success"
+          elif [ "$RUN_GATEWAY" = "true" ]; then
+            check_exact "gateway-image" "$GATEWAY" "success"
+            check_pass_or_skip "test-and-build" "$TEST"
+            check_pass_or_skip "simulation" "$SIM"
+            check_pass_or_skip "docker-build" "$DOCKER"
+          else
+            check_pass_or_skip "test-and-build" "$TEST"
+            check_pass_or_skip "simulation" "$SIM"
+            check_pass_or_skip "docker-build" "$DOCKER"
+            check_pass_or_skip "gateway-image" "$GATEWAY"
+          fi
+
   # Every commit on main is built once and published as :edge and :sha-<commit>.
   # Releases promote this exact image (same digest) instead of rebuilding it.
   publish-edge:

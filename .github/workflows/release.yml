@@ -245,6 +245,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -273,7 +274,7 @@ jobs:
 
       - name: Open a pull request with the fixture
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.promote-image.outputs.version }}
         run: |
           set -euo pipefail
@@ -296,6 +297,9 @@ jobs:
             echo "::warning::PR #$number changes more than the fixture; leaving it for review."
             exit 0
           fi
-          gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$number/merge" \
-            -f merge_method=squash -f sha="$(git rev-parse HEAD)"
-          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch"
+          if gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$number/merge" \
+            -f merge_method=squash -f sha="$(git rev-parse HEAD)"; then
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch"
+          else
+            echo "::warning::PR #$number passed upgrade tests but could not auto-merge under branch protection; leaving open for admin merge."
+          fi
