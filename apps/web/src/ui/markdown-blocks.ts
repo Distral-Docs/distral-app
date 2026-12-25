@@ -38,6 +38,19 @@ export interface ListItem {
   indent: number;
 }
 
+/**
+ * What stood between a block and the one before it, so a page keeps its own spacing. Blank lines
+ * carry meaning in Markdown (`Title` right above `---` is a heading, a list right under an item is
+ * nested), so they are written back as they were while the two blocks are still neighbours.
+ */
+export interface BlockGap {
+  text: string;
+  /** Source and kind of the block before, and the kind this block was read as. */
+  after: string;
+  afterKind: DocBlockKind;
+  kind: DocBlockKind;
+}
+
 export type DocBlock =
   | {
       id: string;
@@ -45,6 +58,7 @@ export type DocBlock =
       level: HeadingLevel;
       text: string;
       rawSource?: string;
+      gap?: BlockGap;
       dirty?: boolean;
     }
   | {
@@ -52,6 +66,7 @@ export type DocBlock =
       kind: 'paragraph';
       text: string;
       rawSource?: string;
+      gap?: BlockGap;
       dirty?: boolean;
     }
   | {
@@ -59,14 +74,18 @@ export type DocBlock =
       kind: 'checklist';
       items: ChecklistItem[];
       rawSource?: string;
+      gap?: BlockGap;
       dirty?: boolean;
     }
   | {
       id: string;
       kind: 'list';
       ordered: boolean;
+      /** First number of a numbered list, when it isn't 1. */
+      start?: number;
       items: ListItem[];
       rawSource?: string;
+      gap?: BlockGap;
       dirty?: boolean;
     }
   | {
@@ -77,6 +96,7 @@ export type DocBlock =
       /** One entry per column; missing entries mean default alignment. */
       align?: TableAlign[];
       rawSource?: string;
+      gap?: BlockGap;
       dirty?: boolean;
     }
   | {
@@ -84,6 +104,7 @@ export type DocBlock =
       kind: 'blockquote';
       text: string;
       rawSource?: string;
+      gap?: BlockGap;
       dirty?: boolean;
     }
   | {
@@ -94,6 +115,7 @@ export type DocBlock =
       /** The fence the block was written with (```` ``` ````, `~~~`, or longer), kept on save. */
       fence?: string;
       rawSource?: string;
+      gap?: BlockGap;
       dirty?: boolean;
     }
   | {
@@ -102,6 +124,7 @@ export type DocBlock =
       chart: string;
       fence?: string;
       rawSource?: string;
+      gap?: BlockGap;
       dirty?: boolean;
     }
   | {
@@ -109,6 +132,7 @@ export type DocBlock =
       kind: 'human_lock';
       text: string;
       rawSource?: string;
+      gap?: BlockGap;
       dirty?: boolean;
     }
   | {
@@ -124,12 +148,14 @@ export type DocBlock =
        */
       width?: number;
       rawSource?: string;
+      gap?: BlockGap;
       dirty?: boolean;
     }
   | {
       id: string;
       kind: 'divider';
       rawSource?: string;
+      gap?: BlockGap;
       dirty?: boolean;
     }
   | {
@@ -141,6 +167,7 @@ export type DocBlock =
       title: string;
       text: string;
       rawSource?: string;
+      gap?: BlockGap;
       dirty?: boolean;
     }
   | {
@@ -151,6 +178,7 @@ export type DocBlock =
       /** Markdown shown when the toggle is open. */
       text: string;
       rawSource?: string;
+      gap?: BlockGap;
       dirty?: boolean;
     };
 
@@ -496,8 +524,8 @@ const BULLET_GLYPHS = ['•', '◦', '▪', '▫'];
  * What the editor shows before each list item: `1.`, `2.` (counted per level, restarting
  * under each parent) for numbered lists, and a bullet that changes with depth otherwise.
  */
-export function listItemMarkers(items: ReadonlyArray<{ indent: number }>, ordered: boolean): string[] {
-  const counters: number[] = [];
+export function listItemMarkers(items: ReadonlyArray<{ indent: number }>, ordered: boolean, start = 1): string[] {
+  const counters: number[] = [start - 1];
   return items.map((item) => {
     const level = clampIndent(item.indent);
     if (!ordered) return BULLET_GLYPHS[level % BULLET_GLYPHS.length]!;
@@ -508,13 +536,13 @@ export function listItemMarkers(items: ReadonlyArray<{ indent: number }>, ordere
   });
 }
 
-function serializeListItems(items: ReadonlyArray<ListItem>, ordered: boolean): string {
+function serializeListItems(items: ReadonlyArray<ListItem>, ordered: boolean, start = 1): string {
   if (!ordered) {
     return items.map((it) => `${'  '.repeat(clampIndent(it.indent))}- ${it.text}`).join('\n');
   }
   // A nested numbered item has to start where its parent's text starts (`1. ` is three columns,
   // `10. ` four), or CommonMark reads it as a sibling. So depth sets the column, not two spaces.
-  const markers = listItemMarkers(items, true);
+  const markers = listItemMarkers(items, true, start);
   const contentCols: number[] = [];
   return items
     .map((it, idx) => {
@@ -731,7 +759,8 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
       const indentOf = createIndentTracker();
       while (i < lines.length) {
         const m = lines[i]!.match(/^\s*[-*]\s+\[([ xX])\]\s*(.*)$/);
-        if (!m) break;
+        // Back out past where this list began: that item belongs to the list around it.
+        if (!m || leadingColumns(lines[i]!) < leadingColumns(line)) break;
         items.push({ checked: m[1]!.toLowerCase() === 'x', text: m[2]!, indent: indentOf(lines[i]!) });
         i += 1;
       }
@@ -748,6 +777,7 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
     const orderedFirst = /^\s*\d+\.\s+/.test(line);
     if (orderedFirst || /^\s*[-*]\s+/.test(line)) {
       const start = i;
+      const firstNumber = Number.parseInt(line, 10);
       const items: ListItem[] = [];
       const indentOf = createIndentTracker();
       while (i < lines.length) {
@@ -756,7 +786,7 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
         const m = orderedFirst
           ? rowLine.match(/^\s*\d+\.\s+(.*)$/)
           : rowLine.match(/^\s*[-*]\s+(.*)$/);
-        if (!m) break;
+        if (!m || leadingColumns(rowLine) < leadingColumns(line)) break;
         items.push({ text: m[1]!, indent: indentOf(rowLine) });
         i += 1;
       }
@@ -764,6 +794,7 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
         id: genBlockId(),
         kind: 'list',
         ordered: orderedFirst,
+        ...(orderedFirst && firstNumber !== 1 ? { start: firstNumber } : {}),
         items,
         rawSource: lines.slice(start, i).join('\n'),
       });
@@ -816,99 +847,135 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
     });
   }
 
+  recordGaps(lines.join('\n'), blocks);
   return blocks.length > 0 ? blocks : [createDefaultBlock('paragraph')];
 }
 
-export function serializeMarkdownBlocks(blocks: DocBlock[]): string {
-  const chunks: string[] = [];
-
+/** Notes what separated each block from the one before. Only blank lines lie between blocks. */
+function recordGaps(source: string, blocks: DocBlock[]): void {
+  let end = 0;
+  let prev: DocBlock | null = null;
   for (const block of blocks) {
-    if (!block.dirty && block.rawSource !== undefined) {
-      chunks.push(block.rawSource);
-      continue;
+    const at = source.indexOf(block.rawSource!, end);
+    if (prev) {
+      block.gap = { text: source.slice(end, at), after: prev.rawSource!, afterKind: prev.kind, kind: block.kind };
     }
+    end = at + block.rawSource!.length;
+    prev = block;
+  }
+}
 
-    switch (block.kind) {
-      case 'heading':
-        // An empty heading is not written, like an empty paragraph.
-        if (block.text.trim()) chunks.push(`${'#'.repeat(block.level)} ${block.text.trim()}`);
-        break;
-      case 'paragraph':
-        if (block.text.trim().length > 0 || blocks.length === 1) {
-          chunks.push(block.text);
-        }
-        break;
-      case 'checklist':
-        if (block.items.some((it) => it.text.trim() || it.checked)) {
-          chunks.push(
-            block.items
-              .map((it) => `${'  '.repeat(clampIndent(it.indent))}- [${it.checked ? 'x' : ' '}] ${it.text}`)
-              .join('\n'),
-          );
-        }
-        break;
-      case 'list':
-        if (block.items.some((it) => it.text.trim())) chunks.push(serializeListItems(block.items, block.ordered));
-        break;
-      case 'table': {
-        const headers = block.headers.length > 0 ? block.headers : ['Column'];
-        const anyText = headers.some((h) => h.trim()) || block.rows.some((r) => r.some((c) => c.trim()));
-        if (!anyText) break;
-        const headRow = `| ${headers.map(escapeTableCell).join(' | ')} |`;
-        const sepRow = `| ${headers.map((_, idx) => separatorCell(block.align?.[idx])).join(' | ')} |`;
-        const bodyRows = block.rows.map(
-          (row) =>
-            `| ${headers.map((_, idx) => escapeTableCell(row[idx] ?? '')).join(' | ')} |`,
+/** True while `block` still follows the block it was read after, and neither changed its kind. */
+function keepsGap(prev: DocBlock | null, block: DocBlock): boolean {
+  const gap = block.gap;
+  return Boolean(
+    gap && prev && prev.rawSource === gap.after && prev.kind === gap.afterKind && block.kind === gap.kind,
+  );
+}
+
+/**
+ * Puts an edited block back at the depth it was written at, such as a numbered list inside a
+ * bullet. Code, locked sections and toggles keep their inner lines as written, so only the lines
+ * the editor writes itself are moved; a paragraph's text already holds its indentation.
+ */
+function atOriginalDepth(block: DocBlock, chunk: string): string {
+  const depth = /^[ \t]*/.exec(block.rawSource ?? '')![0];
+  if (!depth || block.kind === 'paragraph') return chunk;
+  const innerAsWritten =
+    block.kind === 'code' || block.kind === 'mermaid' || block.kind === 'human_lock' || block.kind === 'toggle';
+  const lines = chunk.split('\n');
+  return lines
+    .map((line, i) => (innerAsWritten && i > 0 && i < lines.length - 1 ? line : depth + line))
+    .join('\n');
+}
+
+export function serializeMarkdownBlocks(blocks: DocBlock[]): string {
+  let out = '';
+  let prev: DocBlock | null = null;
+  for (const block of blocks) {
+    let chunk = serializeBlock(block, blocks.length === 1);
+    if (!chunk) continue;
+    const sameGap = keepsGap(prev, block);
+    if (sameGap && (block.dirty || block.rawSource === undefined)) chunk = atOriginalDepth(block, chunk);
+    out += (prev ? (sameGap ? block.gap!.text : '\n\n') : '') + chunk;
+    prev = block;
+  }
+  return `${out}\n`;
+}
+
+/** One block's Markdown; empty when there is nothing to write. */
+function serializeBlock(block: DocBlock, onlyBlock: boolean): string {
+  if (!block.dirty && block.rawSource !== undefined) return block.rawSource;
+
+  switch (block.kind) {
+    case 'heading':
+      // An empty heading is not written, like an empty paragraph.
+      if (block.text.trim()) return `${'#'.repeat(block.level)} ${block.text.trim()}`;
+      return '';
+    case 'paragraph':
+      if (block.text.trim().length > 0 || onlyBlock) {
+        return block.text;
+      }
+      return '';
+    case 'checklist':
+      if (block.items.some((it) => it.text.trim() || it.checked)) {
+        return (
+          block.items
+            .map((it) => `${'  '.repeat(clampIndent(it.indent))}- [${it.checked ? 'x' : ' '}] ${it.text}`)
+            .join('\n')
         );
-        chunks.push([headRow, sepRow, ...bodyRows].join('\n'));
-        break;
       }
-      case 'blockquote':
-        if (!block.text.trim()) break;
-        chunks.push(
-          block.text
-            .split(/\r?\n/)
-            .map((l) => (l ? `> ${l}` : '>'))
-            .join('\n'),
-        );
-        break;
-      case 'code': {
-        if (!block.code && !block.language.trim()) break;
-        const fence = fenceFor(block.code, block.fence ?? '```');
-        chunks.push(`${fence}${block.language}\n${block.code}\n${fence}`);
-        break;
-      }
-      case 'mermaid': {
-        const fence = fenceFor(block.chart, block.fence ?? '```');
-        chunks.push(`${fence}mermaid\n${block.chart}\n${fence}`);
-        break;
-      }
-      case 'human_lock':
-        if (!block.text.trim()) break;
-        chunks.push(`<!-- human:lock -->\n${block.text}\n<!-- /human:lock -->`);
-        break;
-      case 'image':
-        chunks.push(serializeImageMarkdown(block));
-        break;
-      case 'divider':
-        chunks.push('---');
-        break;
-      case 'callout': {
-        if (!block.title.trim() && !block.text.trim()) break;
-        const head = `> [!${block.callout.toUpperCase()}]${block.title.trim() ? ` ${block.title.trim()}` : ''}`;
-        const body = block.text ? block.text.split(/\r?\n/).map((l) => (l ? `> ${l}` : '>')) : [];
-        chunks.push([head, ...body].join('\n'));
-        break;
-      }
-      case 'toggle': {
-        if (!block.summary.trim() && !block.text.trim()) break;
-        // Blank lines around the body let Markdown inside it render as Markdown.
-        const body = block.text.trim() ? `\n\n${block.text}\n\n` : '\n';
-        chunks.push(`<details>\n<summary>${escapeSummary(block.summary.trim())}</summary>${body}</details>`);
-        break;
-      }
+      return '';
+    case 'list':
+      if (block.items.some((it) => it.text.trim())) return serializeListItems(block.items, block.ordered, block.start);
+      return '';
+    case 'table': {
+      const headers = block.headers.length > 0 ? block.headers : ['Column'];
+      const anyText = headers.some((h) => h.trim()) || block.rows.some((r) => r.some((c) => c.trim()));
+      if (!anyText) return '';
+      const headRow = `| ${headers.map(escapeTableCell).join(' | ')} |`;
+      const sepRow = `| ${headers.map((_, idx) => separatorCell(block.align?.[idx])).join(' | ')} |`;
+      const bodyRows = block.rows.map(
+        (row) =>
+          `| ${headers.map((_, idx) => escapeTableCell(row[idx] ?? '')).join(' | ')} |`,
+      );
+      return [headRow, sepRow, ...bodyRows].join('\n');
+    }
+    case 'blockquote':
+      if (!block.text.trim()) return '';
+      return (
+        block.text
+          .split(/\r?\n/)
+          .map((l) => (l ? `> ${l}` : '>'))
+          .join('\n')
+      );
+    case 'code': {
+      if (!block.code && !block.language.trim()) return '';
+      const fence = fenceFor(block.code, block.fence ?? '```');
+      return `${fence}${block.language}\n${block.code}\n${fence}`;
+    }
+    case 'mermaid': {
+      const fence = fenceFor(block.chart, block.fence ?? '```');
+      return `${fence}mermaid\n${block.chart}\n${fence}`;
+    }
+    case 'human_lock':
+      if (!block.text.trim()) return '';
+      return `<!-- human:lock -->\n${block.text}\n<!-- /human:lock -->`;
+    case 'image':
+      return serializeImageMarkdown(block);
+    case 'divider':
+      return '---';
+    case 'callout': {
+      if (!block.title.trim() && !block.text.trim()) return '';
+      const head = `> [!${block.callout.toUpperCase()}]${block.title.trim() ? ` ${block.title.trim()}` : ''}`;
+      const body = block.text ? block.text.split(/\r?\n/).map((l) => (l ? `> ${l}` : '>')) : [];
+      return [head, ...body].join('\n');
+    }
+    case 'toggle': {
+      if (!block.summary.trim() && !block.text.trim()) return '';
+      // Blank lines around the body let Markdown inside it render as Markdown.
+      const body = block.text.trim() ? `\n\n${block.text}\n\n` : '\n';
+      return `<details>\n<summary>${escapeSummary(block.summary.trim())}</summary>${body}</details>`;
     }
   }
-
-  return chunks.filter((c) => c.length > 0).join('\n\n') + '\n';
 }

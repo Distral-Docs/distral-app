@@ -354,40 +354,74 @@ if (BASE_PATH) {
   });
 }
 
-function escapeAttr(val: string): string {
-  return val.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+/**
+ * Page HTML, sanitized and then finished as a DOM tree: heading anchors, scrollable tables, lazy
+ * images and `[S01]` source chips. Working on the tree rather than the HTML text means nothing
+ * inside an attribute (an image's alt text, say) can be taken for markup after sanitizing.
+ */
+export function renderHtmlWithHeadingIds(md: string, headingCounts: Map<string, number>): string {
+  const root = document.createElement('div');
+  root.append(
+    DOMPurify.sanitize(renderMarkdownHtml(md), {
+      RETURN_DOM_FRAGMENT: true,
+      // Page text can't restyle the app around it or put up a form of its own.
+      FORBID_TAGS: ['style', 'form'],
+    }) ?? '',
+  );
+
+  for (const heading of root.querySelectorAll('h2, h3')) {
+    const plain = (heading.textContent ?? '').trim();
+    const base = slugifyHeading(plain);
+    const n = (headingCounts.get(base) ?? 0) + 1;
+    headingCounts.set(base, n);
+    heading.id = n === 1 ? base : `${base}-${n}`;
+    const anchor = document.createElement('button');
+    anchor.type = 'button';
+    anchor.className = 'doc-heading-anchor';
+    anchor.dataset.copyAnchor = heading.id;
+    anchor.setAttribute('aria-label', `Copy link to ${plain}`);
+    anchor.title = 'Copy link to section';
+    anchor.textContent = '#';
+    heading.append(anchor);
+  }
+
+  for (const table of root.querySelectorAll('table')) {
+    const wrap = document.createElement('div');
+    wrap.className = 'doc-table-wrap';
+    table.replaceWith(wrap);
+    wrap.append(table);
+  }
+
+  for (const img of root.querySelectorAll('img:not([loading])')) img.setAttribute('loading', 'lazy');
+
+  addSourceChips(root);
+  return root.innerHTML;
 }
 
-function renderHtmlWithHeadingIds(md: string, headingCounts: Map<string, number>): string {
-  const rendered = renderMarkdownHtml(md);
-  const clean = DOMPurify.sanitize(rendered);
-
-  const withHeadings = clean.replace(
-    /<(h[23])>([\s\S]*?)<\/\1>/gi,
-    (_full, tag: string, innerHtml: string) => {
-      const plain = htmlToPlainText(innerHtml).trim();
-      const base = slugifyHeading(plain);
-      const n = (headingCounts.get(base) ?? 0) + 1;
-      headingCounts.set(base, n);
-      const id = n === 1 ? base : `${base}-${n}`;
-      return `<${tag} id="${id}">${innerHtml}<button type="button" class="doc-heading-anchor" data-copy-anchor="${escapeAttr(id)}" aria-label="Copy link to ${escapeAttr(plain)}" title="Copy link to section">#</button></${tag}>`;
-    },
-  );
-
-  const withTables = withHeadings.replace(
-    /<table>([\s\S]*?)<\/table>/gi,
-    '<div class="doc-table-wrap"><table>$1</table></div>',
-  );
-
-  const withLazyImages = withTables.replace(
-    /<img\b(?![^>]*\bloading=)/gi,
-    '<img loading="lazy" ',
-  );
-
-  return withLazyImages.replace(/\[S(\d{2})\]/g, (_m, digits: string) => {
-    const idx = Math.max(0, Number.parseInt(digits, 10) - 1);
-    return `<button type="button" class="source-chip" data-source-index="${idx}" title="Inspect citation S${digits}">S${digits}</button>`;
-  });
+/** Turns `[S01]` in text (not in code or links) into a button that opens that source. */
+function addSourceChips(root: HTMLElement): void {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const texts: Text[] = [];
+  while (walker.nextNode()) texts.push(walker.currentNode as Text);
+  for (const text of texts) {
+    const parts = text.data.split(/\[S(\d{2})\]/);
+    if (parts.length === 1 || text.parentElement?.closest('code, pre, button, a')) continue;
+    const out = document.createDocumentFragment();
+    parts.forEach((part, i) => {
+      if (i % 2 === 0) {
+        out.append(part);
+        return;
+      }
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'source-chip';
+      chip.dataset.sourceIndex = String(Math.max(0, Number.parseInt(part, 10) - 1));
+      chip.title = `Inspect citation S${part}`;
+      chip.textContent = `S${part}`;
+      out.append(chip);
+    });
+    text.replaceWith(out);
+  }
 }
 
 export function MarkdownRenderer({
@@ -415,8 +449,11 @@ export function MarkdownRenderer({
   const extensionBlocks = useExtensionBlocks();
   const segments = useMemo(() => {
     const body = stripLeadingMatchingH1(markdown, pageTitle);
-    const linked = linkifyWikilinks(body, pageTitles);
-    return splitSegments(linked);
+    return splitSegments(body).map((seg) =>
+      seg.kind === 'markdown' || seg.kind === 'human_lock'
+        ? { ...seg, text: linkifyWikilinks(seg.text, pageTitles) }
+        : seg,
+    );
   }, [markdown, pageTitle, pageTitles]);
 
   const headingCounts = new Map<string, number>();
