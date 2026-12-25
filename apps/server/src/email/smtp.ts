@@ -48,6 +48,7 @@ class Conversation {
 
   attach(socket: net.Socket): void {
     this.socket = socket;
+    socket.removeAllListeners('timeout');
     socket.setEncoding('utf8');
     socket.setTimeout(this.timeoutMs, () => this.fail(new SmtpError('The mail server stopped answering.')));
     socket.on('data', (chunk: string) => this.onData(chunk));
@@ -55,11 +56,21 @@ class Conversation {
     socket.on('close', () => this.fail(new SmtpError('The mail server closed the connection.')));
   }
 
+  /**
+   * True when the server sent more than the replies read so far. Before TLS starts, that could be
+   * someone on the network slipping in answers meant to be taken for encrypted ones.
+   */
+  hasUnread(): boolean {
+    return this.buffer !== '' || this.pending.length > 0 || this.replies.length > 0;
+  }
+
   /** Stops listening to the plain socket before it is wrapped in TLS. */
   detach(): void {
     this.socket.removeAllListeners('data');
     this.socket.removeAllListeners('error');
     this.socket.removeAllListeners('close');
+    // A late error on a socket nobody reads any more must not stop the process.
+    this.socket.on('error', () => undefined);
     this.socket.setTimeout(0);
   }
 
@@ -104,7 +115,7 @@ class Conversation {
   }
 }
 
-function connect(host: string, port: number, secure: boolean, options: SmtpOptions): Promise<net.Socket> {
+function connect(host: string, port: number, secure: boolean, timeoutMs: number, options: SmtpOptions): Promise<net.Socket> {
   const bare = host.replace(/^\[|\]$/g, '');
   const sni = net.isIP(bare) ? undefined : host;
   return new Promise((resolve, reject) => {
@@ -119,11 +130,17 @@ function connect(host: string, port: number, secure: boolean, options: SmtpOptio
           () => resolve(socket),
         )
       : net.connect({ host: bare, port }, () => resolve(socket));
+    failAfter(socket, timeoutMs);
     socket.once('error', reject);
   });
 }
 
-function upgrade(socket: net.Socket, host: string, options: SmtpOptions): Promise<tls.TLSSocket> {
+/** Until the conversation takes over the socket: a server that accepts and then says nothing must not hold up the queue. */
+function failAfter(socket: net.Socket, timeoutMs: number): void {
+  socket.setTimeout(timeoutMs, () => socket.destroy(new SmtpError('The mail server stopped answering.')));
+}
+
+function upgrade(socket: net.Socket, host: string, timeoutMs: number, options: SmtpOptions): Promise<tls.TLSSocket> {
   const bare = host.replace(/^\[|\]$/g, '');
   const sni = net.isIP(bare) ? undefined : host;
   return new Promise((resolve, reject) => {
@@ -135,6 +152,7 @@ function upgrade(socket: net.Socket, host: string, options: SmtpOptions): Promis
       },
       () => resolve(secured),
     );
+    failAfter(secured, timeoutMs);
     secured.once('error', reject);
   });
 }
@@ -166,7 +184,7 @@ export async function sendSmtp(options: SmtpOptions, from: string, msg: EmailMes
   const timeoutMs = options.timeoutMs ?? 30_000;
   const name = (options.clientName ?? 'distral').replace(/[^A-Za-z0-9.-]/g, '') || 'distral';
 
-  const socket = await connect(host, port, secure, options);
+  const socket = await connect(host, port, secure, timeoutMs, options);
   const talk = new Conversation(socket, timeoutMs);
   try {
     const greeting = await talk.read();
@@ -175,8 +193,9 @@ export async function sendSmtp(options: SmtpOptions, from: string, msg: EmailMes
     let encrypted = secure;
     if (!secure && caps.has('STARTTLS')) {
       await talk.command('STARTTLS', [220]);
+      if (talk.hasUnread()) throw new SmtpError('The mail server sent data before encryption started.');
       talk.detach();
-      const secured = await upgrade(talk.socket, host, options);
+      const secured = await upgrade(talk.socket, host, timeoutMs, options);
       talk.attach(secured);
       encrypted = true;
       caps = capabilities(await talk.command(`EHLO ${name}`, [250]));

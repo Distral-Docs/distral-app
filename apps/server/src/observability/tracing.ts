@@ -20,7 +20,7 @@ export async function startTracing(env: NodeJS.ProcessEnv, version: string, log:
       import('@opentelemetry/core'),
     ]);
 
-  const ratio = Number(env.OTEL_TRACES_SAMPLER_ARG ?? '1');
+  const ratio = Number(env.OTEL_TRACES_SAMPLER_ARG || '1');
   const provider = new TracerProvider({
     resource: resourceFromAttributes({
       'service.name': env.OTEL_SERVICE_NAME || 'distral-docs',

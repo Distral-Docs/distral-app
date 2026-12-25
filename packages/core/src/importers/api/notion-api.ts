@@ -399,6 +399,20 @@ function fileOf(d: Record<string, unknown>): { type?: string; url?: string } {
   return { ...(type ? { type } : {}), ...(inner?.url ? { url: inner.url } : {}) };
 }
 
+/** The file name in a link; as written when it isn't valid percent-encoding, so one odd name can't stop the fetch. */
+function fileNameFromUrl(url: string): string {
+  try {
+    const name = new URL(url, 'https://x').pathname.split('/').pop() || 'image';
+    try {
+      return decodeURIComponent(name);
+    } catch {
+      return name;
+    }
+  } catch {
+    return 'image';
+  }
+}
+
 async function renderImage(block: Block, ctx: RenderContext): Promise<string> {
   const d = data(block);
   const f = fileOf(d);
@@ -412,7 +426,7 @@ async function renderImage(block: Block, ctx: RenderContext): Promise<string> {
   } catch {
     host = '';
   }
-  const name = decodeURIComponent(new URL(f.url, 'https://x').pathname.split('/').pop() || 'image');
+  const name = fileNameFromUrl(f.url);
   if (!host || !NOTION_FILE_HOSTS.test(host)) {
     ctx.snapshot.issue('warning', ctx.titles.get(ctx.ownerId ?? '') ?? '', `The image "${caption || name}" wasn't stored by Notion, so it was left out.`);
     return `*Image not imported: ${escapeLabel(caption || name)}*`;

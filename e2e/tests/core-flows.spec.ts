@@ -18,6 +18,40 @@ test.describe('core flows', () => {
     await expect(page.getByText(`The quick brown fox ${RUN}.`)).toBeVisible();
   });
 
+  test('page text stays text: code keeps its brackets, and alt text is never markup', async ({ page }) => {
+    await signInApi(page.request);
+    const path = `wiki/e2e/render-${RUN}.md`;
+    const markdown = [
+      `See [[e2e/read-${RUN}|the other page]] and \`[[ -f x ]]\`. A claim [S01].`,
+      '',
+      '## Steps',
+      '',
+      '```bash',
+      'if [[ -f /etc/hosts ]]; then echo yes; fi',
+      '```',
+      '',
+      '| a | b |',
+      '| --- | --- |',
+      '| 1 | 2 |',
+      '',
+      `<img src="/favicon.png" alt="<h2><b class='from-alt'>x</b></h2> [S01]">`,
+      '',
+      '<style>h1 { display: none }</style>',
+    ].join('\n');
+    await createPage(page.request, path, `Render test ${RUN}`, markdown);
+    await page.goto(pageUrl(path));
+    const prose = page.locator('.doc-prose').first();
+    await expect(page.getByRole('heading', { level: 1, name: `Render test ${RUN}` })).toBeVisible();
+    await expect(prose.getByRole('link', { name: 'the other page' })).toBeVisible();
+    await expect(prose.locator('p code')).toHaveText('[[ -f x ]]');
+    await expect(prose.locator('pre code')).toHaveText('if [[ -f /etc/hosts ]]; then echo yes; fi');
+    await expect(prose.locator('h2#steps [data-copy-anchor="steps"]')).toHaveCount(1);
+    await expect(prose.locator('.doc-table-wrap > table')).toHaveCount(1);
+    await expect(prose.locator('.source-chip')).toHaveCount(1);
+    await expect(prose.locator('img[loading="lazy"]')).toHaveAttribute('alt', /^<h2>.*\[S01\]$/);
+    await expect(prose.locator('.from-alt')).toHaveCount(0);
+  });
+
   test('edit a page in the Markdown editor', async ({ page }) => {
     await signInApi(page.request);
     const path = `wiki/e2e/edit-${RUN}.md`;

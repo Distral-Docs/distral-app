@@ -29,6 +29,19 @@ function providerNameFromIssuer(issuer: string): string {
 /** The official, public directory of Distral extensions (github.com/Distral-Docs/extensions). */
 export const OFFICIAL_EXTENSION_DIRECTORY_URL = 'https://raw.githubusercontent.com/Distral-Docs/extensions/main/directory.json';
 
+/** Values earlier copies of .env.example shipped with. They are public, so anyone can sign in with them. */
+const PUBLISHED_EXAMPLE_VALUES: Record<'JWT_SECRET' | 'LOCAL_ADMIN_PASSWORD', string> = {
+  JWT_SECRET: 'change-me-jwt-secret-at-least-32-chars',
+  LOCAL_ADMIN_PASSWORD: 'change-me-local-password',
+};
+
+/** Names of the secrets still set to the example values from .env.example. */
+export function publishedSecretsInUse(env: NodeJS.ProcessEnv = process.env): string[] {
+  return Object.entries(PUBLISHED_EXAMPLE_VALUES)
+    .filter(([name, value]) => env[name] === value)
+    .map(([name]) => name);
+}
+
 const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(0).max(65535).default(3333),
   HOST: z.string().min(1).default('127.0.0.1'),

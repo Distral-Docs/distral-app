@@ -39,6 +39,12 @@ export interface StoredRawFile {
   updatedAt: string;
 }
 
+/** The workspace a raw capture was made in, from the `Workspace:` line of its header. */
+export function rawCaptureWorkspace(raw: string): string {
+  const header = raw.split(/^---$/m, 1)[0]!;
+  return header.match(/^Workspace:(.*)$/m)?.[1]?.trim() || 'default';
+}
+
 export interface CommitMetadata {
   operation:
     | 'init'
@@ -504,7 +510,7 @@ export class GitKnowledgeStore {
   }
 
   async readFileAtRevision(commitSha: string, relPath: string): Promise<string> {
-    if (!/^[a-f0-9]{7,40}$/i.test(commitSha)) {
+    if (!/^[a-f0-9]{7,40}\^?$/i.test(commitSha)) {
       throw new ValidationError(`Invalid commit SHA "${commitSha}"`);
     }
     const cleanRel = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
@@ -686,7 +692,7 @@ export class GitKnowledgeStore {
   }
 
   async readRawCaptureFile(rawPath: string): Promise<StoredRawFile> {
-    const clean = rawPath.replace(/\\/g, '/').replace(/^\/+/, '');
+    const clean = path.posix.normalize(rawPath.replace(/\\/g, '/').replace(/^\/+/, ''));
     if (!clean.startsWith('raw/') || !clean.endsWith('.md')) {
       throw new ValidationError(`Invalid raw capture path "${rawPath}"`);
     }
@@ -810,7 +816,24 @@ export class GitKnowledgeStore {
     }
   }
 
-  async getRevision(commitSha: string): Promise<RevisionDetail> {
+  /** Paths a commit changed. */
+  async listChangedFiles(commitSha: string): Promise<string[]> {
+    if (!/^[a-f0-9]{7,40}$/i.test(commitSha)) {
+      throw new ValidationError(`Invalid commit SHA "${commitSha}"`);
+    }
+    const out = await this.git
+      .raw(['diff-tree', '--no-commit-id', '--name-only', '-r', '--root', commitSha])
+      .catch(() => {
+        throw new NotFoundError(`Revision not found: ${commitSha}`, { commit_sha: commitSha });
+      });
+    return out
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+  }
+
+  /** One commit with its diff. With `onlyFiles`, the diff covers just those files. */
+  async getRevision(commitSha: string, onlyFiles?: string[]): Promise<RevisionDetail> {
     if (!/^[a-f0-9]{7,40}$/i.test(commitSha)) {
       throw new ValidationError(`Invalid commit SHA "${commitSha}"`);
     }
@@ -842,7 +865,14 @@ export class GitKnowledgeStore {
       .map((s) => s.trim())
       .filter(Boolean);
 
-    const diff = await this.git.raw(['show', '--format=', fullSha.trim()]);
+    // --no-renames: a move out of a hidden workspace must not show where the page came from.
+    const diff = await this.git.raw([
+      'show',
+      '--format=',
+      ...(onlyFiles ? ['--no-renames'] : []),
+      fullSha.trim(),
+      ...(onlyFiles ? ['--', ...onlyFiles.map((f) => `:(literal)${f}`)] : []),
+    ]);
     const parsedBody = parseTrailers(bodyRaw);
 
     return {

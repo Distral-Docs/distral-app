@@ -54,6 +54,13 @@ describe('wikilinks', () => {
     expect(linkifyWikilinks('See [[eng/missing]].', titles)).toBe('See [eng/missing](</p/eng/missing>).');
   });
 
+  it('leaves code spans alone, and a stray backtick does not hide later links', () => {
+    expect(linkifyWikilinks('Use `[[ -f x ]]` or ``a ` [[b]]`` then [[eng/auth]].', titles)).toBe(
+      'Use `[[ -f x ]]` or ``a ` [[b]]`` then [Auth tokens](</p/eng/auth>).',
+    );
+    expect(linkifyWikilinks('A stray ` here.\n\n[[eng/auth]] and `code`.', titles)).toContain('[Auth tokens]');
+  });
+
   it('links pages whose names need a query-string address', () => {
     expect(linkifyWikilinks('[[eng/v1.2 notes]]')).toBe(
       '[eng/v1.2 notes](</?page=wiki%2Feng%2Fv1.2%20notes.md>)',

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -95,6 +96,25 @@ describe('validateMermaidDiagrams', () => {
     expect(validateMermaidDiagrams(md)).toEqual([]);
   });
 
+  // Each of these is drawn by Mermaid 12 (checked with its parser), so none may be refused.
+  it.each([
+    ['ER relationships', 'erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER }|..|{ ITEM : has\n  ORDER {\n    string id\n  }'],
+    ['one ER relationship', 'erDiagram\n  Foo||--|{Bar : has'],
+    ['a sequence box', 'sequenceDiagram\n  box Purple Team\n  participant A\n  end\n  A->>B: hi'],
+    ['an inch mark in message text', 'sequenceDiagram\n  A->>B: a 5" pipe'],
+    ['a label over two lines', 'flowchart TD\n  A["first\nsubgraph second"] --> B'],
+    ['statements on one line', 'flowchart TD; subgraph X; A-->B; end'],
+    ['a directive over several lines', '%%{init: {\n  "theme": "dark"\n}}%%\nflowchart TD\n  A-->B'],
+    ['a kanban board', 'kanban\n  todo[Todo]\n    a[Task]'],
+    ['an xychart', 'xychart\n  x-axis [a, b]\n  bar [1, 2]'],
+    ['a packet', 'packet-beta\n0-15: "Source Port"'],
+    ['a treemap', 'treemap-beta\n"A"\n    "B": 10'],
+    ['a class member with a quote', 'classDiagram\n  A : +x() "q'],
+    ['a C4 boundary', 'C4Context\n  Person(a, "A")\n  Enterprise_Boundary(b, "B") {\n    System(c, "C")\n  }'],
+  ])('accepts %s', (_name, diagram) => {
+    expect(validateMermaidDiagrams(`\`\`\`mermaid\n${diagram}\n\`\`\``)).toEqual([]);
+  });
+
   it('flags unclosed fences, empty diagrams, unknown types, unbalanced blocks, quotes, and braces', () => {
     expect(validateMermaidDiagrams('```mermaid\nflowchart TD\n  A-->B')).toMatchObject([
       { code: 'UNCLOSED_FENCE', line: 1 },
@@ -181,5 +201,38 @@ describe('KnowledgeService diagram validation & schema templates', () => {
         authorization_basis: basis,
       }),
     ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
+  it('lets a page that already has a broken diagram be edited, but not gain another', async () => {
+    const { knowledge } = await setupService();
+    const broken = '```mermaid\nbogusType\n  A --> B\n```\n';
+    const created = await knowledge.createPage(human, {
+      page_path: 'wiki/default/old.md',
+      title: 'Old',
+      workspace: 'default',
+      page_type: 'note',
+      content_markdown: '# Old\n',
+      actor: 'alice',
+      client: 'web',
+      authorization_basis: basis,
+    });
+    // As left by a commit made outside Distral.
+    const repo = knowledge.store.repoDir;
+    await fs.appendFile(path.join(repo, 'wiki/default/old.md'), `\n${broken}`);
+    execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.test', 'commit', '-qam', 'outside']);
+    const { revision } = await knowledge.store.readPageFile('wiki/default/old.md');
+    expect(revision).not.toBe(created.revision);
+    const update = (expected_revision: string, content_markdown: string) =>
+      knowledge.updatePage(human, {
+        page_path: 'wiki/default/old.md',
+        expected_revision,
+        content_markdown,
+        actor: 'alice',
+        client: 'web',
+        change_summary: 'Edit text',
+        authorization_basis: basis,
+      });
+    const saved = await update(revision, `# Old\n\nMore text.\n\n${broken}`);
+    await expect(update(saved.revision, `# Old\n\n${broken}\n${broken}`)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
   });
 });

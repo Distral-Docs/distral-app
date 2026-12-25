@@ -51,12 +51,14 @@ import {
   type ExportablePageRecord,
 } from './exporter.js';
 import {
+  rawCaptureWorkspace,
   TRASH_ROOT,
   type FileChange,
   type GitKnowledgeStore,
   type RemoteSyncResult,
   type RevisionDetail,
   type RevisionSummary,
+  type StoredRawFile,
 } from './git-store.js';
 import { newTrashId, rewritePageReferences } from './page-references.js';
 import { checkUncapturedSourcesWarning } from './source-warnings.js';
@@ -69,7 +71,8 @@ import {
 import { PolicyEngine } from './policy.js';
 
 function isDocsSpecsPath(rawPath: string): boolean {
-  const cleaned = rawPath.trim().replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
+  // Collapse "." and "//" the way the path normaliser does, so they can't hide the folder.
+  const cleaned = path.posix.normalize(rawPath.trim().replace(/\\/g, '/')).replace(/^\/+/, '').toLowerCase();
   return (
     cleaned === 'docs/specs' ||
     cleaned.startsWith('docs/specs/') ||
@@ -77,8 +80,46 @@ function isDocsSpecsPath(rawPath: string): boolean {
   );
 }
 
-function assertValidDiagrams(markdown: string): void {
-  const issues = validateMermaidDiagrams(markdown);
+/** A commit as someone who can see only `visible` of its files may see it. */
+function hideOtherWorkspaces<T extends RevisionSummary>(rev: T, visible: string[]): T {
+  if (visible.length === rev.changedFiles.length) return rev;
+  // The message and trailers name every page the commit touched.
+  return {
+    ...rev,
+    subject: 'Change across several workspaces',
+    trailers: {},
+    ...('body' in rev ? { body: '' } : {}),
+    changedFiles: visible,
+  };
+}
+
+function assertDocsSpecsAllowed(principal: AuthPrincipal, ...paths: string[]): void {
+  if (principal.actorType === 'human') return;
+  const blocked = paths.find(isDocsSpecsPath);
+  if (blocked === undefined) return;
+  throw new PolicyError(
+    'POLICY_VIOLATION',
+    'Direct writes to /docs/specs/ are restricted for non-human agents. Write to wiki/ or submit a change proposal instead.',
+    { page_path: blocked },
+  );
+}
+
+/**
+ * Refuses diagrams that can't be drawn. Those `before` already had are let through, so a page that got
+ * one from Git or an import can still be edited.
+ */
+function assertValidDiagrams(markdown: string, before = ''): void {
+  const keyed = (text: string) => {
+    const lines = text.split(/\r\n?|\n/);
+    return validateMermaidDiagrams(text).map((issue) => ({ issue, key: `${issue.code}\n${lines[issue.line - 1]?.trim() ?? ''}` }));
+  };
+  const known = before ? keyed(before).map((k) => k.key) : [];
+  const issues = keyed(markdown).flatMap(({ issue, key }) => {
+    const at = known.indexOf(key);
+    if (at < 0) return [issue];
+    known.splice(at, 1);
+    return [];
+  });
   if (issues.length > 0) {
     throw new ValidationError(
       `Mermaid/C4 diagram validation failed: ${issues.map((i) => `line ${i.line}: ${i.message}`).join('; ')}`,
@@ -852,13 +893,7 @@ export class KnowledgeService {
     warnings?: string[];
   }> {
     this.policy.assertScope(principal, 'knowledge:write');
-    if (principal.actorType !== 'human' && isDocsSpecsPath(input.page_path)) {
-      throw new PolicyError(
-        'POLICY_VIOLATION',
-        'Direct writes to /docs/specs/ are restricted for non-human agents. Write to wiki/ or submit a change proposal instead.',
-        { page_path: input.page_path },
-      );
-    }
+    assertDocsSpecsAllowed(principal, input.page_path);
     assertValidDiagrams(input.content_markdown);
     const normalizedPath = assertNewPagePath(input.page_path);
     const policy = await this.policy.loadWorkspacePolicy();
@@ -1012,14 +1047,7 @@ export class KnowledgeService {
     warnings?: string[];
   }> {
     this.policy.assertScope(principal, 'knowledge:write');
-    if (principal.actorType !== 'human' && isDocsSpecsPath(input.page_path)) {
-      throw new PolicyError(
-        'POLICY_VIOLATION',
-        'Direct writes to /docs/specs/ are restricted for non-human agents. Write to wiki/ or submit a change proposal instead.',
-        { page_path: input.page_path },
-      );
-    }
-    assertValidDiagrams(input.content_markdown);
+    assertDocsSpecsAllowed(principal, input.page_path);
     const normalizedPath = normalizeWikiPath(input.page_path);
 
     if (!input.expected_revision && !input.expected_content_hash) {
@@ -1077,6 +1105,7 @@ export class KnowledgeService {
           },
         );
       }
+      assertValidDiagrams(input.content_markdown, current.body);
 
       if (policy.enforce_human_locks && principal.actorType !== 'human') {
         const lockCheck = validateHumanLocksPreserved(current.body, input.content_markdown);
@@ -1274,6 +1303,16 @@ export class KnowledgeService {
         sourceWs,
         input.authorization_basis,
       );
+      if (input.action === 'supersede') {
+        // Superseding also rewrites the target page, so reading it is not enough.
+        this.policy.assertMutationAuthorization(
+          principal,
+          policy,
+          policyOp,
+          targetWs,
+          input.authorization_basis,
+        );
+      }
 
       if (
         (input.expected_revision && input.expected_revision !== sourcePage.revision) ||
@@ -1513,6 +1552,7 @@ export class KnowledgeService {
     if (toPath === fromPath && !newTitle) {
       throw new ValidationError('Give new_path, title, or both.');
     }
+    assertDocsSpecsAllowed(principal, fromPath, toPath);
     const policy = await this.policy.loadWorkspacePolicy();
 
     return this.store.withWriteLock(async () => {
@@ -1690,6 +1730,7 @@ export class KnowledgeService {
   }> {
     this.policy.assertScope(principal, 'knowledge:write');
     const pagePath = normalizeWikiPath(input.page_path);
+    assertDocsSpecsAllowed(principal, pagePath);
     const policy = await this.policy.loadWorkspacePolicy();
 
     return this.store.withWriteLock(async () => {
@@ -1830,6 +1871,7 @@ export class KnowledgeService {
       const trashed = await this.store.readTrashedPage(input.trash_path);
       const originalPath = trashed.frontmatter.deleted_from ?? trashed.pagePath.split('/').slice(2).join('/');
       const targetPath = input.restore_to ? assertNewPagePath(input.restore_to) : normalizeWikiPath(originalPath);
+      assertDocsSpecsAllowed(principal, targetPath);
       const fromWs = trashed.frontmatter.workspace || inferWorkspaceFromPath(originalPath, policy.default_workspace);
       const toWs = inferWorkspaceFromPath(targetPath, policy.default_workspace);
       this.policy.assertWorkspaceAccess(principal, fromWs);
@@ -1921,23 +1963,16 @@ export class KnowledgeService {
     this.policy.assertScope(principal, 'knowledge:read');
 
     if (input.commit_sha) {
-      const detail = await this.store.getRevision(input.commit_sha);
-      if (!principal.workspaces.includes('*')) {
-        const accessibleWikiFiles = detail.changedFiles.filter((f) => {
-          if (!f.startsWith('wiki/')) return false;
-          const ws = inferWorkspaceFromPath(f, 'default');
-          return principal.workspaces.includes(ws);
-        });
-        if (accessibleWikiFiles.length === 0 && detail.changedFiles.some((f) => f.startsWith('wiki/'))) {
-          throw new DistralError(
-            'WORKSPACE_FORBIDDEN',
-            'Principal does not have workspace access to this revision.',
-            403,
-          );
-        }
-      }
-      const audit_records = this.audit.query({ commitSha: detail.commitSha });
-      return { mode: 'detail', revision: detail, audit_records };
+      const visible = await this.visibleRevisionFiles(principal, input.commit_sha);
+      const detail = await this.store.getRevision(input.commit_sha, visible ?? undefined);
+      const audit_records = this.audit
+        .query({ commitSha: detail.commitSha })
+        .filter((r) => visible === null || this.canSeeAuditRecord(principal, r, visible));
+      return {
+        mode: 'detail',
+        revision: visible === null ? detail : hideOtherWorkspaces(detail, visible),
+        audit_records,
+      };
     }
 
     if (input.page_path) {
@@ -1948,18 +1983,100 @@ export class KnowledgeService {
         pagePath: page.pagePath,
         limit: input.limit,
       });
-      return { mode: 'list', revisions };
+      return { mode: 'list', revisions: await this.visibleRevisions(principal, revisions) };
     }
 
     const revisions = await this.store.listRevisions({ limit: input.limit });
-    const filtered = principal.workspaces.includes('*')
-      ? revisions
-      : revisions.filter((rev) =>
-          rev.changedFiles.some(
-            (f) => f.startsWith('wiki/') && principal.workspaces.includes(inferWorkspaceFromPath(f, 'default')),
-          ),
-        );
-    return { mode: 'list', revisions: filtered };
+    return { mode: 'list', revisions: await this.visibleRevisions(principal, revisions) };
+  }
+
+  private async visibleRevisions(principal: AuthPrincipal, revisions: RevisionSummary[]): Promise<RevisionSummary[]> {
+    if (principal.workspaces.includes('*')) return revisions;
+    const out: RevisionSummary[] = [];
+    for (const rev of revisions) {
+      const visible = await this.filterRevisionFiles(principal, rev.commitSha, rev.changedFiles);
+      if (visible.length > 0) out.push(hideOtherWorkspaces(rev, visible));
+    }
+    return out;
+  }
+
+  /**
+   * The files of a commit this principal may see, or null when it may see all of them. Throws when
+   * the commit has nothing for them, so a commit id reveals neither its files nor its message.
+   */
+  private async visibleRevisionFiles(principal: AuthPrincipal, commitSha: string): Promise<string[] | null> {
+    if (principal.workspaces.includes('*')) return null;
+    const visible = await this.filterRevisionFiles(
+      principal,
+      commitSha,
+      await this.store.listChangedFiles(commitSha),
+    );
+    if (visible.length === 0) {
+      throw new DistralError(
+        'WORKSPACE_FORBIDDEN',
+        'Principal does not have workspace access to this revision.',
+        403,
+      );
+    }
+    return visible;
+  }
+
+  private async filterRevisionFiles(
+    principal: AuthPrincipal,
+    commitSha: string,
+    files: string[],
+  ): Promise<string[]> {
+    const visible: string[] = [];
+    for (const file of files) {
+      const ws = await this.workspaceOfRevisionFile(commitSha, file);
+      if (ws !== null && principal.workspaces.includes(ws)) visible.push(file);
+    }
+    return visible;
+  }
+
+  /** The workspace a file belonged to in a commit, or null for files that belong to none. */
+  private async workspaceOfRevisionFile(commitSha: string, file: string): Promise<string | null> {
+    const parts = file.split('/');
+    if (parts[0] === 'assets') return parts.length >= 3 ? parts[1]! : null;
+    if (parts[0] === 'wiki' && parts.length >= 3) return parts[1]!;
+    if (parts[0] !== 'wiki' && parts[0] !== 'raw' && parts[0] !== 'trash') return null;
+    // Top-level pages, captures and trashed pages name their workspace inside the file. A file the
+    // commit deleted is read from the commit before it.
+    const text = await this.store
+      .readFileAtRevision(commitSha, file)
+      .catch(() => this.store.readFileAtRevision(`${commitSha}^`, file))
+      .catch(() => null);
+    if (text === null) return null;
+    if (parts[0] === 'raw') return rawCaptureWorkspace(text);
+    const named = text.match(/^---\r?\n[\s\S]*?^workspace:\s*["']?([^"'\r\n]+?)["']?\s*$/m)?.[1];
+    return named ?? (parts[0] === 'wiki' ? 'default' : null);
+  }
+
+  private canSeeAuditRecord(principal: AuthPrincipal, record: AuditRecord, visibleFiles: string[]): boolean {
+    return (
+      principal.workspaces.includes(record.workspace) &&
+      record.pagePaths.every((p) => visibleFiles.includes(p))
+    );
+  }
+
+  /** Raw captures this principal may read: those captured into a workspace it can reach. */
+  async listRawCaptures(principal: AuthPrincipal): Promise<string[]> {
+    this.policy.assertScope(principal, 'knowledge:read');
+    const files = await this.store.listRawFiles();
+    if (principal.workspaces.includes('*')) return files;
+    const visible: string[] = [];
+    for (const file of files) {
+      const ws = rawCaptureWorkspace(await this.store.readRawRepoFile(file));
+      if (principal.workspaces.includes(ws)) visible.push(file);
+    }
+    return visible;
+  }
+
+  async readRawCapture(principal: AuthPrincipal, rawPath: string): Promise<StoredRawFile> {
+    this.policy.assertScope(principal, 'knowledge:read');
+    const stored = await this.store.readRawCaptureFile(rawPath);
+    this.policy.assertWorkspaceAccess(principal, rawCaptureWorkspace(stored.raw));
+    return stored;
   }
 
   async captureRawSource(
@@ -1997,13 +2114,15 @@ export class KnowledgeService {
     const hhmmss = `${String(now.getUTCHours()).padStart(2, '0')}${String(now.getUTCMinutes()).padStart(2, '0')}${String(now.getUTCSeconds()).padStart(2, '0')}`;
     const rawPath = `raw/${yyyy}/${mm}/${yyyy}-${mm}-${dd}-${hhmmss}-${slugify(input.topic)}.md`;
 
+    // One line each: a line break here could write a second `Workspace:` line, which decides who may read it.
+    const line = (value: string) => value.replace(/\s+/g, ' ').trim();
     const doc = [
-      `# ${input.topic}`,
+      `# ${line(input.topic)}`,
       '',
       `Captured-At: ${now.toISOString()}`,
-      `Workspace: ${workspace}`,
-      `Actor: ${input.actor}`,
-      `Source-Client: ${input.source_client}`,
+      `Workspace: ${line(workspace)}`,
+      `Actor: ${line(input.actor)}`,
+      `Source-Client: ${line(input.source_client)}`,
       '',
       '---',
       '',

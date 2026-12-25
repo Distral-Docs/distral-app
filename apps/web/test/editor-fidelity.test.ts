@@ -229,3 +229,43 @@ describe('leaving and clearing blocks', () => {
     expect(rebuilt([quote('a\n\nb')])).toBe('> a\n>\n> b\n');
   });
 });
+
+describe('editing one block leaves the rest of the page as written', () => {
+  const edit = (markdown: string, index: number, change: (b: DocBlock) => DocBlock) =>
+    serializeMarkdownBlocks(
+      parseMarkdownBlocks(markdown).map((b, i) => (i === index ? { ...change(b), dirty: true } : b)),
+    );
+  const setText = (text: string) => (b: DocBlock) => ({ ...b, text }) as DocBlock;
+
+  it('keeps headings underlined with dashes, tight lists and extra blank lines', () => {
+    const md = 'Intro\n\nTitle\n---\nBody\n- a\n- b\n\n\nEnd\n';
+    expect(serializeMarkdownBlocks(parseMarkdownBlocks(md))).toBe(md);
+    expect(edit(md, 0, setText('Hello'))).toBe(md.replace('Intro', 'Hello'));
+  });
+
+  it('keeps a numbered list nested inside a bullet list when the numbered list is edited', () => {
+    const md = '- Setup\n  1. Clone\n  2. Build\n- Ship\n';
+    const blocks = parseMarkdownBlocks(md);
+    expect(blocks.map((b) => b.kind)).toEqual(['list', 'list', 'list']);
+    const out = edit(md, 1, (b) => ({ ...b, items: [{ text: 'Clone it', indent: 0 }, { text: 'Build', indent: 0 }] }) as DocBlock);
+    expect(out).toBe('- Setup\n  1. Clone it\n  2. Build\n- Ship\n');
+  });
+
+  it('keeps code nested in a list item inside that item', () => {
+    const md = '- Run\n  ```sh\n  make\n  ```\n- Done\n';
+    expect(edit(md, 1, (b) => ({ ...b, code: '  make all' }) as DocBlock)).toBe(md.replace('make', 'make all'));
+  });
+
+  it('keeps the first number of a numbered list', () => {
+    const out = edit('Text\n\n3. c\n4. d\n', 1, (b) => ({ ...b, items: [{ text: 'c2', indent: 0 }, { text: 'd', indent: 0 }] }) as DocBlock);
+    expect(out).toBe('Text\n\n3. c2\n4. d\n');
+  });
+
+  it('puts a blank line between blocks that were not neighbours or changed kind', () => {
+    const [heading, para] = parseMarkdownBlocks('# H\ntext\n');
+    expect(serializeMarkdownBlocks([heading!, para!])).toBe('# H\ntext\n');
+    const turned: DocBlock = { ...(heading as object), kind: 'paragraph', text: 'H', dirty: true } as DocBlock;
+    expect(serializeMarkdownBlocks([turned, para!])).toBe('H\n\ntext\n');
+    expect(serializeMarkdownBlocks([para!, heading!])).toBe('text\n\n# H\n');
+  });
+});

@@ -82,7 +82,7 @@ function fakeNotion() {
       block('b7', 'to_do', { rich_text: [t('Say hello')], checked: true }),
       block('b8', 'callout', { rich_text: [t('Ask in #help')], icon: { type: 'emoji', emoji: '💡' } }),
       block('b9', 'code', { rich_text: [t('const x = 1;\nconsole.log(x);')], language: 'javascript', caption: [] }),
-      block('b10', 'image', { type: 'file', file: { url: 'https://prod-files-secure.s3.us-west-2.amazonaws.com/ws/abc/diagram.png?X-Amz-Signature=sig', expiry_time: '2026-12-24T02:00:00.000Z' }, caption: [t('Architecture')] }),
+      block('b10', 'image', { type: 'file', file: { url: 'https://prod-files-secure.s3.us-west-2.amazonaws.com/ws/abc/diagram%20100%.png?X-Amz-Signature=sig', expiry_time: '2026-12-24T02:00:00.000Z' }, caption: [t('Architecture')] }),
       block('b11', 'image', { type: 'external', external: { url: 'https://cdn.example.com/logo.png' }, caption: [] }),
       block('b12', 'image', { type: 'file', file: { url: 'http://169.254.169.254/latest/meta-data', expiry_time: '' }, caption: [t('Sneaky')] }),
       block('b13', 'divider', {}),

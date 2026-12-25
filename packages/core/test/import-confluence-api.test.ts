@@ -40,12 +40,20 @@ const STORAGE = {
   laptop: '<p>Back to <ac:link><ri:page ri:content-title="Onboarding"/></ac:link>.</p>',
 };
 
-function fakeConfluence(options: { nextLink?: string } = {}) {
+function fakeConfluence(options: { nextLink?: string; dataCenter?: boolean; fileLocation?: string } = {}) {
   const calls: string[] = [];
+  /** The Authorization header on each request to Atlassian's file host. */
+  const fileHostAuth: Array<string | null> = [];
+  const foreign: string[] = [];
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const fetch = async (url: string, init?: RequestInit): Promise<Response> => {
     const u = new URL(url);
     calls.push(`${init?.method ?? 'GET'} ${u.pathname}${u.search}`);
+    if (u.origin === 'https://api.media.atlassian.com') {
+      fileHostAuth.push(new Headers(init?.headers).get('authorization'));
+      return new Response(PNG, { headers: { 'content-type': 'image/png' } });
+    }
+    if (u.origin !== SITE) foreign.push(u.origin);
     if (u.origin !== SITE) throw new Error(`unexpected origin ${u.origin}`);
     if (new Headers(init?.headers).get('authorization') !== AUTH) return json({ message: 'Unauthorized' }, 401);
     const p = u.pathname;
@@ -80,18 +88,48 @@ function fakeConfluence(options: { nextLink?: string } = {}) {
             : [],
       });
     }
-    if (p === '/wiki/download/attachments/1002/diagram.png') return new Response(PNG, { headers: { 'content-type': 'image/png' } });
+    // Confluence Cloud: API tokens don't work on the browser link, only on the REST download, which redirects.
+    if (p === '/wiki/download/attachments/1002/diagram.png') {
+      return options.dataCenter ? new Response(PNG, { headers: { 'content-type': 'image/png' } }) : json({ message: 'Unauthorized' }, 401);
+    }
+    if (p === '/wiki/rest/api/content/1002/child/attachment/att1/download' && !options.dataCenter) {
+      return new Response(null, { status: 302, headers: { location: options.fileLocation ?? 'https://api.media.atlassian.com/file/abc/binary?token=t' } });
+    }
     if (p === '/wiki/api/v2/users-bulk' && init?.method === 'POST') {
       return json({ results: [{ accountId: 'u-ada', displayName: 'Ada Lovelace' }, { accountId: 'u-lin', displayName: 'Lin Wu' }] });
     }
     return json({ message: 'Not found' }, 404);
   };
-  return { fetch, calls };
+  return { fetch, calls, fileHostAuth, foreign };
 }
 
 const base = { siteUrl: `${SITE}/wiki`, email: 'ada@example.com', token: 'atl-token', spaceKey: 'ENG' };
 
 describe('Confluence Cloud by API token', () => {
+  it('gets images through the REST download, without sending the token to the file host', async () => {
+    const { fetch, calls, fileHostAuth } = fakeConfluence();
+    const snapshot = await fetchConfluenceSpace({ ...base, fetch, sleep: async () => {} });
+    expect(snapshot.build().some((f) => f.path.endsWith('diagram.png'))).toBe(true);
+    expect(calls).not.toContain('GET /wiki/download/attachments/1002/diagram.png?version=1&api=v2');
+    expect(fileHostAuth).toEqual([null]);
+  });
+
+  it('uses the page link where the REST download does not exist', async () => {
+    const { fetch } = fakeConfluence({ dataCenter: true });
+    const snapshot = await fetchConfluenceSpace({ ...base, fetch, sleep: async () => {} });
+    expect(snapshot.build().some((f) => f.path.endsWith('diagram.png'))).toBe(true);
+  });
+
+  it.each(['https://evil.example.com/x', 'http://api.media.atlassian.com/x', 'https://169.254.169.254/latest', 'https://atlassian.com.evil.com/x'])(
+    'leaves an image out when its download redirects to %s',
+    async (fileLocation) => {
+      const { fetch, foreign } = fakeConfluence({ fileLocation });
+      const snapshot = await fetchConfluenceSpace({ ...base, fetch, sleep: async () => {} });
+      expect(snapshot.build().some((f) => f.path.endsWith('diagram.png'))).toBe(false);
+      expect(foreign).toEqual([]);
+    },
+  );
+
   it('fetches a space with its tree, links, images, labels and authors', async () => {
     const { fetch, calls } = fakeConfluence();
     const snapshot = await fetchConfluenceSpace({ ...base, fetch, sleep: async () => {} });

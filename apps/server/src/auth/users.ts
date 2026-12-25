@@ -16,8 +16,8 @@ import type { UserRecord, WorkspaceGrant } from './user-store.js';
 export const ROLE_RANK: Record<UserRole, number> = { viewer: 0, editor: 1, admin: 2, owner: 3 };
 
 export const ROLE_SCOPES: Record<UserRole, readonly Scope[]> = {
-  owner: ['knowledge:read', 'knowledge:write', 'raw:write', 'admin'],
-  admin: ['knowledge:read', 'knowledge:write', 'raw:write', 'admin'],
+  owner: ['knowledge:read', 'knowledge:write', 'raw:write', 'admin', 'evidence:operational'],
+  admin: ['knowledge:read', 'knowledge:write', 'raw:write', 'admin', 'evidence:operational'],
   editor: ['knowledge:read', 'knowledge:write', 'raw:write'],
   viewer: ['knowledge:read'],
 };
