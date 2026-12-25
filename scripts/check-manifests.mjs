@@ -212,7 +212,52 @@ if (llama) {
   }
 }
 
-// 7. Smithery remote MCP config
+// 7. Single-source skill & icon parity across client plugin bundles
+const canonicalSkills = ['recall-context', 'document-implementation'];
+const skillTargets = ['antigravity', 'codex', 'cursor', 'gemini-cli', 'grok', 'meta-ai', 'opencode'];
+for (const skill of canonicalSkills) {
+  const srcPath = path.join('plugins/distral-docs/skills', skill, 'SKILL.md');
+  if (!fs.existsSync(srcPath)) {
+    fail(srcPath, 'missing canonical SKILL.md');
+    continue;
+  }
+  const srcBuf = fs.readFileSync(srcPath);
+  for (const plugin of skillTargets) {
+    const dstPath = path.join('plugins', plugin, 'skills', skill, 'SKILL.md');
+    if (!fs.existsSync(dstPath) || !fs.readFileSync(dstPath).equals(srcBuf)) {
+      fail(dstPath, `drifted from ${srcPath} (run: node scripts/sync-plugin-skills.mjs)`);
+    }
+  }
+}
+
+const iconParity = [
+  ['apps/web/public/icon-512.png', [
+    'plugins/chatgpt/assets/logo.png',
+    'plugins/cursor/assets/logo.png',
+    'plugins/distral-docs/.claude-plugin/icon.png',
+    'plugins/grok/assets/logo.png',
+    'plugins/meta-ai/assets/logo.png',
+  ]],
+  ['brand/connectors/icon-128.png', [
+    'plugins/codex/assets/logo.png',
+    'plugins/chatgpt/assets/composer-icon.png',
+    'plugins/antigravity/assets/logo.png',
+  ]],
+];
+for (const [srcPath, targets] of iconParity) {
+  if (!fs.existsSync(srcPath)) {
+    fail(srcPath, 'missing canonical icon');
+    continue;
+  }
+  const srcBuf = fs.readFileSync(srcPath);
+  for (const dstPath of targets) {
+    if (!fs.existsSync(dstPath) || !fs.readFileSync(dstPath).equals(srcBuf)) {
+      fail(dstPath, `drifted from ${srcPath} (run: python3 scripts/make-icons.py)`);
+    }
+  }
+}
+
+// 8. Smithery remote MCP config
 if (!fs.existsSync('smithery.yaml')) {
   fail('smithery.yaml', 'file does not exist');
 } else {
@@ -231,5 +276,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `Manifests valid (version ${rootVersion}): server.json, ${marketplaces.length} marketplaces, gemini-extension.json, ${pluginManifestPaths.length} plugin manifests, smithery.yaml.`,
+  `Manifests valid (version ${rootVersion}): server.json, ${marketplaces.length} marketplaces, gemini-extension.json, ${pluginManifestPaths.length} plugin manifests, skill/icon parity, smithery.yaml.`,
 );

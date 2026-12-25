@@ -74,8 +74,9 @@ manifest; what it asks for is checked again from the manifest itself.
   ] }
 ```
 
-[`examples/directory.json`](examples/directory.json) lists the SDK's example
-extensions running on your own machine. Directories and manifests are fetched
+[`examples/directory.json`](examples/directory.json) is a minimal single-entry
+format example; the full list of SDK examples lives in
+[github.com/Distral-Docs/extensions](https://github.com/Distral-Docs/extensions). Directories and manifests are fetched
 with the same network rules as calls to extensions: https (or http on
 localhost), no redirects, no cloud metadata addresses, and no private addresses
 when `EXTENSIONS_BLOCK_PRIVATE_NETWORK` is set.

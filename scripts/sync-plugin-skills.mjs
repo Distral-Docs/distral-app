@@ -1,0 +1,31 @@
+#!/usr/bin/env node
+// Mirrors the canonical Distral plugin SKILL.md files from plugins/distral-docs/skills/
+// into every client plugin bundle that ships Agent Skills, keeping them byte-identical.
+// Run after editing either canonical SKILL.md; scripts/check-manifests.mjs enforces parity.
+import fs from 'node:fs';
+import path from 'node:path';
+
+const SOURCE_PLUGIN = 'distral-docs';
+const TARGET_PLUGINS = ['antigravity', 'codex', 'cursor', 'gemini-cli', 'grok', 'meta-ai', 'opencode'];
+const SKILLS = ['recall-context', 'document-implementation'];
+
+let updated = 0;
+let unchanged = 0;
+
+for (const skill of SKILLS) {
+  const srcPath = path.join('plugins', SOURCE_PLUGIN, 'skills', skill, 'SKILL.md');
+  const srcBuf = fs.readFileSync(srcPath);
+  for (const plugin of TARGET_PLUGINS) {
+    const dstPath = path.join('plugins', plugin, 'skills', skill, 'SKILL.md');
+    fs.mkdirSync(path.dirname(dstPath), { recursive: true });
+    if (fs.existsSync(dstPath) && fs.readFileSync(dstPath).equals(srcBuf)) {
+      unchanged += 1;
+      continue;
+    }
+    fs.writeFileSync(dstPath, srcBuf);
+    console.log(`Synced ${dstPath}`);
+    updated += 1;
+  }
+}
+
+console.log(`Plugin skills in sync (${updated} updated, ${unchanged} unchanged).`);
