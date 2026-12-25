@@ -5,6 +5,13 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.22.0](https://github.com/Distral-Docs/distral-app/compare/v0.21.1...v0.22.0) (2026-12-25)
+
+
+### Features
+
+* **plugins:** complete Gemini, OpenCode, Meta AI, Grok, Cursor, and Claude icon ([#213](https://github.com/Distral-Docs/distral-app/issues/213)) ([b33590b](https://github.com/Distral-Docs/distral-app/commit/b33590bba3dd05577feebb464b917642cb7acac41cef59c9334a67b1b4f16de9))
+
 ## [0.21.1](https://github.com/Distral-Docs/distral-app/compare/v0.21.0...v0.21.1) (2026-12-25)
 
 
