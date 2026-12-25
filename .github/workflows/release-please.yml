@@ -60,8 +60,8 @@ jobs:
     with:
       ref: ${{ needs.release-please.outputs.sha }}
 
-  # Mirrors plugins/distral-docs/ and .claude-plugin/marketplace.json directly
-  # to Distral-Docs/distral-plugin main. Skipped for pre-releases.
+  # Mirrors plugins/ and marketplaces directly to Distral-Docs/distral-plugin main
+  # and tags the matching release. Skipped for pre-releases.
   sync-plugin:
     needs: [release-please, promote]
     if: needs.release-please.outputs.release_created == 'true' && !contains(needs.release-please.outputs.tag_name, '-')
@@ -73,3 +73,78 @@ jobs:
       tag: ${{ needs.release-please.outputs.tag_name }}
     secrets:
       PLUGIN_SYNC_TOKEN: ${{ secrets.PLUGIN_SYNC_TOKEN }}
+
+  # Keeps https://demo.distral.app aligned with every stable release.
+  deploy-demo:
+    needs: [release-please, promote]
+    if: needs.release-please.outputs.release_created == 'true' && !contains(needs.release-please.outputs.tag_name, '-')
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-demo.yml
+    with:
+      ref: ${{ needs.release-please.outputs.sha }}
+      base_url: https://demo.distral.app
+    secrets: inherit
+
+  # Optional instant trigger for landing-page & extensions sync workflows.
+  # Both downstream repos also run scheduled self-syncs with their own GITHUB_TOKEN.
+  notify-downstream:
+    needs: [release-please, promote]
+    if: needs.release-please.outputs.release_created == 'true' && !contains(needs.release-please.outputs.tag_name, '-')
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - name: Dispatch release event to landing-page and extensions
+        env:
+          ORG_AUTOMATION_TOKEN: ${{ secrets.ORG_AUTOMATION_TOKEN }}
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ORG_AUTOMATION_TOKEN" ]; then
+            echo "ORG_AUTOMATION_TOKEN not set; downstream repos will sync on schedule."
+            exit 0
+          fi
+          version="${TAG_NAME#v}"
+          payload="$(jq -n --arg tag "$TAG_NAME" --arg version "$version" '{event_type:"distral-release",client_payload:{tag:$tag,version:$version}}')"
+          for repo in Distral-Docs/landing-page Distral-Docs/extensions; do
+            curl -sfL -X POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer ${ORG_AUTOMATION_TOKEN}" \
+              "https://api.github.com/repos/${repo}/dispatches" \
+              -d "$payload"
+            echo "Dispatched distral-release (${TAG_NAME}) to ${repo}"
+          done
+
+  # Opt-in: set repo variable RELEASE_PLEASE_AUTO_MERGE=true and secret
+  # RELEASE_PLEASE_TOKEN (fine-grained PAT / App with contents+PR write) to merge
+  # release PRs automatically once CI passes.
+  auto-merge-release-pr:
+    needs: release-please
+    if: >-
+      needs.release-please.outputs.release_created != 'true' &&
+      vars.RELEASE_PLEASE_AUTO_MERGE == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Enable auto-merge on open Release Please PR
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "RELEASE_PLEASE_TOKEN is required when RELEASE_PLEASE_AUTO_MERGE=true."
+            exit 0
+          fi
+          pr="$(gh pr list --repo "$REPO" --head release-please--branches--main --state open --json number --jq '.[0].number // empty')"
+          if [ -z "$pr" ]; then
+            echo "No open Release Please PR."
+            exit 0
+          fi
+          gh pr merge "$pr" --repo "$REPO" --auto --squash
+          echo "Enabled auto-merge on PR #${pr}"

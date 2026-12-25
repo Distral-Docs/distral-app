@@ -10,7 +10,70 @@ permissions:
   contents: read
 
 jobs:
+  # Runs fast deterministic checks on every push/PR and decides whether heavy
+  # builds, Playwright suites, and Trivy scans need to run. Push to main always
+  # runs everything so :edge and :sha-<commit> images are built for every commit.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      run_app: ${{ steps.filter.outputs.run_app }}
+      run_gateway: ${{ steps.filter.outputs.run_gateway }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Check versions match
+        run: node scripts/check-versions.mjs
+
+      - name: Check plugin and registry manifests
+        run: node scripts/check-manifests.mjs
+
+      - name: Check Apache-2.0 code doesn't use ee/
+        run: node scripts/check-ee-boundary.mjs
+
+      - name: Classify changed paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "run_app=true" >> "$GITHUB_OUTPUT"
+            echo "run_gateway=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          run_app=false
+          run_gateway=false
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            case "$file" in
+              apps/gateway/*|package.json|package-lock.json|tsconfig.base.json|.github/workflows/deploy-gateway.yml)
+                run_gateway=true
+                run_app=true
+                ;;
+              docs/*|plugins/*|.claude-plugin/*|.cursor-plugin/*|.agents/*|README.md|CHANGELOG.md|smithery.yaml|.github/dependabot.yml|.github/ISSUE_TEMPLATE/*|.github/pull_request_template.md|.github/workflows/sync-plugin.yml|.github/workflows/prod-canary.yml|.github/workflows/auto-merge-dependabot.yml|release-please-config.json)
+                ;;
+              *)
+                run_app=true
+                ;;
+            esac
+          done < <(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          echo "run_app=$run_app" >> "$GITHUB_OUTPUT"
+          echo "run_gateway=$run_gateway" >> "$GITHUB_OUTPUT"
+          echo "CI path filter: run_app=$run_app run_gateway=$run_gateway" >> "$GITHUB_STEP_SUMMARY"
+
   test-and-build:
+    needs: [changes]
+    if: needs.changes.outputs.run_app == 'true'
     runs-on: ubuntu-latest
     services:
       # The gateway's Postgres store is tested against a real server.
@@ -60,6 +123,8 @@ jobs:
 
   # A small company's work, done through MCP, the API and a browser on a throwaway server.
   simulation:
+    needs: [changes]
+    if: needs.changes.outputs.run_app == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -83,6 +148,8 @@ jobs:
         run: npm run simulate
 
   docker-build:
+    needs: [changes]
+    if: needs.changes.outputs.run_app == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -153,6 +220,8 @@ jobs:
 
   # The mcp.distral.app front door ships as its own small image.
   gateway-image:
+    needs: [changes]
+    if: needs.changes.outputs.run_gateway == 'true' || needs.changes.outputs.run_app == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

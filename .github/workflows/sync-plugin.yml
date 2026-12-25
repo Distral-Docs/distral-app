@@ -6,6 +6,14 @@ name: Sync Plugins
 # Pushes directly to main so no stale sync PRs pile up, triggering directory webhooks
 # automatically. Runs after each stable release; run it by hand to backfill a ref.
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'plugins/**'
+      - '.claude-plugin/**'
+      - '.cursor-plugin/**'
+      - '.agents/**'
+      - '.github/workflows/sync-plugin.yml'
   workflow_call:
     inputs:
       ref:
@@ -47,7 +55,7 @@ jobs:
       - name: Checkout distral-app
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.ref || github.sha }}
           path: distral-app
 
       - name: Checkout distral-plugin
@@ -78,8 +86,8 @@ jobs:
 
       - name: Commit and push if changed
         env:
-          INPUT_TAG: ${{ inputs.tag }}
-          INPUT_REF: ${{ inputs.ref }}
+          INPUT_TAG: ${{ inputs.tag || '' }}
+          INPUT_REF: ${{ inputs.ref || github.sha }}
         run: |
           set -euo pipefail
           cd distral-plugin
@@ -87,9 +95,9 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A plugins/distral-docs plugins/antigravity plugins/chatgpt plugins/codex plugins/cursor plugins/opencode plugins/jetbrains plugins/windsurf plugins/warp plugins/microsoft-copilot plugins/perplexity plugins/grok plugins/deepseek plugins/meta-ai .claude-plugin/marketplace.json .cursor-plugin/marketplace.json .agents/plugins/marketplace.json gemini-extension.json GEMINI.md commands skills
           if git diff --cached --quiet; then
-            echo "distral-plugin is already in sync with ${INPUT_TAG:-$INPUT_REF}."
+            echo "distral-plugin is already in sync with ${INPUT_TAG:-${INPUT_REF::7}}."
           else
-            label="${INPUT_TAG:-$INPUT_REF}"
+            label="${INPUT_TAG:-${INPUT_REF::7}}"
             git commit -m "chore: sync plugins to ${label}"
             git push origin main
           fi
