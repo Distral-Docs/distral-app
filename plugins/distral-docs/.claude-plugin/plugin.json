@@ -10,6 +10,7 @@
   "homepage": "https://distral.app",
   "repository": "https://github.com/Distral-Docs/distral-plugin",
   "license": "Apache-2.0",
+  "icon": "./.claude-plugin/icon.png",
   "keywords": [
     "mcp",
     "knowledge-base",

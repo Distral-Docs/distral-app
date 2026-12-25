@@ -1,6 +1,6 @@
 # Directory & Marketplace Submission Kit
 
-Copy-paste-ready metadata for listing **Distral Docs** across MCP registries, plugin directories, and curated lists. All facts below match `v0.18.1` (33 built-in MCP tools + scoped toolset profiles + dynamic extensions).
+Copy-paste-ready metadata for listing **Distral Docs** across MCP registries, plugin directories, and curated lists. All facts below match `v0.21.1` (33 built-in MCP tools + scoped toolset profiles + dynamic extensions).
 
 ## Canonical Metadata
 
@@ -67,7 +67,7 @@ Copy-paste-ready metadata for listing **Distral Docs** across MCP registries, pl
 >
 > We'd like to submit **Distral Docs** for inclusion in the GitHub MCP Registry.
 >
-> - **Official MCP Registry name:** `io.github.Distral-Docs/distral-docs` (published and active at `v0.18.1`: https://registry.modelcontextprotocol.io/v0/servers?search=distral)
+> - **Official MCP Registry name:** `io.github.Distral-Docs/distral-docs` (published and active at `v0.21.1`: https://registry.modelcontextprotocol.io/v0/servers?search=distral)
 > - **Source repository:** https://github.com/Distral-Docs/distral-app (Apache-2.0)
 > - **Remote Streamable HTTP endpoint:** `https://mcp.distral.app/mcp` (OAuth 2.1 + PKCE `S256`, DCR/CIMD)
 > - **Read-only preview endpoint:** `https://demo.distral.app/mcp` (no authentication required)
@@ -107,3 +107,28 @@ Copy-paste-ready metadata for listing **Distral Docs** across MCP registries, pl
 ```markdown
 - [Distral-Docs/distral-app](https://github.com/Distral-Docs/distral-app) ![TypeScript](https://img.shields.io/badge/-TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white) ![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg?style=flat-square) - Open-source, self-hosted knowledge base and Streamable HTTP MCP server (33 tools, scoped `?tools=` profiles, batch `read_page`, OAuth 2.1 + PATs) backed by plain Markdown in Git and SQLite FTS5, with revision-checked writes, `distral:lock` blocks, live Yjs collaboration, and evidence-based conflict reconciliation.
 ```
+
+## 8. Gemini CLI Gallery & Gemini Enterprise
+
+- **Gemini CLI Gallery:** Auto-indexed from public repo `https://github.com/Distral-Docs/distral-plugin` with topic `gemini-cli-extension`, root `gemini-extension.json`, `GEMINI.md`, `commands/distral/*.toml` (`/distral:recall`, `/distral:document`, `/distral:brainstorm`, `/distral:conflicts`), and `skills/`.
+- **Install:** `gemini extensions install https://github.com/Distral-Docs/distral-plugin` then `/mcp auth distral`.
+- **Note:** GitHub Code Search returned `total_count: 0` on 2026-12-25 (lazy indexing delay for newly synced/tagged repos); re-check once GitHub indexes `gemini-extension.json`.
+- **Gemini Enterprise:** Admin creates a confidential OAuth client with redirect URI `https://vertexaisearch.cloud.google.com/oauth-redirect` (PKCE `S256` on) and registers a Custom MCP Server data store (`docs/connectors/gemini-enterprise.md`).
+
+## 9. Grok & Grok Build (xAI)
+
+- **Grok Web / App:** Add remote Streamable HTTP MCP connector `https://mcp.distral.app/mcp` (OAuth 2.1 or Bearer PAT; `?tools=coding` / `?tools=voice` on direct `/mcp` URLs).
+- **Grok Build CLI:** `plugins/grok` in `Distral-Docs/distral-plugin` (Agent Plugin 1.0 `plugin.json`, `mcp.json`, `assets/logo.png`, `skills/`). Validate with `grok plugin validate ./plugins/grok`.
+- **xAI Responses API:** Remote MCP tool `{ "type": "mcp", "server_label": "distral", "server_url": "https://<host>/mcp?tools=coding" }`.
+
+## 10. OpenCode
+
+- **CLI:** `opencode mcp add distral --url https://mcp.distral.app/mcp` then `opencode mcp auth distral`.
+- **Config (OpenCode v2):** `plugins/opencode/opencode.json` (`mcp.servers.distral`, `type: "remote"`, `url: "https://mcp.distral.app/mcp"`).
+- **Skills:** Copy `plugins/opencode/skills/*` into `.opencode/skills/` or `~/.config/opencode/skills/`.
+
+## 11. Meta AI Connectors Program, Muse Code & Llama Stack
+
+- **Meta AI Connectors Program (app, web, AI glasses):** Register MCP server `https://mcp.distral.app/mcp` (or `?tools=voice` on direct `/mcp` URLs) in the Meta AI Developer Center with OAuth 2.1 + PKCE `S256`. All 33 tools expose `title`, `readOnlyHint`, `destructiveHint`, and `openWorldHint`.
+- **Muse Code:** `plugins/meta-ai` in `Distral-Docs/distral-plugin` (`plugin.json`, `mcp.json`, `assets/logo.png`, `skills/`).
+- **Llama Stack:** `uvx --with llama-stack-client llama-stack-client toolgroups register "mcp::distral" --provider-id="model-context-protocol" --mcp-endpoint="https://mcp.distral.app/mcp"` (also packaged as `plugins/meta-ai/llama-stack-toolgroup.json`).

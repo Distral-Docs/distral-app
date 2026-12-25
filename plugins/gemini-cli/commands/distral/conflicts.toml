@@ -1,0 +1,9 @@
+description = "Inspect open claim conflicts and 5D evidence lineages in Distral Docs."
+prompt = """
+Inspect Distral Docs knowledge conflicts and claim provenance for: {{args}}
+
+Follow these steps:
+1. Call `reconcile_claims` with `list_conflicts` (scoped to the topic/entity if provided) to surface open disputes.
+2. For each relevant claim or dispute, call `explain_claim` (and `query_knowledge` if needed) to inspect the 5D evidence evaluation, independent source lineages, supersession chain, and whether the claim is human-locked.
+3. Summarize what is currently believed, why it is disputed, and propose safe resolution options (`reconcile_claims` `propose_resolution` only if the user explicitly directs you to submit a proposal). Never claim to override locked facts or self-verify claims.
+"""

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "distral-docs",
+  "displayName": "Distral Docs",
+  "version": "0.21.1",
+  "description": "Connect Grok and Grok Build to your Distral Docs knowledge base: look up decisions, architecture and specs before you work, and record what you built and why after.",
+  "author": {
+    "name": "Distral Docs",
+    "url": "https://distral.app"
+  },
+  "homepage": "https://distral.app",
+  "repository": "https://github.com/Distral-Docs/distral-plugin",
+  "license": "Apache-2.0",
+  "keywords": [
+    "mcp",
+    "knowledge-base",
+    "documentation",
+    "memory",
+    "grok"
+  ],
+  "logo": "./assets/logo.png",
+  "skills": "./skills/",
+  "mcpServers": "./mcp.json"
+}

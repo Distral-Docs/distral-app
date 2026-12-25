@@ -158,6 +158,16 @@
         },
         {
           "type": "json",
+          "path": "plugins/grok/plugin.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "plugins/meta-ai/plugin.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
           "path": "server.json",
           "jsonpath": "$.version"
         }

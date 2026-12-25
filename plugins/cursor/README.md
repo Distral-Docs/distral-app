@@ -4,7 +4,13 @@ Connect [Cursor](https://cursor.com) to your [Distral Docs](https://distral.app)
 
 ## One-click install
 
-Replace `<base64>` with the base64-encoded JSON `{"url":"https://docs.example.com/mcp"}` (or use the **Add to Cursor** button in your Distral web app under **Connect AI / MCP & API Keys**):
+**Distral Connect (`https://mcp.distral.app/mcp`):**
+
+```text
+cursor://anysphere.cursor-deeplink/mcp/install?name=distral&config=eyJ1cmwiOiJodHRwczovL21jcC5kaXN0cmFsLmFwcC9tY3AifQ==
+```
+
+For a self-hosted server or Distral Cloud workspace, replace `<base64>` with the base64-encoded JSON `{"url":"https://docs.example.com/mcp"}` (or use the **Add to Cursor** button in your Distral web app under **Connect AI / MCP & API Keys**):
 
 ```text
 cursor://anysphere.cursor-deeplink/mcp/install?name=distral&config=<base64>
