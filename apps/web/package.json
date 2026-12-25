@@ -16,7 +16,7 @@
     "lib0": "^0.2.121",
     "lucide-react": "^1.95.0",
     "marked": "^18.4.4",
-    "mermaid": "^12.4.1",
+    "mermaid": "^13.0.0",
     "prosemirror-commands": "^1.7.3",
     "prosemirror-inputrules": "^1.7.0",
     "prosemirror-keymap": "^1.2.3",
