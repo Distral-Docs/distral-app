@@ -203,6 +203,8 @@ interface StorageContext {
 
 const DROPPED_MACROS = new Set(['toc', 'children', 'recently-updated', 'pagetree', 'livesearch', 'contentbylabel', 'anchor', 'space-details', 'create-from-template']);
 const CALLOUTS: Record<string, string> = { info: 'Info', note: 'Note', warning: 'Warning', tip: 'Tip', panel: '' };
+/** Where Atlassian serves attachments from, such as api.media.atlassian.com. */
+const ATLASSIAN_FILE_HOSTS = /^([a-z0-9-]+\.)+atlassian\.(com|net)$/i;
 const IMAGE_TYPES = /^image\/(png|jpe?g|gif|webp)$/i;
 
 export async function storageToMarkdown(storage: string, ctx: StorageContext): Promise<string> {
@@ -339,8 +341,7 @@ async function image(node: ElementNode, ctx: StorageContext): Promise<HtmlNode> 
   }
   ctx.used.add(filename);
   try {
-    // The download link is relative to the wiki and stays on the site.
-    const bytes = await ctx.api.download(ctx.api.url(`wiki${att.downloadLink.startsWith('/') ? '' : '/'}${att.downloadLink}`), ctx.maxImageBytes);
+    const bytes = await downloadAttachment(att, att.downloadLink, ctx);
     if (!bytes) {
       ctx.snapshot.issue('warning', ctx.page.title, `The image ${filename} is larger than the import takes, so it was left out.`);
       return el('em', [text(`Image not imported: ${filename}`)]);
@@ -350,6 +351,21 @@ async function image(node: ElementNode, ctx: StorageContext): Promise<HtmlNode> 
   } catch (err) {
     ctx.snapshot.issue('warning', ctx.page.title, `The image ${filename} could not be downloaded: ${err instanceof Error ? err.message : String(err)}`);
     return el('em', [text(`Image not imported: ${filename}`)]);
+  }
+}
+
+/**
+ * Confluence Cloud refuses API tokens on an attachment's own download link, which is for browsers; the
+ * REST download endpoint takes them and answers with a redirect to Atlassian's file host. Sites without
+ * that endpoint (Data Center) still use the link, which is relative to the wiki and stays on the site.
+ */
+async function downloadAttachment(att: Attachment, link: string, ctx: StorageContext): Promise<Uint8Array | undefined> {
+  const endpoint = `wiki/rest/api/content/${encodeURIComponent(ctx.page.id)}/child/attachment/${encodeURIComponent(att.id)}/download`;
+  try {
+    return await ctx.api.download(ctx.api.url(endpoint), ctx.maxImageBytes, { redirectHosts: ATLASSIAN_FILE_HOSTS });
+  } catch (err) {
+    if (!(err instanceof ImportApiError) || err.status !== 404) throw err;
+    return ctx.api.download(ctx.api.url(`wiki${link.startsWith('/') ? '' : '/'}${link}`), ctx.maxImageBytes);
   }
 }
 

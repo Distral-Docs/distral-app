@@ -101,8 +101,22 @@ function assertDocsSpecsAllowed(principal: AuthPrincipal, ...paths: string[]): v
   );
 }
 
-function assertValidDiagrams(markdown: string): void {
-  const issues = validateMermaidDiagrams(markdown);
+/**
+ * Refuses diagrams that can't be drawn. Those `before` already had are let through, so a page that got
+ * one from Git or an import can still be edited.
+ */
+function assertValidDiagrams(markdown: string, before = ''): void {
+  const keyed = (text: string) => {
+    const lines = text.split(/\r\n?|\n/);
+    return validateMermaidDiagrams(text).map((issue) => ({ issue, key: `${issue.code}\n${lines[issue.line - 1]?.trim() ?? ''}` }));
+  };
+  const known = before ? keyed(before).map((k) => k.key) : [];
+  const issues = keyed(markdown).flatMap(({ issue, key }) => {
+    const at = known.indexOf(key);
+    if (at < 0) return [issue];
+    known.splice(at, 1);
+    return [];
+  });
   if (issues.length > 0) {
     throw new ValidationError(
       `Mermaid/C4 diagram validation failed: ${issues.map((i) => `line ${i.line}: ${i.message}`).join('; ')}`,
@@ -1002,7 +1016,6 @@ export class KnowledgeService {
   }> {
     this.policy.assertScope(principal, 'knowledge:write');
     assertDocsSpecsAllowed(principal, input.page_path);
-    assertValidDiagrams(input.content_markdown);
     const normalizedPath = normalizeWikiPath(input.page_path);
 
     if (!input.expected_revision && !input.expected_content_hash) {
@@ -1060,6 +1073,7 @@ export class KnowledgeService {
           },
         );
       }
+      assertValidDiagrams(input.content_markdown, current.body);
 
       if (policy.enforce_human_locks && principal.actorType !== 'human') {
         const lockCheck = validateHumanLocksPreserved(current.body, input.content_markdown);

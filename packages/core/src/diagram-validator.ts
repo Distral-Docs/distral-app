@@ -20,6 +20,7 @@ export interface DiagramIssue {
   allowed?: readonly string[];
 }
 
+/** Every diagram type the Mermaid version in the web app draws. Check it when upgrading Mermaid: a missing one can't be saved. */
 export const ALLOWED_MERMAID_DIAGRAM_TYPES = [
   'flowchart',
   'graph',
@@ -45,11 +46,40 @@ export const ALLOWED_MERMAID_DIAGRAM_TYPES = [
   'C4Component',
   'C4Dynamic',
   'C4Deployment',
+  'agentflow',
+  'agentflow-beta',
+  'block',
+  'classDiagram-v2',
+  'cynefin-beta',
+  'eventmodeling',
+  'flowchart-elk',
+  'info',
+  'ishikawa',
+  'ishikawa-beta',
+  'kanban',
+  'packet',
+  'packet-beta',
+  'radar-beta',
+  'railroad-abnf-beta',
+  'railroad-beta',
+  'railroad-ebnf-beta',
+  'railroad-peg-beta',
+  'requirement',
+  'sankey',
+  'swimlane-beta',
+  'treemap',
+  'treemap-beta',
+  'treeView-beta',
+  'usecase-beta',
+  'venn-beta',
+  'wardley-beta',
+  'xychart',
 ] as const;
 
 const DIAGRAM_TYPE_SET = new Set<string>(ALLOWED_MERMAID_DIAGRAM_TYPES);
 const BRACE_CHECKED_TYPES = new Set<string>([
   'classDiagram',
+  'classDiagram-v2',
   'erDiagram',
   'stateDiagram',
   'stateDiagram-v2',
@@ -60,12 +90,23 @@ const BRACE_CHECKED_TYPES = new Set<string>([
   'C4Deployment',
 ]);
 
-const FLOWCHART_TYPES = new Set<string>(['flowchart', 'graph']);
+const FLOWCHART_TYPES = new Set<string>(['flowchart', 'flowchart-elk', 'graph']);
+/** Types where a double quote always starts a string; elsewhere it can be plain text, as in `A->>B: 5" pipe`. */
+const QUOTE_CHECKED_TYPES = new Set<string>([
+  ...FLOWCHART_TYPES,
+  'C4Context',
+  'C4Container',
+  'C4Component',
+  'C4Dynamic',
+  'C4Deployment',
+]);
 const SEQUENCE_BLOCK_OPENERS = new Set<string>([
   'alt',
   'loop',
   'opt',
   'par',
+  'par_over',
+  'box',
   'rect',
   'critical',
   'break',
@@ -92,38 +133,50 @@ function isFenceClose(line: string, marker: '`' | '~', minLen: number): boolean 
   return line.slice(end).trim() === '';
 }
 
-function stripInlineCommentAndStrings(line: string): {
-  unclosedQuote: boolean;
-  braceDelta: number;
-} {
-  let inQuote = false;
+/**
+ * Reads one line outside its strings and comments. `inQuote` carries over from the line before,
+ * because a label in quotes may span lines.
+ */
+function scanLine(
+  line: string,
+  inQuote: boolean,
+  quotes: boolean,
+): { code: string; inQuote: boolean; braceDelta: number } {
+  let code = '';
   let braceDelta = 0;
   for (let i = 0; i < line.length; i += 1) {
     const ch = line[i]!;
-    if (!inQuote && ch === '%' && line[i + 1] === '%') {
-      break;
-    }
-    if (ch === '\\' && inQuote) {
-      i += 1;
-      continue;
-    }
-    if (ch === '"') {
+    if (!inQuote && ch === '%' && line[i + 1] === '%') break;
+    if (ch === '"' && (quotes || inQuote || line.includes('"', i + 1))) {
       inQuote = !inQuote;
+      code += ch;
       continue;
     }
-    if (!inQuote) {
-      if (ch === '{') braceDelta += 1;
-      else if (ch === '}') braceDelta -= 1;
-    }
+    if (inQuote) continue;
+    code += ch;
+    if (ch === '{') braceDelta += 1;
+    else if (ch === '}') braceDelta -= 1;
   }
-  return { unclosedQuote: inQuote, braceDelta };
+  return { code, inQuote, braceDelta };
+}
+
+/** Braces that are part of an ER relationship ("many" ends, as in `A }|--o{ B`), not of a block. */
+function erRelationshipBraces(code: string): number {
+  let delta = 0;
+  for (let i = 0; i + 1 < code.length; i += 1) {
+    if ((code[i] !== '-' || code[i + 1] !== '-') && (code[i] !== '.' || code[i + 1] !== '.')) continue;
+    if (code[i + 3] === '{' && (code[i + 2] === 'o' || code[i + 2] === '|')) delta += 1;
+    if (code[i - 2] === '}' && (code[i - 1] === 'o' || code[i - 1] === '|')) delta -= 1;
+    i += 1;
+  }
+  return delta;
 }
 
 function firstToken(trimmed: string): string {
   let end = 0;
   while (end < trimmed.length) {
     const ch = trimmed[end]!;
-    if (ch === ' ' || ch === '\t' || ch === ':' || ch === '(' || ch === '{' || ch === '[') break;
+    if (ch === ' ' || ch === '\t' || ch === ':' || ch === '(' || ch === '{' || ch === '[' || ch === ';') break;
     end += 1;
   }
   return trimmed.slice(0, end);
@@ -140,6 +193,13 @@ function validateMermaidBlock(
   let idx = 0;
   while (idx < lines.length) {
     const trimmed = lines[idx]!.trim();
+    if (trimmed.startsWith('%%{')) {
+      // A directive such as %%{init: {...}}%% may span lines.
+      let closeIdx = idx;
+      while (closeIdx < lines.length && !lines[closeIdx]!.includes('}%%')) closeIdx += 1;
+      idx = (closeIdx < lines.length ? closeIdx : idx) + 1;
+      continue;
+    }
     if (!trimmed || trimmed.startsWith('%%')) {
       idx += 1;
       continue;
@@ -186,59 +246,61 @@ function validateMermaidBlock(
   let seqBlockDepth = 0;
   let braceDepth = 0;
   let badBrace = false;
+  let inQuote = false;
+  let quoteLine = 0;
+  const quotes = QUOTE_CHECKED_TYPES.has(diagramType);
 
   for (let i = idx; i < lines.length; i += 1) {
     const raw = lines[i]!;
-    const trimmed = raw.trim();
     const absLine = startLine + i + 1;
-    if (!trimmed || trimmed.startsWith('%%')) continue;
+    if (!inQuote && (!raw.trim() || raw.trim().startsWith('%%'))) continue;
 
-    const { unclosedQuote, braceDelta } = stripInlineCommentAndStrings(raw);
-    if (unclosedQuote) {
-      issues.push({
-        line: absLine,
-        end_line: endLine,
-        diagram_type: diagramType,
-        code: 'UNCLOSED_QUOTE',
-        message: `Unclosed double quote in Mermaid ${diagramType} block at line ${absLine}.`,
-      });
-    }
+    const wasInQuote = inQuote;
+    const scanned = scanLine(raw, inQuote, quotes);
+    inQuote = scanned.inQuote;
+    if (inQuote && !wasInQuote) quoteLine = absLine;
 
-    const tok = firstToken(trimmed);
-    if (FLOWCHART_TYPES.has(diagramType)) {
-      if (tok === 'subgraph') subgraphDepth += 1;
-      else if (trimmed === 'end') {
-        subgraphDepth -= 1;
-        if (subgraphDepth < 0) {
-          issues.push({
-            line: absLine,
-            end_line: endLine,
-            diagram_type: diagramType,
-            code: 'UNBALANCED_SUBGRAPH',
-            message: `Unexpected "end" without matching "subgraph" at line ${absLine}.`,
-          });
-          subgraphDepth = 0;
+    for (const [part, statement] of scanned.code.split(';').entries()) {
+      // The rest of a label that began on an earlier line is text.
+      if (part === 0 && wasInQuote) continue;
+      const trimmed = statement.trim();
+      const tok = firstToken(trimmed);
+      if (FLOWCHART_TYPES.has(diagramType)) {
+        if (tok === 'subgraph') subgraphDepth += 1;
+        else if (trimmed === 'end') {
+          subgraphDepth -= 1;
+          if (subgraphDepth < 0) {
+            issues.push({
+              line: absLine,
+              end_line: endLine,
+              diagram_type: diagramType,
+              code: 'UNBALANCED_SUBGRAPH',
+              message: `Unexpected "end" without matching "subgraph" at line ${absLine}.`,
+            });
+            subgraphDepth = 0;
+          }
         }
-      }
-    } else if (diagramType === 'sequenceDiagram') {
-      if (SEQUENCE_BLOCK_OPENERS.has(tok)) seqBlockDepth += 1;
-      else if (trimmed === 'end') {
-        seqBlockDepth -= 1;
-        if (seqBlockDepth < 0) {
-          issues.push({
-            line: absLine,
-            end_line: endLine,
-            diagram_type: diagramType,
-            code: 'UNBALANCED_SUBGRAPH',
-            message: `Unexpected "end" without matching sequence block opener at line ${absLine}.`,
-          });
-          seqBlockDepth = 0;
+      } else if (diagramType === 'sequenceDiagram') {
+        if (SEQUENCE_BLOCK_OPENERS.has(tok.toLowerCase())) seqBlockDepth += 1;
+        else if (trimmed.toLowerCase() === 'end') {
+          seqBlockDepth -= 1;
+          if (seqBlockDepth < 0) {
+            issues.push({
+              line: absLine,
+              end_line: endLine,
+              diagram_type: diagramType,
+              code: 'UNBALANCED_SUBGRAPH',
+              message: `Unexpected "end" without matching sequence block opener at line ${absLine}.`,
+            });
+            seqBlockDepth = 0;
+          }
         }
       }
     }
 
     if (BRACE_CHECKED_TYPES.has(diagramType)) {
-      braceDepth += braceDelta;
+      braceDepth += scanned.braceDelta;
+      if (diagramType === 'erDiagram') braceDepth -= erRelationshipBraces(scanned.code);
       if (braceDepth < 0) {
         badBrace = true;
         braceDepth = 0;
@@ -246,6 +308,17 @@ function validateMermaidBlock(
     }
   }
 
+  if (inQuote) {
+    issues.push({
+      line: quoteLine,
+      end_line: endLine,
+      diagram_type: diagramType,
+      code: 'UNCLOSED_QUOTE',
+      message: `Unclosed double quote in Mermaid ${diagramType} block at line ${quoteLine}.`,
+    });
+    // Everything after the quote was read as text, so what it seems to leave open says nothing.
+    return issues;
+  }
   if (FLOWCHART_TYPES.has(diagramType) && subgraphDepth > 0) {
     issues.push({
       line: startLine,

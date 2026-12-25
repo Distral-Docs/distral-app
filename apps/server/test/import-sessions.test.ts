@@ -144,6 +144,90 @@ describe('import sessions', () => {
     expect((await app.app.request(`/api/import/sessions/${session.id}/run`, { method: 'POST', headers })).status).toBe(400);
   });
 
+  it('imports a page whose diagram cannot be drawn, with the diagram as text', async () => {
+    const app = await boot();
+    const headers = pat(app, 'ada@example.com');
+    const zip = await buildZipArchive([
+      { name: 'Vault/.obsidian/app.json', data: Buffer.from('{}') },
+      { name: 'Vault/Flow.md', data: Buffer.from('Intro.\n\n```mermaid\nnotADiagram\n  A --> B\n```\n') },
+    ]);
+    const session = await json(
+      await app.app.request('/api/import/sessions', {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ workspace: 'eng', filename: 'vault.zip', size: zip.length }),
+      }),
+    );
+    const url = `/api/import/sessions/${session.id}`;
+    await app.app.request(`${url}/upload?offset=0`, { method: 'PUT', headers: { ...headers, 'content-type': 'application/octet-stream' }, body: zip });
+    await app.app.request(`${url}/plan`, { method: 'POST', headers });
+    await app.app.request(`${url}/run`, { method: 'POST', headers });
+    const finished = await waitForState(app, headers, session.id, ['done', 'failed']);
+    expect(finished.created).toEqual(['wiki/eng/flow.md']);
+    expect(finished.run_issues).toMatchObject([{ kind: 'warning', message: expect.stringContaining("can't be drawn") }]);
+    const page = JSON.stringify(await json(await app.app.request('/api/page?path=wiki/eng/flow.md', { headers })));
+    expect(page).toContain('notADiagram');
+  });
+
+  it('takes a part once and runs once when the same request arrives twice', async () => {
+    const app = await boot();
+    const headers = pat(app, 'ada@example.com');
+    const zip = await vaultZip();
+    const session = await json(
+      await app.app.request('/api/import/sessions', {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ workspace: 'eng', filename: 'vault.zip', size: zip.length }),
+      }),
+    );
+    const url = `/api/import/sessions/${session.id}`;
+    const half = Math.floor(zip.length / 2);
+    const put = (offset: number, part: Buffer) =>
+      app.app.request(`${url}/upload?offset=${offset}`, {
+        method: 'PUT',
+        headers: { ...headers, 'content-type': 'application/octet-stream' },
+        body: part,
+      });
+    const parts = await Promise.all([put(0, zip.subarray(0, half)), put(0, zip.subarray(0, half))]);
+    expect(parts.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect((await put(half, zip.subarray(half))).status).toBe(200);
+
+    expect((await app.app.request(`${url}/plan`, { method: 'POST', headers })).status).toBe(200);
+    const runs = await Promise.all([1, 2].map(() => app.app.request(`${url}/run`, { method: 'POST', headers })));
+    expect(runs.map((r) => r.status).sort()).toEqual([202, 400]);
+    const finished = await waitForState(app, headers, session.id, ['done', 'failed']);
+    expect(finished.created).toHaveLength(3);
+    const tree = JSON.stringify(await json(await app.app.request('/api/tree', { headers })));
+    expect(tree).not.toMatch(/home-2|apollo-2|design-2/);
+  });
+
+  it('does not make a second copy of pages created just before the server was killed', async () => {
+    const app = await boot();
+    const headers = pat(app, 'ada@example.com');
+    const zip = await vaultZip();
+    const session = await json(
+      await app.app.request('/api/import/sessions', {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ workspace: 'eng', filename: 'vault.zip', size: zip.length }),
+      }),
+    );
+    const url = `/api/import/sessions/${session.id}`;
+    await app.app.request(`${url}/upload?offset=0`, { method: 'PUT', headers: { ...headers, 'content-type': 'application/octet-stream' }, body: zip });
+    await app.app.request(`${url}/plan`, { method: 'POST', headers });
+    await app.app.request(`${url}/run`, { method: 'POST', headers });
+    const finished = await waitForState(app, headers, session.id, ['done', 'failed']);
+
+    // What a kill leaves: the last saved state is from before the pages were made.
+    const file = path.join(app.config.dataDir, 'import-staging', session.id, 'session.json');
+    const saved = JSON.parse(await fs.readFile(file, 'utf8'));
+    await fs.writeFile(file, JSON.stringify({ ...saved, state: 'running', createdPages: {} }));
+    expect((await json(await app.app.request(url, { headers }))).state).toBe('interrupted');
+    await app.app.request(`${url}/run`, { method: 'POST', headers });
+    const again = await waitForState(app, headers, session.id, ['done', 'failed']);
+    expect([...again.created].sort()).toEqual([...finished.created].sort());
+  });
+
   it('never overwrites an existing page and keeps sessions private to their owner', async () => {
     const app = await boot();
     const ada = pat(app, 'ada@example.com');

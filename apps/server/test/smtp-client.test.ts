@@ -143,6 +143,28 @@ describe('SMTP client', () => {
     ).rejects.toThrow(/refused the sign-in: 535/);
   });
 
+  it('refuses answers slipped in before encryption starts', async () => {
+    const server = net.createServer((s) => {
+      s.on('error', () => {});
+      s.write('220 fake.test\r\n');
+      s.on('data', (d) => s.write(d.toString().startsWith('EHLO') ? '250-fake.test\r\n250 STARTTLS\r\n' : '220 go ahead\r\n250 injected\r\n'));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    closers.push(() => server.close());
+    const { port } = server.address() as net.AddressInfo;
+    await expect(sendSmtp({ url: `smtp://127.0.0.1:${port}` }, 'n@example.com', msg)).rejects.toThrow(/before encryption started/);
+  });
+
+  it('gives up on a server that accepts the connection and never starts TLS', async () => {
+    const server = net.createServer((s) => {
+      s.on('error', () => {});
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    closers.push(() => server.close());
+    const { port } = server.address() as net.AddressInfo;
+    await expect(sendSmtp({ url: `smtps://127.0.0.1:${port}`, timeoutMs: 200 }, 'n@example.com', msg)).rejects.toThrow(/stopped answering/);
+  }, 3000);
+
   it('upgrades with STARTTLS, and speaks TLS from the start on smtps', async () => {
     const cert = selfSignedCert();
     if (!cert) return; // openssl not installed here
@@ -163,6 +185,10 @@ describe('MIME', () => {
   it('encodes non-ASCII subjects and keeps header values on one line', () => {
     expect(encodeHeaderText('Plain')).toBe('Plain');
     expect(encodeHeaderText('Zoë replied')).toMatch(/^=\?UTF-8\?B\?/);
+    const long = 'Zoë 🙂 replied to a rather long page title that goes on '.repeat(4).trim();
+    const words = encodeHeaderText(long).split('\r\n ');
+    expect(words.every((w) => w.length <= 75)).toBe(true);
+    expect(words.map((w) => Buffer.from(w.slice(10, -2), 'base64').toString('utf8')).join('')).toBe(long);
     const mime = buildMime('Distral <n@example.com>', {
       to: 'maya@example.com',
       subject: 'Hi\r\nBcc: evil@example.com',
