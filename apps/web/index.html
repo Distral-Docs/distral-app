@@ -14,7 +14,9 @@
     <script>
       (function () {
         try {
-          var saved = localStorage.getItem('distral-theme');
+          var hosted = location.protocol === 'https:' && ['cloud.distral.app', 'demo.distral.app'].includes(location.hostname);
+          var shared = hosted && document.cookie.match(/(?:^|;\s*)distral_theme=(dark|light)(?:;|$)/);
+          var saved = shared ? shared[1] : localStorage.getItem('distral-theme');
           var theme = saved === 'dark' || saved === 'light'
             ? saved
             : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches

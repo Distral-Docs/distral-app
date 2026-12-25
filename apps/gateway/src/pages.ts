@@ -29,8 +29,8 @@ ${opts.error ? `<p class="alert inline" role="alert">${ICONS.alert}<span>${escap
   <input type="hidden" name="request_id" value="${escape(opts.requestId)}">
   <label for="server">${opts.cloud ? 'Your own Distral server' : 'Your Distral server'}</label>
   <input id="server" name="server" type="text" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" required
-    placeholder="docs.example.com" value="${escape(opts.server ?? '')}"${opts.serverError || !opts.cloud ? ' autofocus' : ''}>
-  ${opts.serverError ? `<p class="alert inline" role="alert">${ICONS.alert}<span>${escape(opts.serverError)}</span></p>` : ''}
+    placeholder="docs.example.com" value="${escape(opts.server ?? '')}"${opts.serverError || !opts.cloud ? ' autofocus' : ''}${opts.serverError ? ' aria-invalid="true" aria-describedby="server-error"' : ''}>
+  ${opts.serverError ? `<p class="alert inline" id="server-error" role="alert">${ICONS.alert}<span>${escape(opts.serverError)}</span></p>` : ''}
   <div class="field-end"><button type="submit" class="btn${opts.cloud ? ' secondary' : ''}">${ICONS.server} Continue with my server</button></div>
 </form>`
     : '';

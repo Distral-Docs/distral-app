@@ -365,12 +365,30 @@ dialog.app-dialog.app-sheet-left {
   border-inline-start: 0;
 }
 
+dialog.app-dialog.app-sheet-right {
+  margin: 0 0 0 auto;
+  width: min(25rem, 100vw);
+  max-inline-size: 100vw;
+  height: 100dvh;
+  max-block-size: 100dvh;
+  overscroll-behavior: contain;
+  border-radius: 0;
+  border-block: 0;
+  border-inline-end: 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+html:has(dialog.app-dialog[open]) { overflow: hidden; }
+
 @media (prefers-reduced-motion: no-preference) {
   dialog.app-dialog {
     transform: translateY(6px) scale(0.985);
   }
   dialog.app-dialog.app-sheet-left {
     transform: translateX(-16px);
+  }
+  dialog.app-dialog.app-sheet-right {
+    transform: translateX(16px);
   }
 }
 
@@ -393,6 +411,25 @@ dialog.app-dialog.app-sheet-left[open]:where(:not([data-closing])) {
     @starting-style {
       transform: translateX(-16px);
     }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.app-dialog.app-sheet-right[open]:where(:not([data-closing])) {
+    transform: translateX(0);
+    @starting-style { transform: translateX(16px); }
+  }
+
+  /* Keep navigation and chrome still. Never crossfade two layers of text. */
+  #reader-scroll-container, .document-surface { view-transition-name: document-content; }
+  ::view-transition-group(*) { animation: none; }
+  ::view-transition-old(root), ::view-transition-old(document-content) { display: none; }
+  ::view-transition-new(root) { animation: none; }
+  ::view-transition-new(document-content) {
+    animation: document-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes document-in {
+    from { opacity: .78; transform: translateY(3px); }
   }
 }
 
@@ -893,19 +930,6 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   margin-block-end: 0;
 }
 
-@keyframes approveWash {
-  0% {
-    background-color: var(--accent-soft);
-  }
-  100% {
-    background-color: transparent;
-  }
-}
-
-.tactile-merge-flash {
-  animation: approveWash 1.2s ease-out;
-}
-
 @media (forced-colors: active) {
   .human-lock-block {
     border: 2px solid CanvasText;
@@ -1083,6 +1107,13 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
 
 /* Block controls on touch screens: finger-sized targets, lifted clear of the text. */
 @media (pointer: coarse) {
+  .space-action {
+    display: grid;
+    place-items: center;
+    min-width: 40px;
+    min-height: 40px;
+    opacity: 1;
+  }
   .block-bar {
     top: -1.75rem;
   }

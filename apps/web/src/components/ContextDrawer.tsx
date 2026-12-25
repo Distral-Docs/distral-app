@@ -13,8 +13,10 @@ import {
 } from 'lucide-react';
 import { api, type ExtractedActionItem, type PageReadResponse, type SourceRef } from '../api';
 import { CommentsPanel } from './CommentsPanel';
-import { formatPageSlug, formatShortDate, formatSpaceName } from '../ui/platform';
+import type { Notify } from './Toast';
+import { copyText, formatPageSlug, formatShortDate, formatSpaceName } from '../ui/platform';
 import { wikiTargetToPath } from '../ui/markdown-render';
+import { routeHref } from '../ui/routes';
 import { useDeveloperMode, useModeCopy } from './DeveloperMode';
 import type { TocHeading } from './MarkdownRenderer';
 
@@ -40,7 +42,7 @@ export function ContextDrawer({
   onOpenSource: (source: SourceRef, sectorCode: string) => void;
   onCopyMarkdown?: () => void;
   onCommentMerged: () => void;
-  onNotify?: (msg: string) => void;
+  onNotify?: Notify;
   /** Who is signed in, to decide which comments they may edit or delete. */
   viewer?: { subject: string | null; isAdmin: boolean };
   /** Open the Comments tab on this thread (from a notification). */
@@ -219,7 +221,8 @@ export function ContextDrawer({
                   return (
                     <li key={h.id}>
                       <a
-                        href={`#${h.id}`}
+                        href={`${routeHref({ kind: 'page', path: page.page_path })}#${h.id}`}
+                        data-outline-link
                         onClick={() => setActiveId(h.id)}
                         style={{ paddingInlineStart: h.level === 3 ? '1.35rem' : '0.85rem' }}
                         className={`block py-1 -ml-px border-l-2 transition-colors truncate ${
@@ -342,8 +345,12 @@ export function ContextDrawer({
                           `- [ ] [${a.priority.toUpperCase()}] ${a.title} (${a.tracker}${a.owner ? `, @${a.owner}` : ''})`,
                       )
                       .join('\n');
-                    await navigator.clipboard?.writeText(md);
-                    setCopiedActions(true);
+                    const ok = await copyText(md);
+                    setCopiedActions(ok);
+                    if (!ok) {
+                      onNotify?.('Could not copy tickets. Select the ticket text and copy it manually.', 'error');
+                      return;
+                    }
                     onNotify?.('Follow-up tickets copied');
                     setTimeout(() => setCopiedActions(false), 1600);
                   }}

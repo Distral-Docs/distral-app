@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Bot, Check, ChevronRight, CornerDownRight, GitMerge, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import { api, ApiError, type CommentThread, type MentionTarget, type PageComment, type PageReadResponse } from '../api';
 import { splitMentions } from '../ui/mentions';
+import { reducedMotion } from '../ui/platform';
 import { MentionTextarea } from './MentionTextarea';
 import {
   applyCommentChange,
@@ -154,7 +155,7 @@ export function CommentsPanel({
     if (!focusThreadId || hidden || !threads.some((t) => t.id === focusThreadId)) return;
     const el = document.getElementById(`comment-thread-${focusThreadId}`);
     if (!el) return;
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'instant' : 'smooth' });
     setFlashId(focusThreadId);
     const t = setTimeout(() => setFlashId(null), 1800);
     return () => clearTimeout(t);
@@ -229,7 +230,6 @@ export function CommentsPanel({
     if (!res) return;
     setThreads((prev) => applyCommentChange(prev, res.comment));
     if (action === 'merge') {
-      onNotify?.('Merged into the page');
       onCommentMerged();
     } else if (action === 'resolve') {
       onNotify?.('Thread resolved');

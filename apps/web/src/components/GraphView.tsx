@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, type GraphEdge, type GraphNode, type GraphResponse, type Ontology } from '../api';
+import { reducedMotion } from '../ui/platform';
 import {
   ForceLayout,
   NO_FILTERS,
@@ -161,8 +162,7 @@ export function GraphView({
     };
     userInteractedRef.current = false;
     if (!fittedRef.current) setTransform({ x: sizeRef.current.width / 2, y: sizeRef.current.height / 2, k: 1 });
-    const reduceMotion =
-      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const reduceMotion = reducedMotion();
     if (reduceMotion || model.nodes.length > 600) {
       layout.settle(reduceMotion ? 400 : 250);
       setTick((t) => t + 1);
@@ -195,13 +195,18 @@ export function GraphView({
   const reheat = () => {
     const layout = layoutRef.current;
     if (!layout) return;
+    if (frameRef.current) cancelAnimationFrame(frameRef.current);
     layout.alpha = Math.max(layout.alpha, 0.3);
+    if (reducedMotion()) {
+      layout.settle(400);
+      setTick((t) => t + 1);
+      return;
+    }
     const run = () => {
       for (let i = 0; i < 2; i++) layout.step();
       setTick((t) => t + 1);
       if (layout.alpha > 0.02) frameRef.current = requestAnimationFrame(run);
     };
-    if (frameRef.current) cancelAnimationFrame(frameRef.current);
     frameRef.current = requestAnimationFrame(run);
   };
 

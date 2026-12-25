@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Check, Copy, Trash2 } from 'lucide-react';
 import { api, ApiError, type OAuthClientMetadata, type OAuthEndpoints } from '../api';
+import { copyText } from '../ui/platform';
 import { OAUTH_CLIENT_PRESETS, parseRedirectUris, type OAuthClientPreset } from '../ui/oauth-client-presets';
 
 const inputClass =
@@ -68,7 +69,12 @@ export function OAuthClientsSection({ open, onNotify }: { open: boolean; onNotif
   }
 
   async function copy(key: string, value: string) {
-    await navigator.clipboard?.writeText(value);
+    if (!(await copyText(value))) {
+      setCopied(null);
+      setError('Could not copy. Select the text and copy it manually.');
+      return;
+    }
+    setError(null);
     setCopied(key);
     setTimeout(() => setCopied((c) => (c === key ? null : c)), 1600);
   }
