@@ -5,6 +5,20 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.19.0](https://github.com/Distral-Docs/distral-app/compare/v0.18.1...v0.19.0) (2026-12-25)
+
+
+### Features
+
+* **plugins:** tag releases, validate manifests, add smithery and directory kit ([388495a](https://github.com/Distral-Docs/distral-app/commit/388495ade0c8f17bb82db4aea03558c1925ab179b4531f1d0e97ffa826fd45c0))
+* **plugins:** tag releases, validate manifests, add smithery and directory kit ([19b6a9b](https://github.com/Distral-Docs/distral-app/commit/19b6a9b17654798dbedff719b9f280ca617b8332dc5b37f13c45f3ae26d563ce))
+
+
+### Documentation
+
+* list all 33 MCP tools in the README ([6529218](https://github.com/Distral-Docs/distral-app/commit/6529218d44e3f8bb44b887ba895699cb663d953ad6296e59b16f47542cf6b6a5))
+* list all 33 MCP tools in the README ([71119f1](https://github.com/Distral-Docs/distral-app/commit/71119f15b106bc15c23077bc03ea2b16f3e8b97a2e671eb87ed0dfbaabc3f6c8))
+
 ## [0.18.1](https://github.com/Distral-Docs/distral-app/compare/v0.18.0...v0.18.1) (2026-12-24)
 
 
