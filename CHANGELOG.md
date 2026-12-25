@@ -5,6 +5,14 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.21.1](https://github.com/Distral-Docs/distral-app/compare/v0.21.0...v0.21.1) (2026-12-25)
+
+
+### Bug fixes
+
+* **web:** keep workspace navigation, panels and feedback continuous a… ([8c26742](https://github.com/Distral-Docs/distral-app/commit/8c26742102174756d0fc8bc152254703253aed3acdc4859ccbc519e60a735031))
+* **web:** keep workspace navigation, panels and feedback continuous across sizes ([c84027c](https://github.com/Distral-Docs/distral-app/commit/c84027c9ac36c1306c7fbb227137427b9cd37eabe03a591515f48eed6a2b21fa))
+
 ## [0.21.0](https://github.com/Distral-Docs/distral-app/compare/v0.20.0...v0.21.0) (2026-12-25)
 
 
