@@ -4,6 +4,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Eye,
   GitPullRequestDraft,
   RefreshCw,
   ShieldCheck,
@@ -17,6 +18,7 @@ import {
   type FreshnessReportResponse,
 } from '../api';
 import { formatSpaceName, type ThemeMode } from '../ui/platform';
+import { describeAuditOutcome, filterActivityEntries } from '../ui/activity-outcome';
 import { countChanges, parseUnifiedDiff } from '../ui/diff';
 import { DiffViewer } from './DiffViewer';
 import { MarkdownRenderer } from './MarkdownRenderer';
@@ -61,6 +63,8 @@ export function ActivityInbox({
   const [filter, setFilter] = useState<ActivityFilter>('all');
   // Changes to the pages this person watches, loaded when that filter is chosen.
   const [watched, setWatched] = useState<AuditRecord[] | null>(null);
+  const [includeReads, setIncludeReads] = useState(false);
+  const [activityWithReads, setActivityWithReads] = useState<AuditRecord[] | null>(null);
   useEffect(() => {
     if (filter !== 'watching') return;
     let cancelled = false;
@@ -76,6 +80,24 @@ export function ActivityInbox({
       cancelled = true;
     };
   }, [filter, activity]);
+  useEffect(() => {
+    if (!includeReads) {
+      setActivityWithReads(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .activity(40, { includeReads: true })
+      .then((res) => {
+        if (!cancelled) setActivityWithReads(res.entries);
+      })
+      .catch(() => {
+        if (!cancelled) setActivityWithReads(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [includeReads, activity]);
   const [busyId, setBusyId] = useState<string | null>(null);
   // Notes for the proposer, by proposal id, sent with approve or keep-current.
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -114,7 +136,10 @@ export function ActivityInbox({
   const showPending = filter === 'all' || filter === 'pending';
   const showResolved = filter === 'all' || filter === 'resolved';
   const showAudit = filter === 'all' || filter === 'audit' || filter === 'watching';
-  const auditEntries = filter === 'watching' ? (watched ?? []) : activity;
+  const mainAuditEntries = includeReads
+    ? (activityWithReads ?? activity)
+    : filterActivityEntries(activity, { includeReads: false });
+  const auditEntries = filter === 'watching' ? (watched ?? []) : mainAuditEntries;
 
   async function verifyNow(pagePath: string, expectedRevision?: string) {
     if (!onVerifyPage) return;
@@ -163,7 +188,7 @@ export function ActivityInbox({
                 ['freshness', copy.filterFreshness(attentionPages.length)],
                 ['pending', copy.filterPending(pending.length)],
                 ['resolved', copy.filterResolved(resolved.length)],
-                ['audit', copy.filterAudit(activity.length)],
+                ['audit', copy.filterAudit(mainAuditEntries.length)],
                 ['watching', 'Watching'],
               ] as const
             ).map(([key, label]) => (
@@ -574,13 +599,31 @@ export function ActivityInbox({
       {/* Audit Timetable */}
       {showAudit && (
         <section className="space-y-3">
-          <h2 className="text-xs font-semibold text-[var(--ink-secondary)]">
-            {filter === 'watching'
-              ? `Changes to pages you watch (${auditEntries.length})`
-              : copy.mode === 'simple'
-                ? `Recent activity (${activity.length})`
-                : `Mutation timetable (${activity.length})`}
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold text-[var(--ink-secondary)]">
+              {filter === 'watching'
+                ? `Changes to pages you watch (${auditEntries.length})`
+                : copy.mode === 'simple'
+                  ? `Recent activity (${mainAuditEntries.length})`
+                  : `Mutation timetable (${mainAuditEntries.length})`}
+            </h2>
+            {filter !== 'watching' && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={includeReads}
+                onClick={() => setIncludeReads((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-medium border transition cursor-pointer ${
+                  includeReads
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/25'
+                    : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                <Eye className="w-3 h-3" aria-hidden="true" />
+                <span>{includeReads ? 'Showing AI reads' : 'Show AI reads'}</span>
+              </button>
+            )}
+          </div>
 
           {auditEntries.length === 0 ? (
             <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-xs text-[var(--ink-muted)]">
@@ -612,27 +655,35 @@ export function ActivityInbox({
                         })}
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
-                        {entry.outcome === 'committed' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-medium bg-[var(--status-green-bg)] text-[var(--status-green)]">
-                            <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                            Committed
-                          </span>
-                        ) : entry.outcome === 'staged' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-medium bg-[var(--bg-hover)] text-[var(--ink-muted)]">
-                            <Clock className="w-3 h-3" aria-hidden="true" />
-                            Waiting for save
-                          </span>
-                        ) : entry.outcome === 'conflict' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-medium bg-[var(--status-amber-bg)] text-[var(--status-amber)]">
-                            <AlertTriangle className="w-3 h-3" aria-hidden="true" />
-                            Conflict
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-medium bg-[var(--status-red-bg)] text-[var(--status-red)]">
-                            <XCircle className="w-3 h-3" aria-hidden="true" />
-                            Rejected
-                          </span>
-                        )}
+                        {(() => {
+                          const badge = describeAuditOutcome(entry.outcome);
+                          const badgeClass =
+                            badge.tone === 'green'
+                              ? 'bg-[var(--status-green-bg)] text-[var(--status-green)]'
+                              : badge.tone === 'amber'
+                                ? 'bg-[var(--status-amber-bg)] text-[var(--status-amber)]'
+                                : badge.tone === 'red'
+                                  ? 'bg-[var(--status-red-bg)] text-[var(--status-red)]'
+                                  : badge.icon === 'eye'
+                                    ? 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border border-[var(--border-subtle)]'
+                                    : 'bg-[var(--bg-hover)] text-[var(--ink-muted)]';
+                          const Icon =
+                            badge.icon === 'check'
+                              ? CheckCircle2
+                              : badge.icon === 'alert'
+                                ? AlertTriangle
+                                : badge.icon === 'x'
+                                  ? XCircle
+                                  : badge.icon === 'eye'
+                                    ? Eye
+                                    : Clock;
+                          return (
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-medium ${badgeClass}`}>
+                              <Icon className="w-3 h-3" aria-hidden="true" />
+                              {badge.label}
+                            </span>
+                          );
+                        })()}
                       </td>
                       <td className="py-3 px-3">
                         <div className="font-medium text-[var(--ink-primary)]">{entry.summary}</div>

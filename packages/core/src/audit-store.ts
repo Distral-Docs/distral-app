@@ -375,6 +375,8 @@ export class AuditStore {
     pagePaths?: string[];
     /** Only records with this outcome, e.g. 'committed' to leave out reads. */
     outcome?: AuditRecord['outcome'];
+    /** Exclude records with this outcome, e.g. 'read' to keep read receipts from crowding out edits. */
+    excludeOutcome?: AuditRecord['outcome'];
     limit?: number;
   }): AuditRecord[] {
     const limit = Math.min(Math.max(options?.limit ?? 25, 1), 100);
@@ -397,6 +399,10 @@ export class AuditStore {
     if (options?.outcome) {
       clauses.push('outcome = ?');
       params.push(options.outcome);
+    }
+    if (options?.excludeOutcome) {
+      clauses.push('outcome != ?');
+      params.push(options.excludeOutcome);
     }
 
     const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
