@@ -52,6 +52,33 @@ test.describe('core flows', () => {
     await expect(prose.locator('.from-alt')).toHaveCount(0);
   });
 
+  test('a link to a heading opens the page at that heading', async ({ page }) => {
+    await signInApi(page.request);
+    const target = `wiki/e2e/headings-${RUN}.md`;
+    const filler = Array.from({ length: 60 }, (_, i) => `Paragraph ${i}.`).join('\n\n');
+    await createPage(page.request, target, `Headings ${RUN}`, `[[#Roll out]]\n\n${filler}\n\n## Roll out\n\n${filler}`);
+    const from = `wiki/e2e/links-${RUN}.md`;
+    await createPage(page.request, from, `Links ${RUN}`, `[[e2e/headings-${RUN}#Roll out|the plan]]`);
+    const heading = page.locator('.doc-prose h2#roll-out');
+
+    await page.goto(pageUrl(from));
+    await page.locator('.doc-prose').getByRole('link', { name: 'the plan' }).click();
+    await expect(page).toHaveURL(new RegExp(`/headings-${RUN}#roll-out$`));
+    await expect(heading).toBeInViewport();
+
+    // As a shared link, opened fresh.
+    await page.goto('about:blank');
+    await page.goto(`${pageUrl(target)}#roll-out`);
+    await expect(heading).toBeInViewport();
+
+    // The same heading from inside the page.
+    await page.goto(pageUrl(target));
+    await expect(heading).not.toBeInViewport();
+    await page.locator('.doc-prose').getByRole('link', { name: 'Roll out' }).click();
+    await expect(page).toHaveURL(new RegExp(`/headings-${RUN}#roll-out$`));
+    await expect(heading).toBeInViewport();
+  });
+
   test('edit a page in the Markdown editor', async ({ page }) => {
     await signInApi(page.request);
     const path = `wiki/e2e/edit-${RUN}.md`;
