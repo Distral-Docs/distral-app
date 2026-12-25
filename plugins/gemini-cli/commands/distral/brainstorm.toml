@@ -1,0 +1,9 @@
+description = "Capture a brainstorm or voice note into Distral Docs with structured decisions and follow-up tickets."
+prompt = """
+Capture this brainstorm into Distral Docs: {{args}}
+
+Follow these steps:
+1. Extract concrete `decisions`, `rejected_alternatives`, `specifics_and_numbers`, `open_questions`, and `follow_up_tickets` (`title`, `priority`, `owner`, `tracker`).
+2. Call `capture_brainstorm` with `authorization_basis`: `{ "mode": "user_directed", "user_intent_summary": "<summary of the brainstorm to capture>" }`. Do not collapse everything into a one-line recap or dump a raw transcript unless explicitly asked.
+3. Confirm back using the returned `voice_confirmation` and list the captured page path and extracted ticket IDs/titles.
+"""

@@ -8,22 +8,22 @@ Tracking issue: ATR-60. Client test status lives in [client-compatibility.md](..
 | --- | --- | --- |
 | Claude (web, desktop, mobile) | Connectors Directory listing for `https://mcp.distral.app/mcp`, or a custom connector with your own `/mcp` URL | Ready to submit once the reviewer workspace on Distral Cloud is set up (ATR-93). Custom connector verified live. |
 | ChatGPT | App directory listing for `https://mcp.distral.app/mcp` (package in [plugins/chatgpt](../../plugins/chatgpt/)), or a developer-mode connector with your own `/mcp` URL | Needs the demo video, the reviewer workspace on Distral Cloud and a live ChatGPT sign-in run first (ATR-93) |
-| Claude Code | Official plugin in Claude's plugin directory, from [Distral-Docs/distral-plugin](https://github.com/Distral-Docs/distral-plugin) | Published (0.9.0, December 19, 2026) |
-| OpenAI Codex | Plugin package & skills in [plugins/codex](../../plugins/codex/) + [`.agents/plugins/marketplace.json`](../../.agents/plugins/marketplace.json) (`codex mcp add distral --url ...`) | Ready (live test pending) |
-| Gemini CLI | Extension at the root of [Distral-Docs/distral-plugin](https://github.com/Distral-Docs/distral-plugin) (`gemini extensions install https://github.com/Distral-Docs/distral-plugin`) | Published |
+| Claude Code | Official plugin in Claude's plugin directory, from [Distral-Docs/distral-plugin](https://github.com/Distral-Docs/distral-plugin) | Published (`0.21.1`; `.claude-plugin/icon.png` bundled) |
+| OpenAI Codex | Plugin package & skills in [plugins/codex](../../plugins/codex/) + [`.agents/plugins/marketplace.json`](../../.agents/plugins/marketplace.json) (`codex mcp add distral --url ...`) | Ready (live test pending; video pending for ChatGPT/OpenAI directory) |
+| Gemini CLI | Extension at the root of [Distral-Docs/distral-plugin](https://github.com/Distral-Docs/distral-plugin) with `GEMINI.md`, `/distral:*` commands & `skills/` (`gemini extensions install https://github.com/Distral-Docs/distral-plugin`) | Published (`0.21.1`; commands + skills complete) |
 | Antigravity | Plugin package & skills in [plugins/antigravity](../../plugins/antigravity/) | Ready (live test pending) |
-| Cursor | Plugin package, rules & skills in [plugins/cursor](../../plugins/cursor/) + [`.cursor-plugin/marketplace.json`](../../.cursor-plugin/marketplace.json) + one-click `cursor://` link | Ready (live test pending) |
-| OpenCode | Config & skills in [plugins/opencode](../../plugins/opencode/) | Ready (live test pending) |
+| Cursor | Plugin package, logo, rules & skills in [plugins/cursor](../../plugins/cursor/) + [`.cursor-plugin/marketplace.json`](../../.cursor-plugin/marketplace.json) + one-click `cursor://` link | Ready (`0.21.1`; ready to submit to Cursor Marketplace) |
+| OpenCode | OpenCode v2 config (`mcp.servers.distral`) & skills in [plugins/opencode](../../plugins/opencode/) | Ready (v2 schema verified against `opencode v2.6.7`) |
 | JetBrains (AI Assistant / Junie) | MCP config in [plugins/jetbrains](../../plugins/jetbrains/) | Ready (live test pending) |
 | Windsurf (Cascade) | MCP config & rule in [plugins/windsurf](../../plugins/windsurf/) | Ready (live test pending) |
 | Warp Terminal | MCP config in [plugins/warp](../../plugins/warp/) | Ready (live test pending) |
-| VS Code / GitHub MCP search | One-click `code --add-mcp` and [MCP Registry](https://registry.modelcontextprotocol.io) entry `io.github.Distral-Docs/distral-docs` from `server.json` | Published (0.7.0 is latest, checked 2026-12-17) |
+| VS Code / GitHub MCP search | One-click `code --add-mcp` and [MCP Registry](https://registry.modelcontextprotocol.io) entry `io.github.Distral-Docs/distral-docs` from `server.json` | Published (`0.21.1` active, checked 2026-12-25) |
 | Gemini Enterprise | Admin creates an OAuth client in Distral, then adds a Custom MCP Server data store. See [gemini-enterprise.md](./gemini-enterprise.md) | Flow tested; live test pending |
 | Microsoft Copilot (Studio / M365 / GitHub) | Streamable HTTP wizard + Power Platform OpenAPI schema in [plugins/microsoft-copilot](../../plugins/microsoft-copilot/) | Ready (live test pending) |
 | Perplexity | Custom remote Streamable HTTP MCP connector guide in [plugins/perplexity](../../plugins/perplexity/) | Ready (live test pending) |
-| Grok (xAI) | Custom remote Streamable HTTP MCP connector guide in [plugins/grok](../../plugins/grok/) | Ready (live test pending) |
+| Grok (xAI) | Custom remote MCP connector, Grok Build `plugin.json` package & skills, and xAI Responses API guide in [plugins/grok](../../plugins/grok/) | Ready (`0.21.1`; live test pending) |
 | DeepSeek | Streamable HTTP MCP config for DeepSeek-powered MCP hosts / Agent Studios in [plugins/deepseek](../../plugins/deepseek/) | Ready (via MCP host / Studio) |
-| Meta AI (Llama Agents) | Streamable HTTP MCP guide for Muse Connector Platform / Llama agents in [plugins/meta-ai](../../plugins/meta-ai/) | Ready (live test pending) |
+| Meta AI (Connectors, Muse Code & Llama Stack) | Meta AI Connectors Program guide, Muse Code `plugin.json` + skills, and `llama-stack-toolgroup.json` in [plugins/meta-ai](../../plugins/meta-ai/) | Ready (`0.21.1`; live test pending) |
 
 All official client plugin, extension, and connector packages live in `plugins/` of this repository and are mirrored automatically on each release into the unified public SHA-1 distribution repo [Distral-Docs/distral-plugin](https://github.com/Distral-Docs/distral-plugin) via `.github/workflows/sync-plugin.yml`.
 
@@ -127,7 +127,7 @@ Steps once those are in place:
 
 ### Claude plugin directory (Claude Code plugin)
 
-The plugin's one MCP server is the fixed address `https://mcp.distral.app/mcp`. The directory accepts a plugin from an organization it hasn't verified only when each MCP server has a fixed public `url`, so the plugin can't take the address as a `${user_config...}` option. For a direct Cloud or self-hosted connection, use `claude mcp add` (see the plugin README). The icon URL in `plugin.json` is `https://distral.app/icon-512.png` (512×512 PNG). `claude plugin validate` passes, and the folder has only text files and one 6 KB PNG, a README of 300+ words, `license` in `plugin.json`, and no hooks, scripts or launchers.
+The plugin's one MCP server is the fixed address `https://mcp.distral.app/mcp`. The directory accepts a plugin from an organization it hasn't verified only when each MCP server has a fixed public `url`, so the plugin can't take the address as a `${user_config...}` option. For a direct Cloud or self-hosted connection, use `claude mcp add` (see the plugin README). The plugin bundles a 512×512 PNG at `plugins/distral-docs/.claude-plugin/icon.png` referenced by `"icon": "./.claude-plugin/icon.png"` in `plugin.json`. `claude plugin validate` passes with zero warnings, and the folder has only text files and that single PNG, a README of 300+ words, `license` in `plugin.json`, and no hooks, scripts or launchers.
 
 The directory reads the plugin from [Distral-Docs/distral-plugin](https://github.com/Distral-Docs/distral-plugin), not from this repo. distral-app and landing-page use Git's SHA-256 object format, and the directory's **Validate** can't resolve any branch or tag in them ("Branch or tag not found"), so the plugin lives in a separate repo in the usual SHA-1 format. `plugins/distral-docs` here stays the source; after each release, copy it to the same path in distral-plugin so the `version` there goes up too. distral-plugin must be public before the listing can go live.
 

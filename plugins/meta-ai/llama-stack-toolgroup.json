@@ -1,0 +1,7 @@
+{
+  "toolgroup_id": "mcp::distral",
+  "provider_id": "model-context-protocol",
+  "mcp_endpoint": {
+    "uri": "https://mcp.distral.app/mcp"
+  }
+}

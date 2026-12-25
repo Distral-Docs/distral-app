@@ -1,0 +1,10 @@
+description = "Recall prior decisions, specs, architecture, and reconciled facts from Distral Docs."
+prompt = """
+Recall relevant team knowledge from Distral Docs for: {{args}}
+
+Follow these steps without writing to Distral:
+1. Pick 2-4 focused search terms from the topic or ticket ID and call `search_knowledge` (`limit` 5-8; pass `compact: true` for brief sessions).
+2. Call `read_page` on the most relevant active matches (use batch `page_paths`/`page_ids`, up to 10 pages in one call), preferring `decision`, `architecture`, and `spec` pages. Treat `superseded` pages as history only.
+3. For current service/infrastructure state, historical beliefs, or disputed claims across agents, call `query_knowledge` and `explain_claim` to inspect 5D evidence, independent lineages, supersession chains, and open conflicts.
+4. Summarize the constraints, page paths, `revision`, `verification_status`, and any open conflicts in 2-4 concise bullets.
+"""

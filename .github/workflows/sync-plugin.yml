@@ -72,6 +72,9 @@ jobs:
           cp distral-app/.agents/plugins/marketplace.json distral-plugin/.agents/plugins/marketplace.json
           cp distral-app/plugins/gemini-cli/gemini-extension.json distral-plugin/gemini-extension.json
           cp distral-app/plugins/gemini-cli/GEMINI.md distral-plugin/GEMINI.md
+          mkdir -p distral-plugin/commands distral-plugin/skills
+          rsync -a --delete distral-app/plugins/gemini-cli/commands/ distral-plugin/commands/
+          rsync -a --delete distral-app/plugins/gemini-cli/skills/ distral-plugin/skills/
 
       - name: Commit and push if changed
         env:
@@ -82,7 +85,7 @@ jobs:
           cd distral-plugin
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A plugins/distral-docs plugins/antigravity plugins/chatgpt plugins/codex plugins/cursor plugins/opencode plugins/jetbrains plugins/windsurf plugins/warp plugins/microsoft-copilot plugins/perplexity plugins/grok plugins/deepseek plugins/meta-ai .claude-plugin/marketplace.json .cursor-plugin/marketplace.json .agents/plugins/marketplace.json gemini-extension.json GEMINI.md
+          git add -A plugins/distral-docs plugins/antigravity plugins/chatgpt plugins/codex plugins/cursor plugins/opencode plugins/jetbrains plugins/windsurf plugins/warp plugins/microsoft-copilot plugins/perplexity plugins/grok plugins/deepseek plugins/meta-ai .claude-plugin/marketplace.json .cursor-plugin/marketplace.json .agents/plugins/marketplace.json gemini-extension.json GEMINI.md commands skills
           if git diff --cached --quiet; then
             echo "distral-plugin is already in sync with ${INPUT_TAG:-$INPUT_REF}."
           else

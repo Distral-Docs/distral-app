@@ -77,7 +77,7 @@ for (const file of marketplaces) {
   }
 }
 
-// 3. Gemini CLI extension manifest
+// 3. Gemini CLI extension manifest, custom commands, and skills
 const geminiPath = 'plugins/gemini-cli/gemini-extension.json';
 const gemini = readJson(geminiPath);
 if (gemini) {
@@ -86,6 +86,40 @@ if (gemini) {
   }
   if (gemini.contextFileName !== undefined) {
     checkRelativePath(geminiPath, 'plugins/gemini-cli', gemini.contextFileName, 'contextFileName');
+  }
+}
+const geminiCommandsDir = 'plugins/gemini-cli/commands/distral';
+if (!fs.existsSync(geminiCommandsDir)) {
+  fail(geminiCommandsDir, 'missing Gemini CLI custom commands directory');
+} else {
+  const tomlFiles = fs.readdirSync(geminiCommandsDir).filter((f) => f.endsWith('.toml'));
+  if (tomlFiles.length === 0) {
+    fail(geminiCommandsDir, 'must contain at least one .toml command file');
+  }
+  for (const file of tomlFiles) {
+    const full = path.join(geminiCommandsDir, file);
+    const body = fs.readFileSync(full, 'utf8');
+    if (!/^description\s*=\s*["'].+["']/m.test(body)) {
+      fail(full, 'missing non-empty description string');
+    }
+    if (!/^prompt\s*=\s*("""[\s\S]+?"""|["'].+["'])/m.test(body)) {
+      fail(full, 'missing non-empty prompt string');
+    }
+  }
+}
+const geminiSkillsDir = 'plugins/gemini-cli/skills';
+if (!fs.existsSync(geminiSkillsDir)) {
+  fail(geminiSkillsDir, 'missing Gemini CLI skills directory');
+} else {
+  const skillDirs = fs.readdirSync(geminiSkillsDir, { withFileTypes: true }).filter((d) => d.isDirectory());
+  if (skillDirs.length === 0) {
+    fail(geminiSkillsDir, 'must contain at least one skill directory');
+  }
+  for (const d of skillDirs) {
+    const skillFile = path.join(geminiSkillsDir, d.name, 'SKILL.md');
+    if (!fs.existsSync(skillFile)) {
+      fail(skillFile, 'missing SKILL.md');
+    }
   }
 }
 
@@ -117,6 +151,12 @@ for (const { dir, file } of pluginManifestPaths) {
   if (data.logo !== undefined) {
     checkRelativePath(file, dir, data.logo, 'logo');
   }
+  if (data.icon !== undefined) {
+    checkRelativePath(file, dir, data.icon, 'icon');
+  }
+  if (data.rules !== undefined) {
+    checkRelativePath(file, dir, data.rules, 'rules');
+  }
   if (data.skills !== undefined) {
     checkRelativePath(file, dir, data.skills, 'skills');
   }
@@ -138,7 +178,41 @@ for (const { dir, file } of pluginManifestPaths) {
   }
 }
 
-// 5. Smithery remote MCP config
+// 5. OpenCode v2 config
+const opencodePath = 'plugins/opencode/opencode.json';
+const opencode = readJson(opencodePath);
+if (opencode) {
+  const distral = opencode.mcp?.servers?.distral;
+  if (opencode.mcp?.distral !== undefined) {
+    fail(opencodePath, 'uses deprecated top-level mcp.distral; use mcp.servers.distral (OpenCode v2)');
+  }
+  if (!distral || distral.type !== 'remote') {
+    fail(opencodePath, 'mcp.servers.distral.type must be "remote"');
+  }
+  if (typeof distral?.url !== 'string' || !distral.url.startsWith('https://')) {
+    fail(opencodePath, 'mcp.servers.distral.url must be an https:// URL');
+  }
+  if (distral?.enabled !== undefined) {
+    fail(opencodePath, 'mcp.servers.distral must not use deprecated v1 "enabled" field');
+  }
+}
+
+// 6. Meta AI Llama Stack toolgroup definition
+const llamaPath = 'plugins/meta-ai/llama-stack-toolgroup.json';
+const llama = readJson(llamaPath);
+if (llama) {
+  if (typeof llama.toolgroup_id !== 'string' || llama.toolgroup_id.length === 0) {
+    fail(llamaPath, 'missing non-empty toolgroup_id');
+  }
+  if (typeof llama.provider_id !== 'string' || llama.provider_id.length === 0) {
+    fail(llamaPath, 'missing non-empty provider_id');
+  }
+  if (typeof llama.mcp_endpoint?.uri !== 'string' || !llama.mcp_endpoint.uri.startsWith('https://')) {
+    fail(llamaPath, 'mcp_endpoint.uri must be an https:// URL');
+  }
+}
+
+// 7. Smithery remote MCP config
 if (!fs.existsSync('smithery.yaml')) {
   fail('smithery.yaml', 'file does not exist');
 } else {

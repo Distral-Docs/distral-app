@@ -1,0 +1,11 @@
+description = "Document what was built or decided in Distral Docs with revision and lock safety."
+prompt = """
+Document the following work or decision in Distral Docs: {{args}}
+
+Follow these steps:
+1. Call `get_schema` once if not already fetched, then call `search_knowledge` and `read_page` to find whether an existing page should be updated (or call `suggest_route` when unsure).
+2. Write concise, structured Markdown (Summary, Decision and rationale, Architecture / implementation notes, Tests and evidence, Limitations and follow-ups). Never paste chat transcripts or large diffs.
+3. Include `authorization_basis`: `{ "mode": "user_directed", "user_intent_summary": "<summary of what the user asked to record>" }` on every write.
+4. Pass `expected_revision` on `update_page`, preserve every `<!-- distral:lock --> ... <!-- /distral:lock -->` (and legacy `<!-- human:lock --> ... <!-- /human:lock -->`) block verbatim, never write directly under `/docs/specs/` (use `propose_change`), and connect related pages with `link_pages`.
+5. Report the created/updated page path(s) or proposal ID(s), revision(s), and anything intentionally omitted.
+"""

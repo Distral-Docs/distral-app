@@ -9,26 +9,27 @@ opencode mcp add distral --url https://mcp.distral.app/mcp
 opencode mcp auth distral
 ```
 
+Pass `--global` to write to `~/.config/opencode/opencode.json`, or `--header "Authorization=Bearer $DISTRAL_PAT"` to authenticate with a Personal Access Token instead of OAuth.
+
 For a self-hosted server or Distral Cloud workspace, replace the URL with `https://docs.example.com/mcp` or `https://cloud.distral.app/w/<workspace>/mcp`. Append `?tools=coding` (or `?tools=reader` / `?tools=voice`) to trim tool-schema context.
 
-## Manual `opencode.json`
+## Manual `opencode.json` (OpenCode v2)
 
-Copy [`opencode.json`](./opencode.json) into your project or global config:
+Copy [`opencode.json`](./opencode.json) into your project (`./opencode.json` or `./.opencode/opencode.json`) or global config (`~/.config/opencode/opencode.json`):
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "distral": {
-      "type": "remote",
-      "url": "https://mcp.distral.app/mcp",
-      "enabled": true
+    "servers": {
+      "distral": {
+        "type": "remote",
+        "url": "https://mcp.distral.app/mcp"
+      }
     }
   }
 }
 ```
-
-*(Note: on OpenCode v2, nest the server entry under `"mcp": { "servers": { "distral": { ... } } }`.)*
 
 ## Personal Access Token (skip OAuth)
 
@@ -36,21 +37,34 @@ Copy [`opencode.json`](./opencode.json) into your project or global config:
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "distral": {
-      "type": "remote",
-      "url": "https://docs.example.com/mcp",
-      "enabled": true,
-      "oauth": false,
-      "headers": {
-        "Authorization": "Bearer {env:DISTRAL_PAT}"
+    "servers": {
+      "distral": {
+        "type": "remote",
+        "url": "https://docs.example.com/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:DISTRAL_PAT}"
+        }
       }
     }
   }
 }
 ```
 
-Use `opencode mcp debug distral` to inspect connection/token status and `opencode mcp logout distral` to clear stored OAuth tokens.
+*(Legacy OpenCode v1 compatibility: older v1 builds place `"distral"` directly under `"mcp"` with `"enabled": true` instead of under `"mcp": { "servers": { ... } }`.)*
+
+Use `opencode mcp list` to verify configured servers and `opencode mcp logout distral` to clear stored OAuth credentials.
 
 ## Skills
 
-This package also includes [`skills/recall-context`](./skills/recall-context/SKILL.md) and [`skills/document-implementation`](./skills/document-implementation/SKILL.md).
+Copy the bundled skills into `.opencode/skills/` (project) or `~/.config/opencode/skills/` (global):
+
+```bash
+# Project-local
+mkdir -p .opencode/skills && cp -r plugins/opencode/skills/* .opencode/skills/
+
+# Global
+mkdir -p ~/.config/opencode/skills && cp -r plugins/opencode/skills/* ~/.config/opencode/skills/
+```
+
+Includes [`skills/recall-context`](./skills/recall-context/SKILL.md) and [`skills/document-implementation`](./skills/document-implementation/SKILL.md).

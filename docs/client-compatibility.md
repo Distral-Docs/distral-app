@@ -91,13 +91,15 @@ Add to `~/.gemini/antigravity/mcp_config.json`:
 
 ### OpenCode
 
-Add to `opencode.json` (on OpenCode v2, nest under `"mcp": { "servers": { ... } }`):
+Run `opencode mcp add distral --url https://docs.example.com/mcp` and `opencode mcp auth distral`, or add to `opencode.json` (OpenCode v2 schema):
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "distral": { "type": "remote", "url": "https://docs.example.com/mcp", "enabled": true }
+    "servers": {
+      "distral": { "type": "remote", "url": "https://docs.example.com/mcp" }
+    }
   }
 }
 ```

@@ -28,6 +28,9 @@ const found = [
   ['.agents/plugins/marketplace.json', read('.agents/plugins/marketplace.json').plugins?.[0]?.version],
   // The Cursor plugin shows this version in its manifest.
   ['plugins/cursor/.cursor-plugin/plugin.json', read('plugins/cursor/.cursor-plugin/plugin.json').version],
+  // The Grok and Meta AI Agent Plugin 1.0 manifests carry the release version.
+  ['plugins/grok/plugin.json', read('plugins/grok/plugin.json').version],
+  ['plugins/meta-ai/plugin.json', read('plugins/meta-ai/plugin.json').version],
   // The MCP Registry entry is published from this file on each release.
   ['server.json', read('server.json').version],
 ];
