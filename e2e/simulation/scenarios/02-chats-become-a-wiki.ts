@@ -1,4 +1,4 @@
-import { CHATS, FOLLOW_UP, THIN_CHAT } from '../data/chats.js';
+import { CHATS, FOLLOW_UP, THIN_CHAT } from '../material/chats.js';
 import type { Scenario } from '../lib/world.js';
 
 export const chatsBecomeAWiki: Scenario = {
