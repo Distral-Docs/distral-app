@@ -12,10 +12,10 @@
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
-    "dompurify": "^3.2.4",
+    "dompurify": "^3.5.2",
     "lib0": "^0.2.121",
-    "lucide-react": "^1.91.0",
-    "marked": "^18.4.1",
+    "lucide-react": "^1.95.0",
+    "marked": "^18.4.4",
     "mermaid": "^12.4.1",
     "prosemirror-commands": "^1.7.3",
     "prosemirror-inputrules": "^1.7.0",
@@ -33,7 +33,7 @@
     "@types/dompurify": "^3.2.0",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "tailwindcss": "^4.3.5",
     "vite": "^8.4.3",
     "vite-plugin-pwa": "^2.0.0"
