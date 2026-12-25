@@ -1,5 +1,5 @@
 import type { PageType, PropertyValue, SourceRef } from '@distral/shared';
-import { findWikilinks } from '@distral/shared';
+import { findWikilinks, slugifyTitle } from '@distral/shared';
 import { detectImageFormat, MAX_ASSET_BYTES } from '../knowledge-service.js';
 import { inferPageType } from '../import-triage.js';
 import { MARKERS, type ImportedExport, type ImportedPage, type ImportIssue } from './model.js';
@@ -79,15 +79,7 @@ const ASSET_MARKER = 'distral-import:asset:';
 
 /** Slug for one path segment. Keeps letters and digits in any script, so non-English titles stay readable. */
 export function slugifySegment(input: string): string {
-  const slug = input
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 80)
-    .replace(/-+$/, '');
-  return slug || 'untitled';
+  return slugifyTitle(input, 80) || 'untitled';
 }
 
 export function planImport(exp: ImportedExport, options: PlanOptions): ImportPlan {

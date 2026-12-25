@@ -174,7 +174,7 @@ By default, `/mcp` exposes all 33 built-in tools plus enabled extension tools (`
 | `full` | Preset (default) | All 33 built-in tools + enabled extensions |
 | `reader` | Preset (7) | `search_knowledge`, `read_page`, `list_pages`, `get_revision`, `get_schema`, `query_knowledge`, `explain_claim` |
 | `voice` | Preset (8) | `search_knowledge`, `read_page`, `create_page`, `update_page`, `capture_brainstorm`, `extract_actions`, `query_knowledge`, `ingest_observation` |
-| `coding` | Preset (18) | `core` + `reconcile` + `review` |
+| `coding` | Preset (20) | `core` + `reconcile` + `brainstorm` + `review` |
 | `core` | Group (10) | `search_knowledge`, `read_page`, `list_pages`, `get_revision`, `create_page`, `update_page`, `link_pages`, `get_schema`, `suggest_route`, `reconcile_conflict` |
 | `reconcile` | Group (4) | `ingest_observation`, `query_knowledge`, `explain_claim`, `reconcile_claims` |
 | `brainstorm` | Group (2) | `capture_brainstorm`, `extract_actions` |

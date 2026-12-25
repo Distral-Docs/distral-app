@@ -41,15 +41,19 @@ export function checkPagePath(input: string): PathCheck {
   return { ok: true, path: segments.join('/') };
 }
 
-/** Turns a title into a safe file name: "OAuth 2.1 flow" -> "oauth-2-1-flow". */
+/**
+ * Turns a title in any language into a file name: "OAuth 2.1 flow" -> "oauth-2-1-flow",
+ * "船の予定" -> "船の予定". The same as the server's `slugifyTitle` in @distral/shared.
+ */
 export function slugifyTitle(title: string): string {
-  return title
+  const plain = title
     .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/([a-z])\p{M}+/giu, '$1')
+    .normalize('NFKC')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 64);
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-');
+  // Cut by character, not by UTF-16 unit, so a rare character is never split in half.
+  return [...plain.replace(/^-|-$/g, '')].slice(0, 64).join('').replace(/-$/, '');
 }
 
 /** The folder part of a path, ending in a slash: "wiki/a/b.md" -> "wiki/a/". */

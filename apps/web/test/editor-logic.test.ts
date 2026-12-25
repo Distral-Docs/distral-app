@@ -61,6 +61,8 @@ describe('checkPagePath', () => {
 describe('path suggestions', () => {
   it('slugifies titles', () => {
     expect(slugifyTitle('OAuth 2.1 flow — Café')).toBe('oauth-2-1-flow-cafe');
+    expect(slugifyTitle('船の予定（ガイド）')).toBe('船の予定-ガイド');
+    expect(slugifyTitle('!?')).toBe('');
   });
   it('keeps the folder already typed', () => {
     expect(suggestPathFromTitle('wiki/lantern/', 'Release plan')).toBe('wiki/lantern/release-plan.md');

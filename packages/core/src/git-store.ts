@@ -18,6 +18,9 @@ import {
   type SourceRef,
 } from '@distral/shared';
 
+/** Lists the files of the commit being written, so a crash in the middle can be undone. */
+const WRITE_JOURNAL = 'distral-writing.json';
+
 export interface StoredPage {
   pagePath: string;
   raw: string;
@@ -273,6 +276,11 @@ export function upgradePageSchemaJson(existing: string): string | null {
   return added ? `${JSON.stringify(schema, null, 2)}\n` : null;
 }
 
+/** Everything in a commit message is one line per fact: a line break could write a `Distral-User:` line of its own. */
+function oneLine(text: string): string {
+  return text.replace(/[\r\n]+/g, ' ');
+}
+
 function parseTrailers(rawBody: string): { body: string; trailers: Record<string, string[]> } {
   const trailers: Record<string, string[]> = {};
   const lines = rawBody.split(/\r?\n/);
@@ -339,6 +347,9 @@ export class GitKnowledgeStore {
 
       await this.git.addConfig('user.name', 'Distral Docs');
       await this.git.addConfig('user.email', 'distral@local');
+      // Print paths as they are; the default writes 船.md as "\350\210\271.md".
+      await this.git.addConfig('core.quotePath', 'false');
+      await this.recoverInterruptedWrite();
 
       const now = new Date().toISOString();
       const bootstrapFiles: Array<{ relPath: string; content: string }> = [];
@@ -420,6 +431,46 @@ export class GitKnowledgeStore {
     });
   }
 
+  /**
+   * Cleans up after a server that was killed while writing. Git's own lock files
+   * would block every later commit, and files written but not committed would be
+   * a change nobody was told succeeded, so those paths go back to the last commit.
+   * Only paths this store was writing are touched, never edits made by hand.
+   */
+  private async recoverInterruptedWrite(): Promise<void> {
+    const gitDir = path.join(this.repoDir, '.git');
+    // This process is the repository's only writer and hasn't written yet.
+    for (const lock of ['index.lock', 'HEAD.lock', 'refs/heads/main.lock']) {
+      await fs.rm(path.join(gitDir, lock), { force: true });
+    }
+    const journal = path.join(gitDir, WRITE_JOURNAL);
+    let paths: string[];
+    try {
+      paths = JSON.parse(await fs.readFile(journal, 'utf8')) as string[];
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+      paths = []; // killed while writing the journal itself, before any page file changed
+    }
+    const succeeds = (args: string[]) =>
+      this.git.raw(args).then(
+        () => true,
+        () => false,
+      );
+    // No commit yet means the very first one was interrupted: init writes those files again.
+    const hasHead = await succeeds(['rev-parse', '--verify', '-q', 'HEAD']);
+    for (const relPath of paths) {
+      const absPath = this.resolveSafePath(relPath);
+      if (hasHead) await this.git.raw(['reset', '-q', 'HEAD', '--', relPath]);
+      if (hasHead && (await succeeds(['cat-file', '-e', `HEAD:${relPath}`]))) {
+        await this.git.raw(['checkout', 'HEAD', '--', relPath]);
+      } else {
+        await fs.rm(absPath, { force: true });
+        await this.removeEmptyParents(path.dirname(absPath));
+      }
+    }
+    await fs.rm(journal, { force: true });
+  }
+
   resolveSafePath(relPath: string): string {
     const clean = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
     if (!clean || clean.includes('\0')) {
@@ -479,7 +530,68 @@ export class GitKnowledgeStore {
     }
   }
 
-  async readPageFile(pagePath: string): Promise<StoredPage> {
+  /**
+   * A page as it was at a commit, wherever it was then. Pages keep their id when
+   * they move, so `pagePath` (where the page is now) is only tried first.
+   */
+  async readPageAtRevision(
+    commitSha: string,
+    page: { pagePath: string; pageId: string },
+  ): Promise<{ pagePath: string; frontmatter: PageFrontmatter; body: string }> {
+    const current = normalizeWikiPath(page.pagePath);
+    const read = async (relPath: string) => {
+      try {
+        const parsed = parseCanonicalMarkdown(await this.readFileAtRevision(commitSha, relPath));
+        return parsed.frontmatter.id === page.pageId ? { pagePath: relPath, ...parsed } : null;
+      } catch (err) {
+        if (err instanceof NotFoundError) return null;
+        throw err;
+      }
+    };
+    const samePath = await read(current);
+    if (samePath) return samePath;
+    // Exit code 1 (nothing found) rejects, which means the same here as an empty answer.
+    const found = await this.git
+      .raw(['grep', '-l', '-z', '-F', '-e', page.pageId, commitSha, '--', 'wiki/'])
+      .catch(() => '');
+    for (const match of found.split('\0')) {
+      const relPath = match.slice(match.indexOf(':') + 1);
+      const moved = relPath ? await read(relPath) : null;
+      if (moved) return moved;
+    }
+    throw new NotFoundError(`Page "${current}" did not exist at revision ${commitSha}`, {
+      commit_sha: commitSha,
+      path: current,
+    });
+  }
+
+  /**
+   * The newest commit of every page and raw capture, read in one pass. Asking
+   * Git file by file takes a process each, which is slow for a whole wiki.
+   */
+  async listFileRevisions(): Promise<Map<string, string>> {
+    const revisions = new Map<string, string>();
+    const log = await this.git.raw(['log', '--no-renames', '--format=%x1e%H', '--name-only', '--', 'wiki', 'raw']);
+    for (const entry of log.split('\x1e')) {
+      const [sha, ...files] = entry.split('\n').filter(Boolean);
+      for (const file of files) if (!revisions.has(file)) revisions.set(file, sha!);
+    }
+    return revisions;
+  }
+
+  /** Ids of the pages in the trash. They come back with these ids when restored. */
+  async listTrashedPageIds(): Promise<Set<string>> {
+    const ids = new Set<string>();
+    for (const file of await this.listTrashFiles()) {
+      const raw = await fs.readFile(this.resolveSafePath(file), 'utf8').catch(() => '');
+      const id = /^id:[ \t]*["']?([A-Za-z0-9_-]+)/m.exec(raw)?.[1];
+      if (id) ids.add(id);
+    }
+    return ids;
+  }
+
+  /** A page without its revision, which is the slow part: for looking through many pages. */
+  async readPageContent(pagePath: string): Promise<Omit<StoredPage, 'revision'>> {
     const normalized = normalizeWikiPath(pagePath);
     const absPath = this.resolveSafePath(normalized);
     let raw: string;
@@ -493,15 +605,18 @@ export class GitKnowledgeStore {
     }
 
     const parsed = parseCanonicalMarkdown(raw);
-    const revision = await this.getFileRevision(normalized);
     return {
       pagePath: normalized,
       raw,
       frontmatter: parsed.frontmatter,
       body: parsed.body,
       contentHash: sha256(raw),
-      revision,
     };
+  }
+
+  async readPageFile(pagePath: string): Promise<StoredPage> {
+    const page = await this.readPageContent(pagePath);
+    return { ...page, revision: await this.getFileRevision(page.pagePath) };
   }
 
   async listWikiFiles(rootPath = 'wiki'): Promise<string[]> {
@@ -619,7 +734,12 @@ export class GitKnowledgeStore {
     }
 
     const touchedPaths: string[] = [];
+    const journal = path.join(this.repoDir, '.git', WRITE_JOURNAL);
     try {
+      await fs.writeFile(
+        journal,
+        JSON.stringify(writes.map((w) => w.relPath.replace(/\\/g, '/').replace(/^\/+/, ''))),
+      );
       for (const write of writes) {
         const cleanRel = write.relPath.replace(/\\/g, '/').replace(/^\/+/, '');
         const absPath = this.resolveSafePath(cleanRel);
@@ -654,23 +774,23 @@ export class GitKnowledgeStore {
 
       const trailerLines = [
         `Distral-Operation: ${meta.operation}`,
-        `Distral-Actor: ${meta.actor}`,
-        `Distral-Client: ${meta.client}`,
+        `Distral-Actor: ${oneLine(meta.actor)}`,
+        `Distral-Client: ${oneLine(meta.client)}`,
       ];
       if (meta.subject && meta.subject !== meta.actor) {
-        trailerLines.push(`Distral-User: ${meta.subject.replace(/\r?\n/g, ' ')}`);
+        trailerLines.push(`Distral-User: ${oneLine(meta.subject)}`);
       }
       for (const pageId of meta.pageIds) {
         trailerLines.push(`Distral-Page-Id: ${pageId}`);
       }
       if (meta.intent) {
-        trailerLines.push(`Distral-Intent: ${meta.intent.replace(/\r?\n/g, ' ').slice(0, 240)}`);
+        trailerLines.push(`Distral-Intent: ${oneLine(meta.intent).slice(0, 240)}`);
       }
       for (const src of meta.sources ?? []) {
-        trailerLines.push(`Distral-Source: ${src.type}:${src.ref}`);
+        trailerLines.push(`Distral-Source: ${src.type}:${oneLine(src.ref)}`);
       }
 
-      const commitMessage = `${meta.operation}: ${meta.summary}\n\n${trailerLines.join('\n')}`;
+      const commitMessage = `${meta.operation}: ${oneLine(meta.summary)}\n\n${trailerLines.join('\n')}`;
       await this.git.commit(commitMessage, touchedPaths);
       const commitSha = await this.getHeadSha();
 
@@ -681,6 +801,8 @@ export class GitKnowledgeStore {
     } catch (err) {
       await this.rollbackWorkingTree();
       throw err;
+    } finally {
+      await fs.rm(journal, { force: true });
     }
   }
 
@@ -771,53 +893,105 @@ export class GitKnowledgeStore {
     };
   }
 
+  /**
+   * Commits, newest first. For one page, its history continues at the places it
+   * was before a move or a stay in the trash, and stops where the page was
+   * created: an older page that used the same address is a different page.
+   */
   async listRevisions(options?: { pagePath?: string; limit?: number }): Promise<RevisionSummary[]> {
     const limit = Math.min(Math.max(options?.limit ?? 10, 1), 50);
-    const args = [
-      'log',
-      `-n`,
-      `${limit}`,
-      '--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%b%x1e',
-    ];
-    if (options?.pagePath) {
-      const normalized = normalizeWikiPath(options.pagePath);
-      args.push('--', normalized);
-    }
+    if (!options?.pagePath) return (await this.logCommits(limit)).map(({ added: _added, ...rev }) => rev);
 
-    const logRaw = await this.git.raw(args).catch(() => '');
-    if (!logRaw.trim()) {
-      return [];
+    const revisions: RevisionSummary[] = [];
+    let relPath: string | null = normalizeWikiPath(options.pagePath);
+    let from = 'HEAD';
+    while (relPath && revisions.length < limit) {
+      const commits: Array<RevisionSummary & { added: boolean }> = await this.logCommits(
+        limit - revisions.length,
+        from,
+        relPath,
+      );
+      const start = commits.findIndex((c) => c.added);
+      const own = start === -1 ? commits : commits.slice(0, start + 1);
+      revisions.push(...own.map(({ added: _added, ...rev }) => rev));
+      if (start === -1) break;
+      const arrival = commits[start]!;
+      const previous = await this.pathBefore(arrival, relPath);
+      // The commit that moved the page is already listed, so go on from the one before it.
+      from = `${arrival.commitSha}^`;
+      relPath = previous;
     }
+    return revisions;
+  }
 
+  /** Where a page was before the commit that put it at `relPath`, or null if that commit created it. */
+  private async pathBefore(commit: RevisionSummary, relPath: string): Promise<string | null> {
+    const idIn = async (rev: string, file: string): Promise<string | null> => {
+      try {
+        return parseCanonicalMarkdown(await this.git.show([`${rev}:${file}`])).frontmatter.id;
+      } catch {
+        return null;
+      }
+    };
+    const others = commit.changedFiles.filter(
+      (f) => f !== relPath && f.endsWith('.md') && (f.startsWith('wiki/') || f.startsWith(`${TRASH_ROOT}/`)),
+    );
+    if (others.length === 0) return null;
+    const id = await idIn(commit.commitSha, relPath);
+    if (!id) return null;
+    for (const file of others) {
+      if ((await idIn(`${commit.commitSha}^`, file)) !== id) continue;
+      if ((await idIn(commit.commitSha, file)) !== id) return file;
+    }
+    return null;
+  }
+
+  /** `added` says whether the commit put a file at `relPath` that wasn't there before. */
+  private async logCommits(
+    limit: number,
+    from = 'HEAD',
+    relPath?: string,
+  ): Promise<Array<RevisionSummary & { added: boolean }>> {
+    const logRaw = await this.git
+      .raw([
+        'log',
+        '-n',
+        `${limit}`,
+        '--no-renames',
+        '--format=%x1e%H%x1f%an%x1f%ae%x1f%aI%x1f%s%x1f%b%x1f',
+        ...(relPath ? ['--name-status'] : []),
+        from,
+        '--',
+        ...(relPath ? [relPath] : []),
+      ])
+      .catch(() => '');
     const entries = logRaw
       .split('\x1e')
       .map((s) => s.trim())
       .filter(Boolean);
 
-    const summaries: RevisionSummary[] = [];
-    for (const entry of entries) {
-      const [commitSha = '', authorName = '', authorEmail = '', committedAt = '', subject = '', bodyRaw = ''] =
-        entry.split('\x1f');
-      if (!commitSha) continue;
-      const filesRaw = await this.git
-        .raw(['diff-tree', '--no-commit-id', '--name-only', '-r', '--root', commitSha.trim()])
-        .catch(() => '');
-      const changedFiles = filesRaw
-        .split(/\r?\n/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const parsedBody = parseTrailers(bodyRaw);
-      summaries.push({
-        commitSha: commitSha.trim(),
-        authorName: authorName.trim(),
-        authorEmail: authorEmail.trim(),
-        committedAt: committedAt.trim(),
-        subject: subject.trim(),
-        trailers: parsedBody.trailers,
-        changedFiles,
-      });
-    }
-    return summaries;
+    return Promise.all(
+      entries.map(async (entry) => {
+        const [commitSha = '', authorName = '', authorEmail = '', committedAt = '', subject = '', bodyRaw = '', status = ''] =
+          entry.split('\x1f');
+        const filesRaw = await this.git
+          .raw(['diff-tree', '--no-commit-id', '--name-only', '-r', '--root', commitSha])
+          .catch(() => '');
+        return {
+          commitSha,
+          authorName: authorName.trim(),
+          authorEmail: authorEmail.trim(),
+          committedAt: committedAt.trim(),
+          subject: subject.trim(),
+          trailers: parseTrailers(bodyRaw).trailers,
+          changedFiles: filesRaw
+            .split(/\r?\n/)
+            .map((s) => s.trim())
+            .filter(Boolean),
+          added: status.trim().startsWith('A'),
+        };
+      }),
+    );
   }
 
   /**

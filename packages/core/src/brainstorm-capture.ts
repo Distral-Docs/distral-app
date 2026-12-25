@@ -4,13 +4,15 @@ import {
   PageTypeSchema,
   PolicyError,
   ValidationError,
+  slugifyTitle,
+  workspaceForNewPage,
   type AuthPrincipal,
   type PageType,
   type SourceRef,
 } from '@distral/shared';
 import type { KnowledgeService } from './knowledge-service.js';
 import type { ProposalService } from './proposal-store.js';
-import type { TopicRouter } from './router.js';
+import { ROUTE_REVIEW_THRESHOLD, type TopicRouter } from './router.js';
 
 export const TicketPrioritySchema = z.enum(['urgent', 'high', 'medium', 'low']);
 export type TicketPriority = z.infer<typeof TicketPrioritySchema>;
@@ -79,6 +81,8 @@ export interface CaptureBrainstormResult {
   routed_from?: 'explicit' | 'topic_router';
   raw_path?: string;
   raw_capture_skipped?: boolean;
+  /** Set when a new page was started although these cover something close to it. */
+  similar_pages?: string[];
   decision_count: number;
   ticket_count: number;
   follow_up_tickets: FollowUpTicketDraft[];
@@ -267,6 +271,17 @@ function disambiguatePath(basePath: string, suffix: string): string {
 }
 
 /**
+ * How the history names the app a chat came from: what the assistant said, else the name the app
+ * registered with. An app can't take the web app's name, which marks edits people made themselves.
+ */
+function captureClient(principal: AuthPrincipal, source: CaptureBrainstormInput['source_client']): string {
+  if (source !== 'other' && source !== 'web') return source;
+  if (principal.actorType === 'human') return source === 'web' ? source : principal.clientId;
+  const name = slugifyTitle(principal.clientName ?? '');
+  return name && name !== 'web' && name !== 'distral-web-ui' ? name : principal.clientId;
+}
+
+/**
  * Captures a structured voice or mobile brainstorm into a canonical Markdown page
  * (or reviewable proposal when routing onto an existing page), with thinness gate,
  * `/docs/specs/` guardrail, and optional policy-gated `/raw/` transcript archiving.
@@ -307,7 +322,9 @@ export async function captureBrainstorm(
   }
 
   const wsPolicy = await deps.knowledge.policy.loadWorkspacePolicy();
-  const workspace = input.workspace ?? wsPolicy.default_workspace;
+  const workspace = input.page_path
+    ? workspaceForNewPage(input.page_path, input.workspace, wsPolicy.default_workspace)
+    : (input.workspace ?? wsPolicy.default_workspace);
   deps.knowledge.policy.assertWorkspaceWrite(principal, workspace);
   deps.knowledge.policy.assertMutationAuthorization(
     principal,
@@ -318,7 +335,7 @@ export async function captureBrainstorm(
   );
 
   const actor = input.actor ?? principal.subject;
-  const client = input.source_client === 'other' ? principal.clientId : input.source_client;
+  const client = captureClient(principal, input.source_client);
   const pageType: PageType = input.page_type ?? (input.decisions.length > 0 ? 'decision' : 'note');
   const sectionMarkdown = renderBrainstormMarkdown(input);
   const fullMarkdown = `# ${input.topic}\n\n${sectionMarkdown}`;
@@ -576,12 +593,14 @@ export async function captureBrainstorm(
     change_summary: `Voice brainstorm: ${input.topic}`,
     authorization_basis: input.authorization_basis,
   });
+  const similar = suggestion.candidates.filter((c) => c.score >= ROUTE_REVIEW_THRESHOLD).slice(0, 3);
   return {
     action_taken: 'created',
     page_path: created.page_path,
     page_id: created.page_id,
     revision: created.revision,
     routed_from: 'topic_router',
+    ...(similar.length > 0 ? { similar_pages: similar.map((c) => c.page_path) } : {}),
     ...(rawPath ? { raw_path: rawPath } : {}),
     ...(rawCaptureSkipped ? { raw_capture_skipped: true } : {}),
     decision_count: input.decisions.length,

@@ -1,4 +1,4 @@
-import { matchLeadingH1, trimChar, type AuthPrincipal, type PageType } from '@distral/shared';
+import { matchLeadingH1, searchTerms, slugifyTitle, type AuthPrincipal, type PageType } from '@distral/shared';
 import type { ProposalService } from './proposal-store.js';
 import {
   convertHtmlToMarkdown,
@@ -54,18 +54,12 @@ function lossWarnings(losses: HtmlConversionLosses): string[] {
 }
 
 function slugifyTopic(input: string): string {
-  return (
-    trimChar(input.toLowerCase().replace(/[^a-z0-9]+/g, '-'), '-').slice(0, 64) || 'imported-doc'
-  );
+  return slugifyTitle(input) || 'imported-doc';
 }
 
 function tokenizeWords(text: string): Set<string> {
-  return new Set(
-    text
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter((w) => w.length >= 3),
-  );
+  const { words, fragments } = searchTerms(text.replaceAll('_', ' '));
+  return new Set([...words.filter((w) => w.length >= 3), ...fragments]);
 }
 
 function jaccardSimilarity(a: Set<string>, b: Set<string>): number {

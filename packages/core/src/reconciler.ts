@@ -1,5 +1,6 @@
 import {
   findHumanLockBlocks,
+  searchTerms,
   validateHumanLocksPreserved,
   type ConflictHunk,
   type MergeNote,
@@ -86,13 +87,8 @@ function bodyKeys(section: MarkdownSection): string[] {
 }
 
 function words(lines: string[]): Set<string> {
-  return new Set(
-    lines
-      .join(' ')
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter((w) => w.length > 1),
-  );
+  const terms = searchTerms(lines.join(' ').replaceAll('_', ' '));
+  return new Set([...terms.words.filter((w) => w.length > 1), ...terms.fragments]);
 }
 
 /** Word overlap between two section bodies, so a rename plus light edits still matches. */

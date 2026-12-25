@@ -72,7 +72,8 @@ export function createBearerAuthMiddleware(deps: {
       return c.json({ error: 'invalid_token', error_description: 'Token is invalid or expired' }, 401);
     }
 
-    c.set('principal', principal);
+    const clientName = principal.authType === 'oauth' ? store.getClient(principal.clientId)?.client_name : undefined;
+    c.set('principal', clientName ? { ...principal, clientName } : principal);
     await next();
   };
 }

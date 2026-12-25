@@ -2,7 +2,14 @@ import { createHash } from 'node:crypto';
 import YAML from 'yaml';
 import { PageFrontmatterSchema, type PageFrontmatter } from './schemas.js';
 import { ValidationError } from './errors.js';
-import { findHumanLockBlocks, findWikilinks, matchAtxHeading, trimChar } from './text.js';
+import {
+  findCodeRanges,
+  findHumanLockBlocks,
+  findWikilinks,
+  matchAtxHeading,
+  trimChar,
+  type WikilinkMatch,
+} from './text.js';
 
 export interface ParsedMarkdown {
   frontmatter: PageFrontmatter;
@@ -142,6 +149,20 @@ export function inferWorkspaceFromPath(wikiPath: string, defaultWorkspace = 'def
 }
 
 /**
+ * The workspace a new page belongs to. The folder decides: a page in
+ * `wiki/<workspace>/` is in that workspace whatever the request called it, so the
+ * label can't disagree with where the file is or with who may write there. Only
+ * a page outside every workspace folder (`wiki/x.md`) takes the requested one.
+ */
+export function workspaceForNewPage(
+  wikiPath: string,
+  requested: string | undefined,
+  defaultWorkspace: string,
+): string {
+  return inferWorkspaceFromPath(wikiPath, requested || defaultWorkspace);
+}
+
+/**
  * Generates a valid deterministic page ID from a wiki path when omitted on create.
  */
 export function derivePageIdFromPath(wikiPath: string): string {
@@ -231,18 +252,40 @@ export function serializeCanonicalMarkdown(frontmatter: PageFrontmatter, body: s
   return cleanBody ? `---\n${yamlText}\n---\n\n${cleanBody}\n` : `---\n${yamlText}\n---\n`;
 }
 
+/** The `[[links]]` of a page, leaving out ones shown as code. */
+function findPageLinks(markdown: string): WikilinkMatch[] {
+  const matches = findWikilinks(markdown);
+  if (matches.length === 0) return matches;
+  const code = findCodeRanges(markdown);
+  let c = 0;
+  return matches.filter((match) => {
+    while (c < code.length && code[c]![1] <= match.index) c += 1;
+    return !(c < code.length && code[c]![0] <= match.index);
+  });
+}
+
+/** Splits `path#heading`. Without a `#`, `heading` is empty and otherwise keeps its `#`. */
+export function splitWikiTarget(target: string): { page: string; heading: string } {
+  const hash = target.indexOf('#');
+  return hash === -1 ? { page: target, heading: '' } : { page: target.slice(0, hash), heading: target.slice(hash) };
+}
+
 export function extractWikilinks(markdown: string): string[] {
   const links = new Set<string>();
-  for (const match of findWikilinks(markdown)) {
+  for (const match of findPageLinks(markdown)) {
     const target = match.target.trim();
-    if (target) {
+    // `[[#heading]]` points inside the page itself, not at another page.
+    if (target && !target.startsWith('#')) {
       links.add(target);
     }
   }
   return [...links];
 }
 
-/** True when a link target (with or without `wiki/` and `.md`) names the given page path. */
+/**
+ * True when a link target (with or without `wiki/` and `.md`) names the given
+ * page path. For a target with a `#heading`, pass the page part.
+ */
 export function wikiTargetIs(target: string, normalizedPath: string): boolean {
   try {
     return normalizeWikiPath(target.trim()) === normalizedPath;
@@ -253,8 +296,9 @@ export function wikiTargetIs(target: string, normalizedPath: string): boolean {
 
 /**
  * Points every `[[...]]` link at `fromPath` to `toPath` instead, keeping each
- * link's own style (with or without `wiki/` and `.md`). A link label that
- * repeats the old title follows a rename to the new title; other labels stay.
+ * link's own style (with or without `wiki/` and `.md`) and any `#heading`.
+ * Links shown as code are text and stay as written. A link label that repeats
+ * the old title follows a rename to the new title; other labels stay.
  */
 export function rewriteWikilinks(
   markdown: string,
@@ -265,13 +309,18 @@ export function rewriteWikilinks(
   let count = 0;
   let out = '';
   let pos = 0;
-  for (const { index, end, target: rawTarget, label } of findWikilinks(markdown)) {
-    if (!wikiTargetIs(rawTarget, fromPath)) continue;
+  for (const { index, end, target: rawTarget, label } of findPageLinks(markdown)) {
+    // A file name can hold a "#" itself (c#-notes.md), so the whole target is tried first.
+    const { page, heading } = wikiTargetIs(rawTarget, fromPath)
+      ? { page: rawTarget, heading: '' }
+      : splitWikiTarget(rawTarget);
+    if (!wikiTargetIs(page, fromPath)) continue;
     count += 1;
-    const target = rawTarget.trim();
+    const target = page.trim();
     let next = toPath;
     if (!target.startsWith('wiki/')) next = next.replace(/^wiki\//, '');
     if (!target.endsWith('.md')) next = next.replace(/\.md$/, '');
+    next += heading.trimEnd();
     let nextLabel = label;
     if (label !== undefined && titles && label.trim() === titles.from) nextLabel = titles.to;
     out += markdown.slice(pos, index) + (nextLabel !== undefined ? `[[${next}|${nextLabel}]]` : `[[${next}]]`);

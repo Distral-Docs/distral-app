@@ -14,7 +14,7 @@
   ],
   "scripts": {
     "build": "npm run build --workspace=@distral/shared && npm run build --workspace=@distral/core && npm run build --workspace=@distral/web && npm run build --workspace=@distral/server && npm run build --workspace=@distral/gateway",
-    "typecheck": "npm run typecheck --workspace=@distral/shared && npm run typecheck --workspace=@distral/core && npm run typecheck --workspace=@distral/web && npm run typecheck --workspace=@distral/server && npm run typecheck --workspace=@distral/gateway && npm run typecheck --workspace=@distral/ee-licensing && tsc -p sdk/extension-sdk/tsconfig.examples.json",
+    "typecheck": "npm run typecheck --workspace=@distral/shared && npm run typecheck --workspace=@distral/core && npm run typecheck --workspace=@distral/web && npm run typecheck --workspace=@distral/server && npm run typecheck --workspace=@distral/gateway && npm run typecheck --workspace=@distral/ee-licensing && tsc -p sdk/extension-sdk/tsconfig.examples.json && tsc -p e2e/simulation/tsconfig.json",
     "test": "vitest run",
     "dev": "npm run dev --workspace=@distral/server",
     "start": "npm run start --workspace=@distral/server",
@@ -24,7 +24,8 @@
     "eval:route": "tsx scripts/route-eval.ts",
     "eval:reconcile": "tsx scripts/reconcile-eval.ts",
     "extensions:schema": "tsx scripts/gen-extension-schema.ts",
-    "e2e": "playwright test -c e2e/playwright.config.ts"
+    "e2e": "playwright test -c e2e/playwright.config.ts",
+    "simulate": "tsx e2e/simulation/run.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.12",

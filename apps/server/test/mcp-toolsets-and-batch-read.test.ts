@@ -169,7 +169,7 @@ describe('MCP Toolset Profiles', () => {
 
     const codingClient = await connect({ token, query: 'tools=coding' });
     expect(new Set((await codingClient.listTools()).tools.map((t) => t.name))).toEqual(new Set(TOOLSET_PRESETS.coding));
-    expect((await codingClient.listTools()).tools.length).toBe(18);
+    expect((await codingClient.listTools()).tools.length).toBe(20);
     expect((await codingClient.listPrompts()).prompts.map((p) => p.name)).toContain('document-implementation');
     expect(codingClient.getInstructions()).not.toContain('list_notifications');
 

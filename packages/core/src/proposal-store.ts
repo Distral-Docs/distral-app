@@ -9,8 +9,12 @@ import {
   ValidationError,
   inferWorkspaceFromPath,
   assertNewPagePath,
+  extractWikilinks,
   normalizeWikiPath,
   parseCanonicalMarkdown,
+  rewriteWikilinks,
+  splitWikiTarget,
+  workspaceForNewPage,
   type AuthPrincipal,
   type AuthorizationBasis,
   type ChangeOperation,
@@ -58,6 +62,8 @@ export const PROPOSAL_MIGRATIONS: readonly Migration[] = [
       `),
   },
 ];
+
+type UpdateOperation = Extract<ChangeOperation, { operation: 'update' }>;
 
 export interface ReconcileConflictInput {
   page_path: string;
@@ -207,11 +213,15 @@ export class ProposalService {
       current.frontmatter.workspace || inferWorkspaceFromPath(normalizedPath, 'default');
     this.knowledge.policy.assertWorkspaceAccess(principal, ws);
 
-    const baseRaw = await this.knowledge.store.readFileAtRevision(
-      input.base_revision,
-      normalizedPath,
+    const baseParsed = await this.knowledge.store.readPageAtRevision(input.base_revision, {
+      pagePath: normalizedPath,
+      pageId: current.frontmatter.id,
+    });
+    // The page may have been somewhere else then; its old text is only for people who can read there.
+    this.knowledge.policy.assertWorkspaceAccess(
+      principal,
+      baseParsed.frontmatter.workspace || inferWorkspaceFromPath(baseParsed.pagePath, 'default'),
     );
-    const baseParsed = parseCanonicalMarkdown(baseRaw);
 
     const wsPolicy = await this.knowledge.policy.loadWorkspacePolicy();
     const deterministic = reconcileMarkdownThreeWay({
@@ -423,8 +433,7 @@ export class ProposalService {
       operation = 'update';
     }
 
-    let workspace =
-      input.workspace || inferWorkspaceFromPath(normalizedPath, wsPolicy.default_workspace);
+    let workspace = workspaceForNewPage(normalizedPath, input.workspace, wsPolicy.default_workspace);
     let baseRevision: string | null = null;
     let baseHash: string | null = null;
     let proposedMarkdown = incomingMarkdown;
@@ -682,6 +691,7 @@ export class ProposalService {
 
     // Approve & commit atomically through KnowledgeService (preserving all safety checks)
     let committedRevision: string;
+    let committedMarkdown = input.override_markdown ?? proposal.proposed_markdown;
     const payload = proposal.payload;
     if (payload.operation === 'create') {
       const res = await this.knowledge.createPage(principal, {
@@ -692,20 +702,24 @@ export class ProposalService {
       });
       committedRevision = res.revision;
     } else if (payload.operation === 'update') {
-      const res = await this.knowledge.updatePage(principal, {
+      const change = await this.rebaseUpdate({
         ...payload,
         content_markdown: input.override_markdown ?? payload.content_markdown,
+      });
+      const res = await this.knowledge.updatePage(principal, {
+        ...change,
         actor: input.actor,
         client: input.client,
       });
+      committedMarkdown = change.content_markdown;
       committedRevision = res.revision;
     } else if (payload.operation === 'link') {
       const res = await this.knowledge.linkPages(principal, {
         action: payload.action,
         source_path: payload.source_path,
         target_path: payload.target_path,
-        expected_revision: payload.expected_revision,
-        expected_content_hash: payload.expected_content_hash,
+        // Adding or removing a link doesn't depend on what the page says, so later edits don't matter.
+        expected_revision: (await this.knowledge.store.readPageFile(payload.source_path)).revision,
         sources: payload.sources,
         actor: input.actor,
         client: input.client,
@@ -713,14 +727,18 @@ export class ProposalService {
       });
       committedRevision = res.revision;
     } else {
+      const [source, target] = await Promise.all([
+        this.revisionIfTextUnchanged(payload.source_path, payload.expected_revision),
+        this.revisionIfTextUnchanged(payload.target_path, payload.target_expected_revision),
+      ]);
       const res = await this.knowledge.linkPages(principal, {
         action: 'supersede',
         source_path: payload.source_path,
         target_path: payload.target_path,
-        expected_revision: payload.expected_revision,
-        expected_content_hash: payload.expected_content_hash,
-        target_expected_revision: payload.target_expected_revision,
-        target_expected_content_hash: payload.target_expected_content_hash,
+        expected_revision: source ?? payload.expected_revision,
+        expected_content_hash: source ? undefined : payload.expected_content_hash,
+        target_expected_revision: target ?? payload.target_expected_revision,
+        target_expected_content_hash: target ? undefined : payload.target_expected_content_hash,
         decision_summary: payload.decision_summary,
         rationale: payload.rationale,
         sources: payload.sources,
@@ -734,7 +752,7 @@ export class ProposalService {
     const updated: ChangeProposal = {
       ...proposal,
       status: 'approved',
-      proposed_markdown: input.override_markdown ?? proposal.proposed_markdown,
+      proposed_markdown: committedMarkdown,
       resolved_at: resolvedAt,
       resolved_by: input.actor,
       resolution_note: input.resolution_note ?? 'Approved and committed',
@@ -742,6 +760,106 @@ export class ProposalService {
     };
     this.updateProposalRow(updated);
     return updated;
+  }
+
+  /**
+   * Carries a suggested update over to the page as it is now. A page can change
+   * while a suggestion waits: it moves, another suggestion is approved, someone
+   * fixes a typo. When those changes and this one touch different text they are
+   * merged; when they overlap, the suggestion is returned as it was, and saving
+   * it fails with the usual revision conflict for a person to sort out.
+   */
+  private async rebaseUpdate(change: UpdateOperation): Promise<UpdateOperation> {
+    if (!change.expected_revision) return change;
+    const current = await this.knowledge.store.readPageFile(change.page_path);
+    if (current.revision === change.expected_revision) return change;
+    let base;
+    try {
+      base = await this.knowledge.store.readPageAtRevision(change.expected_revision, {
+        pagePath: current.pagePath,
+        pageId: current.frontmatter.id,
+      });
+    } catch (err) {
+      if (err instanceof NotFoundError || err instanceof ValidationError) return change;
+      throw err;
+    }
+    const policy = await this.knowledge.policy.loadWorkspacePolicy();
+    // Moving a page rewrites the links to it. Doing the same to both older texts keeps that
+    // from looking like an edit to the lines the suggestion changed.
+    const followMoves = await this.linkMovesSince(change.expected_revision, [base.body, change.content_markdown]);
+    const merged = reconcileMarkdownThreeWay({
+      baseBody: followMoves(base.body),
+      currentBody: current.body,
+      incomingBody: followMoves(change.content_markdown),
+      filePath: current.pagePath,
+      baseRevision: change.expected_revision,
+      currentRevision: current.revision,
+      enforceHumanLocks: policy.enforce_human_locks,
+    });
+    if (merged.conflicts.length > 0) return change;
+
+    // Only what the suggestion changed counts; the rest keeps its present value.
+    const was = base.frontmatter;
+    const now = current.frontmatter;
+    const list = (suggested: string[] | undefined, before: string[], present: string[]) =>
+      suggested && [
+        ...present.filter((item) => suggested.includes(item) || !before.includes(item)),
+        ...suggested.filter((item) => !before.includes(item) && !present.includes(item)),
+      ];
+    return {
+      ...change,
+      expected_revision: current.revision,
+      expected_content_hash: undefined,
+      content_markdown: merged.proposed_markdown,
+      title: change.title === was.title ? now.title : change.title,
+      page_type: change.page_type === was.page_type ? now.page_type : change.page_type,
+      tags: list(change.tags, was.tags, now.tags),
+      related: list(change.related?.map((p) => normalizeWikiPath(p)), was.related, now.related),
+    };
+  }
+
+  /** Points links at where the pages they meant at `revision` are now. */
+  private async linkMovesSince(revision: string, texts: string[]): Promise<(markdown: string) => string> {
+    const paths = new Set<string>();
+    for (const target of texts.flatMap((text) => extractWikilinks(text))) {
+      try {
+        paths.add(normalizeWikiPath(splitWikiTarget(target).page));
+      } catch {
+        // Not a page address, so nothing to follow.
+      }
+    }
+    const moves: Array<{ from: string; to: string }> = [];
+    for (const from of [...paths].slice(0, 100)) {
+      try {
+        const then = parseCanonicalMarkdown(await this.knowledge.store.readFileAtRevision(revision, from));
+        const now = this.knowledge.index.findPageById(then.frontmatter.id);
+        if (now && now.path !== from) moves.push({ from, to: now.path });
+      } catch {
+        // The link led nowhere at that revision.
+      }
+    }
+    // Pages that took each other's place would need every link changed at once; leave those to a person.
+    if (moves.some((a) => moves.some((b) => a.to === b.from))) return (markdown) => markdown;
+    return (markdown) => moves.reduce((text, { from, to }) => rewriteWikilinks(text, from, to).markdown, markdown);
+  }
+
+  /** The page's present revision when its text is still what it was at `revision` (it may have moved). */
+  private async revisionIfTextUnchanged(pagePath: string, revision?: string): Promise<string | undefined> {
+    if (!revision) return undefined;
+    const current = await this.knowledge.store.readPageFile(pagePath);
+    if (current.revision === revision) return revision;
+    try {
+      const base = await this.knowledge.store.readPageAtRevision(revision, {
+        pagePath: current.pagePath,
+        pageId: current.frontmatter.id,
+      });
+      return base.body === current.body && base.frontmatter.status === current.frontmatter.status
+        ? current.revision
+        : undefined;
+    } catch (err) {
+      if (err instanceof NotFoundError || err instanceof ValidationError) return undefined;
+      throw err;
+    }
   }
 
   private saveProposal(proposal: ChangeProposal): void {

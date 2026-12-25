@@ -602,7 +602,7 @@ export function createDistralMcpServer(deps: {
         page_path: z.string().min(1).describe('Target path under wiki/, e.g. wiki/default/auth.md'),
         page_id: z.string().min(1).optional().describe('Optional stable page ID matching ^dst_[a-z0-9][a-z0-9_-]{2,80}$'),
         title: z.string().min(1).max(200).describe('Human-readable page title'),
-        workspace: z.string().min(1).optional().describe('Workspace slug (inferred from path if omitted)'),
+        workspace: z.string().min(1).optional().describe('Workspace slug. Only for a page directly under wiki/; otherwise the folder in page_path decides'),
         page_type: PageTypeSchema.optional().describe('Page type (default note)'),
         status: PageStatusSchema.optional().describe('Page status (default active)'),
         tags: z.array(z.string().min(1)).optional().describe('Classification tags'),
@@ -1753,7 +1753,7 @@ export function createDistralMcpServer(deps: {
     {
       title: 'Capture Structured Voice or Mobile Brainstorm',
       description:
-        'Save a spoken or mobile brainstorming session directly into canonical Markdown documentation plus structured follow-up ticket drafts. Includes a thinness gate so concrete decisions, trade-offs, numbers, and action items are preserved, routes via TopicRouter when page_path is omitted, and never mutates /docs/specs/ directly.',
+        'Save a spoken or mobile brainstorming session directly into canonical Markdown documentation plus structured follow-up ticket drafts. Includes a thinness gate so concrete decisions, trade-offs, numbers, and action items are preserved, routes via TopicRouter when page_path is omitted (if it starts a new page near existing ones, similar_pages lists them: tell the user), and never mutates /docs/specs/ directly.',
       inputSchema: {
         topic: z.string().trim().min(2).max(160).describe('Short title or topic of the brainstorm'),
         summary: z.string().trim().min(1).max(8000).describe('Concise narrative context of the session'),
