@@ -1,6 +1,6 @@
 import type { ScenarioResult } from './checks.js';
 
-const cell = (text: string) => text.replace(/\|/g, '\\|');
+const cell = (text: string) => text.replace(/[\\|]/g, '\\$&');
 
 export function renderReport(results: ScenarioResult[], seed: number): string {
   const lines = ['## Simulated work', '', `Seed ${seed}.`, '', '| Scenario | Held | Time |', '| --- | --- | --- |'];
