@@ -21,7 +21,7 @@ Never paste the chat transcript or large diffs. Use the sections that apply:
 
 - **Summary**: one or two sentences on what changed and why.
 - **Decision and rationale**: what was chosen, the alternatives considered, and why this one won. If it replaces an earlier decision, say which.
-- **Architecture / implementation notes**: components touched, key files (`path/to/file.ts`), data flow, config and env vars, migrations.
+- **Architecture / implementation notes**: components touched, key files (`path/to/file.ts`), data flow, configuration changes and migrations.
 - **Tests and evidence**: what was run and the result, plus links to the PR, commit or CI run.
 - **Limitations and follow-ups**: known gaps, risks and next steps, with ticket ids.
 

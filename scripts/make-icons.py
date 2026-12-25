@@ -33,6 +33,10 @@ Outputs in plugins/:
   chatgpt/assets/composer-icon.png      (copy of brand/connectors/icon-128.png)
   antigravity/assets/logo.png           (copy of brand/connectors/icon-128.png)
   chatgpt/assets/logo.png               (copy of apps/web/public/icon-512.png)
+  cursor/assets/logo.png                (copy of apps/web/public/icon-512.png)
+  distral-docs/.claude-plugin/icon.png  (copy of apps/web/public/icon-512.png)
+  grok/assets/logo.png                  (copy of apps/web/public/icon-512.png)
+  meta-ai/assets/logo.png               (copy of apps/web/public/icon-512.png)
 
 Needs Pillow and NumPy. The outputs are committed, so builds don't need this script.
 """
@@ -224,9 +228,16 @@ def main() -> None:
         dst = plugins / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes((CONNECTORS / "icon-128.png").read_bytes())
-    dst = plugins / "chatgpt/assets/logo.png"
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_bytes((OUT / "icon-512.png").read_bytes())
+    for rel in (
+        "chatgpt/assets/logo.png",
+        "cursor/assets/logo.png",
+        "distral-docs/.claude-plugin/icon.png",
+        "grok/assets/logo.png",
+        "meta-ai/assets/logo.png",
+    ):
+        dst = plugins / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes((OUT / "icon-512.png").read_bytes())
     print("copied icons into plugins/")
 
     save_small(centred(mark_light, 128), "mark-light-128.png")

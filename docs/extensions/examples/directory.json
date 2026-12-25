@@ -1,6 +1,6 @@
 {
   "api_version": "distral.extension-directory/v1",
-  "name": "Example extensions",
+  "name": "Example directory",
   "extensions": [
     {
       "id": "example.starter",
@@ -11,26 +11,6 @@
       "manifest_url": "http://localhost:4000/distral-extension.json",
       "permissions": ["pages:read", "events:metadata"],
       "kinds": ["mcp_tools", "event_handlers"]
-    },
-    {
-      "id": "example.opml-import",
-      "name": "OPML import",
-      "description": "Imports outlines exported as OPML from OmniOutliner, Workflowy, Dynalist or Logseq.",
-      "publisher": { "name": "Example" },
-      "version": "0.1.0",
-      "manifest_url": "http://localhost:4001/distral-extension.json",
-      "permissions": ["import:files"],
-      "kinds": ["importers"]
-    },
-    {
-      "id": "example.bar-chart",
-      "name": "Bar chart",
-      "description": "Bar charts from a few lines of text, drawn in the page.",
-      "publisher": { "name": "Example" },
-      "version": "0.1.0",
-      "manifest_url": "http://localhost:4002/distral-extension.json",
-      "permissions": [],
-      "kinds": ["blocks"]
     }
   ]
 }
