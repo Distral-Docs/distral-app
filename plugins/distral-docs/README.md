@@ -17,9 +17,9 @@ Install in one step in Claude Code 2.1.275 or later:
 /plugin install distral-docs --marketplace Distral-Docs/distral-plugin
 ```
 
-The plugin connects to Distral Connect at https://mcp.distral.app/mcp. The first time Claude connects, your browser opens a Distral page: type your Distral server's address there and sign in on your server's own page. Your server's admin can turn Distral Connect off; it is on by default.
+The plugin connects to Distral Connect at https://mcp.distral.app/mcp. The first time Claude connects, your browser opens a Distral page. Choose **Continue with Distral Cloud** if offered, or type your self-hosted server's address and sign in on your server's own page. Your server's admin can turn Distral Connect off; it is on by default.
 
-Distral Cloud sign-in will appear on that same page once it opens there. To reach a Distral Cloud workspace before then, or to connect straight to your own server, follow the [setup guide](https://github.com/Distral-Docs/distral-plugin#readme). The skills work with either connection.
+To connect directly to a Cloud workspace (`https://cloud.distral.app/w/<workspace>/mcp`) or to your own server, follow the [setup guide](https://github.com/Distral-Docs/distral-plugin#readme). The skills work with either connection.
 
 To reduce tool-schema context, append `?tools=` to a direct `/mcp` URL (for example `?tools=coding`, `?tools=voice`, or `?tools=reader`; see [client-compatibility.md](https://github.com/Distral-Docs/distral-app/blob/main/docs/client-compatibility.md)).
 

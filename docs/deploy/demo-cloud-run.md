@@ -1,8 +1,10 @@
 # Deploying the read-only demo preview (`demo.distral.app`) on Cloud Run
 
-`demo.distral.app` is a stateless, zero-signup, read-only preview of Distral Docs (`READ_ONLY_DEMO=true`). It lets evaluators, GitHub visitors, and creators browse pre-seeded **Engineering** (`wiki/engineering/`) and **Docs** (`wiki/docs/`) spaces, toggle between Simple and Developer mode, inspect commit diffs and open proposals, and test read-only MCP calls at `https://demo.distral.app/mcp`.
+`demo.distral.app` is an always-free, read-only preview of Distral Docs (`READ_ONLY_DEMO=true`). Without signing up, visitors can browse sample **Engineering** (`wiki/engineering/`) and **Docs** (`wiki/docs/`) spaces, switch between Simple and Developer mode, inspect commit diffs and open proposals, and test read-only MCP calls at `https://demo.distral.app/mcp`.
 
-Unlike Managed Cloud (`cloud.distral.app`), the demo holds no customer data, no secrets, and no database server: `Dockerfile.demo` bakes the pre-seeded `/data` directory directly into the container image and scales to zero on Cloud Run (`$0/mo` within Always Free limits).
+Unlike [invite-only Managed Cloud](../deployment-and-oidc.md#managed-cloud), the demo never provisions a tenant. [`Dockerfile.demo`](../../Dockerfile.demo) bundles the sample Git repository (`/data/repo`) and prebuilt SQLite search index and state (`/data/index.db`, `/data/state.db`). It needs no external database or persistent volume. Each instance starts from the image; runtime changes are ephemeral.
+
+Cloud Run can scale the preview to zero (`min-instances=0`), so the first visit after idle may take a few seconds. The demo is free to visitors; hosting costs depend on traffic and provider allowances.
 
 ## 1. Prerequisites
 
@@ -38,8 +40,8 @@ In Cloudflare, add the `CNAME` record pointing `demo.distral.app` → `ghs.googl
 ## 4. Security invariants
 
 - `READ_ONLY_DEMO=true` is enforced **server-side**:
-  - Every non-`GET`/`HEAD` request under `/api/*` returns HTTP `403` (`READ_ONLY_DEMO`).
+  - The demo blocks API mutations with HTTP `403` (`READ_ONLY_DEMO`); `/api/auth/me` has its own handler for the demo identity.
   - `/api/admin/*` and `/api/shares*` return HTTP `403` even for `GET`.
   - `/oauth/*` routes return HTTP `403`.
-  - `/mcp` requires no auth and registers only read-only tools (`search_knowledge`, `read_page`, `list_pages`, `get_revision`, `get_schema`, `list_freshness`, `list_proposals`, `list_trash`, `suggest_route`).
+  - `/mcp` requires no auth. Its [read-only allowlist](../../apps/server/src/mcp/server.ts) caps the demo at 14 built-in tools: `search_knowledge`, `read_page`, `list_pages`, `get_revision`, `get_schema`, `list_freshness`, `list_proposals`, `list_comments`, `list_trash`, `suggest_route`, `query_knowledge`, `explain_claim`, `extract_actions` and `list_import_sources`. Tool filters may narrow that set. No extension tools or writes are available.
 - `Dockerfile.demo` intentionally omits `VOLUME ["/data"]` so the baked-in sample repo and SQLite databases are served on Cloud Run.

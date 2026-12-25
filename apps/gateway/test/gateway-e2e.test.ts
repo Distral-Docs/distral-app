@@ -76,6 +76,8 @@ interface StartOptions {
   tenant?: boolean;
   /** The workspace the stand-in Cloud names after sign-in ("acme" by default), or 'cancel'. */
   cloudAnswer?: string;
+  /** Stand in for the Cloud router while a workspace isn't ready to receive the request. */
+  cloudResponse?: (path: string, method: string) => Response | undefined;
   backendEnv?: Record<string, string>;
   gatewayEnv?: Record<string, string>;
 }
@@ -107,6 +109,8 @@ async function start(kind: StoreKind = 'sqlite', instances = 1, opts: StartOptio
       u.pathname.startsWith('/.well-known/oauth-protected-resource/w/acme');
     if (!forwarded) return new Response('not found', { status: 404 });
     const path = u.pathname;
+    const pending = opts.cloudResponse?.(path, req.method);
+    if (pending) return pending;
     const init: RequestInit & { duplex?: string } = { method: req.method, headers: req.headers, redirect: 'manual' };
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       init.body = req.body;
@@ -366,6 +370,91 @@ describe.each(STORE_KINDS)('Distral gateway (mcp.distral.app front door) on %s',
     expect(String(row!.refresh_token_enc).startsWith('v1.')).toBe(true);
     expect(String(row!.access_token_enc).startsWith('v1.')).toBe(true);
     expect(JSON.stringify(await db.links())).not.toContain(tokens.access_token!);
+  });
+
+  it('passes through Cloud wake responses and Retry-After without replaying MCP POSTs', async () => {
+    const calls: string[] = [];
+    const body = { error: 'workspace_waking', message: 'Your workspace is waking up.' };
+    const { gatewayBase } = await start(kind, 1, {
+      cloudResponse(path, method) {
+        if (path !== '/w/acme/mcp') return;
+        calls.push(method);
+        return Response.json(body, { status: 503, headers: { 'retry-after': '3', 'set-cookie': 'upstream=only' } });
+      },
+    });
+    const { tokens } = await fullyConnected(gatewayBase);
+    const res = await mcpPing(gatewayBase, tokens.access_token!);
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe('3');
+    expect(res.headers.has('set-cookie')).toBe(false);
+    expect(await res.json()).toEqual(body);
+    expect(calls).toEqual(['POST']);
+  });
+
+  it.each([
+    ['/.well-known/oauth-authorization-server/w/acme', 'workspace_starting'],
+    ['/w/acme/oauth/token', 'workspace_waking'],
+    ['/w/acme/oauth/token', 'workspace_error'],
+  ])('preserves the link and returns the Cloud 503 if refresh hits %s (%s)', async (route, error) => {
+    const calls: string[] = [];
+    const body = { error, message: 'Workspace not ready.' };
+    let unavailable = false;
+    // A second instance needs fresh discovery as well as a fresh access token.
+    const { gatewayBase, instanceBases, db } = await start(kind, 2, {
+      cloudResponse(path) {
+        if (!unavailable) return;
+        calls.push(path);
+        if (path === route) return Response.json({ ...body, internal: 'not for clients' }, { status: 503, headers: { 'retry-after': '7' } });
+      },
+    });
+    const { tokens } = await fullyConnected(gatewayBase);
+    await db.expireAccessTokens();
+    const [before] = await db.links();
+    unavailable = true;
+    const res = await mcpPing(instanceBases[1]!, tokens.access_token!);
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe('7');
+    expect(await res.json()).toEqual(body);
+    expect(calls.filter((path) => path === route)).toHaveLength(1);
+    expect(calls).not.toContain('/w/acme/mcp');
+    expect((await db.links())[0]?.refresh_token_enc).toBe(before!.refresh_token_enc);
+    unavailable = false;
+    const retry = await mcpPing(instanceBases[1]!, tokens.access_token!);
+    expect(retry.status).toBe(200);
+    await retry.body?.cancel();
+  });
+
+  it('shows a temporary Cloud response during sign-in discovery', async () => {
+    const { gatewayBase } = await start(kind, 1, {
+      cloudResponse(path) {
+        if (path === '/.well-known/oauth-authorization-server/w/acme') {
+          return Response.json({ error: 'workspace_starting', message: 'Workspace starting.' }, { status: 503, headers: { 'retry-after': '3' } });
+        }
+      },
+    });
+    const { cont } = await connect(gatewayBase);
+    expect(cont.status).toBe(503);
+    expect(cont.headers.get('retry-after')).toBe('3');
+    expect(await cont.text()).toContain('Workspace starting.');
+  });
+
+  it('reports a temporary OAuth error without replaying the single-use code exchange', async () => {
+    let exchanges = 0;
+    const { gatewayBase } = await start(kind, 1, {
+      cloudResponse(path) {
+        if (path !== '/w/acme/oauth/token') return;
+        exchanges++;
+        return Response.json({ error: 'workspace_waking', message: 'Workspace waking.' }, { status: 503, headers: { 'retry-after': '3' } });
+      },
+    });
+    const { cont } = await connect(gatewayBase);
+    const { backToGateway } = await finishAtBackend(cont);
+    const cb = await fetch(backToGateway, { redirect: 'manual' });
+    expect(cb.status).toBe(302);
+    const query = new URL(cb.headers.get('location')!).searchParams;
+    expect(query.get('error')).toBe('temporarily_unavailable');
+    expect(query.get('state')).toBe('client-state');
+    expect(exchanges).toBe(1);
   });
 
   it('refreshes Distral tokens behind the scenes, rotating them', async () => {

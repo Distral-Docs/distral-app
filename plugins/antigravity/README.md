@@ -11,8 +11,8 @@ Connects Antigravity to your [Distral Docs](https://distral.app) knowledge base 
 ## Connecting to your server
 
 1. Enable the plugin in Antigravity.
-2. When prompted to sign in to `distral`, complete the OAuth flow in your browser via Distral Connect (`https://mcp.distral.app/mcp`) and enter your Distral server address.
-3. For a Distral Cloud workspace (before Cloud sign-in is enabled on `mcp.distral.app`), or to connect directly to a self-hosted server without Distral Connect, point the `distral` MCP server to `https://cloud.distral.app/w/<workspace>/mcp` or `https://<your-host>/mcp`. Append `?tools=coding` (or `?tools=reader` / `?tools=voice`) to trim tool-schema context.
+2. When prompted to sign in to `distral`, choose **Continue with Distral Cloud** if offered or enter your self-hosted server's address, then complete sign-in in your browser.
+3. To connect directly without Distral Connect, point the `distral` MCP server to `https://cloud.distral.app/w/<workspace>/mcp` or `https://<your-host>/mcp`. Append `?tools=coding` (or `?tools=reader` / `?tools=voice`) to trim tool-schema context.
 
 ## Local validation
 

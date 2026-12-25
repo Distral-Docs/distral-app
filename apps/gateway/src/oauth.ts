@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { SignJWT, jwtVerify } from 'jose';
 import { z } from 'zod';
-import { BackendError, type BackendClient } from './backend.js';
+import { BackendError, WorkspaceUnavailable, type BackendClient } from './backend.js';
 import type { GatewayConfig } from './config.js';
 import { pkceChallenge, randomToken, safeEqual, sha256, type SecretBox } from './crypto.js';
 import { EgressError, isBlockedHost, normalizeServerAddress, trimTrailingSlashes } from './egress.js';
@@ -85,7 +85,7 @@ export class GatewayTokens {
   }
 }
 
-function htmlResponse(c: Context, config: GatewayConfig, html: string, status: 200 | 400 | 403 | 404 | 502 = 200) {
+function htmlResponse(c: Context, config: GatewayConfig, html: string, status: 200 | 400 | 403 | 404 | 502 | 503 = 200) {
   c.header('content-security-policy', pageCsp(config.baseUrl));
   c.header('cache-control', 'no-store');
   return c.html(html, status);
@@ -316,6 +316,10 @@ export function createOAuthRoutes(deps: {
     try {
       return c.redirect(await backendSignInUrl(requestId, base, workspace), 302);
     } catch (err) {
+      if (err instanceof WorkspaceUnavailable) {
+        if (err.retryAfter) c.header('retry-after', err.retryAfter);
+        return htmlResponse(c, config, page(err.message), 503);
+      }
       console.error(JSON.stringify({ level: 'error', msg: 'backend authorize failed', workspace, error: String(err) }));
       return htmlResponse(c, config, errorPage('Workspace unavailable', `We couldn't reach the "${workspace}" workspace. Try again in a minute.`), 502);
     }
@@ -369,6 +373,8 @@ export function createOAuthRoutes(deps: {
       });
       return toClient({ code });
     } catch (err) {
+      // Callback state is single-use. Let the client restart authorization rather than retry a code.
+      if (err instanceof WorkspaceUnavailable) return toClient({ error: 'temporarily_unavailable', error_description: 'Workspace unavailable. Try connecting again shortly.' });
       console.error(JSON.stringify({ level: 'error', msg: 'backend code exchange failed', workspace: req.workspace, error: String(err) }));
       const msg = err instanceof BackendError && err.grantRefused ? 'Distral refused the sign-in' : 'Could not finish signing in to Distral';
       return toClient({ error: 'server_error', error_description: msg });

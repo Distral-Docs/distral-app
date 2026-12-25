@@ -32,29 +32,19 @@ export class BackendError extends Error {
   }
 }
 
+/** A Cloud router response before the tenant received the OAuth request, not a refused grant. */
+export class WorkspaceUnavailable extends BackendError {
+  constructor(
+    readonly code: 'workspace_waking' | 'workspace_starting' | 'workspace_error',
+    message: string,
+    readonly retryAfter: string | null,
+  ) {
+    super(message);
+  }
+}
+
 const TIMEOUT_MS = 10_000;
 const SCOPES = 'knowledge:read knowledge:write';
-
-async function getJson(fetchFn: FetchLike, url: string, init?: RequestInit): Promise<{ status: number; body: Record<string, unknown> }> {
-  let res: Response;
-  try {
-    res = await fetchFn(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
-  } catch (err) {
-    throw new BackendError(`Could not reach ${new URL(url).host}: ${err instanceof Error ? err.message : String(err)}`);
-  }
-  if (res.status >= 300 && res.status < 400) {
-    await res.body?.cancel();
-    throw new BackendError(`${url} answered with a redirect, which the gateway never follows`);
-  }
-  const text = await res.text();
-  let body: Record<string, unknown> = {};
-  try {
-    body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
-  } catch {
-    throw new BackendError(`${url} did not return JSON (HTTP ${res.status})`);
-  }
-  return { status: res.status, body };
-}
 
 /**
  * Where a Distral's OAuth metadata lives (RFC 8414 §3.1). A self-hosted server is an origin; a Cloud
@@ -86,10 +76,42 @@ export class BackendClient {
     return `${base}/mcp`;
   }
 
+  isCloudWorkspace(base: string): boolean {
+    return this.config.cloudUrl !== null && base.startsWith(`${this.config.cloudUrl}/w/`);
+  }
+
+  private async getJson(base: string, url: string, init?: RequestInit) {
+    let res: Response;
+    try {
+      res = await this.fetchFor(base)(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
+    } catch (err) {
+      throw new BackendError(`Could not reach ${new URL(url).host}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel();
+      throw new BackendError(`${url} answered with a redirect, which the gateway never follows`);
+    }
+    const text = await res.text();
+    let body: Record<string, unknown>;
+    try {
+      body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+    } catch {
+      throw new BackendError(`${url} did not return JSON (HTTP ${res.status})`);
+    }
+    if (res.status === 503 && this.isCloudWorkspace(base)) {
+      const code = body?.error;
+      if (code === 'workspace_waking' || code === 'workspace_starting' || code === 'workspace_error') {
+        const message = typeof body.message === 'string' ? body.message : 'Workspace unavailable. Try again shortly.';
+        throw new WorkspaceUnavailable(code, message, res.headers.get('retry-after'));
+      }
+    }
+    return { status: res.status, body };
+  }
+
   async metadata(base: string): Promise<BackendMetadata> {
     const hit = this.metadataCache.get(base);
     if (hit && hit.until > Date.now()) return hit.value;
-    const { status, body } = await getJson(this.fetchFor(base), metadataUrl(base));
+    const { status, body } = await this.getJson(base, metadataUrl(base));
     if (status !== 200) throw new BackendError(`Distral at ${base} has no OAuth metadata (HTTP ${status})`);
     const need = ['issuer', 'authorization_endpoint', 'token_endpoint', 'registration_endpoint'] as const;
     for (const k of need) {
@@ -115,7 +137,7 @@ export class BackendClient {
       };
     }
     const meta = await this.metadata(base);
-    const { status, body } = await getJson(this.fetchFor(base), meta.registration_endpoint, {
+    const { status, body } = await this.getJson(base, meta.registration_endpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -165,7 +187,7 @@ export class BackendClient {
     const { clientId, clientSecret } = await this.credentials(base);
     const form = new URLSearchParams({ ...params, client_id: clientId, resource: this.resourceFor(base) });
     if (clientSecret) form.set('client_secret', clientSecret);
-    const { status, body } = await getJson(this.fetchFor(base), meta.token_endpoint, {
+    const { status, body } = await this.getJson(base, meta.token_endpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: form.toString(),
@@ -207,7 +229,7 @@ export class BackendClient {
   async checkSelfHosted(base: string): Promise<string | null> {
     let health: { status: number; body: Record<string, unknown> };
     try {
-      health = await getJson(this.fetchFor(base), `${base}/health`);
+      health = await this.getJson(base, `${base}/health`);
     } catch (err) {
       // A server that answers with something other than JSON (or a redirect) is not a Distral.
       if (err instanceof BackendError && !err.message.startsWith('Could not reach')) return `${new URL(base).host} doesn't look like a Distral server.`;

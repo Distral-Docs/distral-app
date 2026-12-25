@@ -2,6 +2,18 @@
 
 Distral Docs packages the HTTP MCP server, OAuth 2.1 Authorization Server, Git+Markdown canonical store, SQLite derived search index, and Modern Swiss Wiki Web/PWA reader into a single container.
 
+## Managed Cloud
+
+Managed Cloud is invite-only. For a public, always-free preview without an account, use the [read-only demo](deploy/demo-cloud-run.md). To run your own server, skip to the [Docker Compose quickstart](#1-single-command-docker-compose-quickstart).
+
+1. **Create.** Sign in at [cloud.distral.app](https://cloud.distral.app) and create a workspace from your account. The control plane queues a provisioning job in Neon Postgres. A worker uses `tenantctl` on the tenant VM to create the workspace container and storage. Once ready, the workspace is served at `/w/<workspace>` and its MCP endpoint at `/w/<workspace>/mcp`.
+2. **Idle.** Standard stops the container after 30 minutes of inactivity by default (configurable). A stopped container uses no CPU or RAM. Its `DATA_DIR` stays on persistent VM disk, including the Git repository, SQLite databases and [Yjs drafts](live-collaboration.md) in `live/docs/`. Neon holds control-plane state, not the workspace's pages.
+3. **Wake.** A successful login triggers prewarming. Any routed workspace request, including OAuth discovery and direct or [relayed MCP](../apps/gateway/README.md#distral-cloud), can wake a sleeping workspace. The router holds the original request for up to five seconds and forwards it once if ready. Otherwise clients can receive HTTP `503` with `Retry-After: 3` and JSON containing `error` (`workspace_waking`, `workspace_starting` or `workspace_error`) and `message`. Respect the delay; if errors persist, contact support. The first request can take a few seconds. Subsecond responses for warm requests are a target, not a guarantee.
+
+**Dedicated/Warm** optionally keeps one workspace container running, equivalent to `min-instances=1` for that workspace. This avoids an idle cold start. Both modes run on a shared VM, not Cloud Run or isolated hardware. The [gateway](deploy/gateway-cloud-run.md) and demo are separate Cloud Run services.
+
+**Operator costs.** Stopping a container frees capacity on the host; it doesn't stop billing for the VM, NAT or Neon. As an example, incremental persistent disk at ~$0.04/GiB-month costs about $0.40 for 10 GiB per month. Actual infrastructure costs vary; this isn't a customer price.
+
 ---
 
 ## 1. Single-Command Docker Compose Quickstart
