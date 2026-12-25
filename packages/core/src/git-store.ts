@@ -276,6 +276,11 @@ export function upgradePageSchemaJson(existing: string): string | null {
   return added ? `${JSON.stringify(schema, null, 2)}\n` : null;
 }
 
+/** Everything in a commit message is one line per fact: a line break could write a `Distral-User:` line of its own. */
+function oneLine(text: string): string {
+  return text.replace(/[\r\n]+/g, ' ');
+}
+
 function parseTrailers(rawBody: string): { body: string; trailers: Record<string, string[]> } {
   const trailers: Record<string, string[]> = {};
   const lines = rawBody.split(/\r?\n/);
@@ -769,23 +774,23 @@ export class GitKnowledgeStore {
 
       const trailerLines = [
         `Distral-Operation: ${meta.operation}`,
-        `Distral-Actor: ${meta.actor}`,
-        `Distral-Client: ${meta.client}`,
+        `Distral-Actor: ${oneLine(meta.actor)}`,
+        `Distral-Client: ${oneLine(meta.client)}`,
       ];
       if (meta.subject && meta.subject !== meta.actor) {
-        trailerLines.push(`Distral-User: ${meta.subject.replace(/\r?\n/g, ' ')}`);
+        trailerLines.push(`Distral-User: ${oneLine(meta.subject)}`);
       }
       for (const pageId of meta.pageIds) {
         trailerLines.push(`Distral-Page-Id: ${pageId}`);
       }
       if (meta.intent) {
-        trailerLines.push(`Distral-Intent: ${meta.intent.replace(/\r?\n/g, ' ').slice(0, 240)}`);
+        trailerLines.push(`Distral-Intent: ${oneLine(meta.intent).slice(0, 240)}`);
       }
       for (const src of meta.sources ?? []) {
-        trailerLines.push(`Distral-Source: ${src.type}:${src.ref}`);
+        trailerLines.push(`Distral-Source: ${src.type}:${oneLine(src.ref)}`);
       }
 
-      const commitMessage = `${meta.operation}: ${meta.summary}\n\n${trailerLines.join('\n')}`;
+      const commitMessage = `${meta.operation}: ${oneLine(meta.summary)}\n\n${trailerLines.join('\n')}`;
       await this.git.commit(commitMessage, touchedPaths);
       const commitSha = await this.getHeadSha();
 

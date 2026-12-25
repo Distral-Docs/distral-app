@@ -327,6 +327,19 @@ export function searchTerms(text: string): { words: string[]; fragments: string[
   return { words, fragments };
 }
 
+/**
+ * English words that carry a sentence rather than its subject. A question is mostly these, so
+ * search and routing leave them out when anything else is left.
+ */
+export const FUNCTION_WORDS: ReadonlySet<string> = new Set(
+  (
+    'a about after again all also an and any are as at be been before both but by can could did do does each ' +
+    'every few for from had has have how i if in into is it its just let me more most must my need needs no not ' +
+    'of on once one only or other our out over per please should so some such than that the their them then there ' +
+    'these they this those to too up us very was we were what when where which who why will with would you your'
+  ).split(' '),
+);
+
 /** True when a term came from a script without spaces (see `searchTerms`). */
 export function isUnspacedTerm(term: string): boolean {
   return term.search(UNSPACED) !== -1;

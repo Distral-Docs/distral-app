@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   DEFAULT_REVIEW_INTERVAL_DAYS,
   PageFrontmatterSchema,
+  FUNCTION_WORDS,
   chunkMarkdownByHeadings,
   deriveVerificationStatus,
   evaluatePageFreshness,
@@ -202,11 +203,39 @@ export interface SearchIndex {
 }
 
 function buildFtsMatchQuery(rawQuery: string): string | null {
-  const unique = [...new Set(searchTerms(rawQuery).words)].slice(0, 12);
+  const words = searchTerms(rawQuery).words;
+  const subject = words.filter((w) => !FUNCTION_WORDS.has(w));
+  const unique = [...new Set(subject.length > 0 ? subject : words)].slice(0, 12);
   if (unique.length === 0) {
     return null;
   }
   return unique.map((tok) => `"${tok}"*`).join(' OR ');
+}
+
+/**
+ * A page that was replaced usually matches a question as well as its replacement does. When both
+ * were found, the replacement takes the better place, so nobody reads the old answer first.
+ */
+function replacementsFirst<T extends { row: { page_path: string; page_id: string; status: string; frontmatter_json: string } }>(
+  ranked: T[],
+): T[] {
+  const result = [...ranked];
+  const old = ranked.filter((r) => r.row.status === 'superseded');
+  // Replacements can have been replaced themselves, so go on until the whole chain is in order.
+  // Pages that name each other in a circle have no order; the bound ends that.
+  for (let moved = true, passes = 0; moved && passes <= old.length; passes += 1) {
+    moved = false;
+    for (const page of old) {
+      const by = (JSON.parse(page.row.frontmatter_json) as { superseded_by?: string | null }).superseded_by;
+      const from = result.indexOf(page);
+      const to = result.findIndex((r) => r.row.page_path === by || r.row.page_id === by);
+      if (to <= from) continue;
+      result.splice(from, 1);
+      result.splice(to, 0, page);
+      moved = true;
+    }
+  }
+  return result;
 }
 
 function encodeFloat32Vector(vec: number[]): Uint8Array {
@@ -597,7 +626,7 @@ export class SqliteSearchIndex implements SearchIndex {
           p.updated_at AS updated_at,
           p.revision AS revision,
           p.is_raw AS is_raw,
-          bm25(chunks_fts) AS bm25_score
+          bm25(chunks_fts, 2.0, 1.0) AS bm25_score
         FROM chunks_fts
         JOIN chunks c ON c.id = chunks_fts.rowid
         JOIN pages p ON p.path = c.page_path
@@ -746,7 +775,7 @@ export class SqliteSearchIndex implements SearchIndex {
       }
     }
 
-    const ranked = [...combined.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+    const ranked = replacementsFirst([...combined.values()].sort((a, b) => b.score - a.score)).slice(0, limit);
     const defaultInterval = query.defaultReviewIntervalDays ?? DEFAULT_REVIEW_INTERVAL_DAYS;
     return ranked.map(({ score, row }) => {
       if (row.is_raw === 1) {

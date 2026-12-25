@@ -1,4 +1,4 @@
-import { isUnspacedTerm, searchTerms, slugifyTitle } from '@distral/shared';
+import { FUNCTION_WORDS, isUnspacedTerm, searchTerms, slugifyTitle } from '@distral/shared';
 import type { AuthPrincipal, RoutingCandidate, RoutingSuggestion } from '@distral/shared';
 import type { GitKnowledgeStore } from './git-store.js';
 import type { PolicyEngine } from './policy.js';
@@ -16,16 +16,14 @@ function slugifyPathSegment(input: string): string {
   return slugifyTitle(input) || 'untitled-note';
 }
 
-const STOPWORDS = new Set(
-  (
-    'a an and are as at be been but by can could do does for from had has have how i if in into is it its ' +
-    'let more most must need needs no not of on one only or our out should so some than that the their them ' +
-    'then there these they this those to too up us use used uses using was we were what when where which who ' +
-    'why will with would you your also about after again all any before both each every few just like new ' +
-    'other over per same such very via add adds added change changes changed update updates updated make ' +
-    'move moves goes go get gets keep set sets show shows want wants told ask asked'
+/** Function words, and the verbs people use for any change to any page. */
+const STOPWORDS = new Set([
+  ...FUNCTION_WORDS,
+  ...(
+    'add added adds ask asked change changed changes get gets go goes keep like make move moves new same ' +
+    'set sets show shows told update updated updates use used uses using via want wants'
   ).split(' '),
-);
+]);
 
 /**
  * Truncation stemmer: plural "s" off, then the first five letters. Cheap, needs

@@ -81,9 +81,9 @@ export class Assistant {
    * Adds Distral as a custom connector the way a chatbot does: it is refused, reads the discovery
    * documents, registers itself, sends the person to sign in and approve, and swaps the code.
    */
-  static async withSignIn(baseUrl: string, name: string, email: string, redirectUrl: string): Promise<Assistant> {
+  static async withSignIn(baseUrl: string, name: string, email: string, redirectUrl: string, query = ''): Promise<Assistant> {
     const settings = new ConnectorSettings(name, redirectUrl);
-    const url = new URL(`${baseUrl}/mcp`);
+    const url = new URL(`${baseUrl}/mcp${query}`);
     const first = new StreamableHTTPClientTransport(url, { authProvider: settings });
     await new Client({ name, version: '1.0.0' }).connect(first).then(
       () => {

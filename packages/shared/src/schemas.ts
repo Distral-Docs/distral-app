@@ -222,6 +222,8 @@ export type UserRole = z.infer<typeof UserRoleSchema>;
 export interface AuthPrincipal {
   subject: string;
   clientId: string;
+  /** What the app called itself when it registered, e.g. "Gemini CLI". For display only: apps choose it. */
+  clientName?: string;
   scopes: Scope[];
   /** Workspaces this credential may read. `*` means all. */
   workspaces: string[];

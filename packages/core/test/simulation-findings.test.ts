@@ -317,3 +317,68 @@ describe.concurrent('after the server was killed', () => {
     await expect(fs.access(file('.git/distral-writing.json'))).rejects.toThrow();
   });
 });
+
+describe.concurrent('questions in whole sentences', () => {
+  it('looks for what the question is about, not for its small words', async () => {
+    const { create, index } = await setup();
+    const search = async (query: string) =>
+      (await index.search({ query, allowedWorkspaces: ['*'] })).map((h) => h.page_path).filter((p) => p !== 'wiki/index.md');
+    await create('wiki/product/idea.md', '# Idea\n\nHow do I do this over and over? I do it in the evening.');
+    await create('wiki/docs/jobs.md', '# Jobs\n\nCreate a job with POST.');
+    await create('wiki/docs/retries.md', '# Retries\n\nFive attempts.');
+    expect((await search('how do I create a job over the API'))[0]).toBe('wiki/docs/jobs.md');
+    expect((await search('can you please tell me what it was that we all once said about how many retries there are'))[0]).toBe('wiki/docs/retries.md');
+    // A question of nothing but small words still finds the page that has them.
+    expect((await search('how do I do it'))[0]).toBe('wiki/product/idea.md');
+  });
+
+  it('puts a replacement before the pages it replaced', async () => {
+    const { knowledge, create, read, index } = await setup();
+    // The older a page is here, the better it matches.
+    await create('wiki/d/redis.md', '# Redis jobs\n\nRedis jobs. Redis jobs. Where Redis jobs live.');
+    await create('wiki/d/postgres.md', '# Postgres\n\nRedis jobs moved to a table in the database that we already had for other reasons.');
+    await create('wiki/d/daily.md', '# One table per day\n\nA long page about tables, days, and space, and how rows are dropped after a while. It mentions jobs.');
+    const supersede = async (source_path: string, target_path: string) =>
+      knowledge.linkPages(human, { ...by, action: 'supersede', source_path, target_path, expected_revision: (await read(source_path)).revision, target_expected_revision: (await read(target_path)).revision });
+    await supersede('wiki/d/postgres.md', 'wiki/d/redis.md');
+    await supersede('wiki/d/daily.md', 'wiki/d/postgres.md');
+    const hits = await index.search({ query: 'where do redis jobs live', allowedWorkspaces: ['*'] });
+    expect(hits.map((h) => h.page_path).filter((p) => p !== 'wiki/index.md')).toEqual(['wiki/d/daily.md', 'wiki/d/postgres.md', 'wiki/d/redis.md']);
+  });
+});
+
+describe.concurrent('who made a change', () => {
+  it('cannot be forged with a line break in a name, a source or a summary', async () => {
+    const { knowledge, create } = await setup();
+    const forged = 'x\nDistral-User: boss@example.com';
+    const page = await create('wiki/default/a.md', 'Text.', {
+      actor: forged,
+      client: forged,
+      change_summary: forged,
+      sources: [{ type: 'other', ref: forged }],
+    });
+    const { trailers } = await knowledge.store.getRevision(page.revision);
+    expect(trailers['Distral-User']).toEqual(['maya@example.com']);
+  });
+
+  it('names the app a chat was saved from, not its registration id', async () => {
+    const { knowledge, proposals, router } = await setup();
+    const capture = (principal: AuthPrincipal, topic: string) =>
+      captureBrainstorm({ knowledge, proposals, router }, principal, { topic, summary: 'What we talked about, long enough to be worth keeping.', authorization_basis: basis });
+    const client = async (revision: string) => (await knowledge.store.getRevision(revision)).trailers['Distral-Client'];
+    const app: AuthPrincipal = { ...human, clientId: 'dst_cli_1', authType: 'oauth', actorType: 'agent' };
+    expect(await client((await capture({ ...app, clientName: 'Gemini CLI' }, 'Boats')).revision!)).toEqual(['gemini-cli']);
+    // An app can't pass for a person in the web app by calling itself that.
+    expect(await client((await capture({ ...app, clientName: 'Distral Web UI' }, 'Harbours')).revision!)).toEqual(['dst_cli_1']);
+  });
+});
+
+describe.concurrent('a chat close to an existing page', () => {
+  it('says which page that is when it starts a new one', async () => {
+    const { knowledge, proposals, router, create } = await setup();
+    await create('wiki/default/pricing.md', '# Pricing\n\nWe charge per job. The first 10,000 jobs a month are free.', { title: 'Pricing' });
+    const saved = await captureBrainstorm({ knowledge, proposals, router }, human, { topic: 'Pricing: retries', summary: 'Pricing per job counts each job once. Retries of a job are free.', authorization_basis: basis });
+    expect(saved.action_taken).toBe('created');
+    expect(saved.similar_pages).toEqual(['wiki/default/pricing.md']);
+  });
+});

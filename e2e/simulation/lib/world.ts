@@ -1,17 +1,13 @@
-import type { Checks } from './checks.js';
 import { Assistant } from './assistant.js';
 import { HookReceiver } from './hook-receiver.js';
-import { IdentityProvider } from './identity-provider.js';
-import { Person } from './person.js';
-import { ThrowawayServer } from './server.js';
+import { closeOffice, openOffice, type Office, type Scenario as OfficeScenario } from './office.js';
+import type { Person } from './person.js';
 
 /**
  * Harborlight, a small company that makes a booking app for boat tours: five people, their
  * chatbots, and their coding agents, all on one Distral server.
  */
-export interface World {
-  server: ThrowawayServer;
-  provider: IdentityProvider;
+export interface World extends Office {
   hooks: HookReceiver;
   /** Founder. Owner. */
   maya: Person;
@@ -29,48 +25,20 @@ export interface World {
   chatgpt: Assistant;
   /** Tomas's coding agent, on an access token. */
   claudeCode: Assistant;
-  /** Pages a scenario deleted on purpose while others still link to them. */
-  expectedBrokenLinks: Set<string>;
-  /** What the checks after each scenario have already reported. */
-  reportedProblems: Set<string>;
   seed: number;
-  addPerson(email: string, name: string): Promise<Person>;
-  mintToken(label: string, options?: Record<string, unknown>): Promise<{ id: string; token: string }>;
 }
 
-export interface Scenario {
-  id: string;
-  title: string;
-  /** Needs Chromium. Left out with --no-browser. */
-  browser?: boolean;
-  run(world: World, check: Checks): Promise<void>;
-}
+export type Scenario = OfficeScenario<World>;
 
 const DOMAIN = 'harborlight.example';
 
 export async function createWorld(seed: number): Promise<World> {
-  const provider = await IdentityProvider.start();
   const hooks = await HookReceiver.start();
-  const server = await ThrowawayServer.start({
-    AUTH_MODE: 'oidc',
-    OIDC_ISSUER_URL: provider.url,
-    OIDC_CLIENT_ID: 'distral-simulation',
-    OIDC_PROVIDER_NAME: 'Harborlight',
-    OIDC_ALLOWED_DOMAINS: DOMAIN,
-    EMAIL_TRANSPORT: 'file',
+  const office = await openOffice('Harborlight', DOMAIN, { handle: 'maya', name: 'Maya Okafor' }, {
     // The webhook receiver runs on this machine.
     WEBHOOKS_ALLOW_PRIVATE_NETWORKS: 'true',
   });
-
-  const addPerson = async (handle: string, name: string) => {
-    const email = `${handle}@${DOMAIN}`;
-    provider.add({ email, name });
-    const person = new Person(server.url, email, name);
-    await person.signIn();
-    return person;
-  };
-  // The first person to sign in owns the server.
-  const maya = await addPerson('maya', 'Maya Okafor');
+  const { server, owner: maya, addPerson, mintToken } = office;
   await maya.must('POST', '/api/admin/users', { email: `ken@${DOMAIN}`, role: 'viewer', display_name: 'Ken Ito' });
   await maya.must('POST', '/api/admin/users', {
     email: `lena@${DOMAIN}`,
@@ -86,12 +54,8 @@ export async function createWorld(seed: number): Promise<World> {
   const lena = await addPerson('lena', 'Lena Brandt');
   const ken = await addPerson('ken', 'Ken Ito');
 
-  const mintToken = (label: string, options: Record<string, unknown> = {}) =>
-    maya.must<{ id: string; token: string }>('POST', '/api/admin/tokens', { label, ...options });
-
   return {
-    server,
-    provider,
+    ...office,
     hooks,
     maya,
     tomas,
@@ -110,18 +74,11 @@ export async function createWorld(seed: number): Promise<World> {
       'Claude Code',
       (await mintToken('Claude Code', { subject: tomas.email })).token,
     ),
-    expectedBrokenLinks: new Set(),
-    reportedProblems: new Set(),
     seed,
-    addPerson,
-    mintToken,
   };
 }
 
 export async function closeWorld(world: World, keepData: boolean): Promise<void> {
-  await Promise.allSettled([world.claude.close(), world.chatgpt.close(), world.claudeCode.close()]);
-  await world.server.halt();
-  await world.provider.stop();
+  await closeOffice(world, [world.claude, world.chatgpt, world.claudeCode], keepData);
   await world.hooks.stop();
-  if (!keepData) world.server.remove();
 }

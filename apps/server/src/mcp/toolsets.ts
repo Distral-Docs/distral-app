@@ -86,6 +86,7 @@ export const TOOLSET_PRESETS = {
   coding: [
     ...ATOMIC_TOOLSETS.core,
     ...ATOMIC_TOOLSETS.reconcile,
+    ...ATOMIC_TOOLSETS.brainstorm,
     ...ATOMIC_TOOLSETS.review,
   ],
 } as const satisfies Record<string, readonly string[]>;

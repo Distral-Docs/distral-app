@@ -31,7 +31,7 @@ DATA_DIR=./data PORT=3333 BASE_URL=http://127.0.0.1:3333 npm start
 | `apps/gateway` | The `mcp.distral.app` front door |
 | `ee/` | Distral Enterprise code, under a commercial license (see below) |
 | `plugins/` | The Claude Code plugin |
-| `e2e/` | Playwright tests that run against the built container, and the simulated company in `e2e/simulation` |
+| `e2e/` | Playwright tests that run against the built container, and the simulated companies in `e2e/simulation` |
 | `docs/` | User and operator documentation |
 
 ## Before you open a pull request
@@ -40,7 +40,7 @@ DATA_DIR=./data PORT=3333 BASE_URL=http://127.0.0.1:3333 npm start
 2. **Add or update tests** for the behaviour you changed.
 3. **Changing the reconciler or router?** Run `npm run eval:merge` or `npm run eval:route` and say in the PR whether the scores moved ([docs/evaluation.md](docs/evaluation.md)).
 4. **Changing the UI or sign-in?** Run the end-to-end tests: `./install.sh --build` (so the container runs your code, not the published image), then `npm run e2e` (see the CI workflow for the environment variables it sets).
-5. **Changing how pages are written, moved, found or shared?** Run the simulated company: `npm run simulate` ([docs/simulation.md](docs/simulation.md)).
+5. **Changing how pages are written, moved, found or shared?** Run the simulated companies: `npm run simulate` ([docs/simulation.md](docs/simulation.md)).
 6. **Update the docs** in `docs/` and the README when you change a setting, an MCP tool or anything an operator sees.
 
 ## Pull request rules
