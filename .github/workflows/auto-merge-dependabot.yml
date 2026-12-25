@@ -1,0 +1,57 @@
+name: Auto-merge Dependabot PRs
+
+# Enables GitHub auto-merge (squash) on low-risk Dependabot PRs: all
+# github-actions bumps and semver minor/patch updates. Major bumps wait for a human.
+# Never checks out or executes PR code.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  auto-merge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check update type and enable auto-merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          case "$HEAD_REF" in
+            dependabot/github_actions/*)
+              echo "github-actions update — eligible for auto-merge."
+              gh pr merge "$PR_NUMBER" --repo "$REPO" --auto --squash
+              exit 0
+              ;;
+            dependabot/*)
+              ;;
+            *)
+              echo "Unexpected branch prefix; skipping."
+              exit 0
+              ;;
+          esac
+          title="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json title --jq .title)"
+          if [[ "$title" =~ from[[:space:]]([0-9]+)\.[0-9]+\.[0-9]+[[:space:]]to[[:space:]]([0-9]+)\.[0-9]+\.[0-9]+ ]]; then
+            old_major="${BASH_REMATCH[1]}"
+            new_major="${BASH_REMATCH[2]}"
+            if [ "$old_major" = "$new_major" ]; then
+              echo "Minor/patch bump (${old_major} -> ${new_major}) — enabling auto-merge."
+              gh pr merge "$PR_NUMBER" --repo "$REPO" --auto --squash
+            else
+              echo "Major bump (${old_major} -> ${new_major}) — leaving for human review."
+            fi
+          elif [[ "$title" =~ group ]]; then
+            echo "Grouped minor/patch bump — enabling auto-merge."
+            gh pr merge "$PR_NUMBER" --repo "$REPO" --auto --squash
+          else
+            echo "Unrecognized update title — leaving for human review."
+          fi

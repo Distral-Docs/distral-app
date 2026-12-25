@@ -1,0 +1,85 @@
+name: Production Canary
+
+# Checks all five public Distral surfaces every 6 hours and opens/updates a
+# single GitHub issue if anything breaks (closing it once recovered).
+# Only calls /health and /.well-known on cloud.distral.app so Neon stays asleep.
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Probe public surfaces
+        id: probe
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          failures=()
+          check() {
+            local name="$1"
+            shift
+            if "$@" >/dev/null 2>&1; then
+              echo "OK: $name"
+            else
+              echo "FAIL: $name"
+              failures+=("$name")
+            fi
+          }
+
+          check "distral.app home (HTTP 200)" \
+            curl -sf --retry 3 --retry-delay 5 --max-time 15 https://distral.app/
+          check "distral.app icon-512.png (HTTP 200)" \
+            curl -sfI --retry 3 --retry-delay 5 --max-time 15 https://distral.app/icon-512.png
+
+          check "mcp.distral.app protected resource metadata" \
+            bash -c 'curl -sf --retry 3 --retry-delay 5 --max-time 15 https://mcp.distral.app/.well-known/oauth-protected-resource | jq -e ".resource == \"https://mcp.distral.app/mcp\""'
+          check "mcp.distral.app OAuth authorization server" \
+            bash -c 'curl -sf --retry 3 --retry-delay 5 --max-time 15 https://mcp.distral.app/.well-known/oauth-authorization-server | jq -e ".issuer == \"https://mcp.distral.app\""'
+
+          check "cloud.distral.app /health" \
+            bash -c 'curl -sf --retry 3 --retry-delay 5 --max-time 15 https://cloud.distral.app/health | grep -q "distral-cloud-control-plane"'
+          check "cloud.distral.app OIDC discovery" \
+            bash -c 'curl -sf --retry 3 --retry-delay 5 --max-time 15 https://cloud.distral.app/.well-known/openid-configuration | jq -e ".issuer == \"https://cloud.distral.app\""'
+          check "cloud.distral.app /signup (HTTP 200)" \
+            curl -sf --retry 3 --retry-delay 5 --max-time 15 https://cloud.distral.app/signup
+
+          check "demo.distral.app /health" \
+            bash -c 'curl -sf --retry 3 --retry-delay 5 --max-time 15 https://demo.distral.app/health | grep -q "\"read_only_demo\":true"'
+          check "demo.distral.app MCP read-only tools/list" \
+            bash -c 'tools=$(curl -sf --retry 3 --retry-delay 5 --max-time 30 -X POST -H "content-type: application/json" -H "accept: application/json, text/event-stream" -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}" https://demo.distral.app/mcp); echo "$tools" | grep -q "search_knowledge" && ! echo "$tools" | grep -q "\"create_page\""'
+
+          check "Distral-Docs/extensions directory.json" \
+            bash -c 'curl -sf --retry 3 --retry-delay 5 --max-time 15 https://raw.githubusercontent.com/Distral-Docs/extensions/main/directory.json | jq -e ".api_version == \"distral.extension-directory/v1\" and (.extensions | length) >= 1"'
+
+          gh label create canary --repo "$REPO" --color B60205 --description "Automated production canary alerts" >/dev/null 2>&1 || true
+          existing="$(gh issue list --repo "$REPO" --state open --label canary --json number --jq '.[0].number // empty')"
+
+          if [ "${#failures[@]}" -gt 0 ]; then
+            body="Production canary failed in ${RUN_URL}:"$'\n'
+            for f in "${failures[@]}"; do
+              body+=$'\n'"- ${f}"
+            done
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --repo "$REPO" --body "$body"
+            else
+              gh issue create --repo "$REPO" --label canary --title "[Canary] Production surface check failed" --body "$body"
+            fi
+            exit 1
+          fi
+
+          if [ -n "$existing" ]; then
+            gh issue close "$existing" --repo "$REPO" --comment "All production surfaces recovered in ${RUN_URL}."
+          fi
+          echo "All production canary checks passed." >> "$GITHUB_STEP_SUMMARY"

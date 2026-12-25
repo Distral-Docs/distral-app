@@ -170,6 +170,10 @@
           "type": "json",
           "path": "server.json",
           "jsonpath": "$.version"
+        },
+        {
+          "type": "generic",
+          "path": "docs/directory-listings.md"
         }
       ]
     }
