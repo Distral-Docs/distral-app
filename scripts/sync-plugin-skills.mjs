@@ -18,11 +18,19 @@ for (const skill of SKILLS) {
   for (const plugin of TARGET_PLUGINS) {
     const dstPath = path.join('plugins', plugin, 'skills', skill, 'SKILL.md');
     fs.mkdirSync(path.dirname(dstPath), { recursive: true });
-    if (fs.existsSync(dstPath) && fs.readFileSync(dstPath).equals(srcBuf)) {
+    let existing = null;
+    try {
+      existing = fs.readFileSync(dstPath);
+    } catch (err) {
+      if (err?.code !== 'ENOENT') throw err;
+    }
+    if (existing !== null && existing.equals(srcBuf)) {
       unchanged += 1;
       continue;
     }
-    fs.writeFileSync(dstPath, srcBuf);
+    const tmpPath = `${dstPath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpPath, srcBuf);
+    fs.renameSync(tmpPath, dstPath);
     console.log(`Synced ${dstPath}`);
     updated += 1;
   }
