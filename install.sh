@@ -63,6 +63,16 @@ main() {
   if [ ! -f docker-compose.yml ]; then
     echo "Downloading docker-compose.yml into $(pwd)"
     curl -fsSL "$repo_raw/docker-compose.yml" -o docker-compose.yml
+  elif [ ! -f Dockerfile ]; then
+    # An earlier install. The file may have local changes, so it is never replaced, but settings
+    # added since then only reach the server through the current one.
+    local latest
+    latest="$(curl -fsSL --max-time 15 "$repo_raw/docker-compose.yml" 2>/dev/null || true)"
+    if [ -n "$latest" ] && [ "$latest" != "$(cat docker-compose.yml)" ]; then
+      echo "Note: a newer docker-compose.yml is available, which passes on more settings from .env."
+      echo "  If you haven't changed yours, get it with:"
+      echo "  (cd $(pwd) && cp docker-compose.yml docker-compose.yml.bak && curl -fsSL $repo_raw/docker-compose.yml -o docker-compose.yml && docker compose up -d)"
+    fi
   fi
   if [ "$build" = 1 ] && [ ! -f Dockerfile ]; then
     echo "Error: --build needs a checkout of the repository (no Dockerfile in $(pwd))." >&2

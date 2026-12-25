@@ -1,7 +1,7 @@
 /**
  * A small JSON client for the import APIs (Notion, Confluence): retries on rate
  * limits and server errors, honours Retry-After, caps response sizes, and never
- * follows a redirect to another host.
+ * follows a redirect, except a download's to a file host its caller names.
  */
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
@@ -70,10 +70,21 @@ export class ApiClient {
   }
 
   /** Downloads a file; `undefined` when it is larger than `maxBytes`. */
-  async download(url: string, maxBytes: number, headers: Record<string, string> = {}): Promise<Uint8Array | undefined> {
+  async download(url: string, maxBytes: number, options: { redirectHosts?: RegExp } = {}): Promise<Uint8Array | undefined> {
     // The token goes only to the service itself, never to a file host such as Notion's storage.
-    const sameSite = new URL(url).origin === this.base.origin;
-    const res = await this.request(url, { method: 'GET', headers: { ...(sameSite ? this.options.headers : {}), ...headers } });
+    const get = (from: string, redirects: boolean) =>
+      this.request(from, { method: 'GET', headers: new URL(from).origin === this.base.origin ? this.options.headers : {} }, redirects);
+    let res = await get(url, Boolean(options.redirectHosts));
+    if (isRedirect(res)) {
+      // One hop, over https, and only to a host the caller expects its files on.
+      const location = res.headers.get('location');
+      await res.body?.cancel().catch(() => undefined);
+      const target = location && URL.canParse(location, url) ? new URL(location, url) : undefined;
+      if (target?.protocol !== 'https:' || target.port || !options.redirectHosts?.test(target.hostname)) {
+        throw new ImportApiError(describeStatus(this.options.service, res.status), res.status);
+      }
+      res = await get(target.toString(), false);
+    }
     const length = Number(res.headers.get('content-length') ?? '');
     if (Number.isFinite(length) && length > maxBytes) {
       await res.body?.cancel().catch(() => undefined);
@@ -82,7 +93,7 @@ export class ApiClient {
     return readCapped(res, maxBytes);
   }
 
-  private async request(url: string, init: RequestInit): Promise<Response> {
+  private async request(url: string, init: RequestInit, allowRedirect = false): Promise<Response> {
     const max = this.options.maxRetries ?? 5;
     for (let attempt = 0; ; attempt += 1) {
       this.options.signal?.throwIfAborted();
@@ -96,7 +107,7 @@ export class ApiClient {
         await this.sleep(backoff(attempt));
         continue;
       }
-      if (res.ok) return res;
+      if (res.ok || (allowRedirect && isRedirect(res))) return res;
       if ((res.status === 429 || res.status >= 500) && attempt < max) {
         await res.body?.cancel().catch(() => undefined);
         await this.sleep(retryAfter(res.headers.get('retry-after')) ?? backoff(attempt));
@@ -106,6 +117,10 @@ export class ApiClient {
       throw new ImportApiError(describeStatus(this.options.service, res.status), res.status);
     }
   }
+}
+
+function isRedirect(res: Response): boolean {
+  return res.status >= 300 && res.status < 400;
 }
 
 function backoff(attempt: number): number {

@@ -69,7 +69,7 @@ import type { LocalCredentials } from '../auth/local-credentials.js';
 import type { ConnectRelayPolicy } from '../auth/connect-relay.js';
 import { clientIp, createFailedSignInCounter, type WindowCounter } from '../auth/rate-limit.js';
 import { createPat, dropIfClientDeleted, dropIfExtensionOff, hashToken, isPatActive, safeEqualStrings, verifyAccessToken, verifyPat } from '../auth/tokens.js';
-import { applyUserAccess, assertCanManage, ensureLocalAdminUser, ROLE_SCOPES, SignInRefusedError, UserAdminError, userForSignIn } from '../auth/users.js';
+import { applyUserAccess, assertCanManage, ensureLocalAdminUser, ROLE_RANK, ROLE_SCOPES, SignInRefusedError, UserAdminError, userForSignIn } from '../auth/users.js';
 import { isAllowedRedirectUri, redirectWithSignInError, type OidcIdentity } from '../auth/routes.js';
 
 const DEMO_WEB_PRINCIPAL: AuthPrincipal = {
@@ -279,6 +279,14 @@ async function resolveCredential(
   return null;
 }
 
+/** Reachable without being signed in. */
+const PUBLIC_AUTH_PATHS = new Set(['/api/auth/me', '/api/auth/setup', '/api/auth/login', '/api/auth/logout']);
+
+function limitParam(c: Context, fallback: number): number {
+  const limit = Number.parseInt(c.req.query('limit') ?? '', 10);
+  return Number.isNaN(limit) ? fallback : limit;
+}
+
 function handleApiError(c: Context, err: unknown) {
   if (err instanceof DistralError) {
     return c.json(err.toJSON(), err.httpStatus as 400);
@@ -396,7 +404,7 @@ export function createWebApiRoutes(deps: {
         },
       });
     }
-    const principal = await resolveWebPrincipal(c, config, authStore, localCredentials, isExtensionEnabled);
+    const principal = await currentPrincipal(c);
     const setupRequired = localCredentials.isSetupRequired();
     return c.json({
       authenticated: Boolean(principal),
@@ -415,10 +423,17 @@ export function createWebApiRoutes(deps: {
     });
   });
 
+  /** Who the request acts as right now; null once their access has ended. */
+  async function currentPrincipal(c: Context): Promise<AuthPrincipal | null> {
+    const principal = await resolveWebPrincipal(c, config, authStore, localCredentials, isExtensionEnabled);
+    // Same rule as /mcp: tokens issued through Distral Connect stop when it is switched off.
+    return principal && deps.relayPolicy?.refusesClientId(principal.clientId) ? null : principal;
+  }
+
   // In READ_ONLY_DEMO mode, reject every mutation and admin/share route server-side.
   if (config.readOnlyDemo) {
     app.use('*', async (c, next) => {
-      if (c.req.path.endsWith('/auth/me')) {
+      if (c.req.path.slice(config.basePath.length) === '/api/auth/me') {
         await next();
         return;
       }
@@ -642,22 +657,22 @@ export function createWebApiRoutes(deps: {
       await next();
       return;
     }
-    if (
-      c.req.path.endsWith('/auth/me') ||
-      c.req.path.endsWith('/auth/setup') ||
-      c.req.path.endsWith('/auth/login') ||
-      c.req.path.endsWith('/auth/logout')
-    ) {
+    if (PUBLIC_AUTH_PATHS.has(c.req.path.slice(config.basePath.length))) {
       await next();
       return;
     }
-    const principal = await resolveWebPrincipal(c, config, authStore, localCredentials, isExtensionEnabled);
+    const principal = await currentPrincipal(c);
     if (!principal) {
       return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
     }
     c.set('webPrincipal' as never, principal as never);
     await next();
   });
+
+  // The web app's own label is kept for people. An agent's token calling this API is recorded under
+  // its own client, so its edits are never shown as a person's.
+  const clientLabel = (principal: AuthPrincipal): string =>
+    principal.actorType === 'human' ? 'distral-web-ui' : principal.clientId;
 
   const getPrincipal = (c: Context): AuthPrincipal =>
     c.get('webPrincipal' as never) as unknown as AuthPrincipal;
@@ -669,6 +684,7 @@ export function createWebApiRoutes(deps: {
         ...deps.live,
         knowledge,
         getPrincipal,
+        currentPrincipal: config.readOnlyDemo ? async () => DEMO_WEB_PRINCIPAL : currentPrincipal,
         displayName: (subject) => authStore.users.findBySubject(subject)?.display_name ?? null,
       }),
     );
@@ -790,7 +806,7 @@ export function createWebApiRoutes(deps: {
       const rawPt = c.req.query('page_type');
       const page_type = rawPt ? PageTypeSchema.parse(rawPt) : undefined;
       const include_raw = c.req.query('include_raw') === 'true';
-      const limit = c.req.query('limit') ? Number.parseInt(c.req.query('limit')!, 10) : 15;
+      const limit = limitParam(c, 15);
       const result = await knowledge.searchKnowledge(getPrincipal(c), {
         query,
         workspace,
@@ -858,7 +874,7 @@ export function createWebApiRoutes(deps: {
       const res = await knowledge.createPage(principal, {
         ...body,
         actor: principal.subject,
-        client: 'distral-web-ui',
+        client: clientLabel(getPrincipal(c)),
         authorization_basis: {
           mode: 'user_directed',
           user_intent_summary: body.change_summary || `Created page ${body.page_path} via Web UI`,
@@ -895,7 +911,7 @@ export function createWebApiRoutes(deps: {
       const res = await knowledge.updatePage(principal, {
         ...body,
         actor: principal.subject,
-        client: 'distral-web-ui',
+        client: clientLabel(getPrincipal(c)),
         authorization_basis: {
           mode: 'user_directed',
           user_intent_summary: body.change_summary || `Edited page ${body.page_path} via Web UI`,
@@ -922,7 +938,7 @@ export function createWebApiRoutes(deps: {
       const res = await knowledge.verifyPage(principal, {
         ...body,
         actor: principal.subject,
-        client: 'distral-web-ui',
+        client: clientLabel(getPrincipal(c)),
         authorization_basis: {
           mode: 'user_directed',
           user_intent_summary: body.note || `Verified freshness of ${body.page_path} via Web UI`,
@@ -1006,7 +1022,7 @@ export function createWebApiRoutes(deps: {
         filename: fileEntry.name || 'image',
         data: buffer,
         actor: principal.subject,
-        client: 'distral-web-ui',
+        client: clientLabel(getPrincipal(c)),
         authorization_basis: {
           mode: 'user_directed',
           user_intent_summary: `Uploaded image asset ${fileEntry.name || 'image'} via Web UI`,
@@ -1091,7 +1107,7 @@ export function createWebApiRoutes(deps: {
       const res = await knowledge.movePage(principal, {
         ...body,
         actor: principal.subject,
-        client: 'distral-web-ui',
+        client: clientLabel(getPrincipal(c)),
         authorization_basis: {
           mode: 'user_directed',
           user_intent_summary: `Moved or renamed ${body.page_path} via Web UI`,
@@ -1116,7 +1132,7 @@ export function createWebApiRoutes(deps: {
       const res = await knowledge.deletePage(principal, {
         ...body,
         actor: principal.subject,
-        client: 'distral-web-ui',
+        client: clientLabel(getPrincipal(c)),
         authorization_basis: {
           mode: 'user_directed',
           user_intent_summary: `Deleted ${body.page_path} via Web UI`,
@@ -1145,7 +1161,7 @@ export function createWebApiRoutes(deps: {
       const res = await knowledge.restorePage(principal, {
         ...body,
         actor: principal.subject,
-        client: 'distral-web-ui',
+        client: clientLabel(getPrincipal(c)),
         authorization_basis: {
           mode: 'user_directed',
           user_intent_summary: `Restored ${body.trash_path} via Web UI`,
@@ -1175,7 +1191,7 @@ export function createWebApiRoutes(deps: {
       const res = await knowledge.linkPages(principal, {
         ...body,
         actor: principal.subject,
-        client: 'distral-web-ui',
+        client: clientLabel(getPrincipal(c)),
         authorization_basis: {
           mode: 'user_directed',
           user_intent_summary: `Web UI ${body.action}: ${body.source_path} -> ${body.target_path}`,
@@ -1190,7 +1206,7 @@ export function createWebApiRoutes(deps: {
   app.get('/revisions', async (c) => {
     try {
       const page_path = c.req.query('path') || undefined;
-      const limit = c.req.query('limit') ? Number.parseInt(c.req.query('limit')!, 10) : 20;
+      const limit = limitParam(c, 20);
       const res = await knowledge.getRevision(getPrincipal(c), { page_path, limit });
       return c.json(res);
     } catch (err) {
@@ -1216,7 +1232,7 @@ export function createWebApiRoutes(deps: {
       if (workspace) {
         knowledge.policy.assertWorkspaceAccess(principal, workspace);
       }
-      const limit = c.req.query('limit') ? Number.parseInt(c.req.query('limit')!, 10) : 30;
+      const limit = limitParam(c, 30);
       const names = createNameResolver(authStore);
       const userName = (subject: string) => names.userName(subject);
       // ?path= one page's changes; ?watching=1 changes to the pages you watch. Both leave out reads.
@@ -1290,7 +1306,7 @@ export function createWebApiRoutes(deps: {
       const proposal = await proposals.proposeChange(principal, {
         ...body,
         actor: principal.subject,
-        client: 'distral-web-ui',
+        client: clientLabel(getPrincipal(c)),
         authorization_basis: {
           mode: 'user_directed',
           user_intent_summary: body.change_summary || 'Create change proposal via Web UI',
@@ -1320,7 +1336,7 @@ export function createWebApiRoutes(deps: {
         resolution_note: body.resolution_note,
         override_markdown: body.override_markdown,
         actor: principal.subject,
-        client: 'distral-web-ui',
+        client: clientLabel(getPrincipal(c)),
       });
       return c.json(updated);
     } catch (err) {
@@ -1372,6 +1388,7 @@ export function createWebApiRoutes(deps: {
       knowledge.policy.assertScope(principal, 'knowledge:write');
       const body = z.object({ handles: z.array(z.string().min(1).max(200)).min(1).max(20) }).parse(await c.req.json());
       const proposal = proposals.getProposal(principal, c.req.param('id'));
+      knowledge.policy.assertWorkspaceWrite(principal, proposal.workspace, { proposal: true });
       if (proposal.status !== 'pending_review') {
         throw new ValidationError(`This proposal was already ${proposal.status}.`);
       }
@@ -1393,6 +1410,7 @@ export function createWebApiRoutes(deps: {
       knowledge.policy.assertScope(principal, 'knowledge:write');
       const body = z.object({ recipient: z.string().min(1) }).parse(await c.req.json());
       const proposal = proposals.getProposal(principal, c.req.param('id'));
+      knowledge.policy.assertWorkspaceWrite(principal, proposal.workspace, { proposal: true });
       reviews.remove(proposal.id, body.recipient);
       return c.json(reviewDetails(proposal.id, principal));
     } catch (err) {
@@ -1539,12 +1557,28 @@ export function createWebApiRoutes(deps: {
         .parse(await c.req.json());
 
       // A new token can never hold more than the caller does.
-      const extraScopes = body.scopes.filter((s) => !principal.scopes.includes(s));
+      // `evidence:operational` is an admin's to give out: it exists only on tokens made here.
+      const isAdmin = principal.scopes.includes('admin');
+      const extraScopes = body.scopes.filter(
+        (s) => !principal.scopes.includes(s) && !(isAdmin && s === 'evidence:operational'),
+      );
       if (extraScopes.length > 0) {
         throw new AuthorizationError('INSUFFICIENT_SCOPE', 'A new token cannot have scopes you do not hold', {
           requested_scopes: body.scopes,
           granted_scopes: principal.scopes,
           not_held: extraScopes,
+        });
+      }
+      // A token acts as its subject, so making one for another admin or owner would borrow their role.
+      const owner = authStore.users.findBySubject(body.subject);
+      if (
+        owner &&
+        body.subject !== principal.subject &&
+        ROLE_RANK[owner.role] >= ROLE_RANK.admin &&
+        principal.role !== 'owner'
+      ) {
+        throw new AuthorizationError('INSUFFICIENT_SCOPE', 'Only an owner can create a token for another admin or owner', {
+          subject: body.subject,
         });
       }
       const workspaces = body.workspaces ?? principal.workspaces;
@@ -1802,8 +1836,7 @@ export function createWebApiRoutes(deps: {
   // Raw capture inspection for [S01] provenance drawer
   app.get('/raw/list', async (c) => {
     try {
-      knowledge.policy.assertScope(getPrincipal(c), 'knowledge:read');
-      const files = await knowledge.store.listRawFiles();
+      const files = await knowledge.listRawCaptures(getPrincipal(c));
       return c.json({ files });
     } catch (err) {
       return handleApiError(c, err);
@@ -1812,9 +1845,7 @@ export function createWebApiRoutes(deps: {
 
   app.get('/raw', async (c) => {
     try {
-      knowledge.policy.assertScope(getPrincipal(c), 'knowledge:read');
-      const rawPath = c.req.query('path') ?? '';
-      const stored = await knowledge.store.readRawCaptureFile(rawPath);
+      const stored = await knowledge.readRawCapture(getPrincipal(c), c.req.query('path') ?? '');
       return c.json({
         raw_path: stored.rawPath,
         title: stored.title,
@@ -1925,7 +1956,7 @@ export function createWebApiRoutes(deps: {
         action: body.action,
         expected_revision: body.expected_revision,
         actor: principal.subject,
-        client: 'distral-web-ui',
+        client: clientLabel(getPrincipal(c)),
       });
       return c.json({ ...res, comment: withAuthorNames(res.comment, createNameResolver(authStore)) });
     } catch (err) {
@@ -2021,7 +2052,7 @@ export function createWebApiRoutes(deps: {
       const principal = getPrincipal(c);
       knowledge.policy.assertScope(principal, 'knowledge:read');
       const { recipients, canRead } = notificationReader(principal);
-      const limit = c.req.query('limit') ? Number.parseInt(c.req.query('limit')!, 10) : 30;
+      const limit = limitParam(c, 30);
       const list = notifications.list(recipients, {
         unreadOnly: c.req.query('unread') === '1' || c.req.query('unread') === 'true',
         limit: Number.isFinite(limit) ? limit : 30,
@@ -2334,7 +2365,7 @@ export function createWebApiRoutes(deps: {
             content_markdown: item.markdown,
             change_summary: `Synthesize imported "${item.title}" into canonical page`,
             actor: principal.subject,
-            client: 'distral-web-ui',
+            client: clientLabel(getPrincipal(c)),
             authorization_basis: {
               mode: 'user_directed',
               user_intent_summary: `Queued import synthesis for ${item.title}`,
@@ -2363,7 +2394,7 @@ export function createWebApiRoutes(deps: {
             content_markdown: item.markdown,
             change_summary: `Import collision queued for review (${item.title})`,
             actor: principal.subject,
-            client: 'distral-web-ui',
+            client: clientLabel(getPrincipal(c)),
             authorization_basis: {
               mode: 'user_directed',
               user_intent_summary: `Queued import update for existing path ${normalizedTarget}`,
@@ -2382,7 +2413,7 @@ export function createWebApiRoutes(deps: {
           tags: item.tags ?? ['imported'],
           content_markdown: item.markdown,
           actor: principal.subject,
-          client: 'distral-web-ui',
+          client: clientLabel(getPrincipal(c)),
           change_summary:
             item.action === 'archive'
               ? `Archived legacy import "${item.title}"`

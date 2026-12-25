@@ -69,12 +69,45 @@ export function wikiTargetToPath(target: string): string {
  * Turns `[[target]]` and `[[target|label]]` into Markdown links to the page's
  * own address (`/p/...`), so they survive sanitizing and open in a new tab
  * with a modifier click. A link without a label shows the target page's title
- * when it is known, and falls back to the target as written.
+ * when it is known, and falls back to the target as written. Text in backticks is left alone;
+ * callers pass prose only, never fenced code (`[[ -f x ]]` is shell, `A[[Sub]]` is Mermaid).
  */
 export function linkifyWikilinks(
   source: string,
   titles?: ReadonlyMap<string, string>,
 ): string {
+  return splitCodeSpans(source)
+    .map((part) => (part.code ? part.text : linkifyProse(part.text, titles)))
+    .join('');
+}
+
+/** Splits text at its code spans: a run of backticks up to the next run of the same length. */
+function splitCodeSpans(source: string): Array<{ text: string; code: boolean }> {
+  const runs = Array.from(source.matchAll(/`+/g), (m) => ({ at: m.index, length: m[0].length }));
+  // For each run, the next one of the same length, found once from the end so this stays linear.
+  const closing = new Array<number>(runs.length).fill(-1);
+  const seen = new Map<number, number>();
+  for (let i = runs.length - 1; i >= 0; i -= 1) {
+    closing[i] = seen.get(runs[i]!.length) ?? -1;
+    seen.set(runs[i]!.length, i);
+  }
+  const parts: Array<{ text: string; code: boolean }> = [];
+  let from = 0;
+  for (let i = 0; i < runs.length; i += 1) {
+    const end = closing[i]!;
+    if (end < 0) continue;
+    const stop = runs[end]!.at + runs[end]!.length;
+    // A code span can't cross a blank line, so a stray backtick doesn't swallow the next paragraph.
+    if (/\n[ \t]*\n/.test(source.slice(runs[i]!.at, runs[end]!.at))) continue;
+    parts.push({ text: source.slice(from, runs[i]!.at), code: false }, { text: source.slice(runs[i]!.at, stop), code: true });
+    from = stop;
+    i = end;
+  }
+  parts.push({ text: source.slice(from), code: false });
+  return parts;
+}
+
+function linkifyProse(source: string, titles?: ReadonlyMap<string, string>): string {
   return source.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_full, target: string, label?: string) => {
     const path = wikiTargetToPath(target);
     const text = (label ?? titles?.get(path) ?? target).trim();

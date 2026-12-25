@@ -33,15 +33,17 @@ export class LiveDocError extends Error {
   }
 }
 
+export interface LoadedPage {
+  revision: string;
+  page_path: string;
+  workspace: string;
+  content_markdown: string;
+  frontmatter: { title: string; page_type: string; status: string; tags: string[] };
+}
+
 export interface PageLoader {
   /** The page as Git has it now, or null when it's gone. */
-  load(pageId: string): Promise<{
-    revision: string;
-    page_path: string;
-    workspace: string;
-    content_markdown: string;
-    frontmatter: { title: string; page_type: string; status: string; tags: string[] };
-  } | null>;
+  load(pageId: string): Promise<LoadedPage | null>;
 }
 
 interface Member {
@@ -202,8 +204,11 @@ export class LiveDocRoom {
     }
   }
 
-  /** Applies a batch of messages from one connection; returns the replies for it alone. */
-  receive(connId: string, messages: string[]): string[] {
+  /**
+   * Applies a batch of messages from one connection; returns the replies for it alone. `mayWrite`
+   * is the person's access now, which can have dropped since the connection joined.
+   */
+  receive(connId: string, messages: string[], mayWrite = true): string[] {
     const member = this.members.get(connId);
     if (!member) throw new LiveDocError('NOT_JOINED', 'This live connection has ended.');
     const replies: string[] = [];
@@ -219,7 +224,7 @@ export class LiveDocRoom {
       if (type === MESSAGE_SYNC) {
         const syncType = peekVarUint(bytes, decoder.pos);
         const writes = syncType === syncProtocol.messageYjsSyncStep2 || syncType === syncProtocol.messageYjsUpdate;
-        if (writes && !member.canWrite) throw new LiveDocError('READ_ONLY', 'You can read this page but not edit it.');
+        if (writes && !(member.canWrite && mayWrite)) throw new LiveDocError('READ_ONLY', 'You can read this page but not edit it.');
         if (writes && this.tooLarge) throw new LiveDocError('TOO_LARGE', 'This page is too large to edit live.');
         const encoder = encoding.createEncoder();
         encoding.writeVarUint(encoder, MESSAGE_SYNC);
@@ -403,15 +408,19 @@ export class LiveDocRegistry {
       // Unsaved live edits and a commit from elsewhere (an agent over MCP, an import): combine
       // them, section by section, as proposals are. If they touch the same lines, the live text is
       // left as it is and the editors are told to compare when they save.
-      const merged = mergeIntoLive(room.base, room.snapshot(), committed, page.page_path, page.revision);
-      if (merged) {
-        applySnapshot(room.doc, merged, 'git');
-        room.setBase(page.revision, committed);
-        await room.flush();
-      } else {
-        room.notifyConflict(page.revision);
-      }
+      if (this.mergeCommit(room, page)) await room.flush();
+      else room.notifyConflict(page.revision);
     }
+  }
+
+  /** Brings a commit from elsewhere into a room with unsaved edits. False when they overlap. */
+  private mergeCommit(room: LiveDocRoom, page: LoadedPage): boolean {
+    const committed = snapshotFromPage(page);
+    const merged = mergeIntoLive(room.base, room.snapshot(), committed, page.page_path, page.revision);
+    if (!merged) return false;
+    applySnapshot(room.doc, merged, 'git');
+    room.setBase(page.revision, committed);
+    return true;
   }
 
   /** Saves every room with unsaved live edits and lets them go. Synchronous, for shutdown. */
@@ -454,6 +463,10 @@ export class LiveDocRegistry {
     // Saved state that matches its own base has nothing unsaved: follow Git.
     if (!saved || !room.isDirty()) {
       room.resetTo(page.revision, snapshotFromPage(page), 'git');
+    } else if (room.base.revision !== page.revision) {
+      // The page was committed to while nobody had this draft open. If the two overlap, the draft
+      // keeps its old base, and saving it asks the person to compare.
+      this.mergeCommit(room, page);
     }
     this.rooms.set(pageId, room);
     return room;

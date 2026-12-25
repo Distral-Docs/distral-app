@@ -27,12 +27,22 @@ function headerValue(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').trim();
 }
 
-/** RFC 2047 encoded-word when the text isn't plain ASCII. */
+/** RFC 2047 encoded-words when the text isn't plain ASCII, each within the 75 characters the RFC allows. */
 export function encodeHeaderText(text: string): string {
   const clean = headerValue(text);
   // eslint-disable-next-line no-control-regex
   if (/^[\x20-\x7e]*$/.test(clean)) return clean;
-  return `=?UTF-8?B?${Buffer.from(clean, 'utf8').toString('base64')}?=`;
+  const words: string[] = [];
+  let part = '';
+  for (const char of clean) {
+    if (Buffer.byteLength(part + char, 'utf8') > 45) {
+      words.push(part);
+      part = '';
+    }
+    part += char;
+  }
+  words.push(part);
+  return words.map((w) => `=?UTF-8?B?${Buffer.from(w, 'utf8').toString('base64')}?=`).join('\r\n ');
 }
 
 /** "Name <addr>" with the name encoded when needed. */

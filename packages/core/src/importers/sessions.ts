@@ -45,6 +45,8 @@ export const DEFAULT_MAX_IMPORT_BYTES = 512 * 1024 * 1024;
 /** Parts must fit inside the API's 4 MB request limit. */
 export const IMPORT_CHUNK_BYTES = 3 * 1024 * 1024;
 const MAX_OPEN_SESSIONS_PER_PERSON = 5;
+/** One `[key, path]` line per page created, written as each page is made. */
+const CREATED_LOG = 'created.jsonl';
 
 export type ImportSessionState = 'fetching' | 'uploading' | 'uploaded' | 'planned' | 'running' | 'done' | 'failed' | 'interrupted';
 
@@ -120,6 +122,8 @@ export class ImportSessionService {
   private readonly now: () => Date;
   private readonly running = new Map<string, Promise<void>>();
   private readonly fetches = new Map<string, AbortController>();
+  /** The last step asked for on each session; steps on one session run one after another. */
+  private readonly steps = new Map<string, Promise<unknown>>();
   private readonly fetchImpl: FetchLike | undefined;
   private readonly confluenceHosts: string[];
 
@@ -135,6 +139,21 @@ export class ImportSessionService {
 
   /** Importers beyond the built-in ones that this person may use in `workspace`. */
   readonly extraSources: (workspace: string, principal: AuthPrincipal) => ImportSource[];
+
+  /**
+   * Runs a step that reads the session, works on it and saves it. Two at once
+   * (a double click, a retried part) would both start from the same state.
+   */
+  private async exclusive<T>(id: string, step: () => Promise<T>): Promise<T> {
+    const before = this.steps.get(id) ?? Promise.resolve();
+    const mine = before.catch(() => undefined).then(step);
+    this.steps.set(id, mine);
+    try {
+      return await mine;
+    } finally {
+      if (this.steps.get(id) === mine) this.steps.delete(id);
+    }
+  }
 
   // ---- Session files --------------------------------------------------------------------------
 
@@ -157,11 +176,23 @@ export class ImportSessionService {
   }
 
   private async read(id: string): Promise<StoredSession> {
+    let session: StoredSession;
     try {
-      return JSON.parse(await fs.readFile(path.join(this.sessionDir(id), 'session.json'), 'utf8')) as StoredSession;
+      session = JSON.parse(await fs.readFile(path.join(this.sessionDir(id), 'session.json'), 'utf8')) as StoredSession;
     } catch {
       throw new NotFoundError('Import not found');
     }
+    // Pages created since the last save, so a restart never makes a second copy of them.
+    const log = await fs.readFile(path.join(this.sessionDir(id), CREATED_LOG), 'utf8').catch(() => '');
+    for (const line of log.split('\n')) {
+      try {
+        const [key, createdPath] = JSON.parse(line) as [string, string];
+        session.createdPages[key] = createdPath;
+      } catch {
+        // Empty, or cut off while it was being written.
+      }
+    }
+    return session;
   }
 
   private async save(session: StoredSession): Promise<void> {
@@ -383,22 +414,24 @@ export class ImportSessionService {
 
   /** Adds one part of the ZIP. `offset` must equal the bytes received so far, so a retried part is never added twice. */
   async appendUpload(principal: AuthPrincipal, id: string, offset: number, data: Buffer): Promise<ImportSessionView> {
-    const session = await this.load(principal, id);
-    if (session.state !== 'uploading') throw new ValidationError('This import has already been uploaded.');
-    if (offset !== session.received) {
-      throw new DistralError('UPLOAD_OFFSET_MISMATCH', `Expected the part at byte ${session.received}.`, 409, {
-        received: session.received,
-      });
-    }
-    if (data.length === 0 || data.length > IMPORT_CHUNK_BYTES) {
-      throw new ValidationError(`Each part must be between 1 byte and ${IMPORT_CHUNK_BYTES} bytes.`);
-    }
-    if (session.received + data.length > session.size) throw new ValidationError('More data than the export size given.');
-    await fs.appendFile(path.join(this.sessionDir(id), 'upload.zip'), data);
-    session.received += data.length;
-    if (session.received === session.size) session.state = 'uploaded';
-    await this.save(session);
-    return this.view(session);
+    return this.exclusive(id, async () => {
+      const session = await this.load(principal, id);
+      if (session.state !== 'uploading') throw new ValidationError('This import has already been uploaded.');
+      if (offset !== session.received) {
+        throw new DistralError('UPLOAD_OFFSET_MISMATCH', `Expected the part at byte ${session.received}.`, 409, {
+          received: session.received,
+        });
+      }
+      if (data.length === 0 || data.length > IMPORT_CHUNK_BYTES) {
+        throw new ValidationError(`Each part must be between 1 byte and ${IMPORT_CHUNK_BYTES} bytes.`);
+      }
+      if (session.received + data.length > session.size) throw new ValidationError('More data than the export size given.');
+      await fs.appendFile(path.join(this.sessionDir(id), 'upload.zip'), data);
+      session.received += data.length;
+      if (session.received === session.size) session.state = 'uploaded';
+      await this.save(session);
+      return this.view(session);
+    });
   }
 
   private async buildPlan(principal: AuthPrincipal, session: StoredSession) {
@@ -426,40 +459,44 @@ export class ImportSessionService {
 
   /** The dry run: reads the export and reports what the import would create. Changes nothing. */
   async plan(principal: AuthPrincipal, id: string): Promise<{ session: ImportSessionView; pages: Array<{ path: string; title: string; source_path: string; images: number }> }> {
-    const session = await this.load(principal, id);
-    if (session.state === 'uploading') throw new ValidationError('The export has not finished uploading.');
-    if (session.state === 'fetching') throw new ValidationError('The pages are still being fetched.');
-    if (session.received === 0) throw new ValidationError(session.error ?? 'Nothing was uploaded.');
-    if (session.state === 'running') throw new ValidationError('This import is running.');
-    const { plan } = await this.buildPlan(principal, session);
-    session.report = plan.report;
-    if (session.state === 'uploaded') session.state = 'planned';
-    session.progress = { done: Object.keys(session.createdPages).length, total: plan.pages.length, current: null };
-    await this.save(session);
-    return {
-      session: this.view(session),
-      pages: plan.pages.map((p) => ({ path: p.path, title: p.title, source_path: p.sourcePath, images: p.assetKeys.length })),
-    };
+    return this.exclusive(id, async () => {
+      const session = await this.load(principal, id);
+      if (session.state === 'uploading') throw new ValidationError('The export has not finished uploading.');
+      if (session.state === 'fetching') throw new ValidationError('The pages are still being fetched.');
+      if (session.received === 0) throw new ValidationError(session.error ?? 'Nothing was uploaded.');
+      if (session.state === 'running') throw new ValidationError('This import is running.');
+      const { plan } = await this.buildPlan(principal, session);
+      session.report = plan.report;
+      if (session.state === 'uploaded') session.state = 'planned';
+      session.progress = { done: Object.keys(session.createdPages).length, total: plan.pages.length, current: null };
+      await this.save(session);
+      return {
+        session: this.view(session),
+        pages: plan.pages.map((p) => ({ path: p.path, title: p.title, source_path: p.sourcePath, images: p.assetKeys.length })),
+      };
+    });
   }
 
   /** Starts creating the pages in the background. Poll `get` for progress. */
   async start(principal: AuthPrincipal, id: string): Promise<ImportSessionView> {
-    const session = await this.load(principal, id);
-    if (!['planned', 'interrupted', 'failed'].includes(session.state)) {
-      throw new ValidationError(
-        session.state === 'done' ? 'This import has finished.' : session.state === 'running' ? 'This import is running.' : 'Run the dry run first.',
-      );
-    }
-    this.knowledge.policy.assertScope(principal, 'knowledge:write');
-    const { plan, files } = await this.buildPlan(principal, session);
-    session.state = 'running';
-    session.error = null;
-    session.report = plan.report;
-    session.progress = { done: Object.keys(session.createdPages).length, total: plan.pages.length, current: null };
-    await this.save(session);
-    const run = this.run(principal, session, plan, files).finally(() => this.running.delete(id));
-    this.running.set(id, run);
-    return this.view(session);
+    return this.exclusive(id, async () => {
+      const session = await this.load(principal, id);
+      if (!['planned', 'interrupted', 'failed'].includes(session.state)) {
+        throw new ValidationError(
+          session.state === 'done' ? 'This import has finished.' : session.state === 'running' ? 'This import is running.' : 'Run the dry run first.',
+        );
+      }
+      this.knowledge.policy.assertScope(principal, 'knowledge:write');
+      const { plan, files } = await this.buildPlan(principal, session);
+      session.state = 'running';
+      session.error = null;
+      session.report = plan.report;
+      session.progress = { done: Object.keys(session.createdPages).length, total: plan.pages.length, current: null };
+      await this.save(session);
+      const run = this.run(principal, session, plan, files).finally(() => this.running.delete(id));
+      this.running.set(id, run);
+      return this.view(session);
+    });
   }
 
   /** For tests and shutdown: resolves when the session's run has ended. */
@@ -468,15 +505,17 @@ export class ImportSessionService {
   }
 
   async cancel(principal: AuthPrincipal, id: string): Promise<void> {
-    const session = await this.load(principal, id);
-    const fetching = this.fetches.get(id);
-    if (fetching) {
-      fetching.abort();
-      await this.running.get(id)?.catch(() => undefined);
-    } else if (this.running.has(id)) {
-      throw new ValidationError('This import is running; wait for it to finish.');
-    }
-    await fs.rm(this.sessionDir(session.id), { recursive: true, force: true });
+    return this.exclusive(id, async () => {
+      const session = await this.load(principal, id);
+      const fetching = this.fetches.get(id);
+      if (fetching) {
+        fetching.abort();
+        await this.running.get(id)?.catch(() => undefined);
+      } else if (this.running.has(id)) {
+        throw new ValidationError('This import is running; wait for it to finish.');
+      }
+      await fs.rm(this.sessionDir(session.id), { recursive: true, force: true });
+    });
   }
 
   private async run(
@@ -492,7 +531,10 @@ export class ImportSessionService {
         alreadyCreated: session.createdPages,
         issues: session.runIssues,
         onPage: async (page, createdPath) => {
-          if (createdPath) session.createdPages[page.key] = createdPath;
+          if (createdPath) {
+            session.createdPages[page.key] = createdPath;
+            await fs.appendFile(path.join(this.sessionDir(session.id), CREATED_LOG), `${JSON.stringify([page.key, createdPath])}\n`);
+          }
           session.progress.done += 1;
           session.progress.current = page.path;
           sinceSave += 1;
@@ -606,6 +648,14 @@ async function createWithFallbacks(
   try {
     return await knowledge.createPage(principal, input);
   } catch (err) {
+    if (err instanceof ValidationError && err.details?.diagram_issues) {
+      // A diagram Mermaid can't draw: keep its text as plain code rather than lose the page.
+      const plain = input.content_markdown.replace(/^([ ]{0,3}(?:`{3,}|~{3,})[ \t]*)mermaid\b/gim, '$1text');
+      if (plain !== input.content_markdown) {
+        issues.push({ kind: 'warning', sourcePath, message: "A diagram on this page can't be drawn, so the page's diagrams were kept as plain text." });
+        return await createWithFallbacks(knowledge, principal, { ...input, content_markdown: plain }, sourcePath, issues);
+      }
+    }
     if (err instanceof OntologyViolationError && input.properties && Object.keys(input.properties).length) {
       // The wiki's ontology rejects some properties: keep them readable in the page instead.
       const table = Object.entries(input.properties)

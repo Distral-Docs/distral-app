@@ -462,12 +462,22 @@ export class CommentService {
     return comment;
   }
 
+  /**
+   * People own what they and their agents wrote. An agent owns only what it wrote itself, not the
+   * comments of the person whose token it uses.
+   */
+  private wroteComment(principal: AuthPrincipal, comment: PageComment): boolean {
+    if (comment.author !== principal.subject) return false;
+    if (principal.actorType !== 'agent') return true;
+    return comment.author_type === 'agent' && comment.author_client === principal.clientId;
+  }
+
   /** Changes the text of a comment. Only its author may, and not once it has been merged. */
   editComment(principal: AuthPrincipal, input: EditCommentInput): PageComment {
     this.knowledge.policy.assertScope(principal, 'knowledge:write');
     const existing = this.mustFind(input.comment_id);
     this.knowledge.policy.assertWorkspaceWrite(principal, existing.workspace);
-    if (existing.author !== principal.subject) {
+    if (!this.wroteComment(principal, existing)) {
       throw new AuthorizationError('INSUFFICIENT_SCOPE', 'Only the person who wrote a comment can edit it.');
     }
     if (existing.status === 'merged') {
@@ -577,7 +587,7 @@ export class CommentService {
     const existing = this.find(commentId);
     if (!existing) return false;
     this.knowledge.policy.assertWorkspaceWrite(principal, existing.workspace);
-    if (existing.author !== principal.subject && !principal.scopes.includes('admin')) {
+    if (!this.wroteComment(principal, existing) && !principal.scopes.includes('admin')) {
       throw new AuthorizationError(
         'INSUFFICIENT_SCOPE',
         'Only the person who wrote a comment, or an admin, can delete it.',

@@ -18,6 +18,8 @@ export interface LiveDeps {
   presence: PresenceHub;
   events: PageEventBus;
   getPrincipal(c: Context): AuthPrincipal;
+  /** Who the request acts as now, or null when their access has ended since it was opened. */
+  currentPrincipal(c: Context): Promise<AuthPrincipal | null>;
   /** A person's display name, from the users table. */
   displayName(subject: string): string | null;
   /** Live documents. Without it, streams carry presence only. */
@@ -90,6 +92,19 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
   const app = new Hono();
   const keepaliveMs = deps.keepaliveMs ?? LIVE_KEEPALIVE_MS;
 
+  /** The workspace each open connection's page was in when it joined. */
+  const workspaces = new Map<string, string>();
+
+  // Live edits are people's. Agents write through MCP, where human locks are enforced.
+  const canEditIn = (principal: AuthPrincipal, workspace: string) =>
+    principal.scopes.includes('knowledge:write') &&
+    principal.actorType !== 'agent' &&
+    canWriteWorkspace(deps, principal, workspace);
+
+  /** Whether this request may change the live text: its connection may, and the person still may. */
+  const mayWrite = (principal: AuthPrincipal, connId: string, room: { canWrite(connId: string): boolean }) =>
+    room.canWrite(connId) && canEditIn(principal, workspaces.get(connId) ?? '');
+
   const errorResponse = (c: Context, err: unknown) => {
     if (err instanceof DistralError) return c.json(err.toJSON(), err.httpStatus as 400);
     if (err instanceof PresenceLimitError) return c.json({ code: 'TOO_MANY_CONNECTIONS', message: err.message }, 429);
@@ -109,8 +124,7 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
     } catch (err) {
       return errorResponse(c, err);
     }
-    // Live edits are people's. Agents write through MCP, where human locks are enforced.
-    const canEditLive = principal.scopes.includes('knowledge:write') && principal.actorType !== 'agent' && canWriteWorkspace(deps, principal, workspace);
+    const canEditLive = canEditIn(principal, workspace);
     if (state === 'editing' && !canEditLive) state = 'viewing';
     const wantsDoc = c.req.query('doc') === '1' && Boolean(deps.docs);
 
@@ -127,6 +141,7 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
       return errorResponse(c, err);
     }
     const connId = me.conn_id;
+    workspaces.set(connId, workspace);
     const room = wantsDoc ? await deps.docs!.open(pageId).catch(() => null) : null;
     // Like Confluence's unpublished changes: readers see that a shared draft is waiting.
     const draft = deps.docs ? await deps.docs.draftInfo(pageId).catch(() => null) : null;
@@ -144,8 +159,28 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
         if (!event.page_ids.includes(pageId)) return;
         send('page_changed', describeChange(event, pageId, principal.subject, deps.displayName));
       });
+      let end: () => void = () => {};
+      const ended = new Promise<void>((resolve) => {
+        end = resolve;
+      });
+      // A stream outlives the request that was checked, so check again: someone removed, signed out
+      // or given other access is disconnected, and reconnecting gives them what they may have now.
+      const stillAllowed = async () => {
+        const now = await deps.currentPrincipal(c);
+        if (!now || now.subject !== principal.subject) return false;
+        const page = await deps.knowledge.readPage(now, { page_id: pageId });
+        return page.frontmatter.workspace === workspace && canEditIn(now, workspace) === canEditLive;
+      };
       const keepalive = setInterval(() => {
-        if (!closed) void stream.write(': keepalive\n\n').catch(() => undefined);
+        if (closed) return;
+        void stream.write(': keepalive\n\n').catch(() => undefined);
+        void stillAllowed().then(
+          (ok) => ok || end(),
+          (err) => {
+            // No longer readable (or gone). Anything else is a hiccup; the next check decides.
+            if (err instanceof DistralError) end();
+          },
+        );
       }, keepaliveMs);
 
       send('hello', { conn_id: connId, you: me, keepalive_ms: keepaliveMs, draft });
@@ -159,13 +194,15 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
         send('doc_init', { epoch: room.epoch, base_revision: room.base.revision, can_edit: canEditLive, messages });
       }
 
-      await new Promise<void>((resolve) => stream.onAbort(resolve));
+      stream.onAbort(end);
+      await ended;
       closed = true;
       clearInterval(keepalive);
       stopPresence();
       stopEvents();
       room?.leave(connId);
       deps.presence.leave(pageId, connId);
+      workspaces.delete(connId);
     });
   });
 
@@ -200,7 +237,7 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
     const room = deps.docs?.get(pageId);
     if (!room) return c.json({ code: 'NOT_FOUND', message: 'This page is not open for live editing.' }, 404);
     try {
-      return c.json({ messages: room.receive(parsed.data.conn_id, parsed.data.messages) });
+      return c.json({ messages: room.receive(parsed.data.conn_id, parsed.data.messages, mayWrite(principal, parsed.data.conn_id, room)) });
     } catch (err) {
       if (err instanceof LiveDocError) {
         const status = err.code === 'READ_ONLY' ? 403 : err.code === 'TOO_LARGE' ? 413 : err.code === 'NOT_JOINED' ? 404 : 400;
@@ -233,7 +270,7 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
     }
     const room = deps.docs?.get(pageId);
     if (!room) return c.json({ code: 'NOT_FOUND', message: 'This page is not open for live editing.' }, 404);
-    if (!room.canWrite(parsed.data.conn_id)) {
+    if (!mayWrite(principal, parsed.data.conn_id, room)) {
       return c.json({ code: 'READ_ONLY', message: 'You can read this page but not edit it.' }, 403);
     }
     const snapshot = room.snapshot();
@@ -273,8 +310,14 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
       });
       // The live text now stands on this commit; anything typed during the save stays live.
       const saved = await deps.knowledge.readPage(principal, { page_id: pageId });
-      room.setBase(res.revision, snapshotFromPage(saved));
+      const ours = saved.revision === res.revision;
+      room.setBase(res.revision, ours ? snapshotFromPage(saved) : snapshot);
       await room.flush();
+      if (!ours) {
+        // Someone committed right behind this save, while the room was ignoring commits.
+        room.saving = null;
+        await deps.docs!.onPageCommitted(pageId, 'update');
+      }
       return c.json(res);
     } catch (err) {
       if (err instanceof ConflictError) {
@@ -300,7 +343,7 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
     }
     const room = deps.docs?.get(pageId);
     if (!room) return c.body(null, 204);
-    if (!room.canWrite(parsed.data.conn_id)) {
+    if (!mayWrite(principal, parsed.data.conn_id, room)) {
       return c.json({ code: 'READ_ONLY', message: 'You can read this page but not edit it.' }, 403);
     }
     try {

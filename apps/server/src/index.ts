@@ -1,6 +1,6 @@
 import { serve } from '@hono/node-server';
 import { createDistralApp } from './app.js';
-import { loadServerConfig } from './config.js';
+import { loadServerConfig, publishedSecretsInUse } from './config.js';
 import { logger } from './observability/logger.js';
 import { startTracing } from './observability/tracing.js';
 import { DISTRAL_COMMIT, DISTRAL_VERSION } from './version.js';
@@ -9,6 +9,11 @@ async function main(): Promise<void> {
   const config = loadServerConfig(process.env);
   const stopTracing = await startTracing(process.env, DISTRAL_VERSION, logger);
   const instance = await createDistralApp(config);
+  for (const name of publishedSecretsInUse(process.env)) {
+    logger.warn(`${name} is still the public example value from .env.example, so anyone can sign in with it. Change it now.`, {
+      ...(name === 'JWT_SECRET' ? { after_changing: 'people sign in again, and webhook URLs must be entered again' } : {}),
+    });
+  }
   if (process.env.DISTRAL_LICENSE_KEY) {
     // Community builds don't read license keys; say so rather than ignore it quietly.
     logger.warn('DISTRAL_LICENSE_KEY is set, but this is a Community build; running with Community features', {

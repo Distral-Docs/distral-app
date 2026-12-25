@@ -314,15 +314,21 @@ export class ProposalService {
       const ws =
         sourcePage.frontmatter.workspace ||
         inferWorkspaceFromPath(sourceNorm, wsPolicy.default_workspace);
-      this.knowledge.policy.assertWorkspaceAccess(principal, ws);
-      this.knowledge.policy.assertMutationAuthorization(
-        principal,
-        wsPolicy,
-        operation,
-        ws,
-        input.authorization_basis,
-        { proposal: true },
-      );
+      const targetWs =
+        targetPage.frontmatter.workspace ||
+        inferWorkspaceFromPath(targetNorm, wsPolicy.default_workspace);
+      // The proposal shows the target page, and superseding changes it.
+      this.knowledge.policy.assertWorkspaceAccess(principal, targetWs);
+      for (const changed of operation === 'supersede' ? [ws, targetWs] : [ws]) {
+        this.knowledge.policy.assertMutationAuthorization(
+          principal,
+          wsPolicy,
+          operation,
+          changed,
+          input.authorization_basis,
+          { proposal: true },
+        );
+      }
 
       const expectedRev = input.expected_revision ?? sourcePage.revision;
       const targetRev = input.target_expected_revision ?? targetPage.revision;
@@ -642,6 +648,7 @@ export class ProposalService {
       throw new AuthorizationError('PROPOSALS_ONLY', 'This credential can suggest changes but not approve or reject them.');
     }
     const proposal = this.getProposal(principal, input.proposal_id);
+    this.knowledge.policy.assertWorkspaceWrite(principal, proposal.workspace);
     if (proposal.status !== 'pending_review') {
       throw new ValidationError(
         `Proposal "${proposal.id}" is already ${proposal.status} and cannot be resolved again.`,

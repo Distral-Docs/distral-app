@@ -2061,7 +2061,7 @@ export function LivingCanvas({
                 <span className="hidden sm:inline">Tab / Shift+Tab to nest</span>
               </div>
               {(() => {
-                const markers = listItemMarkers(block.items, block.ordered);
+                const markers = listItemMarkers(block.items, block.ordered, block.start);
                 return block.items.map((item, itemIdx) => (
                   <div
                     key={itemIdx}
