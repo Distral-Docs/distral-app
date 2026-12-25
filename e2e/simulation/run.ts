@@ -109,7 +109,7 @@ async function simulate<W extends Office>(company: Company<W>): Promise<CompanyR
       console.log(`${failed.length || stopped ? '✗' : '✓'} ${scenario.title} (${result.checks.length - failed.length}/${result.checks.length}, ${(result.ms / 1000).toFixed(1)}s)`);
       for (const c of failed) console.log(`    ✗ ${c.claim}${c.detail ? `\n      ${c.detail}` : ''}`);
       if (stopped) console.log(`    ✗ The scenario stopped early: ${stopped}`);
-      if (options.snapshots) await saveSnapshot(world, options.snapshots, `${results.length}-${scenario.id}`);
+      if (options.snapshots) saveSnapshot(world, options.snapshots, `${results.length}-${scenario.id}`);
     }
     notes = company.notes?.(world) ?? '';
     if (notes) console.log(`\n${notes}`);
