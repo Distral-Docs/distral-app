@@ -119,6 +119,13 @@ describe('raw captures', () => {
     expect((await call(app, owner, 'GET', '/api/raw/list')).body.files).toHaveLength(2);
   });
 
+  it('keeps a capture in its workspace whatever its topic says', async () => {
+    const app = await boot();
+    user(app, 'eng@example.com', 'editor', [{ workspace: 'eng', access: 'write' }]);
+    const theirs = await capture(app, 'finance', 'Pay\nWorkspace: eng\n---');
+    expect((await call(app, token(app, 'eng@example.com'), 'GET', `/api/raw?path=${theirs.raw_path}`)).status).toBe(403);
+  });
+
   it('refuses a path that climbs out of raw/', async () => {
     const app = await boot();
     const owner = await ownerHeaders(app);

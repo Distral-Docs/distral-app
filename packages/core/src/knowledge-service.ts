@@ -2083,13 +2083,15 @@ export class KnowledgeService {
     const hhmmss = `${String(now.getUTCHours()).padStart(2, '0')}${String(now.getUTCMinutes()).padStart(2, '0')}${String(now.getUTCSeconds()).padStart(2, '0')}`;
     const rawPath = `raw/${yyyy}/${mm}/${yyyy}-${mm}-${dd}-${hhmmss}-${slugify(input.topic)}.md`;
 
+    // One line each: a line break here could write a second `Workspace:` line, which decides who may read it.
+    const line = (value: string) => value.replace(/\s+/g, ' ').trim();
     const doc = [
-      `# ${input.topic}`,
+      `# ${line(input.topic)}`,
       '',
       `Captured-At: ${now.toISOString()}`,
-      `Workspace: ${workspace}`,
-      `Actor: ${input.actor}`,
-      `Source-Client: ${input.source_client}`,
+      `Workspace: ${line(workspace)}`,
+      `Actor: ${line(input.actor)}`,
+      `Source-Client: ${line(input.source_client)}`,
       '',
       '---',
       '',

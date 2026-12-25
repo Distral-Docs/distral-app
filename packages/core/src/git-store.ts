@@ -39,7 +39,7 @@ export interface StoredRawFile {
 /** The workspace a raw capture was made in, from the `Workspace:` line of its header. */
 export function rawCaptureWorkspace(raw: string): string {
   const header = raw.split(/^---$/m, 1)[0]!;
-  return header.match(/^Workspace:\s*(.+)$/m)?.[1]?.trim() || 'default';
+  return header.match(/^Workspace:(.*)$/m)?.[1]?.trim() || 'default';
 }
 
 export interface CommitMetadata {
