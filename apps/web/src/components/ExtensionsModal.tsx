@@ -7,7 +7,7 @@ import {
   type ExtensionsOverview,
   type InstalledExtension,
 } from '../api';
-import { useNativeDialog } from '../ui/platform';
+import { copyText, useNativeDialog } from '../ui/platform';
 import { ExtensionDeliveries } from './ExtensionDeliveries';
 import { ExtensionDirectory } from './ExtensionDirectory';
 import {
@@ -224,14 +224,15 @@ export function ExtensionsModal({
               now; make a new one if it's lost.
             </p>
             <div className="flex items-center gap-2">
-              <code className="flex-1 min-w-0 truncate px-2 py-1 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-sm font-mono">
+              <code className="flex-1 min-w-0 select-all truncate px-2 py-1 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-sm font-mono">
                 {secret.value}
               </code>
               <button
                 type="button"
                 onClick={async () => {
-                  await navigator.clipboard?.writeText(secret.value);
-                  setCopied(true);
+                  const ok = await copyText(secret.value);
+                  setCopied(ok);
+                  setError(ok ? null : 'Could not copy. Select the signing secret and copy it manually.');
                 }}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm border border-[var(--border-default)] text-[var(--ink-secondary)] cursor-pointer"
               >

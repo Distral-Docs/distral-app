@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Check, Copy, Hash, Plus, RotateCcw, Send, Trash2, Webhook } from 'lucide-react';
 import { api, ApiError, type WebhookDeliveryInfo, type WebhookInfo, type WebhookKind } from '../api';
 import { formatCommentTime } from '../ui/comment-logic';
+import { copyText } from '../ui/platform';
 import { DEFAULT_WEBHOOK_EVENTS, WEBHOOK_EVENT_GROUPS, parseWorkspaces, summarizeEvents, webhookStatusLine } from '../ui/webhooks';
 
 const inputClass =
@@ -211,7 +212,7 @@ export function WebhooksSection({ open, onNotify }: { open: boolean; onNotify?: 
 }
 
 function SecretNotice({ secret, onDone }: { secret: { name: string; value: string }; onDone: () => void }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<boolean | null>(null);
   return (
     <div className="rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] p-3 space-y-2">
       <p className="text-2xs text-[var(--ink-primary)]">
@@ -219,14 +220,11 @@ function SecretNotice({ secret, onDone }: { secret: { name: string; value: strin
         endpoint uses it to check the <span className="font-mono">distral-signature</span> header.
       </p>
       <div className="flex items-center gap-2">
-        <code className="flex-1 min-w-0 truncate rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] px-2 py-1 text-2xs">{secret.value}</code>
+        <code className="flex-1 min-w-0 select-all truncate rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] px-2 py-1 text-2xs">{secret.value}</code>
         <button
           type="button"
           className={smallButton}
-          onClick={() => {
-            void navigator.clipboard?.writeText(secret.value);
-            setCopied(true);
-          }}
+          onClick={async () => setCopied(await copyText(secret.value))}
         >
           {copied ? <Check className="w-3 h-3" aria-hidden="true" /> : <Copy className="w-3 h-3" aria-hidden="true" />}
           <span>{copied ? 'Copied' : 'Copy'}</span>
@@ -235,6 +233,7 @@ function SecretNotice({ secret, onDone }: { secret: { name: string; value: strin
           Done
         </button>
       </div>
+      {copied === false && <p role="alert">Could not copy. Select the signing secret and copy it manually.</p>}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -32,6 +32,7 @@ import {
 import { ActivityInbox } from './components/ActivityInbox';
 import { BrandMark } from './components/BrandMark';
 import { ContextDrawer } from './components/ContextDrawer';
+import { DocumentPanel, useDocumentPanel } from './components/DocumentPanel';
 import { workspaceOfPath } from './ui/extension-blocks';
 import { ImportTriage } from './components/ImportTriage';
 import { GraphView } from './components/GraphView';
@@ -54,7 +55,7 @@ import {
   useOnline,
   type PageProblem,
 } from './components/StatePanels';
-import { Toast } from './components/Toast';
+import { Toast, type Notice, type Notify } from './components/Toast';
 import { TokensModal } from './components/TokensModal';
 import { VoiceCaptureModal } from './components/VoiceCaptureModal';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
@@ -64,11 +65,13 @@ import { ExtensionsModal } from './components/ExtensionsModal';
 import { TrashModal } from './components/TrashModal';
 import { PageActionsDialog, type PageAction } from './components/PageActionsDialog';
 import {
+  copyText,
   estimateReadingMinutes,
   flattenTreeFiles,
   formatPageSlug,
   formatShortDate,
   formatSpaceName,
+  reducedMotion,
   runViewTransition,
   useTheme,
 } from './ui/platform';
@@ -152,8 +155,8 @@ export function App() {
   }, [modeSubject]);
   const copy = modeCopy(developerMode);
   const [tree, setTree] = useState<PageTreeNode[]>([]);
-  const [activePath, setActivePath] = useState<string | null>(null);
   const [page, setPage] = useState<PageReadResponse | null>(null);
+  const activePath = page?.page_path ?? null;
   const [proposals, setProposals] = useState<ChangeProposal[]>([]);
   const [activity, setActivity] = useState<AuditRecord[]>([]);
   const [freshnessReport, setFreshnessReport] = useState<FreshnessReportResponse | null>(null);
@@ -171,7 +174,7 @@ export function App() {
   const [graphFocus, setGraphFocus] = useState<string | undefined>(undefined);
   const [editorMode, setEditorMode] = useState<'create' | 'edit'>('edit');
   const [createPrefix, setCreatePrefix] = useState<string | undefined>(undefined);
-  const [drawerOpen, setDrawerOpen] = useState(true);
+  const margin = useDocumentPanel(true);
   // The comment thread a notification pointed at, so the drawer can open on it.
   const [focusThread, setFocusThread] = useState<{ path: string; threadId: string } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -180,7 +183,6 @@ export function App() {
     source: SourceRef;
     sectorCode: string;
   } | null>(null);
-  const [mergeFlash, setMergeFlash] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
@@ -192,8 +194,9 @@ export function App() {
   const [pageAction, setPageAction] = useState<PageAction | null>(null);
   const [pageMenuOpen, setPageMenuOpen] = useState(false);
   const pageMenuRef = useRef<HTMLDivElement>(null);
-  const [loadingPage, setLoadingPage] = useState(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [pendingPath, setPendingPath] = useState<string | null>(null);
+  const loadingPage = pendingPath !== null;
+  const [toastMsg, setToastMsg] = useState<Notice | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const toastTimerRef = useRef<number | null>(null);
   const [bootError, setBootError] = useState<'offline' | 'failed' | null>(null);
@@ -201,8 +204,10 @@ export function App() {
   const [listsError, setListsError] = useState<string | null>(null);
   const [listsLoaded, setListsLoaded] = useState(false);
   const pageRequestRef = useRef(0);
+  const refreshRequestRef = useRef(0);
+  const openMarginOnLoad = useRef(false);
   /** Heading to scroll to once the page being opened is on screen. */
-  const pendingHeadingRef = useRef('');
+  const pendingHeadingRef = useRef<string | null>(null);
   /** Path and query of the route on screen, to tell real navigation from in-page #anchor jumps. */
   const appliedUrlRef = useRef<string | null>(null);
   const treeRef = useRef<PageTreeNode[]>([]);
@@ -225,17 +230,31 @@ export function App() {
   }, []);
   const online = useOnline();
 
-  const notify = useCallback((msg: string) => {
-    setToastMsg(msg);
-    if (toastTimerRef.current) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 2200);
+  const notify = useCallback<Notify>((text, tone = 'success') => {
+    setToastMsg({ text, tone });
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = tone === 'error' ? null : window.setTimeout(() => setToastMsg(null), 2500);
   }, []);
+  useEffect(() => () => { if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current); }, []);
+
+  // Every destination owns its fetch, deferred DOM update and focus transfer.
+  const beginNavigation = useCallback((path: string | null = null) => {
+    const id = ++pageRequestRef.current;
+    openMarginOnLoad.current = false;
+    setFocusThread(null);
+    setToastMsg((notice) => notice?.tone === 'error' ? null : notice);
+    setPendingPath(path);
+    setMobileNavOpen(false);
+    margin.closeSheet();
+    return () => id === pageRequestRef.current;
+  }, [margin.closeSheet]);
 
   const handleAuthLost = useCallback(() => {
+    beginNavigation();
+    setPage(null);
+    setToastMsg(null);
     setAuth((prev) => (prev ? { ...prev, authenticated: false, principal: undefined } : prev));
-  }, []);
+  }, [beginNavigation]);
 
   /** Reloads the page tree, proposals and activity log. Returns the tree, or null on failure. */
   const refreshLists = useCallback(async (): Promise<PageTreeNode[] | null> => {
@@ -277,81 +296,118 @@ export function App() {
     }
   }, [handleAuthLost]);
 
-  /** Fetches and shows one page. Later calls win over earlier ones still in flight. */
+  /** A refresh may supersede another refresh, but never a navigation or its focus transfer. */
+  const refreshPage = useCallback(
+    async (path: string, mergedFrom?: string) => {
+      if (currentLocation() !== routeHref({ kind: 'page', path })) return false;
+      const navigation = pageRequestRef.current;
+      const refresh = ++refreshRequestRef.current;
+      const current = () => navigation === pageRequestRef.current && refresh === refreshRequestRef.current;
+      try {
+        const res = await api.readPage(path);
+        if (!current()) return false;
+        setPage(res);
+        if (mergedFrom && res.revision !== mergedFrom) notify('Merged into the page');
+        return true;
+      } catch (err) {
+        if (!current()) return false;
+        const kind = classifyError(err);
+        if (kind === 'unauthorized') handleAuthLost();
+        else if (kind === 'offline' || kind === 'failed') {
+          notify('Could not refresh this page. Reload to see the latest changes.', 'error');
+        } else {
+          setPage(null);
+          setPageProblem({ kind, target: path });
+        }
+        return false;
+      }
+    },
+    [handleAuthLost, notify],
+  );
+
   const openPage = useCallback(
-    async (pagePath: string, opts: { keepScroll?: boolean } = {}) => {
-      const request = ++pageRequestRef.current;
-      setMobileNavOpen(false);
-      setActivePath(pagePath);
-      setHistoryOpen(false);
-      setSelectedRevSha(null);
-      setActiveSource(null);
-      setLoadingPage(true);
+    async (pagePath: string) => {
+      const current = beginNavigation(pagePath);
       try {
         const res = await api.readPage(pagePath);
-        if (request !== pageRequestRef.current) return;
-        setPageProblem(null);
-        // A shared link like /p/auth-service#rollout opens at that heading.
-        pendingHeadingRef.current = opts.keepScroll ? '' : headingInUrl();
+        if (!current()) return;
         runViewTransition(() => {
+          pendingHeadingRef.current = headingInUrl();
+          setHistoryOpen(false);
+          setSelectedRevSha(null);
+          setActiveSource(null);
+          setPageProblem(null);
+          setPendingPath(null);
           setView('reader');
           setPage(res);
-        }, opts.keepScroll ? undefined : 'doc-heading');
-        if (!opts.keepScroll) {
-          document.getElementById('reader-scroll-container')?.scrollTo({ top: 0 });
-          window.scrollTo({ top: 0 });
-        }
+        }, 'doc-heading', current);
       } catch (err) {
-        if (request !== pageRequestRef.current) return;
+        if (!current()) return;
+        setPendingPath(null);
         const kind = classifyError(err);
         if (kind === 'unauthorized') {
           handleAuthLost();
           return;
         }
-        setPage(null);
-        setView('reader');
-        setPageProblem({ kind, target: pagePath });
-        requestAnimationFrame(() => document.getElementById('problem-heading')?.focus());
-      } finally {
-        if (request === pageRequestRef.current) setLoadingPage(false);
+        runViewTransition(() => {
+          setPage(null);
+          setView('reader');
+          setPageProblem({ kind, target: pagePath });
+        }, 'problem-heading', current);
       }
     },
-    [handleAuthLost],
+    [beginNavigation, handleAuthLost],
   );
 
-  // After the page is drawn: a view transition draws it later than openPage runs.
-  useEffect(() => {
-    if (!page || view !== 'reader' || !pendingHeadingRef.current) return;
-    document.getElementById(pendingHeadingRef.current)?.scrollIntoView();
-    pendingHeadingRef.current = '';
-  }, [page, view]);
+  // Position the committed page before the browser captures its new frame.
+  useLayoutEffect(() => {
+    if (!page || view !== 'reader' || pendingHeadingRef.current === null) return;
+    if (openMarginOnLoad.current) {
+      openMarginOnLoad.current = false;
+      margin.setOpen(true);
+    }
+    const anchor = pendingHeadingRef.current && document.getElementById(pendingHeadingRef.current);
+    pendingHeadingRef.current = null;
+    if (anchor) anchor.scrollIntoView();
+    else {
+      document.getElementById('reader-scroll-container')?.scrollTo({ top: 0 });
+      window.scrollTo({ top: 0 });
+    }
+  }, [page, view, margin.setOpen]);
+
+  const editPage = useCallback(() => {
+    if (loadingPage) return;
+    const current = beginNavigation();
+    runViewTransition(() => {
+      setEditorMode('edit');
+      setView('editor');
+    }, undefined, current);
+  }, [beginNavigation, loadingPage]);
 
   /** Shows the view a route names, without touching browser history. */
   const applyRoute = useCallback(
     async (route: Route) => {
-      setMobileNavOpen(false);
       appliedUrlRef.current = currentLocation();
+      if (route.kind === 'page') return openPage(route.path);
+      const current = beginNavigation();
       switch (route.kind) {
-        case 'page':
-          await openPage(route.path);
-          return;
         case 'activity':
           setPageProblem(null);
-          runViewTransition(() => setView('activity'), 'activity-heading');
+          runViewTransition(() => setView('activity'), 'activity-heading', current);
           return;
         case 'reconciliation':
           setPageProblem(null);
           setReconciliationRoute({ claimId: route.claimId, entityId: route.entityId });
-          runViewTransition(() => setView('reconciliation'), 'reconciliation-heading');
+          runViewTransition(() => setView('reconciliation'), 'reconciliation-heading', current);
           return;
         case 'import':
           setPageProblem(null);
-          runViewTransition(() => setView('import'), 'import-heading');
+          runViewTransition(() => setView('import'), 'import-heading', current);
           return;
         case 'graph':
           setPageProblem(null);
           setGraphFocus(route.focus);
-          runViewTransition(() => setView('graph'), 'graph-heading');
+          runViewTransition(() => setView('graph'), 'graph-heading', current);
           return;
         case 'new':
           setPageProblem(null);
@@ -359,7 +415,7 @@ export function App() {
           runViewTransition(() => {
             setEditorMode('create');
             setView('editor');
-          });
+          }, undefined, current);
           return;
         case 'home': {
           const target = defaultPagePath(treeRef.current);
@@ -368,29 +424,25 @@ export function App() {
             appliedUrlRef.current = currentLocation();
             await openPage(target);
           } else {
-            pageRequestRef.current++;
             setPage(null);
-            setActivePath(null);
             setPageProblem(null);
             setView('reader');
           }
           return;
         }
         case 'not_found':
-          pageRequestRef.current++;
           setPage(null);
-          setActivePath(null);
           setView('reader');
           setPageProblem({ kind: 'bad_url', target: route.url });
           return;
       }
     },
-    [openPage],
+    [beginNavigation, openPage],
   );
 
   /** Moves to a route and records it in browser history, so links, refresh and Back work. */
   const navigate = useCallback(
-    (route: Route, opts: { replace?: boolean; force?: boolean; heading?: string } = {}) => {
+    (route: Route, opts: { replace?: boolean; force?: boolean; heading?: string; openMargin?: boolean; threadId?: string } = {}) => {
       if (isDemo && (route.kind === 'new' || route.kind === 'import')) {
         return;
       }
@@ -402,6 +454,10 @@ export function App() {
         else window.history.pushState(null, '', url);
       }
       void applyRoute(route);
+      if (route.kind === 'page' && opts.openMargin) {
+        openMarginOnLoad.current = true;
+        if (opts.threadId) setFocusThread({ path: route.path, threadId: opts.threadId });
+      }
     },
     [applyRoute, confirmLeave, isDemo],
   );
@@ -488,9 +544,9 @@ export function App() {
         setSearchOpen((prev) => !prev);
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && e.key === '.') {
+      if (view === 'reader' && page && (e.metaKey || e.ctrlKey) && e.key === '.') {
         e.preventDefault();
-        setDrawerOpen((d) => !d);
+        margin.toggle();
         return;
       }
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -505,6 +561,7 @@ export function App() {
         !searchOpen &&
         !tokensOpen &&
         !activeSource &&
+        !document.querySelector('dialog[open]') &&
         view === 'reader' &&
         page &&
         e.key.toLowerCase() === 'e' &&
@@ -512,18 +569,16 @@ export function App() {
         !e.ctrlKey
       ) {
         e.preventDefault();
-        runViewTransition(() => {
-          setEditorMode('edit');
-          setView('editor');
-        });
+        editPage();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [canWriteNow, view, page, searchOpen, tokensOpen, activeSource]);
+  }, [canWriteNow, view, page, searchOpen, tokensOpen, activeSource, editPage, margin.toggle]);
 
   async function handleLogout() {
     if (!confirmLeave()) return;
+    beginNavigation();
     try {
       const res = await api.logout();
       // Single sign-on: let the provider end its session too, so the next sign-in asks again.
@@ -585,11 +640,11 @@ export function App() {
         const current = await api.readPage(pagePath);
         const res = await api.movePage({ page_path: pagePath, expected_revision: current.revision, new_path: target });
         await refreshLists();
-        if (activePath === pagePath) navigate({ kind: 'page', path: res.page_path }, { replace: true, force: true });
+        if (activePath === pagePath && currentLocation() === routeHref({ kind: 'page', path: pagePath })) navigate({ kind: 'page', path: res.page_path }, { replace: true, force: true });
         const n = res.updated_references.length;
         notify(`Moved to ${formatSpaceName(dirPath.replace(/^wiki\//, ''))}${n ? ` · ${n} linking page${n === 1 ? '' : 's'} updated` : ''}`);
       } catch (err) {
-        notify(err instanceof ApiError ? err.message : 'The page was not moved');
+        notify(err instanceof ApiError ? err.message : 'The page was not moved', 'error');
       }
     },
     [activePath, navigate, notify, refreshLists],
@@ -613,31 +668,30 @@ export function App() {
           expected_revision: expectedRevision,
         });
         await refreshLists();
-        if (page?.page_path === pagePath) {
-          await openPage(pagePath, { keepScroll: true });
-        }
+        if (page?.page_path === pagePath && !(await refreshPage(pagePath))) return;
         notify(`Verified · valid for ${res.review_interval_days}d`);
       } catch (err) {
-        notify(err instanceof ApiError ? err.message : 'Failed to verify page');
+        notify(err instanceof ApiError ? err.message : 'Failed to verify page', 'error');
       } finally {
         setVerifyingPage(false);
       }
     },
-    [notify, openPage, page?.page_path, refreshLists],
+    [notify, refreshPage, page?.page_path, refreshLists],
   );
 
   const handleCopyMarkdown = useCallback(async () => {
     if (!page) return;
-    await navigator.clipboard?.writeText(page.content_markdown);
-    notify('Markdown copied to clipboard');
+    if (await copyText(page.content_markdown)) {
+      notify('Markdown copied to clipboard');
+    } else {
+      notify('Could not copy. Download the Markdown from Export instead.', 'error');
+    }
   }, [page, notify]);
 
   const handleCommentMerged = useCallback(() => {
-    setMergeFlash(true);
     void refreshLists();
-    if (page?.page_path) void openPage(page.page_path, { keepScroll: true });
-    window.setTimeout(() => setMergeFlash(false), 1300);
-  }, [refreshLists, openPage, page?.page_path]);
+    if (page) void refreshPage(page.page_path, page.revision);
+  }, [refreshLists, refreshPage, page]);
 
   const tocHeadings = useMemo(
     () => (page ? extractHeadings(page.content_markdown, page.frontmatter.title) : []),
@@ -705,15 +759,14 @@ export function App() {
         tree={tree}
         onGoHome={() => navigate({ kind: 'home' })}
         activePath={view === 'reader' || (view === 'editor' && editorMode === 'edit') ? activePath : null}
+        pendingPath={pendingPath}
         pendingCount={pendingCount}
         notifications={
           isDemo ? undefined : (
             <NotificationsMenu
               pageTitles={pageTitles}
               onOpenThread={(pagePath, threadId) => {
-                setFocusThread(threadId ? { path: pagePath, threadId } : null);
-                setDrawerOpen(true);
-                selectPage(pagePath);
+                navigate({ kind: 'page', path: pagePath }, { openMargin: true, threadId: threadId ?? undefined });
               }}
               onOpenReviews={() => navigate({ kind: 'activity' })}
               onNavigate={() => setMobileNavOpen(false)}
@@ -749,7 +802,7 @@ export function App() {
         }
         onExportSpace={(workspace) => {
           triggerDownload(api.exportBundleUrl({ workspace, format: 'zip' }));
-          notify(`Exporting ${formatSpaceName(workspace)} (.zip)`);
+          notify(`Exporting ${formatSpaceName(workspace)} (.zip)`, 'info');
         }}
         onOpenTokens={() => {
           setMobileNavOpen(false);
@@ -796,6 +849,11 @@ export function App() {
       />
 
       <div className="flex-1 min-w-0 flex flex-col lg:h-screen lg:overflow-hidden">
+        {loadingPage && (
+          <div role="status" className="fixed top-0 inset-x-0 z-30 h-0.5 bg-[var(--accent)] pointer-events-none">
+            <span className="sr-only">Opening {formatPageSlug(pendingPath)}…</span>
+          </div>
+        )}
         {view === 'editor' ? (
           <PageEditor
             mode={editorMode}
@@ -815,7 +873,7 @@ export function App() {
             onCancel={() => {
               if (!confirmLeave()) return;
               if (editorMode === 'edit' && page) {
-                runViewTransition(() => setView('reader'), 'doc-heading');
+                runViewTransition(() => setView('reader'), 'doc-heading', beginNavigation());
               } else if (activePath && page) {
                 navigate({ kind: 'page', path: activePath }, { replace: true, force: true });
               } else {
@@ -898,18 +956,10 @@ export function App() {
                   pageId={page.page_id}
                   pagePath={page.page_path}
                   revision={page.revision}
-                  onContinueEditing={
-                    canWrite
-                      ? () =>
-                          runViewTransition(() => {
-                            setEditorMode('edit');
-                            setView('editor');
-                          })
-                      : undefined
-                  }
+                  onContinueEditing={canWrite ? editPage : undefined}
                   onShowLatest={(latestPath) =>
                     latestPath === page.page_path
-                      ? void openPage(latestPath, { keepScroll: true })
+                      ? void refreshPage(latestPath)
                       : navigate({ kind: 'page', path: latestPath }, { replace: true, force: true })
                   }
                 />
@@ -930,6 +980,7 @@ export function App() {
                 <button
                   type="button"
                   aria-expanded={historyOpen}
+                  aria-label={copy.historyButton}
                   onClick={() => {
                     setHistoryOpen((prev) => !prev);
                     setSelectedRevSha(null);
@@ -963,12 +1014,8 @@ export function App() {
               {canWrite && (
                 <button
                   type="button"
-                  onClick={() => {
-                    runViewTransition(() => {
-                      setEditorMode('edit');
-                      setView('editor');
-                    });
-                  }}
+                  disabled={loadingPage}
+                  onClick={editPage}
                   className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] bg-[var(--bg-card)] hover:bg-[var(--bg-subtle)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] rounded-sm shadow-[var(--shadow-xs)] transition cursor-pointer"
                 >
                   <Pencil className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
@@ -1005,7 +1052,7 @@ export function App() {
                       onClick={() => {
                         setExportMenuOpen(false);
                         triggerDownload(api.exportPageUrl(page.page_path));
-                        notify('Downloading Markdown');
+                        notify('Downloading Markdown', 'info');
                       }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                     >
@@ -1039,7 +1086,7 @@ export function App() {
                             format: 'zip',
                           }),
                         );
-                        notify(`Exporting ${formatSpaceName(page.frontmatter.workspace)} (.zip)`);
+                        notify(`Exporting ${formatSpaceName(page.frontmatter.workspace)} (.zip)`, 'info');
                       }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                     >
@@ -1058,7 +1105,7 @@ export function App() {
                             format: 'markdown',
                           }),
                         );
-                        notify(`Exporting ${formatSpaceName(page.frontmatter.workspace)} bundle (.md)`);
+                        notify(`Exporting ${formatSpaceName(page.frontmatter.workspace)} bundle (.md)`, 'info');
                       }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                     >
@@ -1072,7 +1119,7 @@ export function App() {
                       onClick={() => {
                         setExportMenuOpen(false);
                         triggerDownload(api.exportBundleUrl({ format: 'zip' }));
-                        notify('Exporting complete wiki (.zip)');
+                        notify('Exporting complete wiki (.zip)', 'info');
                       }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                     >
@@ -1148,10 +1195,10 @@ export function App() {
 
               <button
                 type="button"
-                aria-pressed={drawerOpen}
-                onClick={() => setDrawerOpen((d) => !d)}
+                aria-pressed={margin.open}
+                onClick={margin.toggle}
                 className={`p-1.5 rounded-sm transition cursor-pointer ${
-                  drawerOpen
+                  margin.open
                     ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                     : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
                 }`}
@@ -1294,7 +1341,7 @@ export function App() {
                     Loading page…
                   </div>
                 ) : page ? (
-                  <article className={mergeFlash ? 'tactile-merge-flash rounded-lg' : ''}>
+                  <article>
                     {/* Signboard + high-trust wiki header */}
                     <header className="mb-8 pb-6 border-b border-[var(--border-subtle)]">
                       <div className="flex items-center gap-2 mb-3">
@@ -1458,12 +1505,8 @@ export function App() {
                         {canWrite ? (
                           <button
                             type="button"
-                            onClick={() => {
-                              runViewTransition(() => {
-                                setEditorMode('edit');
-                                setView('editor');
-                              });
-                            }}
+                            disabled={loadingPage}
+                            onClick={editPage}
                             className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer transition-colors"
                           >
                             <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1479,7 +1522,9 @@ export function App() {
                             onClick={() => {
                               setHistoryOpen(true);
                               setSelectedRevSha(null);
-                              document.getElementById('reader-scroll-container')?.scrollTo({ top: 0, behavior: 'smooth' });
+                              const reader = document.getElementById('reader-scroll-container');
+                              const scroller = reader && reader.scrollHeight > reader.clientHeight ? reader : window;
+                              scroller.scrollTo({ top: 0, behavior: reducedMotion() ? 'instant' : 'smooth' });
                             }}
                             className={`${developerMode ? 'font-mono tabular' : 'font-medium'} text-2xs px-2 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer transition-colors`}
                           >
@@ -1542,23 +1587,25 @@ export function App() {
             )}
           </main>
 
-          {view === 'reader' && page && drawerOpen && (
-            <ContextDrawer
-              page={page}
-              headings={tocHeadings}
-              pageTitles={pageTitles}
-              canWrite={canWrite}
-              onSelectPage={selectPage}
-              onOpenSource={(source, sectorCode) => setActiveSource({ source, sectorCode })}
-              onCopyMarkdown={handleCopyMarkdown}
-              onCommentMerged={handleCommentMerged}
-              onNotify={notify}
-              focusThreadId={focusThread && focusThread.path === page.page_path ? focusThread.threadId : null}
-              viewer={{
-                subject: auth.principal.subject,
-                isAdmin: auth.principal.scopes.includes('admin'),
-              }}
-            />
+          {view === 'reader' && page && (
+            <DocumentPanel panel={margin} name="Document margin">
+              <ContextDrawer
+                page={page}
+                headings={tocHeadings}
+                pageTitles={pageTitles}
+                canWrite={canWrite}
+                onSelectPage={selectPage}
+                onOpenSource={(source, sectorCode) => setActiveSource({ source, sectorCode })}
+                onCopyMarkdown={handleCopyMarkdown}
+                onCommentMerged={handleCommentMerged}
+                onNotify={notify}
+                focusThreadId={focusThread && focusThread.path === page.page_path ? focusThread.threadId : null}
+                viewer={{
+                  subject: auth.principal.subject,
+                  isAdmin: auth.principal.scopes.includes('admin'),
+                }}
+              />
+            </DocumentPanel>
           )}
         </div>
           </>
@@ -1584,7 +1631,7 @@ export function App() {
         onExportBundle={() => {
           const ws = page?.frontmatter.workspace;
           triggerDownload(api.exportBundleUrl(ws ? { workspace: ws, format: 'zip' } : { format: 'zip' }));
-          notify(ws ? `Exporting ${formatSpaceName(ws)} (.zip)` : 'Exporting wiki (.zip)');
+          notify(ws ? `Exporting ${formatSpaceName(ws)} (.zip)` : 'Exporting wiki (.zip)', 'info');
         }}
       />
       <SourceDrawer
@@ -1662,7 +1709,7 @@ export function App() {
           notify('Moved to trash');
         }}
       />
-      <Toast message={toastMsg} />
+      <Toast message={toastMsg} dismiss={() => setToastMsg(null)} />
     </div>
     </DeveloperModeContext.Provider>
   );

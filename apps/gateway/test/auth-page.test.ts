@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { linkStrip, renderAuthPage, renderMessagePage } from '../src/auth-page.js';
+import { linkStrip, renderAuthPage, renderMessagePage, withAuthTheme } from '../src/auth-page.js';
+import { signInPage } from '../src/pages.js';
 
 describe('shared sign-in page look', () => {
   it('is the same file in the gateway and the server', () => {
@@ -21,5 +22,17 @@ describe('shared sign-in page look', () => {
   it('renders message pages without inline style attributes (the Cloud CSP hashes its one style block)', () => {
     const html = renderMessagePage({ title: 'Oops', message: 'Bad', assetBase: '', hint: 'Try again' });
     expect(html).not.toContain('style="');
+  });
+
+  it('preserves CSP style and system fallback, and only accepts an explicit light or dark theme', () => {
+    const page = signInPage({ requestId: 'test', clientName: 'Client', cloud: true, selfHosted: true, serverError: 'Invalid address' });
+    expect(page).toContain('aria-describedby="server-error"');
+    expect(page).toContain('id="server-error"');
+    expect(withAuthTheme(page, 'unknown')).toBe(page);
+    expect(withAuthTheme(page, 'dark')).toContain('media="all"');
+    const light = withAuthTheme(page, 'light');
+    expect(light).toContain('<html lang="en" data-theme="light">');
+    expect(light).toContain('media="not all"');
+    expect(light.match(/<style>.*?<\/style>/s)?.[0]).toBe(page.match(/<style>.*?<\/style>/s)?.[0]);
   });
 });

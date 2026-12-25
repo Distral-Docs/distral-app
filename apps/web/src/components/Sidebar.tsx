@@ -33,6 +33,7 @@ const PAGE_DRAG_TYPE = 'application/x-distral-page';
 function SpaceBranch({
   nodes,
   activePath,
+  pendingPath,
   onSelect,
   onNewPageInSpace,
   onExportSpace,
@@ -41,6 +42,7 @@ function SpaceBranch({
 }: {
   nodes: PageTreeNode[];
   activePath: string | null;
+  pendingPath?: string | null;
   onSelect: (path: string) => void;
   onNewPageInSpace?: (dirPath: string) => void;
   onExportSpace?: (workspace: string) => void;
@@ -106,7 +108,7 @@ function SpaceBranch({
                     onClick={() => onExportSpace(node.name)}
                     title={`Export ${formatSpaceName(node.name)} as ZIP`}
                     aria-label={`Export ${formatSpaceName(node.name)} as ZIP`}
-                    className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] transition cursor-pointer shrink-0"
+                    className="space-action touch-visible opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] transition cursor-pointer shrink-0"
                   >
                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -117,7 +119,7 @@ function SpaceBranch({
                     onClick={() => onNewPageInSpace(node.path)}
                     title={`New document in ${formatSpaceName(node.name)}`}
                     aria-label={`New document in ${formatSpaceName(node.name)}`}
-                    className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] transition cursor-pointer shrink-0"
+                    className="space-action touch-visible opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] transition cursor-pointer shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -128,6 +130,7 @@ function SpaceBranch({
                   <SpaceBranch
                     nodes={node.children}
                     activePath={activePath}
+                    pendingPath={pendingPath}
                     onSelect={onSelect}
                     onNewPageInSpace={onNewPageInSpace}
                     onExportSpace={onExportSpace}
@@ -152,7 +155,8 @@ function SpaceBranch({
                 e.dataTransfer.effectAllowed = 'move';
               }}
               aria-current={isActive ? 'page' : undefined}
-              className={`group w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-sm text-sm text-left transition-all cursor-pointer border ${
+              aria-busy={node.path === pendingPath || undefined}
+              className={`group w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-sm text-sm text-left transition-colors aria-busy:text-[var(--accent)] cursor-pointer border ${
                 isActive
                   ? 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium shadow-[var(--shadow-xs)]'
                   : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
@@ -197,6 +201,7 @@ const ROOT_INDEX_PATH = 'wiki/index.md';
 export function Sidebar({
   tree,
   activePath,
+  pendingPath,
   pendingCount,
   notifications,
   staleCount = 0,
@@ -230,6 +235,7 @@ export function Sidebar({
 }: {
   tree: PageTreeNode[];
   activePath: string | null;
+  pendingPath?: string | null;
   pendingCount: number;
   /** The Notifications item (bell and list), shown above Review & Activity. */
   notifications?: ReactNode;
@@ -335,7 +341,8 @@ export function Sidebar({
           <button
             type="button"
             onClick={onOpenActivity}
-            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-sm rounded-sm transition-all cursor-pointer border ${
+            aria-current={view === 'activity' ? 'page' : undefined}
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-sm rounded-sm transition-colors cursor-pointer border ${
               view === 'activity'
                 ? 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium shadow-[var(--shadow-xs)]'
                 : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
@@ -414,7 +421,8 @@ export function Sidebar({
             <button
               type="button"
               onClick={onOpenImport}
-              className={`w-full flex items-center justify-between px-2.5 py-1.5 text-sm rounded-sm transition-all cursor-pointer border ${
+              aria-current={view === 'import' ? 'page' : undefined}
+              className={`w-full flex items-center justify-between px-2.5 py-1.5 text-sm rounded-sm transition-colors cursor-pointer border ${
                 view === 'import'
                   ? 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium shadow-[var(--shadow-xs)]'
                   : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
@@ -502,6 +510,7 @@ export function Sidebar({
           <SpaceBranch
             nodes={spaces}
             activePath={activePath}
+            pendingPath={pendingPath}
             onSelect={onSelectPage}
             onNewPageInSpace={onOpenNewPageInSpace}
             onExportSpace={onExportSpace}

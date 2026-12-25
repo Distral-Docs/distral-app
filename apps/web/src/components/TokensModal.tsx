@@ -4,7 +4,7 @@ import type React from 'react';
 import { Check, Copy, ExternalLink, KeyRound, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, ApiError, type PatMetadata } from '../api';
 import { clientSetups, type ClientCategory, type ClientId } from '../ui/connect-clients';
-import { useNativeDialog } from '../ui/platform';
+import { copyText, useNativeDialog } from '../ui/platform';
 import { OAuthClientsSection } from './OAuthClientsSection';
 import { ConnectRelaySection } from './ConnectRelaySection';
 import { WebhooksSection } from './WebhooksSection';
@@ -60,6 +60,16 @@ export function TokensModal({
   const [copiedVoiceHint, setCopiedVoiceHint] = useState(false);
   const [rebuildInfo, setRebuildInfo] = useState<string | null>(null);
   const [tokenError, setTokenError] = useState<string | null>(null);
+  const [copyFailed, setCopyFailed] = useState(false);
+
+  async function copyValue(value: string, setCopied: (copied: boolean) => void, message: string) {
+    const ok = await copyText(value);
+    setCopied(ok);
+    setCopyFailed(!ok);
+    if (!ok) return;
+    onNotify?.(message);
+    setTimeout(() => setCopied(false), 1600);
+  }
 
   useNativeDialog(dialogRef, open, onClose);
 
@@ -82,6 +92,7 @@ export function TokensModal({
 
   useEffect(() => {
     if (open) {
+      setCopyFailed(false);
       setNewToken(null);
       setCopiedToken(false);
       setCopiedEndpoint(false);
@@ -168,6 +179,11 @@ export function TokensModal({
         </button>
       </div>
 
+      {copyFailed && (
+        <p role="alert" className="px-5 py-2 text-xs text-[var(--status-red)]">
+          Could not copy. Select the text and copy it manually.
+        </p>
+      )}
       <div className="p-5 max-h-[75dvh] overflow-y-auto app-scroll space-y-5 text-xs bg-[var(--bg-card)]">
         {/* MCP Endpoint */}
         <div className="p-3.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-2">
@@ -175,12 +191,7 @@ export function TokensModal({
             <span className="text-2xs font-semibold text-[var(--ink-primary)]">{copy.endpointLabel}</span>
             <button
               type="button"
-              onClick={async () => {
-                await navigator.clipboard?.writeText(mcpEndpoint);
-                setCopiedEndpoint(true);
-                onNotify?.('MCP endpoint copied');
-                setTimeout(() => setCopiedEndpoint(false), 1600);
-              }}
+              onClick={() => copyValue(mcpEndpoint, setCopiedEndpoint, 'MCP endpoint copied')}
               className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] text-2xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
             >
               {copiedEndpoint ? (
@@ -281,12 +292,7 @@ export function TokensModal({
                 )}
                 <button
                   type="button"
-                  onClick={async () => {
-                    await navigator.clipboard?.writeText(setup.snippet);
-                    setCopiedSnippet(true);
-                    onNotify?.(`${setup.label} setup copied`);
-                    setTimeout(() => setCopiedSnippet(false), 1600);
-                  }}
+                  onClick={() => copyValue(setup.snippet, setCopiedSnippet, `${setup.label} setup copied`)}
                   className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] text-2xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
                 >
                   {copiedSnippet ? (
@@ -325,10 +331,7 @@ export function TokensModal({
               onClick={async () => {
                 const text =
                   'Whenever we wrap up a brainstorm or lock in concrete product, architecture, or project decisions, proactively offer to save them into Distral Docs. When calling capture_brainstorm, include all specific decisions, rejected alternatives, numbers, constraints, and follow-up tickets (title, priority, owner, tracker) rather than a brief recap.';
-                await navigator.clipboard?.writeText(text);
-                setCopiedVoiceHint(true);
-                onNotify?.('Voice handoff instruction copied');
-                setTimeout(() => setCopiedVoiceHint(false), 1600);
+                await copyValue(text, setCopiedVoiceHint, 'Voice handoff instruction copied');
               }}
               className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] text-2xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
             >
@@ -461,11 +464,7 @@ export function TokensModal({
               </code>
               <button
                 type="button"
-                onClick={async () => {
-                  await navigator.clipboard?.writeText(newToken);
-                  setCopiedToken(true);
-                  onNotify?.('Token copied');
-                }}
+                onClick={() => copyValue(newToken, setCopiedToken, 'Token copied')}
                 className="inline-flex items-center gap-1 px-2.5 py-2 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] cursor-pointer text-[var(--status-green)] font-medium"
               >
                 {copiedToken ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}

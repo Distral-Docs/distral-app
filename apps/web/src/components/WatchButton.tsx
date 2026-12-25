@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { api, ApiError } from '../api';
+import type { Notify } from './Toast';
 
 const REASON_TITLE: Record<string, string> = {
   manual: 'You chose to watch this page.',
@@ -13,7 +14,7 @@ const REASON_TITLE: Record<string, string> = {
  * Watch / Watching toggle for a page. Watching means a notification when someone else edits,
  * moves or deletes the page, or starts a comment thread on it.
  */
-export function WatchButton({ pagePath, onNotify }: { pagePath: string; onNotify?: (msg: string) => void }) {
+export function WatchButton({ pagePath, onNotify }: { pagePath: string; onNotify?: Notify }) {
   const [watching, setWatching] = useState<boolean | null>(null);
   const [reason, setReason] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -45,7 +46,7 @@ export function WatchButton({ pagePath, onNotify }: { pagePath: string; onNotify
       setReason(res.reason);
       onNotify?.(res.watching ? 'Watching this page' : 'Stopped watching this page');
     } catch (err) {
-      onNotify?.(err instanceof ApiError ? err.message : 'Couldn’t change watching');
+      onNotify?.(err instanceof ApiError ? `Couldn’t change watching: ${err.message}` : 'Couldn’t change watching. Try again.', 'error');
     } finally {
       setBusy(false);
     }
@@ -61,6 +62,7 @@ export function WatchButton({ pagePath, onNotify }: { pagePath: string; onNotify
       onClick={toggle}
       disabled={busy || watching === null}
       aria-pressed={Boolean(watching)}
+      aria-label={watching ? 'Watching' : 'Watch'}
       title={title}
       className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium rounded-sm transition cursor-pointer disabled:opacity-60 ${
         watching

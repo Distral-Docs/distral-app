@@ -4,6 +4,16 @@ import type { PageTreeNode } from '../api';
 
 export type ThemeMode = 'light' | 'dark';
 
+/** Missing clipboard access (for example on HTTP) and rejected writes are both failures. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function readInitialTheme(): ThemeMode {
   if (typeof document !== 'undefined') {
     const attr = document.documentElement.dataset.theme;
@@ -30,7 +40,7 @@ export function useTheme() {
     document.documentElement.dataset.theme = theme;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', theme === 'dark' ? '#0E1014' : '#FFFFFF');
+      meta.setAttribute('content', theme === 'dark' ? '#0C0C10' : '#FFFFFF');
     }
     try {
       localStorage.setItem('distral-theme', theme);
@@ -40,8 +50,12 @@ export function useTheme() {
   }, [theme]);
 
   const toggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  }, []);
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    if (location.protocol === 'https:' && ['cloud.distral.app', 'demo.distral.app'].includes(location.hostname)) {
+      document.cookie = `distral_theme=${next}; Domain=distral.app; Path=/; Secure; SameSite=Lax; Max-Age=31536000`;
+    }
+  }, [theme]);
 
   return { theme, setTheme, toggleTheme };
 }
@@ -152,14 +166,18 @@ export function useNativeDialog(
   }, [dialogRef, onClose]);
 }
 
+export const reducedMotion = () =>
+  typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
 /**
  * Wraps same-document state changes in document.startViewTransition() when available,
  * and routes keyboard focus to the new view heading for screen-reader continuity.
  */
-export function runViewTransition(updateDom: () => void, focusElementId?: string): void {
+export function runViewTransition(updateDom: () => void, focusElementId?: string, isCurrent = () => true): void {
   const focusTarget = () => {
     if (!focusElementId) return;
     requestAnimationFrame(() => {
+      if (!isCurrent() || document.querySelector('dialog[open]')) return;
       const el = document.getElementById(focusElementId);
       el?.focus({ preventScroll: true });
     });
@@ -169,20 +187,15 @@ export function runViewTransition(updateDom: () => void, focusElementId?: string
     startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> };
   };
 
-  if (typeof doc.startViewTransition !== 'function') {
+  if (typeof doc.startViewTransition !== 'function' || reducedMotion()) {
     updateDom();
     focusTarget();
     return;
   }
 
   const transition = doc.startViewTransition(() => {
-    try {
-      flushSync(() => {
-        updateDom();
-      });
-    } catch {
-      updateDom();
-    }
+    // A second navigation can begin before the snapshot callback runs.
+    if (isCurrent()) flushSync(updateDom);
   });
   // The browser skips the animation when it can't run (the window was resized, the tab is
   // hidden) and rejects these. The page has changed all the same, so that isn't an error.

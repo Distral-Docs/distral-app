@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
+import { getCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { ScopeSchema, type Scope, type UserRole } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
@@ -41,7 +42,7 @@ import { clientIp, createFailedSignInCounter, WindowCounter } from './rate-limit
 import { trimCharEnd } from '@distral/shared';
 import { parseToolsetSpec } from '../mcp/toolsets.js';
 import { ROLE_SCOPES, SignInRefusedError, userForSignIn } from './users.js';
-import { escapeHtml, ICONS, linkStrip, renderAuthPage, renderMessagePage } from './auth-page.js';
+import { escapeHtml, ICONS, linkStrip, renderAuthPage, renderMessagePage, withAuthTheme } from './auth-page.js';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
   AUTH_CODE_TTL_MS,
@@ -329,9 +330,14 @@ export function createOAuthRoutes(deps: {
   const mcpResourceUrl = canonicalResource(`${config.baseUrl}/mcp`);
   const server = serverLabel(config.baseUrl, config.basePath);
   const relayClient = (client: { redirect_uris: string[] }) => deps.relayPolicy?.isRelayClient(client) ?? false;
+  const hosted = ['https://cloud.distral.app', 'https://demo.distral.app'].includes(new URL(config.baseUrl).origin);
+  const authHtml = (c: Context, html: string, status: 200 | 400 | 401 | 403 | 502 = 200) => {
+    c.header('cache-control', 'no-store');
+    return c.html(withAuthTheme(html, hosted ? getCookie(c, 'distral_theme') : undefined), status);
+  };
   /** Errors in steps a person sees in their browser get a page, not JSON. */
   const pageError = (c: Context, status: 400 | 403 | 502, title: string, message: string) =>
-    c.html(
+    authHtml(c,
       renderMessagePage({ title, message, assetBase: config.basePath, hint: 'You can close this tab and start connecting again from your app.' }),
       status,
     );
@@ -665,7 +671,7 @@ export function createOAuthRoutes(deps: {
       );
     }
 
-    return c.html(
+    return authHtml(c,
       renderLocalAuthorizePage({
         basePath: config.basePath,
         server,
@@ -722,7 +728,7 @@ export function createOAuthRoutes(deps: {
 
     if (!validUser) {
       failedPasswords.add(ip);
-      return c.html(
+      return authHtml(c,
         renderLocalAuthorizePage({
           basePath: config.basePath,
           server,
@@ -857,7 +863,7 @@ export function createOAuthRoutes(deps: {
         state: pending.client_state,
         expiresAt: Date.now() + AUTH_CODE_TTL_MS,
       });
-      return c.html(
+      return authHtml(c,
         renderConsentPage({
           basePath: config.basePath,
           server,

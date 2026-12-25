@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
 import { Check, Copy, Lock, Maximize2, X } from 'lucide-react';
-import { useNativeDialog, type ThemeMode } from '../ui/platform';
+import { copyText, useNativeDialog, type ThemeMode } from '../ui/platform';
+import type { Notify } from './Toast';
 import { linkifyWikilinks, renderMarkdownHtml, slugifyHeading } from '../ui/markdown-render';
 import { diagramSvgPurifyConfig, htmlToPlainText } from '../ui/html-text';
 import { parseLocation } from '../ui/routes';
@@ -110,18 +111,19 @@ export function extractHeadings(markdown: string, pageTitle?: string): TocHeadin
 function CodeBlock({
   language,
   code,
-  onCopied,
+  onNotify,
 }: {
   language: string;
   code: string;
-  onCopied?: () => void;
+  onNotify?: Notify;
 }) {
   const [copied, setCopied] = useState(false);
 
   async function copyCode() {
-    await navigator.clipboard?.writeText(code);
-    setCopied(true);
-    onCopied?.();
+    const ok = await copyText(code);
+    setCopied(ok);
+    if (!ok) return onNotify?.('Could not copy. Select the code and copy it manually.', 'error');
+    onNotify?.('Code copied');
     setTimeout(() => setCopied(false), 1600);
   }
 
@@ -161,7 +163,7 @@ function MermaidBlock({
 }: {
   chart: string;
   theme: ThemeMode;
-  onNotify?: (msg: string) => void;
+  onNotify?: Notify;
 }) {
   const idBase = useId().replace(/:/g, '_');
   const containerRef = useRef<HTMLDivElement>(null);
@@ -220,7 +222,7 @@ function MermaidBlock({
           <button
             type="button"
             onClick={async () => {
-              await navigator.clipboard?.writeText(chart);
+              if (!await copyText(chart)) return onNotify?.('Could not copy the diagram source. Check clipboard access.', 'error');
               onNotify?.('Mermaid source copied');
             }}
             className="inline-flex items-center gap-1 px-2 py-1 text-2xs font-medium rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] cursor-pointer"
@@ -432,7 +434,7 @@ export function MarkdownRenderer({
   /** `heading` is the id of the heading to open at, when the link names one. */
   onWikilinkClick?: (target: string, heading?: string) => void;
   onOpenSourceIndex?: (indexZeroBased: number) => void;
-  onNotify?: (message: string) => void;
+  onNotify?: Notify;
 }) {
   const copy = useModeCopy();
   const extensionBlocks = useExtensionBlocks();
@@ -457,9 +459,10 @@ export function MarkdownRenderer({
           e.preventDefault();
           const anchorId = copyBtn.getAttribute('data-copy-anchor');
           if (anchorId) {
-            const url = `${window.location.origin}${window.location.pathname}#${anchorId}`;
-            window.history.replaceState(null, '', `#${anchorId}`);
-            await navigator.clipboard?.writeText(url);
+            const url = new URL(window.location.href);
+            url.hash = anchorId;
+            window.history.replaceState(null, '', url);
+            if (!await copyText(url.href)) return onNotify?.('Could not copy. Copy the section link from the address bar.', 'error');
             onNotify?.('Section link copied');
           }
           return;
@@ -508,7 +511,7 @@ export function MarkdownRenderer({
               key={i}
               language={seg.language}
               code={seg.code}
-              onCopied={() => onNotify?.('Code copied')}
+              onNotify={onNotify}
             />
           );
         }

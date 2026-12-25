@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Link2, X } from 'lucide-react';
 import { api, ApiError, type PageShare } from '../api';
-import { useNativeDialog } from '../ui/platform';
+import { copyText, useNativeDialog } from '../ui/platform';
 
 function errorText(err: unknown, fallback: string): string {
   if (err instanceof ApiError) return err.message || fallback;
@@ -87,8 +87,10 @@ export function ShareDialog({
 
   async function copyLink() {
     if (!created) return;
-    await navigator.clipboard?.writeText(created.url);
-    setCopied(true);
+    const ok = await copyText(created.url);
+    setCopied(ok);
+    if (!ok) return setError('Could not copy. Select the link and copy it manually.');
+    setError(null);
     onNotify?.('Share link copied');
   }
 

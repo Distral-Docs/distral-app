@@ -30,7 +30,7 @@ import {
   X,
   Puzzle,
 } from 'lucide-react';
-import type { ThemeMode } from '../ui/platform';
+import { copyText, type ThemeMode } from '../ui/platform';
 import { useModeCopy } from './DeveloperMode';
 import {
   CALLOUT_BLOCK_KINDS,
@@ -495,7 +495,7 @@ export function LivingCanvas({
   } | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
   const [editingMermaidId, setEditingMermaidId] = useState<string | null>(null);
-  const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
+  const [codeCopy, setCodeCopy] = useState<{ id: string; ok: boolean } | null>(null);
   // Spoken by screen readers after block changes that move focus or change the page's shape.
   const [announcement, setAnnouncement] = useState('');
   const say = (message: string) =>
@@ -2640,17 +2640,16 @@ export function LivingCanvas({
                 </span>
                 <button
                   type="button"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(block.code).then(() => {
-                      setCopiedCodeId(block.id);
-                      window.setTimeout(() => setCopiedCodeId((id) => (id === block.id ? null : id)), 1500);
-                    });
+                  onClick={async () => {
+                    const result = { id: block.id, ok: await copyText(block.code) };
+                    setCodeCopy(result);
+                    window.setTimeout(() => setCodeCopy((value) => value === result ? null : value), result.ok ? 1500 : 4000);
                   }}
                   aria-label="Copy code"
                   className="sm:ml-0 ml-auto inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-2xs text-[#9CA3AF] hover:text-white cursor-pointer"
                 >
                   <Copy className="w-3 h-3" aria-hidden="true" />
-                  <span aria-live="polite">{copiedCodeId === block.id ? 'Copied' : 'Copy'}</span>
+                  <span aria-live="polite">{codeCopy?.id !== block.id ? 'Copy' : codeCopy.ok ? 'Copied' : 'Copy failed'}</span>
                 </button>
               </div>
               <textarea

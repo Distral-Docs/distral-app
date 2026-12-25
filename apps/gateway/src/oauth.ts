@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
+import { getCookie } from 'hono/cookie';
 import { SignJWT, jwtVerify } from 'jose';
 import { z } from 'zod';
 import { BackendError, WorkspaceUnavailable, type BackendClient } from './backend.js';
@@ -7,6 +8,7 @@ import type { GatewayConfig } from './config.js';
 import { pkceChallenge, randomToken, safeEqual, sha256, type SecretBox } from './crypto.js';
 import { EgressError, isBlockedHost, normalizeServerAddress, trimTrailingSlashes } from './egress.js';
 import { confirmServerPage, errorPage, pageCsp, signInPage } from './pages.js';
+import { withAuthTheme } from './auth-page.js';
 import type { GatewayStore } from './store.js';
 import { isWorkspaceName } from './config.js';
 
@@ -88,7 +90,8 @@ export class GatewayTokens {
 function htmlResponse(c: Context, config: GatewayConfig, html: string, status: 200 | 400 | 403 | 404 | 502 | 503 = 200) {
   c.header('content-security-policy', pageCsp(config.baseUrl));
   c.header('cache-control', 'no-store');
-  return c.html(html, status);
+  const preference = config.baseUrl === 'https://mcp.distral.app' ? getCookie(c, 'distral_theme') : undefined;
+  return c.html(withAuthTheme(html, preference), status);
 }
 
 export function createOAuthRoutes(deps: {

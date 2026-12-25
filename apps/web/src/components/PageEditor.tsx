@@ -25,6 +25,7 @@ import { api, ApiError, type OntologyIssue, type PageReadResponse, type SchemaRe
 import { addMissingSections, cleanRelations } from '../ui/ontology-logic';
 import { TypedFields } from './TypedFields';
 import type { ThemeMode } from '../ui/platform';
+import { DocumentPanel, useDocumentPanel } from './DocumentPanel';
 import { LivingCanvas } from './LivingCanvas';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { useWikilinkMenu } from './WikilinkMenu';
@@ -139,7 +140,7 @@ export function PageEditor({
   const [properties, setProperties] = useState(initialFields.properties);
   const [relations, setRelations] = useState(initialFields.relations);
   const [reviewIntervalDays, setReviewIntervalDays] = useState(initialFields.reviewIntervalDays ?? '');
-  const [inspectorOpen, setInspectorOpen] = useState(developerMode);
+  const inspector = useDocumentPanel(developerMode);
   const [uploadingImage, setUploadingImage] = useState(false);
   const markdownFileInputRef = useRef<HTMLInputElement>(null);
   const [schema, setSchema] = useState<SchemaResponse | null>(null);
@@ -370,7 +371,10 @@ export function PageEditor({
   const saveDocument = useCallback(
     async (revisionOverride?: string) => {
       setTriedSave(true);
-      if (titleMissing || pathProblem) return;
+      if (titleMissing || pathProblem) {
+        if (!titleMissing && pathProblem && developerMode) inspector.setOpen(true);
+        return;
+      }
       setError(null);
       setSaving(true);
       const tags = parseTags(tagsText);
@@ -449,6 +453,7 @@ export function PageEditor({
         } else if (err instanceof ApiError && err.code === 'ONTOLOGY_VIOLATION') {
           const found = Array.isArray(err.details?.issues) ? (err.details!.issues as OntologyIssue[]) : [];
           setIssues(found);
+          if (found.length) inspector.setOpen(true);
           setError(
             found.length === 1
               ? "This page doesn't fit the wiki's ontology yet. Fix the field marked below, then save again."
@@ -463,7 +468,7 @@ export function PageEditor({
         setSaving(false);
       }
     },
-    [baseRevision, changeSummary, content, initialPage, keepTitleHeading, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, properties, relations, reviewIntervalDays, status, tagsText, title, titleMissing, liveEditor.active, liveEditor.canEdit, live.connection],
+    [baseRevision, changeSummary, content, developerMode, initialPage, inspector.setOpen, keepTitleHeading, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, properties, relations, reviewIntervalDays, status, tagsText, title, titleMissing, liveEditor.active, liveEditor.canEdit, live.connection],
   );
 
   /** Opens the usual compare-and-choose panel as soon as someone else saves, not at our next save. */
@@ -666,15 +671,17 @@ export function PageEditor({
     <button
       type="button"
       onClick={() => setEditorView(view)}
+      aria-label={label}
+      title={label}
       aria-pressed={editorView === view}
-      className={`${extra || 'inline-flex'} items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-sm transition cursor-pointer ${
+      className={`${extra || 'inline-flex'} items-center justify-center gap-1.5 size-9 sm:size-auto sm:px-3 sm:py-1.5 text-xs font-medium rounded-sm transition-colors cursor-pointer ${
         editorView === view
           ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
           : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
       }`}
     >
       <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-      <span>{label}</span>
+      <span className="hidden sm:inline">{label}</span>
     </button>
   );
 
@@ -691,7 +698,6 @@ export function PageEditor({
   );
 
   const showTitleError = triedSave && titleMissing;
-  const showInspector = inspectorOpen || issues.length > 0;
   const effectiveContent = content.trim() ? content : ' ';
 
   return (
@@ -699,11 +705,10 @@ export function PageEditor({
       onSubmit={(e) => e.preventDefault()}
       noValidate
       aria-label={mode === 'create' ? 'New page' : `Editing ${initialFields.title || 'page'}`}
-      className="flex-1 min-h-0 flex flex-col lg:h-full bg-[var(--bg-canvas)] overflow-x-hidden"
+      className="flex-1 min-h-0 flex flex-col lg:h-full bg-[var(--bg-canvas)] overflow-x-clip"
     >
-      {/* Single Unified 52px Top Chrome Bar */}
-      <header className="h-[52px] sticky top-0 z-20 border-b border-[var(--border-subtle)] px-4 lg:px-6 flex items-center justify-between gap-3 bg-[var(--bg-canvas)]/92 backdrop-blur-md shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <header className="min-h-[52px] sticky top-0 z-20 border-b border-[var(--border-subtle)] px-2 sm:px-4 lg:px-6 py-1 flex items-center justify-between flex-wrap gap-1 sm:gap-2 bg-[var(--bg-canvas)]/92 backdrop-blur-md shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2.5 min-w-0">
           {onOpenMobileNav && (
             <button
               type="button"
@@ -715,7 +720,7 @@ export function PageEditor({
             </button>
           )}
 
-          <nav aria-label="Editor breadcrumb" className="hidden md:flex items-center gap-1.5 text-sm text-[var(--ink-muted)] min-w-0">
+          <nav aria-label="Editor breadcrumb" className="hidden xl:flex items-center gap-1.5 text-sm text-[var(--ink-muted)] min-w-0">
             <span className="truncate">{mode === 'create' ? 'New Document' : 'Editing'}</span>
             {(mode === 'edit' || title.trim()) && (
               <>
@@ -740,14 +745,14 @@ export function PageEditor({
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="ml-auto flex items-center gap-0.5 sm:gap-2 shrink-0">
           {liveEditor.active && live.others.length > 0 && (
             <span
               title="Everyone here sees each other's edits as they type"
               className="hidden sm:inline-flex items-center gap-1 text-2xs font-medium text-[var(--status-green)]"
               data-testid="live-badge"
             >
-              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--status-green)] animate-pulse" />
+              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--status-green)] motion-safe:animate-pulse" />
               Live
             </span>
           )}
@@ -783,7 +788,8 @@ export function PageEditor({
           <button
             type="button"
             onClick={onCancel}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm transition cursor-pointer"
+            aria-label="Cancel"
+            className="inline-flex items-center justify-center gap-1 size-10 sm:size-auto sm:px-2.5 sm:py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm transition-colors cursor-pointer"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Cancel</span>
@@ -792,21 +798,23 @@ export function PageEditor({
             type="button"
             disabled={saving}
             aria-disabled={!canSave}
+            aria-label={saving ? 'Saving…' : mode === 'create' ? 'Create page' : 'Save changes'}
             onClick={() => void saveDocument()}
             title={`Save · ${MOD}S`}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 aria-disabled:opacity-60 rounded-sm shadow-[var(--shadow-xs)] transition cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{saving ? 'Saving…' : mode === 'create' ? 'Create page' : 'Save changes'}</span>
+            <span className="hidden sm:inline">{saving ? 'Saving…' : mode === 'create' ? 'Create page' : 'Save changes'}</span>
+            <span className="sm:hidden">{saving ? 'Saving…' : mode === 'create' ? 'Create' : 'Save'}</span>
           </button>
           <button
             type="button"
-            aria-pressed={showInspector}
-            onClick={() => setInspectorOpen((prev) => !prev)}
+            aria-pressed={inspector.open}
+            onClick={inspector.toggle}
             title="Toggle document details"
-            aria-label="Toggle document details"
-            className={`relative p-1.5 rounded-sm transition cursor-pointer ${
-              showInspector
+            aria-label={issues.length ? `Toggle document details, ${issues.length} issues` : 'Toggle document details'}
+            className={`relative grid place-items-center size-10 sm:size-auto sm:p-1.5 rounded-sm transition-colors cursor-pointer ${
+              inspector.open
                 ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                 : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
             }`}
@@ -815,8 +823,8 @@ export function PageEditor({
             {issues.length > 0 && (
               <span
                 aria-hidden="true"
-                className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--status-red)]"
-              />
+                className="absolute -top-0.5 -right-0.5 min-w-4 text-2xs px-1 rounded-full bg-[var(--status-red)] text-[var(--bg-canvas)]"
+              >{issues.length}</span>
             )}
           </button>
         </div>
@@ -824,11 +832,11 @@ export function PageEditor({
 
       {/* Main Writing Canvas + Right Document Inspector */}
       <div className="flex-1 min-h-0 flex flex-col xl:flex-row lg:overflow-hidden">
-        <div className="flex-1 min-w-0 lg:overflow-y-auto app-scroll">
+        <div className="document-surface flex-1 min-w-0 lg:overflow-y-auto app-scroll">
           <div
             className={`${
               editorView === 'split' || showTheirs ? 'max-w-[1140px]' : 'max-w-[740px]'
-            } mx-auto px-6 sm:px-10 pt-9 pb-24 space-y-5 transition-all`}
+            } mx-auto px-6 sm:px-10 pt-9 pb-24 space-y-5`}
           >
             {pendingDraft && (
               <div
@@ -1172,13 +1180,13 @@ export function PageEditor({
         </div>
 
         {/* Right Document Details Inspector */}
-        {showInspector && (
+        <DocumentPanel panel={inspector} name="Document details">
           <aside
             aria-label="Document details"
             className="w-full xl:w-[292px] shrink-0 border-t xl:border-t-0 xl:border-l border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/55 px-5 py-6 space-y-5 text-xs xl:overflow-y-auto app-scroll"
           >
             <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-subtle)]">
-              <h2 className="text-2xs font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
+              <h2 className="hidden xl:block text-2xs font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
                 Document details
               </h2>
               <span className="text-2xs tabular text-[var(--ink-muted)]">
@@ -1343,7 +1351,7 @@ export function PageEditor({
               <div>{MOD}S save · / blocks · [[ link page</div>
             </div>
           </aside>
-        )}
+        </DocumentPanel>
       </div>
     </form>
   );
