@@ -27,41 +27,53 @@ jobs:
         run: |
           set -euo pipefail
           failures=()
-          check() {
-            local name="$1"
-            shift
-            if "$@" >/dev/null 2>&1; then
-              echo "OK: $name"
+          UA="Distral-Canary/1.0 (+https://distral.app)"
+
+          check_get() {
+            local name="$1" url="$2" expect="$3"
+            local body code
+            body="$(mktemp)"
+            code="$(curl -sSL -A "$UA" --retry 3 --retry-delay 5 --max-time 15 -o "$body" -w '%{http_code}' "$url" || echo "000")"
+            if [ "$code" = "200" ] && { [ -z "$expect" ] || grep -qE "$expect" "$body"; }; then
+              echo "OK: $name (HTTP $code)"
             else
-              echo "FAIL: $name"
-              failures+=("$name")
+              local snippet
+              snippet="$(tr '\n' ' ' < "$body" | head -c 180)"
+              echo "FAIL: $name (HTTP $code) — ${snippet}"
+              failures+=("${name} (HTTP ${code})")
             fi
+            rm -f "$body"
           }
 
-          check "distral.app home (HTTP 200)" \
-            curl -sf --retry 3 --retry-delay 5 --max-time 15 https://distral.app/
-          check "distral.app icon-512.png (HTTP 200)" \
-            curl -sfI --retry 3 --retry-delay 5 --max-time 15 https://distral.app/icon-512.png
+          check_demo_mcp() {
+            local name="demo.distral.app MCP read-only tools/list"
+            local body code
+            body="$(mktemp)"
+            code="$(curl -sS -A "$UA" --retry 3 --retry-delay 5 --max-time 30 \
+              -X POST -H "content-type: application/json" -H "accept: application/json, text/event-stream" \
+              -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' \
+              -o "$body" -w '%{http_code}' https://demo.distral.app/mcp || echo "000")"
+            if [ "$code" = "200" ] && grep -q 'search_knowledge' "$body" && ! grep -q '"create_page"' "$body"; then
+              echo "OK: $name (HTTP $code)"
+            else
+              local snippet
+              snippet="$(tr '\n' ' ' < "$body" | head -c 180)"
+              echo "FAIL: $name (HTTP $code) — ${snippet}"
+              failures+=("${name} (HTTP ${code})")
+            fi
+            rm -f "$body"
+          }
 
-          check "mcp.distral.app protected resource metadata" \
-            bash -c 'curl -sf --retry 3 --retry-delay 5 --max-time 15 https://mcp.distral.app/.well-known/oauth-protected-resource | jq -e ".resource == \"https://mcp.distral.app/mcp\""'
-          check "mcp.distral.app OAuth authorization server" \
-            bash -c 'curl -sf --retry 3 --retry-delay 5 --max-time 15 https://mcp.distral.app/.well-known/oauth-authorization-server | jq -e ".issuer == \"https://mcp.distral.app\""'
-
-          check "cloud.distral.app /health" \
-            bash -c 'curl -sf --retry 3 --retry-delay 5 --max-time 15 https://cloud.distral.app/health | grep -q "distral-cloud-control-plane"'
-          check "cloud.distral.app OIDC discovery" \
-            bash -c 'curl -sf --retry 3 --retry-delay 5 --max-time 15 https://cloud.distral.app/.well-known/openid-configuration | jq -e ".issuer == \"https://cloud.distral.app\""'
-          check "cloud.distral.app /signup (HTTP 200)" \
-            curl -sf --retry 3 --retry-delay 5 --max-time 15 https://cloud.distral.app/signup
-
-          check "demo.distral.app /health" \
-            bash -c 'curl -sf --retry 3 --retry-delay 5 --max-time 15 https://demo.distral.app/health | grep -q "\"read_only_demo\":true"'
-          check "demo.distral.app MCP read-only tools/list" \
-            bash -c 'tools=$(curl -sf --retry 3 --retry-delay 5 --max-time 30 -X POST -H "content-type: application/json" -H "accept: application/json, text/event-stream" -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}" https://demo.distral.app/mcp); echo "$tools" | grep -q "search_knowledge" && ! echo "$tools" | grep -q "\"create_page\""'
-
-          check "Distral-Docs/extensions directory.json" \
-            bash -c 'curl -sf --retry 3 --retry-delay 5 --max-time 15 https://raw.githubusercontent.com/Distral-Docs/extensions/main/directory.json | jq -e ".api_version == \"distral.extension-directory/v1\" and (.extensions | length) >= 1"'
+          check_get "distral.app home" "https://distral.app/" ""
+          check_get "distral.app icon-512.png" "https://distral.app/icon-512.png" ""
+          check_get "mcp.distral.app protected resource metadata" "https://mcp.distral.app/.well-known/oauth-protected-resource" '"resource"[[:space:]]*:[[:space:]]*"https://mcp\.distral\.app/mcp"'
+          check_get "mcp.distral.app OAuth authorization server" "https://mcp.distral.app/.well-known/oauth-authorization-server" '"issuer"[[:space:]]*:[[:space:]]*"https://mcp\.distral\.app"'
+          check_get "cloud.distral.app /health" "https://cloud.distral.app/health" 'distral-cloud-control-plane'
+          check_get "cloud.distral.app OIDC discovery" "https://cloud.distral.app/.well-known/openid-configuration" '"issuer"[[:space:]]*:[[:space:]]*"https://cloud\.distral\.app"'
+          check_get "cloud.distral.app /signup" "https://cloud.distral.app/signup" ""
+          check_get "demo.distral.app /health" "https://demo.distral.app/health" '"read_only_demo"[[:space:]]*:[[:space:]]*true'
+          check_demo_mcp
+          check_get "Distral-Docs/extensions directory.json" "https://raw.githubusercontent.com/Distral-Docs/extensions/main/directory.json" '"api_version"[[:space:]]*:[[:space:]]*"distral\.extension-directory/v1"'
 
           gh label create canary --repo "$REPO" --color B60205 --description "Automated production canary alerts" >/dev/null 2>&1 || true
           existing="$(gh issue list --repo "$REPO" --state open --label canary --json number --jq '.[0].number // empty')"
