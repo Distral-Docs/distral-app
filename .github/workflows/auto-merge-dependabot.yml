@@ -1,57 +1,59 @@
 name: Auto-merge Dependabot PRs
 
-# Enables GitHub auto-merge (squash) on low-risk Dependabot PRs: all
-# github-actions bumps and semver minor/patch updates. Major bumps wait for a human.
-# Never checks out or executes PR code.
+# Runs after CI succeeds on a Dependabot PR and squash-merges low-risk updates:
+# github-actions bumps and semver minor/patch updates (major bumps wait for a human).
+# Uses workflow_run instead of pull_request_target so it works under GitHub's
+# Dec 2026 default event policy on public repos and never checks out PR code.
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize]
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
 
 permissions:
   contents: read
 
 jobs:
   auto-merge:
-    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     steps:
-      - name: Check update type and enable auto-merge
+      - name: Check update type and squash-merge
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
-          case "$HEAD_REF" in
-            dependabot/github_actions/*)
-              echo "github-actions update — eligible for auto-merge."
-              gh pr merge "$PR_NUMBER" --repo "$REPO" --auto --squash
-              exit 0
-              ;;
-            dependabot/*)
-              ;;
-            *)
-              echo "Unexpected branch prefix; skipping."
-              exit 0
-              ;;
-          esac
-          title="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json title --jq .title)"
-          if [[ "$title" =~ from[[:space:]]([0-9]+)\.[0-9]+\.[0-9]+[[:space:]]to[[:space:]]([0-9]+)\.[0-9]+\.[0-9]+ ]]; then
-            old_major="${BASH_REMATCH[1]}"
-            new_major="${BASH_REMATCH[2]}"
-            if [ "$old_major" = "$new_major" ]; then
-              echo "Minor/patch bump (${old_major} -> ${new_major}) — enabling auto-merge."
-              gh pr merge "$PR_NUMBER" --repo "$REPO" --auto --squash
+          [[ "$HEAD_BRANCH" == dependabot/* ]] || exit 0
+          pr_json="$(gh pr list --repo "$REPO" --head "$HEAD_BRANCH" --state open --json number,title,author --jq '.[0] // empty')"
+          [ -n "$pr_json" ] || { echo "No open PR for ${HEAD_BRANCH}."; exit 0; }
+          author="$(echo "$pr_json" | jq -r '.author.login // empty')"
+          if [ "$author" != "app/dependabot" ] && [ "$author" != "dependabot[bot]" ]; then
+            echo "Skipping PR authored by ${author}."
+            exit 0
+          fi
+          pr_num="$(echo "$pr_json" | jq -r '.number')"
+          title="$(echo "$pr_json" | jq -r '.title')"
+
+          if [[ "$HEAD_BRANCH" == dependabot/github_actions/* ]]; then
+            echo "github-actions update — squash-merging PR #${pr_num}."
+            gh pr merge "$pr_num" --repo "$REPO" --squash --delete-branch
+          elif [[ "$title" =~ from[[:space:]]([0-9]+)\.[0-9]+\.[0-9]+[[:space:]]to[[:space:]]([0-9]+)\.[0-9]+\.[0-9]+ ]]; then
+            if [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ]; then
+              echo "Minor/patch bump — squash-merging PR #${pr_num}."
+              gh pr merge "$pr_num" --repo "$REPO" --squash --delete-branch
             else
-              echo "Major bump (${old_major} -> ${new_major}) — leaving for human review."
+              echo "Major bump (${BASH_REMATCH[1]} -> ${BASH_REMATCH[2]}) — leaving for human review."
             fi
           elif [[ "$title" =~ group ]]; then
-            echo "Grouped minor/patch bump — enabling auto-merge."
-            gh pr merge "$PR_NUMBER" --repo "$REPO" --auto --squash
+            echo "Grouped minor/patch bump — squash-merging PR #${pr_num}."
+            gh pr merge "$pr_num" --repo "$REPO" --squash --delete-branch
           else
             echo "Unrecognized update title — leaving for human review."
           fi
