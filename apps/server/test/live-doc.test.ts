@@ -235,6 +235,36 @@ describe('live documents', () => {
     await a.until(() => ![...a.awareness.getStates().values()].some((s: any) => s.user?.name === 'Ada'));
   });
 
+  it('brings commits made while nobody was editing into an unsaved draft', async () => {
+    const first = await boot();
+    const owner = await ownerHeaders(first.app);
+    const page = await createPage(first.app, owner);
+    const a = await new LiveClient(first.app, owner, page.page_id).connect();
+    a.doc.getText('body').insert(a.text.length, '\n## Notes\n\nUnsaved live line.\n');
+    expect(await a.flush()).toBe(200);
+    await a.close();
+    first.app.close();
+
+    // Another writer commits while the draft is only on disk and its room isn't loaded.
+    const { app } = await boot(first.dataDir);
+    const again = await ownerHeaders(app);
+    const update = await app.app.request('/api/page', {
+      method: 'PUT',
+      headers: again,
+      body: JSON.stringify({
+        page_path: page.page_path,
+        expected_revision: page.revision,
+        content_markdown: `# Auth\n\n${BODY.replace('seven', 'thirty')}`,
+      }),
+    });
+    expect(update.status).toBe(200);
+
+    const b = await new LiveClient(app, again, page.page_id).connect();
+    expect(b.text).toContain('Cookies last thirty days.');
+    expect(b.text).toContain('Unsaved live line.');
+    expect((await b.post('save')).status).toBe(200);
+  });
+
   it('lets viewers follow along but not edit', async () => {
     const { app } = await boot();
     const owner = await ownerHeaders(app);

@@ -14,7 +14,7 @@ import {
   type PageType,
   type VerificationStatus,
 } from '@distral/shared';
-import type { GitKnowledgeStore } from './git-store.js';
+import { rawCaptureWorkspace, type GitKnowledgeStore } from './git-store.js';
 import { migrate, type Migration } from './migrations.js';
 
 /** Schema history for search_index. Append only; see migrations.ts. */
@@ -494,11 +494,10 @@ export class SqliteSearchIndex implements SearchIndex {
     let indexedRaw = 0;
     for (const rawFile of rawFiles) {
       const raw = await store.readRawCaptureFile(rawFile);
-      const wsMatch = raw.raw.match(/^Workspace:\s*(.+)$/m);
       await this.indexRawCapture({
         rawPath: raw.rawPath,
         title: raw.title,
-        workspace: wsMatch?.[1]?.trim() || 'default',
+        workspace: rawCaptureWorkspace(raw.raw),
         body: raw.raw,
         contentHash: raw.contentHash,
         revision: raw.revision,

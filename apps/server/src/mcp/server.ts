@@ -125,6 +125,9 @@ async function runTool(fn: () => Promise<unknown>): Promise<CallToolResult> {
   }
 }
 
+/** Client labels that say "a person in the web app". */
+const RESERVED_CLIENTS = new Set(['distral-web-ui', 'web']);
+
 const READ_ONLY_DEMO_TOOLS = new Set([
   'search_knowledge',
   'read_page',
@@ -239,6 +242,11 @@ export function createDistralMcpServer(deps: {
       return undefined;
     }
     return registerTool(name, config, async (...args: unknown[]) => {
+      // `distral-web-ui` marks a person's edit in the web app; a connected client can't claim it.
+      const input = args[0] as { client?: unknown } | undefined;
+      if (typeof input?.client === 'string' && RESERVED_CLIENTS.has(input.client.trim().toLowerCase())) {
+        input.client = principal.clientId;
+      }
       const start = process.hrtime.bigint();
       const result = await withSpan('mcp.tool', { 'mcp.tool.name': name }, () => handler(...args));
       const seconds = Number(process.hrtime.bigint() - start) / 1e9;
