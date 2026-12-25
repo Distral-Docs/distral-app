@@ -2,7 +2,7 @@
 #   docker build -f apps/gateway/Dockerfile -t distral-gateway .
 # Stateless: state lives in Postgres (GATEWAY_DATABASE_URL), so the image has no volume.
 
-FROM node:24-slim AS builder
+FROM node:26-slim AS builder
 
 WORKDIR /app
 
@@ -22,7 +22,7 @@ COPY apps/gateway/src apps/gateway/src
 
 RUN npm run build --workspace=@distral/gateway
 
-FROM node:24-slim AS runtime
+FROM node:26-slim AS runtime
 
 WORKDIR /app
 
