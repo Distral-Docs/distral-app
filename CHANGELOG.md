@@ -5,6 +5,14 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.21.0](https://github.com/Distral-Docs/distral-app/compare/v0.20.0...v0.21.0) (2026-12-25)
+
+
+### Features
+
+* **gateway:** preserve Cloud wake responses and document managed hos… ([955ff78](https://github.com/Distral-Docs/distral-app/commit/955ff78e879f71d97be851ef5395821bb459798839efc01e4941505f39378bfe))
+* **gateway:** preserve Cloud wake responses and document managed hosting ([062fbdd](https://github.com/Distral-Docs/distral-app/commit/062fbdd3742a940c7c186c177ee8e5483fb5c97416c5833247becf20c21f1f1c))
+
 ## [0.20.0](https://github.com/Distral-Docs/distral-app/compare/v0.19.0...v0.20.0) (2026-12-25)
 
 
