@@ -5,6 +5,26 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.20.0](https://github.com/Distral-Docs/distral-app/compare/v0.19.0...v0.20.0) (2026-12-25)
+
+
+### Features
+
+* simulate a tech company whose docs grow out of assistant sessions ([9a5ce5f](https://github.com/Distral-Docs/distral-app/commit/9a5ce5f515edcfb6a5fa22fc2d9a15361601847c382087180d729e98ae31ca1e))
+
+
+### Bug fixes
+
+* accept every valid Mermaid diagram, harden imports, email and Docker settings ([b6b4f2d](https://github.com/Distral-Docs/distral-app/commit/b6b4f2d93f76972de2e97d8fe99b1c2d3b8740f6c5b125a9a6b381dd8cdb412d))
+* close access gaps and repair diagrams, imports and Docker settings ([b48908b](https://github.com/Distral-Docs/distral-app/commit/b48908b300fc7fc577255a4cc1000d8aa56894595cbd4b2f087981e72b35efd9))
+* problems found by simulating a company's work, and the simulation itself ([70fd254](https://github.com/Distral-Docs/distral-app/commit/70fd254deb3157f167ae8a32bf0d712532c685845315546f5c6b25130e6b83b0))
+* search, page ids, history, suggestions and crash recovery, found by two simulated companies ([2b017a0](https://github.com/Distral-Docs/distral-app/commit/2b017a0482e68872044485c0aa745e83c59137a3932e77041e26e92aab9cc7da))
+* **security:** enforce workspace and ownership limits on every path ([94d6005](https://github.com/Distral-Docs/distral-app/commit/94d6005a10ac597545ad09456ee6e9553afebbdcdef09f081c7c28bc98b89797))
+* **security:** read a raw capture's workspace from its own line only ([e9be94a](https://github.com/Distral-Docs/distral-app/commit/e9be94a1307d95d737dadcf696f603eae779e2dbbbd48b00fa226b8ab2e801f1))
+* **web:** keep code, spacing and nesting intact in the reader and editor ([dccda3b](https://github.com/Distral-Docs/distral-app/commit/dccda3beba1e409618c358d92543c5f1f02521cfe126963a18bfa862ec4a37d2))
+* **web:** open links to a heading at that heading ([e6d1852](https://github.com/Distral-Docs/distral-app/commit/e6d1852c817153439d8d18ed8225e3565929ac602601b7b48966f8b356b10d70))
+* **web:** open links to a heading at that heading ([6f2ad4c](https://github.com/Distral-Docs/distral-app/commit/6f2ad4c374920e949907dec98dd6e2f09fd536d5fee1ff7f57f8ccc04b3a0986))
+
 ## [0.19.0](https://github.com/Distral-Docs/distral-app/compare/v0.18.1...v0.19.0) (2026-12-25)
 
 
