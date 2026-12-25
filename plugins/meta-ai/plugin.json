@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "distral-docs",
   "displayName": "Distral Docs",
-  "version": "0.21.1",
+  "version": "0.22.0",
   "description": "Connect Meta AI, Muse Code, and Llama Stack agents to your Distral Docs knowledge base over Streamable HTTP MCP with OAuth 2.1 or scoped Personal Access Tokens.",
   "author": {
     "name": "Distral Docs",
