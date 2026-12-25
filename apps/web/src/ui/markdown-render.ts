@@ -1,4 +1,5 @@
 import { Marked, type Tokens } from 'marked';
+import { trimChar } from './html-text';
 import { routeToUrl } from './routes';
 
 /**
@@ -58,9 +59,27 @@ export function renderMarkdownHtml(source: string): string {
   return markdown.parse(source) as string;
 }
 
-/** `eng/auth`, `wiki/eng/auth` and `eng/auth.md` all point at `wiki/eng/auth.md`. */
+/** The id a heading gets in the reader, and so the `#...` part of a link to it. */
+export function slugifyHeading(text: string): string {
+  return (
+    trimChar(
+      text
+        .toLowerCase()
+        .replace(/[`*_~[\]()]/g, '')
+        .replace(/[^a-z0-9]+/g, '-'),
+      '-',
+    ) || 'section'
+  );
+}
+
+/** `eng/auth`, `wiki/eng/auth`, `eng/auth.md` and `eng/auth#rollout` all point at `wiki/eng/auth.md`. */
 export function wikiTargetToPath(target: string): string {
-  const clean = target.trim();
+  const hash = target.indexOf('#');
+  return pagePathOf(hash === -1 ? target : target.slice(0, hash));
+}
+
+function pagePathOf(page: string): string {
+  const clean = page.trim();
   const withExt = clean.endsWith('.md') ? clean : `${clean}.md`;
   return withExt.startsWith('wiki/') ? withExt : `wiki/${withExt}`;
 }
@@ -69,7 +88,8 @@ export function wikiTargetToPath(target: string): string {
  * Turns `[[target]]` and `[[target|label]]` into Markdown links to the page's
  * own address (`/p/...`), so they survive sanitizing and open in a new tab
  * with a modifier click. A link without a label shows the target page's title
- * when it is known, and falls back to the target as written. Text in backticks is left alone;
+ * when it is known, and falls back to the target as written. `[[target#Heading]]` opens at that
+ * heading, and `[[#Heading]]` is a heading of the page itself. Text in backticks is left alone;
  * callers pass prose only, never fenced code (`[[ -f x ]]` is shell, `A[[Sub]]` is Mermaid).
  */
 export function linkifyWikilinks(
@@ -109,9 +129,16 @@ function splitCodeSpans(source: string): Array<{ text: string; code: boolean }> 
 
 function linkifyProse(source: string, titles?: ReadonlyMap<string, string>): string {
   return source.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_full, target: string, label?: string) => {
-    const path = wikiTargetToPath(target);
-    const text = (label ?? titles?.get(path) ?? target).trim();
+    // A file name can hold a "#" itself (c#-notes.md), so a page of that whole name comes first.
+    const whole = pagePathOf(target);
+    const hash = titles?.has(whole) ? -1 : target.indexOf('#');
+    const heading = hash === -1 ? '' : target.slice(hash + 1).trim();
+    const page = hash === -1 ? target : target.slice(0, hash);
+    const path = hash === -1 ? whole : pagePathOf(page);
+    const title = page.trim() ? titles?.get(path) : heading;
+    const text = (label ?? (title && page.trim() && heading ? `${title}: ${heading}` : title) ?? target).trim();
     const safe = text.replace(/([[\]\\])/g, '\\$1');
-    return `[${safe}](<${routeToUrl({ kind: 'page', path })}>)`;
+    const address = page.trim() ? routeToUrl({ kind: 'page', path }) : '';
+    return `[${safe}](<${address}${heading ? `#${slugifyHeading(heading)}` : ''}>)`;
   });
 }

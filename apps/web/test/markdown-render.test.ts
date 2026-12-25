@@ -54,6 +54,17 @@ describe('wikilinks', () => {
     expect(linkifyWikilinks('See [[eng/missing]].', titles)).toBe('See [eng/missing](</p/eng/missing>).');
   });
 
+  it('opens a link to a heading at that heading of the page', () => {
+    expect(wikiTargetToPath('eng/auth#rollout')).toBe('wiki/eng/auth.md');
+    expect(linkifyWikilinks('[[eng/auth#Roll out plan]]', titles)).toBe('[Auth tokens: Roll out plan](</p/eng/auth#roll-out-plan>)');
+    expect(linkifyWikilinks('[[eng/auth.md#rollout|the plan]]', titles)).toBe('[the plan](</p/eng/auth#rollout>)');
+    expect(linkifyWikilinks('[[eng/v1.2 notes#Fees]]')).toBe('[eng/v1.2 notes#Fees](</?page=wiki%2Feng%2Fv1.2%20notes.md#fees>)');
+    expect(linkifyWikilinks('[[#Fees]]')).toBe('[Fees](<#fees>)');
+    // A page whose own name holds a "#".
+    const sharp = new Map([['wiki/eng/c#-notes.md', 'C# notes']]);
+    expect(linkifyWikilinks('[[eng/c#-notes]]', sharp)).toBe('[C# notes](</?page=wiki%2Feng%2Fc%23-notes.md>)');
+  });
+
   it('leaves code spans alone, and a stray backtick does not hide later links', () => {
     expect(linkifyWikilinks('Use `[[ -f x ]]` or ``a ` [[b]]`` then [[eng/auth]].', titles)).toBe(
       'Use `[[ -f x ]]` or ``a ` [[b]]`` then [Auth tokens](</p/eng/auth>).',

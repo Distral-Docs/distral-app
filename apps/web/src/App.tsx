@@ -99,6 +99,15 @@ function currentLocation(): string {
   return `${window.location.pathname}${window.location.search}`;
 }
 
+/** The `#...` part of the address, or '' when there is none or it isn't valid. */
+function headingInUrl(): string {
+  try {
+    return decodeURIComponent(window.location.hash.slice(1));
+  } catch {
+    return '';
+  }
+}
+
 const FRESHNESS_TONE = {
   green:
     'text-[var(--status-green)] bg-[var(--status-green-bg)] border-[var(--status-green-border)]',
@@ -192,6 +201,8 @@ export function App() {
   const [listsError, setListsError] = useState<string | null>(null);
   const [listsLoaded, setListsLoaded] = useState(false);
   const pageRequestRef = useRef(0);
+  /** Heading to scroll to once the page being opened is on screen. */
+  const pendingHeadingRef = useRef('');
   /** Path and query of the route on screen, to tell real navigation from in-page #anchor jumps. */
   const appliedUrlRef = useRef<string | null>(null);
   const treeRef = useRef<PageTreeNode[]>([]);
@@ -280,18 +291,15 @@ export function App() {
         const res = await api.readPage(pagePath);
         if (request !== pageRequestRef.current) return;
         setPageProblem(null);
+        // A shared link like /p/auth-service#rollout opens at that heading.
+        pendingHeadingRef.current = opts.keepScroll ? '' : headingInUrl();
         runViewTransition(() => {
           setView('reader');
           setPage(res);
         }, opts.keepScroll ? undefined : 'doc-heading');
         if (!opts.keepScroll) {
-          const anchor = window.location.hash ? decodeURIComponent(window.location.hash.slice(1)) : '';
           document.getElementById('reader-scroll-container')?.scrollTo({ top: 0 });
           window.scrollTo({ top: 0 });
-          // A shared link like /p/auth-service#rollout opens at that heading.
-          if (anchor) {
-            requestAnimationFrame(() => document.getElementById(anchor)?.scrollIntoView());
-          }
         }
       } catch (err) {
         if (request !== pageRequestRef.current) return;
@@ -310,6 +318,13 @@ export function App() {
     },
     [handleAuthLost],
   );
+
+  // After the page is drawn: a view transition draws it later than openPage runs.
+  useEffect(() => {
+    if (!page || view !== 'reader' || !pendingHeadingRef.current) return;
+    document.getElementById(pendingHeadingRef.current)?.scrollIntoView();
+    pendingHeadingRef.current = '';
+  }, [page, view]);
 
   /** Shows the view a route names, without touching browser history. */
   const applyRoute = useCallback(
@@ -375,13 +390,14 @@ export function App() {
 
   /** Moves to a route and records it in browser history, so links, refresh and Back work. */
   const navigate = useCallback(
-    (route: Route, opts: { replace?: boolean; force?: boolean } = {}) => {
+    (route: Route, opts: { replace?: boolean; force?: boolean; heading?: string } = {}) => {
       if (isDemo && (route.kind === 'new' || route.kind === 'import')) {
         return;
       }
       if (!opts.force && !confirmLeave()) return;
-      const url = routeHref(route);
-      if (url !== currentLocation()) {
+      const hash = opts.heading ? `#${opts.heading}` : '';
+      const url = `${routeHref(route)}${hash}`;
+      if (url !== `${currentLocation()}${hash && window.location.hash}`) {
         if (opts.replace) window.history.replaceState(null, '', url);
         else window.history.pushState(null, '', url);
       }
@@ -391,7 +407,7 @@ export function App() {
   );
 
   const selectPage = useCallback(
-    (pagePath: string) => navigate({ kind: 'page', path: pagePath }),
+    (pagePath: string, heading?: string) => navigate({ kind: 'page', path: pagePath }, { heading }),
     [navigate],
   );
 

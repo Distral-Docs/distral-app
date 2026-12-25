@@ -2,8 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
 import { Check, Copy, Lock, Maximize2, X } from 'lucide-react';
 import { useNativeDialog, type ThemeMode } from '../ui/platform';
-import { linkifyWikilinks, renderMarkdownHtml } from '../ui/markdown-render';
-import { diagramSvgPurifyConfig, htmlToPlainText, trimChar } from '../ui/html-text';
+import { linkifyWikilinks, renderMarkdownHtml, slugifyHeading } from '../ui/markdown-render';
+import { diagramSvgPurifyConfig, htmlToPlainText } from '../ui/html-text';
 import { parseLocation } from '../ui/routes';
 import { BASE_PATH, withBase } from '../ui/base-path';
 import { useModeCopy } from './DeveloperMode';
@@ -64,18 +64,6 @@ export interface TocHeading {
   id: string;
   level: 2 | 3;
   text: string;
-}
-
-function slugifyHeading(text: string): string {
-  return (
-    trimChar(
-      text
-        .toLowerCase()
-        .replace(/[`*_~[\]()]/g, '')
-        .replace(/[^a-z0-9]+/g, '-'),
-      '-',
-    ) || 'section'
-  );
 }
 
 /**
@@ -441,7 +429,8 @@ export function MarkdownRenderer({
   /** Page path to title, so `[[path]]` links show titles. */
   pageTitles?: ReadonlyMap<string, string>;
   theme?: ThemeMode;
-  onWikilinkClick?: (target: string) => void;
+  /** `heading` is the id of the heading to open at, when the link names one. */
+  onWikilinkClick?: (target: string, heading?: string) => void;
   onOpenSourceIndex?: (indexZeroBased: number) => void;
   onNotify?: (message: string) => void;
 }) {
@@ -491,12 +480,19 @@ export function MarkdownRenderer({
         // Let modifier clicks open a new tab or window as usual.
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
         const href = anchor.getAttribute('href') || '';
+        if (href.length > 1 && href.startsWith('#')) {
+          // The document has a <base>, so the browser would leave the page for a bare "#heading".
+          e.preventDefault();
+          window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${href}`);
+          document.getElementById(href.slice(1))?.scrollIntoView();
+          return;
+        }
         if (!href.startsWith('/') || href.startsWith('//')) return;
         const url = new URL(href, window.location.origin);
         const route = parseLocation(url.pathname, url.search);
         if (route.kind === 'page') {
           e.preventDefault();
-          onWikilinkClick(route.path);
+          onWikilinkClick(route.path, url.hash.slice(1) || undefined);
         }
       }}
     >
