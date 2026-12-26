@@ -60,6 +60,45 @@ export function useTheme() {
   return { theme, setTheme, toggleTheme };
 }
 
+export type DocWidthMode = 'comfortable' | 'wide';
+
+export const DOC_WIDTH_STORAGE_KEY = 'distral-doc-width';
+
+export function readInitialDocWidth(): DocWidthMode {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.localStorage.getItem(DOC_WIDTH_STORAGE_KEY);
+      if (saved === 'wide' || saved === 'comfortable') return saved;
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return 'comfortable';
+}
+
+export function saveDocWidth(mode: DocWidthMode): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(DOC_WIDTH_STORAGE_KEY, mode);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function useDocWidth() {
+  const [docWidth, setDocWidth] = useState<DocWidthMode>(readInitialDocWidth);
+
+  useEffect(() => {
+    saveDocWidth(docWidth);
+  }, [docWidth]);
+
+  const toggleDocWidth = useCallback(() => {
+    setDocWidth((prev) => (prev === 'wide' ? 'comfortable' : 'wide'));
+  }, []);
+
+  return { docWidth, setDocWidth, toggleDocWidth };
+}
+
 let supportsDisplayTransitionCache: boolean | undefined;
 
 function canTransitionDisplay(): boolean {

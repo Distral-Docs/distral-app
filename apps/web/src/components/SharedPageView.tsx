@@ -62,7 +62,7 @@ export function SharedPageView({ token }: { token: string }) {
         </button>
       </header>
 
-      <main className="max-w-[740px] mx-auto px-6 sm:px-10 pt-10 pb-24">
+      <main className="max-w-[880px] mx-auto px-6 sm:px-10 lg:px-12 pt-10 pb-24">
         {state.kind === 'loading' && (
           <p role="status" className="text-sm text-[var(--ink-muted)]">
             Loading the shared page…

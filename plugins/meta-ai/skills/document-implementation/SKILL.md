@@ -1,11 +1,11 @@
 ---
 name: document-implementation
-description: Record what was built, decided, observed, or brainstormed in Distral Docs (decisions, rationale, architecture, implementation notes, tests, limitations, follow-up tickets) once a change or discussion is done. Use when the user asks to document, write up, capture a brainstorm, or save the work to Distral, or after finishing a change they asked to have recorded.
+description: Record what was built, decided, observed, or brainstormed in Distral Docs (decisions, rationale, architecture, implementation notes, tests, limitations, follow-up tickets) once a change or discussion is done. Use when the user asks to document, write up, capture a brainstorm, or save the work to Distral, and after completing a code or repo-doc change whose topic already lives in Distral Docs.
 ---
 
 # Document implementation in Distral Docs
 
-Distral is the team's canonical knowledge base. The user directs what gets saved, so write only when the user asked for it in this session, and say what you'll record before you write.
+Distral is the team's canonical knowledge base. Keep it in sync with repo docs (`docs/`, `README.md`, runbooks) and architecture, API, infrastructure, or operational changes: update matching pages directly when docs are in scope (or when the user asked), and stage a reviewable proposal otherwise.
 
 ## 1. Choose the right write workflow
 
@@ -29,7 +29,10 @@ Choose `page_type` from the schema (`decision` for a choice, `architecture` for 
 
 ## 3. Write safely
 
-- Every write needs `authorization_basis`: `{ "mode": "user_directed", "user_intent_summary": "<what the user asked you to record, in their terms>" }`.
+- Every write needs `authorization_basis`:
+  - **Direct update (`update_page` / `create_page`):** when the user asked to record the work, use `{ "mode": "user_directed", "user_intent_summary": "<what the user asked you to record, in their terms>" }`. When finishing a task with doc or architecture changes in scope, you may use the built-in scoped task policy `{ "mode": "scoped_task_policy", "policy_id": "coding-agent-docs", "task_ref": "<PR/issue/branch>" }`.
+  - **Proposal (`propose_change`):** use `propose_change` instead of direct writes when the user did not ask for doc updates, when targeting `/docs/specs/`, when credentials return `PROPOSALS_ONLY`, or when page routing is uncertain — so a human reviews it in Review & Activity.
+- Always attach structured `sources` for every PR, commit, issue, or URL cited in `content_markdown` (not just inline text).
 - `update_page` needs `expected_revision` from your latest read. On `REVISION_CONFLICT`, re-read the page, merge your changes with what's there now, and retry. Never overwrite someone else's edit.
 - Keep every `<!-- distral:lock --> ... <!-- /distral:lock -->` (and legacy `<!-- human:lock --> ... <!-- /human:lock -->`) block exactly as it is.
 - Never write directly under `/docs/specs/` as an agent; use `propose_change` for human review.

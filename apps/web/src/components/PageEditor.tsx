@@ -15,7 +15,9 @@ import {
   LayoutList,
   Link2,
   Lock,
+  Maximize2,
   Menu,
+  Minimize2,
   PanelRight,
   PencilLine,
   Plus,
@@ -27,7 +29,7 @@ import {
 import { api, ApiError, type OntologyIssue, type PageReadResponse, type SchemaResponse } from '../api';
 import { addMissingSections, cleanRelations } from '../ui/ontology-logic';
 import { TypedFields } from './TypedFields';
-import type { ThemeMode } from '../ui/platform';
+import type { DocWidthMode, ThemeMode } from '../ui/platform';
 import { formatSpaceName } from '../ui/platform';
 import {
   findPageTemplate,
@@ -98,6 +100,8 @@ function formatDraftTime(iso: string): string {
 export function PageEditor({
   mode,
   theme = 'light',
+  docWidth = 'comfortable',
+  onToggleDocWidth,
   initialPathPrefix,
   initialPage,
   initialTemplateId,
@@ -111,6 +115,8 @@ export function PageEditor({
 }: {
   mode: 'create' | 'edit';
   theme?: ThemeMode;
+  docWidth?: DocWidthMode;
+  onToggleDocWidth?: () => void;
   initialPathPrefix?: string;
   initialPage?: PageReadResponse;
   /** Optional starter template id to pre-fill when creating a page. */
@@ -836,6 +842,26 @@ export function PageEditor({
             <span className="hidden sm:inline">{saving ? 'Saving…' : mode === 'create' ? 'Create page' : 'Save changes'}</span>
             <span className="sm:hidden">{saving ? 'Saving…' : mode === 'create' ? 'Create' : 'Save'}</span>
           </button>
+          {onToggleDocWidth && editorView !== 'split' && !showTheirs && (
+            <button
+              type="button"
+              aria-pressed={docWidth === 'wide'}
+              aria-label={docWidth === 'wide' ? 'Switch to standard page width' : 'Switch to full page width'}
+              title={docWidth === 'wide' ? 'Standard width' : 'Full width'}
+              onClick={onToggleDocWidth}
+              className={`hidden xl:grid place-items-center p-1.5 rounded-sm transition-colors cursor-pointer ${
+                docWidth === 'wide'
+                  ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                  : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+              }`}
+            >
+              {docWidth === 'wide' ? (
+                <Minimize2 className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="w-4 h-4" aria-hidden="true" />
+              )}
+            </button>
+          )}
           <button
             type="button"
             aria-pressed={inspector.open}
@@ -864,8 +890,12 @@ export function PageEditor({
         <div className="document-surface flex-1 min-w-0 lg:overflow-y-auto app-scroll">
           <div
             className={`${
-              editorView === 'split' || showTheirs ? 'max-w-[1140px]' : 'max-w-[740px]'
-            } mx-auto px-6 sm:px-10 pt-9 pb-24 space-y-5`}
+              editorView === 'split' || showTheirs
+                ? 'max-w-[1360px] doc-wide'
+                : docWidth === 'wide'
+                  ? 'max-w-[1200px] doc-wide'
+                  : 'max-w-[880px]'
+            } mx-auto px-6 sm:px-10 lg:px-12 pt-9 pb-24 space-y-5 transition-[max-width] duration-200`}
           >
             {pendingDraft && (
               <div

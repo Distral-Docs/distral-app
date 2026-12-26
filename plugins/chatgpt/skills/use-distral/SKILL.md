@@ -17,15 +17,15 @@ Distral Docs is the user's canonical knowledge base. Pages are Markdown, version
 6. When asked to migrate existing docs, use `list_import_sources`, `import_documents` (dry-run first), and `get_import_status`.
 7. If nothing relevant exists, say so. Don't invent content or page paths. Read calls return hash-chained `audit_receipt` metadata you can cite for traceability.
 
-## Save only when asked
+## Keep Distral Docs in sync
 
-Write to Distral only when the user asks in this conversation to save, document, record, update, or capture something.
+Write directly to Distral when the user asks to save/document work or when finishing a task with repo-doc (`docs/`, `README.md`, runbooks) or architecture/behavior changes in scope; otherwise stage a reviewable proposal with `propose_change`.
 
 1. **Voice or mobile brainstorms:** call `capture_brainstorm` with concrete `decisions`, `rejected_alternatives`, `specifics_and_numbers`, `open_questions`, and `follow_up_tickets` (`title`, `priority`, `owner`, `tracker`) — never dump just a 1-line recap or full raw transcript. Read back the concise `voice_confirmation`.
 2. **Structured facts / observations:** when reporting a fact with evidence (e.g., a deploy, commit, decision, or service state), call `ingest_observation` with source lineage. If claims conflict, call `reconcile_claims` (`list_conflicts` or `propose_resolution`) so a human can review — never claim to override locked facts.
 3. **Pages:** search first. If a page on the topic exists, `read_page` it and `update_page` it with its current `expected_revision` instead of creating a duplicate. Otherwise `create_page` under `wiki/<workspace>/`, with a clear title and concise Markdown. Keep every `<!-- distral:lock --> ... <!-- /distral:lock -->` (and legacy `<!-- human:lock --> ... <!-- /human:lock -->`) block verbatim.
-4. Pass `authorization_basis` with `mode: "user_directed"` and a one-line `user_intent_summary` of what the user asked.
-5. If the change is large or the user wants a teammate to check it, use `propose_change` instead, which waits for review. Never attempt to mutate `/docs/specs/` directly as an agent.
+4. Pass `authorization_basis` with `mode: "user_directed"` and a one-line `user_intent_summary` when asked, or `mode: "scoped_task_policy"` (`policy_id: "coding-agent-docs"`, `task_ref: "<PR/issue/branch>"`) when docs are in scope. Attach structured `sources` for any PR, commit, or issue cited.
+5. Use `propose_change` instead (which waits for review in Review & Activity) when docs were not in scope, when the change is large or needs teammate review, when credentials are `PROPOSALS_ONLY`, when routing is uncertain, or when targeting `/docs/specs/`.
 6. Report the page path and revision. On `REVISION_CONFLICT`, read the page again, merge your change with what's there and retry.
 
 Never save whole chat transcripts, secrets or credentials.

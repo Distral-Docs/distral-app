@@ -77,10 +77,11 @@ const SERVER_INSTRUCTIONS_BASE = [
   '7. Call get_schema once before writing typed data. Record facts other agents will query (status, owner, dates) as properties, and connections between pages as typed relations (depends_on, implements, decided_in ...). If a write returns ONTOLOGY_VIOLATION, fix the listed fields using the allowed values and retry.',
   '8. Inspect verification_status, status, and superseded_by on search_knowledge and read_page results. If a page is superseded, prefer and read the target of superseded_by. Explicitly tell the user when relying on unverified, expired, or pending_proposal pages, and cite the canonical page_path and Git revision SHA. In voice or mobile sessions, pass compact: true on search_knowledge and read_page to keep payloads concise.',
   '9. For structured cross-agent reconciliation, query reconciled facts with query_knowledge and provenance with explain_claim; submit structured, hybrid, or raw observations via ingest_observation (pass idempotency_key to safely retry); and use reconcile_claims to list conflicts, reconcile normalized observations, or propose resolutions for human review (human governance remains on authenticated REST/Web UI endpoints).',
+  '10. Keep Distral Docs in sync when finishing changes: after updating repository docs (docs/, README.md, runbooks) or changing architecture, APIs, infrastructure, or operational behavior, search_knowledge and read_page for matching canonical pages. Update matching pages directly with update_page using user_directed (when asked) or scoped_task_policy (policy_id: "coding-agent-docs", task_ref: PR/issue/branch) with expected_revision and structured sources when docs are in scope; otherwise stage a reviewable propose_change (and always use propose_change for /docs/specs/, PROPOSALS_ONLY credentials, or uncertain routing).',
 ].join('\n');
 
 const SERVER_INSTRUCTIONS_COLLAB_RULE =
-  '10. People can @mention you in page comments. Call list_notifications at the start of a session, answer in the thread with add_comment (reply_to), and mark_notifications_read when done.';
+  '11. People can @mention you in page comments. Call list_notifications at the start of a session, answer in the thread with add_comment (reply_to), and mark_notifications_read when done.';
 
 function okResult(payload: unknown): CallToolResult {
   return {

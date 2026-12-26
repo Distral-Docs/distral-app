@@ -243,7 +243,7 @@ function MermaidBlock({
 
         <div
           ref={containerRef}
-          className="w-full flex justify-center [&>svg]:w-full [&>svg]:h-auto [&>svg]:max-w-[660px]"
+          className="w-full flex justify-center [&>svg]:w-full [&>svg]:h-auto [&>svg]:max-w-full"
           dangerouslySetInnerHTML={svgMarkup ? { __html: svgMarkup } : undefined}
         />
       </figure>
@@ -252,7 +252,7 @@ function MermaidBlock({
         ref={lightboxRef}
         {...({ closedby: 'any' } as Record<string, string>)}
         aria-label="Expanded diagram view"
-        className="app-dialog w-[min(64rem,calc(100vw-2rem))] overflow-hidden"
+        className="app-dialog w-[min(80rem,calc(100vw-2rem))] overflow-hidden"
       >
         <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--bg-sidebar)]">
           <span className="text-xs font-medium text-[var(--ink-secondary)]">Diagram Preview</span>
@@ -267,7 +267,7 @@ function MermaidBlock({
         </div>
         <div className="p-6 sm:p-8 max-h-[80dvh] overflow-auto app-scroll bg-[var(--bg-card)] flex justify-center">
           <div
-            className="w-full flex justify-center [&>svg]:w-full [&>svg]:h-auto [&>svg]:max-w-[960px]"
+            className="w-full flex justify-center [&>svg]:w-full [&>svg]:h-auto [&>svg]:max-w-[1200px]"
             dangerouslySetInnerHTML={{ __html: svgMarkup }}
           />
         </div>

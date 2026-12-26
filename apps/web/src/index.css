@@ -592,7 +592,7 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
 
 .doc-prose p {
   margin-block: 0.75rem 1.05rem;
-  max-inline-size: 68ch;
+  max-inline-size: 78ch;
   text-wrap: pretty;
 }
 
@@ -605,7 +605,7 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
 .doc-prose ol {
   margin-block: 0.75rem 1.05rem;
   padding-inline-start: 1.35rem;
-  max-inline-size: 68ch;
+  max-inline-size: 78ch;
 }
 
 .doc-prose ul {
@@ -648,7 +648,7 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   margin-block: 1.25rem;
   color: var(--ink-secondary);
-  max-inline-size: 66ch;
+  max-inline-size: 78ch;
   text-wrap: pretty;
 }
 
@@ -671,8 +671,16 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   border-radius: var(--radius-sm);
   padding: 0.75rem 1rem;
   margin-block: 1.25rem;
-  max-inline-size: 66ch;
+  max-inline-size: 78ch;
   text-wrap: pretty;
+}
+
+.doc-wide .doc-prose p,
+.doc-wide .doc-prose ul,
+.doc-wide .doc-prose ol,
+.doc-wide .doc-prose blockquote,
+.doc-wide .doc-callout {
+  max-inline-size: none;
 }
 
 .doc-callout > :first-child {
