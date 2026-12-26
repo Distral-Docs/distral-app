@@ -9,8 +9,10 @@ import {
   History,
   KeyRound,
   Link2,
+  Maximize2,
   Menu,
   Mic,
+  Minimize2,
   FolderInput,
   MoreHorizontal,
   Network,
@@ -79,6 +81,7 @@ import {
   formatSpaceName,
   reducedMotion,
   runViewTransition,
+  useDocWidth,
   useTheme,
 } from './ui/platform';
 import { describeFreshness } from './ui/freshness';
@@ -150,6 +153,7 @@ function findFirstFilePath(nodes: PageTreeNode[]): string | null {
 
 export function App() {
   const { theme, toggleTheme } = useTheme();
+  const { docWidth, toggleDocWidth } = useDocWidth();
   const [auth, setAuth] = useState<AuthMeResponse | null>(null);
   // Simple mode by default in Cloud workspaces and read-only demos; each person can switch in the sidebar.
   const isDemo = Boolean(auth?.read_only_demo);
@@ -951,6 +955,8 @@ export function App() {
             key={`${editorMode}:${createPrefix ?? ''}:${createTemplateId ?? ''}:${activePath ?? ''}`}
             mode={editorMode}
             theme={theme}
+            docWidth={docWidth}
+            onToggleDocWidth={toggleDocWidth}
             initialPathPrefix={createPrefix}
             initialPage={editorMode === 'edit' && page ? page : undefined}
             initialTemplateId={editorMode === 'create' ? createTemplateId : undefined}
@@ -1176,6 +1182,33 @@ export function App() {
                       <Network className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
                       <span>Show in knowledge graph</span>
                     </button>
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={docWidth === 'wide'}
+                      onClick={() => {
+                        toggleDocWidth();
+                        setPageMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      {docWidth === 'wide' ? (
+                        <Minimize2 className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+                      ) : (
+                        <Maximize2 className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+                      )}
+                      <span className="flex-1">Full width</span>
+                      <span
+                        aria-hidden="true"
+                        className={`text-2xs font-medium px-1.5 py-0.5 rounded-full ${
+                          docWidth === 'wide'
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                            : 'bg-[var(--bg-subtle)] text-[var(--ink-muted)]'
+                        }`}
+                      >
+                        {docWidth === 'wide' ? 'On' : 'Off'}
+                      </span>
+                    </button>
 
                     <div className="my-1 border-t border-[var(--border-subtle)]" />
                     <div className="px-2.5 py-1 text-2xs font-medium uppercase tracking-[0.05em] text-[var(--ink-faint)]">
@@ -1382,7 +1415,11 @@ export function App() {
             )}
 
             {view === 'reader' && (
-              <div className="max-w-[740px] mx-auto px-6 sm:px-10 pt-10 pb-20">
+              <div
+                className={`${
+                  docWidth === 'wide' ? 'max-w-[1200px] doc-wide' : 'max-w-[880px]'
+                } mx-auto px-6 sm:px-10 lg:px-12 pt-10 pb-20 transition-[max-width] duration-200`}
+              >
                 {pageProblem ? (
                   <PageProblemPanel
                     problem={pageProblem}

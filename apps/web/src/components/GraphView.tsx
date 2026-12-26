@@ -343,7 +343,7 @@ export function GraphView({
 
   if (loadError) {
     return (
-      <div className="max-w-[740px] mx-auto px-6 sm:px-10 pt-10">
+      <div className="max-w-[880px] mx-auto px-6 sm:px-10 lg:px-12 pt-10">
         <ErrorRecoveryBanner message={`The graph didn’t load. ${loadError}`} onRetry={() => void load()} />
       </div>
     );

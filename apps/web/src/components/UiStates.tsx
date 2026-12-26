@@ -43,7 +43,7 @@ export function AppShellSkeleton() {
             <Shimmer className="h-7 w-16" />
           </div>
         </div>
-        <div className="max-w-[740px] w-full mx-auto px-6 sm:px-10 pt-10">
+        <div className="max-w-[880px] w-full mx-auto px-6 sm:px-10 lg:px-12 pt-10">
           <DocumentSkeleton />
         </div>
       </div>
