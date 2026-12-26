@@ -1,7 +1,12 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { EmptyWikiPanel, PageProblemPanel, type PageProblem } from '../src/components/StatePanels';
+import {
+  EmptyWikiPanel,
+  PageProblemPanel,
+  ServerUnreachable,
+  type PageProblem,
+} from '../src/components/StatePanels';
 import { Toast } from '../src/components/Toast';
 
 const noop = () => {};
@@ -69,5 +74,29 @@ describe('state panels', () => {
     const html = renderToStaticMarkup(createElement(Toast, { message: null }));
     expect(html).toContain('role="status"');
     expect(html).toContain('aria-live="polite"');
+  });
+
+  it('renders a calm auto-retrying card when a Cloud workspace is waking', () => {
+    const html = renderToStaticMarkup(
+      createElement(ServerUnreachable, { kind: 'waking', retryAfterSeconds: 3, cloudWorkspace: true, onRetry: noop }),
+    );
+    expect(html).toContain('Waking your workspace…');
+    expect(html).toContain('role="status"');
+    expect(html).toContain('Check now');
+    expect(html).not.toContain('restarting it usually clears this');
+  });
+
+  it('uses Cloud-aware wording on failed Cloud boot while keeping self-hosted wording', () => {
+    const cloudHtml = renderToStaticMarkup(
+      createElement(ServerUnreachable, { kind: 'failed', cloudWorkspace: true, onRetry: noop }),
+    );
+    expect(cloudHtml).toContain('Your workspace isn’t ready yet');
+    expect(cloudHtml).not.toContain('Its logs say why');
+
+    const selfHostedHtml = renderToStaticMarkup(
+      createElement(ServerUnreachable, { kind: 'failed', cloudWorkspace: false, onRetry: noop }),
+    );
+    expect(selfHostedHtml).toContain('Your Distral server returned an error');
+    expect(selfHostedHtml).toContain('Its logs say why');
   });
 });

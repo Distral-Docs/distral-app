@@ -628,12 +628,17 @@ export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
   readonly details?: Record<string, unknown>;
+  readonly retryAfter?: number;
 
-  constructor(status: number, payload: { code?: string; message?: string; details?: Record<string, unknown> }) {
+  constructor(
+    status: number,
+    payload: { code?: string; message?: string; details?: Record<string, unknown>; retryAfter?: number },
+  ) {
     super(payload.message || `Request failed (${status})`);
     this.code = payload.code || 'API_ERROR';
     this.status = status;
     this.details = payload.details;
+    this.retryAfter = payload.retryAfter;
   }
 }
 
@@ -737,15 +742,30 @@ async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
     },
   });
   const text = await res.text();
-  const json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  let json: Record<string, unknown> = {};
+  if (text) {
+    try {
+      json = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      if (res.ok) throw new ApiError(res.status, { message: 'Invalid JSON response' });
+    }
+  }
   if (!res.ok) {
+    const rawRetry = res.headers.get('retry-after')?.trim();
+    const retryAfter = rawRetry && /^\d+$/.test(rawRetry) ? Number(rawRetry) : undefined;
     throw new ApiError(res.status, {
-      code: typeof json.code === 'string' ? json.code : undefined,
+      code:
+        typeof json.code === 'string'
+          ? json.code
+          : typeof json.error === 'string'
+            ? json.error
+            : undefined,
       message: typeof json.message === 'string' ? json.message : undefined,
       details:
         typeof json.details === 'object' && json.details
           ? (json.details as Record<string, unknown>)
           : undefined,
+      retryAfter,
     });
   }
   return json as T;

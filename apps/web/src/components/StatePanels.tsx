@@ -79,29 +79,58 @@ function Panel({
   );
 }
 
-/** Full-screen state when the first request to the server fails. */
+/** Full-screen state when the first request to the server fails or a Cloud workspace is waking. */
 export function ServerUnreachable({
   kind,
+  retryAfterSeconds = 3,
+  cloudWorkspace = false,
   onRetry,
 }: {
-  kind: 'offline' | 'failed';
-  onRetry: () => void;
+  kind: 'offline' | 'failed' | 'waking';
+  retryAfterSeconds?: number;
+  cloudWorkspace?: boolean;
+  onRetry: () => void | Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
+  const waking = kind === 'waking';
+
+  useEffect(() => {
+    if (!waking) return;
+    const delayMs = Math.max(2, Math.min(retryAfterSeconds, 15)) * 1000;
+    const timer = window.setTimeout(() => {
+      void onRetry();
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [waking, retryAfterSeconds, onRetry]);
+
+  const title = waking
+    ? 'Waking your workspace…'
+    : kind === 'offline'
+      ? 'Can’t reach your Distral server'
+      : cloudWorkspace
+        ? 'Your workspace isn’t ready yet'
+        : 'Your Distral server returned an error';
+
+  const body = waking
+    ? 'Your workspace was paused while idle and is starting back up. This page checks automatically every few seconds.'
+    : kind === 'offline'
+      ? 'Check your connection, or check that the server is running. Your wiki is safe in its Git folder either way.'
+      : cloudWorkspace
+        ? 'It didn’t answer right away — it may still be starting or updating. Try again in a moment.'
+        : 'The server is up but couldn’t answer. Its logs say why; restarting it usually clears this.';
+
   return (
     <div className="min-h-screen auth-backdrop flex items-center justify-center p-6">
       <div
-        role="alert"
+        role={waking ? 'status' : 'alert'}
         className="w-full max-w-[420px] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg p-7 sm:p-8 shadow-[var(--shadow-dialog)] space-y-4"
       >
         <BrandMark className="w-8 h-8" />
         <h1 className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">
-          {kind === 'offline' ? 'Can’t reach your Distral server' : 'Your Distral server returned an error'}
+          {title}
         </h1>
         <p className="text-sm leading-relaxed text-[var(--ink-secondary)]">
-          {kind === 'offline'
-            ? 'Check your connection, or check that the server is running. Your wiki is safe in its Git folder either way.'
-            : 'The server is up but couldn’t answer. Its logs say why; restarting it usually clears this.'}
+          {body}
         </p>
         <button
           type="button"
@@ -116,8 +145,8 @@ export function ServerUnreachable({
           }}
           className={`${primaryButton} disabled:opacity-60`}
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} aria-hidden="true" />
-          {busy ? 'Trying again…' : 'Try again'}
+          <RefreshCw className={`w-3.5 h-3.5 ${busy || waking ? 'animate-spin' : ''}`} aria-hidden="true" />
+          {waking ? (busy ? 'Checking…' : 'Check now') : busy ? 'Trying again…' : 'Try again'}
         </button>
       </div>
     </div>
