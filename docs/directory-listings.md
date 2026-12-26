@@ -1,6 +1,6 @@
 # Directory & Marketplace Submission Kit
 
-Copy-paste-ready metadata for listing **Distral Docs** across MCP registries, plugin directories, and curated lists. All facts below match `v0.22.0` (33 built-in MCP tools + scoped toolset profiles + dynamic extensions). <!-- x-release-please-version -->
+Copy-paste-ready metadata for listing **Distral Docs** across MCP registries, plugin directories, and curated lists. All facts below match `v0.23.0` (33 built-in MCP tools + scoped toolset profiles + dynamic extensions). <!-- x-release-please-version -->
 
 ## Canonical Metadata
 
@@ -67,7 +67,7 @@ Copy-paste-ready metadata for listing **Distral Docs** across MCP registries, pl
 >
 > We'd like to submit **Distral Docs** for inclusion in the GitHub MCP Registry.
 >
-> - **Official MCP Registry name:** `io.github.Distral-Docs/distral-docs` (published and active at `v0.22.0`: https://registry.modelcontextprotocol.io/v0/servers?search=distral) <!-- x-release-please-version -->
+> - **Official MCP Registry name:** `io.github.Distral-Docs/distral-docs` (published and active at `v0.23.0`: https://registry.modelcontextprotocol.io/v0/servers?search=distral) <!-- x-release-please-version -->
 > - **Source repository:** https://github.com/Distral-Docs/distral-app (Apache-2.0)
 > - **Remote Streamable HTTP endpoint:** `https://mcp.distral.app/mcp` (OAuth 2.1 + PKCE `S256`, DCR/CIMD)
 > - **Read-only preview endpoint:** `https://demo.distral.app/mcp` (no authentication required)
