@@ -17,6 +17,7 @@
 #   DISTRAL_PULL=0  don't pull; use DISTRAL_IMAGE as it is on this machine
 #   BASE_URL, PORT  public URL and host port for a new install
 #   DISTRAL_BIND    address to publish the port on (default: 127.0.0.1, or 0.0.0.0 with a public BASE_URL)
+#   DISTRAL_TELEMETRY=0  don't tell distral.app that this install finished (kept in .env; DO_NOT_TRACK=1 works too)
 set -euo pipefail
 
 # registry.distral.app only forwards to GitHub's registry. When it doesn't answer, get the same image
@@ -29,6 +30,49 @@ pull_from_ghcr() {
   docker pull "ghcr.io/$path" && docker tag "ghcr.io/$path" "$image"
 }
 
+# Finished installs are counted, so that downloads by bots and installs that failed aren't. Only the
+# published image counts, not a build from source, a test run or an image from somewhere else.
+counts_install() {
+  case "${DISTRAL_TELEMETRY:-$(env_setting DISTRAL_TELEMETRY)}" in 0|false|off|no) return 1 ;; esac
+  case "${DO_NOT_TRACK:-0}" in 0|false) ;; *) return 1 ;; esac
+  [ -z "${CI:-}" ] && [ "${DISTRAL_PULL:-1}" != 0 ] || return 1
+  docker compose config --images 2>/dev/null | grep '^registry\.distral\.app/' >/dev/null
+}
+
+# Sends the server's random ID, whether it is new, its version, and the OS and CPU type. The ID is in
+# .env, marked "pending-" until the first report arrives, so a server counts as new exactly once.
+report_install() {
+  local port="$1" id event=update version
+  id="$(env_setting DISTRAL_INSTALL_ID)"
+  case "$id" in
+    pending-*) event=install; id="${id#pending-}" ;;
+    "") # an install from before servers had an ID
+      id="$(random_hex 16)"
+      append_env "DISTRAL_INSTALL_ID=$id"
+      ;;
+  esac
+  version="$(curl -s --max-time 5 "http://127.0.0.1:${port}/health" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || true)"
+  curl -fsS --max-time 5 -o /dev/null \
+    --data-urlencode "id=$id" --data-urlencode "event=$event" --data-urlencode "version=$version" \
+    --data-urlencode "os=$(uname -s)" --data-urlencode "arch=$(uname -m)" \
+    https://distral.app/install/done 2>/dev/null || return 0
+  if [ "$event" = install ]; then
+    # Written back in place, which keeps the file's permissions.
+    local settings
+    settings="$(sed 's/^DISTRAL_INSTALL_ID=pending-/DISTRAL_INSTALL_ID=/' .env)"
+    printf '%s\n' "$settings" > .env
+  fi
+}
+
+env_setting() {
+  if [ -f .env ]; then sed -n "s/^$1=//p" .env | tail -n 1; fi
+}
+
+append_env() {
+  if [ -n "$(tail -c 1 .env)" ]; then echo >> .env; fi
+  echo "$1" >> .env
+}
+
 main() {
   local repo_raw="https://raw.githubusercontent.com/Distral-Docs/distral-app/main"
   local default_image="registry.distral.app/distral-docs/distral-app:latest"
@@ -37,7 +81,7 @@ main() {
   for arg in "$@"; do
     case "$arg" in
       --build) build=1 ;;
-      -h|--help) sed -n '2,19p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+      -h|--help) sed -n '2,20p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
       *) echo "Unknown option: $arg (try --help)" >&2; exit 2 ;;
     esac
   done
@@ -140,13 +184,18 @@ LLM_ASSIST_ENABLED=false
 LLM_ASSIST_PROVIDER=none
 # Image to run. Pin a release (for example :0.4) to take patches only.
 DISTRAL_IMAGE=${DISTRAL_IMAGE:-$default_image}
+# A random ID, so that this server is counted once. DISTRAL_TELEMETRY=0 turns the count off.
+DISTRAL_INSTALL_ID=pending-$(random_hex 16)
 EOF
     chmod 600 .env
   elif ! grep -q '^DISTRAL_BIND=' .env; then
     # Installs from before DISTRAL_BIND published the port on every network. Keep that, so an
     # upgrade never cuts off the people or proxy using it.
-    if [ -n "$(tail -c 1 .env)" ]; then echo >> .env; fi
-    echo "DISTRAL_BIND=${DISTRAL_BIND:-0.0.0.0}" >> .env
+    append_env "DISTRAL_BIND=${DISTRAL_BIND:-0.0.0.0}"
+  fi
+  # Keep an opt-out for later upgrades.
+  if [ -n "${DISTRAL_TELEMETRY:-}" ] && [ "$DISTRAL_TELEMETRY" != "$(env_setting DISTRAL_TELEMETRY)" ]; then
+    append_env "DISTRAL_TELEMETRY=$DISTRAL_TELEMETRY"
   fi
 
   # 5. --build makes every later `docker compose` command here use the local build.
@@ -155,6 +204,12 @@ EOF
   fi
 
   # 6. Start it.
+  local counted=0
+  if counts_install; then
+    counted=1
+    echo "When this finishes, the installer tells distral.app: a random ID, the version, and your OS and CPU type."
+    echo "  To opt out, press Ctrl+C and run it again with DISTRAL_TELEMETRY=0. More: https://distral.app/privacy/#install"
+  fi
   if [ "$build" = 1 ] || grep -q '^COMPOSE_FILE=.*docker-compose.build.yml' .env; then
     echo "Building Distral Docs from source. This takes several minutes the first time."
     docker compose up -d --build
@@ -206,6 +261,7 @@ EOF
       else
         echo "  Sign in with your admin password (or check $(pwd)/.env if set there)."
       fi
+      if [ "$counted" = 1 ]; then report_install "$port"; fi
       echo ""
       echo "Run this installer again at any time to upgrade."
       exit 0
