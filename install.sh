@@ -69,8 +69,9 @@ report_install() {
       append_env "DISTRAL_INSTALL_ID=$id"
       ;;
   esac
-  version="$(curl -s --max-time 5 "http://127.0.0.1:${port}/health" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || true)"
-  curl -fsS --max-time 5 -o /dev/null \
+  version="$(curl -s --max-time 1 "http://127.0.0.1:${port}/health" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || true)"
+  # Given up on after 2 seconds, and sent the next time instead.
+  curl -fsS --max-time 2 -o /dev/null \
     --data-urlencode "id=$id" --data-urlencode "event=$event" --data-urlencode "version=$version" \
     --data-urlencode "os=$(uname -s)" --data-urlencode "arch=$(uname -m)" \
     https://distral.app/install/done 2>/dev/null || return 0
@@ -226,9 +227,7 @@ EOF
   local counted=0
   if counts_install; then
     counted=1
-    echo "When this finishes, the installer tells distral.app: a random ID, the version, and your OS and CPU type."
-    echo "  Your country is recorded too, worked out from your IP address. The address itself isn't stored."
-    echo "  To opt out, press Ctrl+C and run it again with DISTRAL_TELEMETRY=0. More: https://distral.app/privacy/#install"
+    echo "Once it's running, this install is counted (random ID, version, OS, CPU type, country): https://distral.app/privacy/#install"
   fi
   if [ "$build" = 1 ] || grep -q '^COMPOSE_FILE=.*docker-compose.build.yml' .env; then
     echo "Building Distral Docs from source. This takes several minutes the first time."
@@ -281,9 +280,10 @@ EOF
       else
         echo "  Sign in with your admin password (or check $(pwd)/.env if set there)."
       fi
-      if [ "$counted" = 1 ]; then report_install "$port"; fi
       echo ""
       echo "Run this installer again at any time to upgrade."
+      # Last, so that nobody waits for it to read the lines above. It can never fail the install.
+      if [ "$counted" = 1 ]; then report_install "$port" || true; fi
       exit 0
     fi
     sleep 1

@@ -22,6 +22,7 @@ const CURL = `#!/usr/bin/env bash
 case "$*" in
   *distral.app/install/done*)
     [ -z "\${REPORT_FAILS:-}" ] || exit 22
+    echo "$*" >> "$REPORTS.args"
     fields=""
     while [ $# -gt 0 ]; do [ "$1" = --data-urlencode ] && fields="$fields$2 "; shift; done
     echo "$fields" >> "$REPORTS" ;;
@@ -73,7 +74,7 @@ const reports = () => {
 
 describe('install.sh reporting a finished install', () => {
   it('counts a new server once, then reports updates under the same ID', () => {
-    expect(install()).toContain('To opt out');
+    expect(install()).toContain('https://distral.app/privacy/#install');
     install();
     const [first, second] = reports();
     expect(first).toMatchObject({ event: 'install', version: '1.2.3', os: os.type() });
@@ -101,12 +102,21 @@ describe('install.sh reporting a finished install', () => {
     expect(sent[0]!.id).toBe(sent[1]!.id);
   });
 
-  it('says that the country is recorded', () => {
-    expect(install()).toContain('Your country is recorded too');
+  it('says in one line what is counted, before it starts the server', () => {
+    const lines = install().split('\n');
+    const notice = lines.findIndex((line) => line.includes('this install is counted'));
+    expect(lines[notice]).toContain('country');
+    expect(notice).toBeLessThan(lines.findIndex((line) => line.startsWith('Waiting for')));
+    expect(lines.filter((line) => line.includes('/privacy/'))).toHaveLength(1);
+  });
+
+  it('gives up on a report within seconds', () => {
+    install();
+    expect(fs.readFileSync(path.join(dir, 'reports.log.args'), 'utf8')).toContain('--max-time 2 ');
   });
 
   it.each([{ DISTRAL_TELEMETRY: '0' }, { DO_NOT_TRACK: '1' }])('skips the report and registry.distral.app with %o, for later upgrades too', (env) => {
-    expect(install(env)).not.toContain('tells distral.app');
+    expect(install(env)).not.toContain('is counted');
     install();
     expect(reports()).toEqual([]);
     expect(pulls()).toEqual(Array(2).fill('ghcr.io/distral-docs/distral-app:latest'));
