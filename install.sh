@@ -13,7 +13,7 @@
 #
 # Environment:
 #   DISTRAL_DIR     where to install without a checkout (default: ~/distral-docs)
-#   DISTRAL_IMAGE   image to run (default: ghcr.io/distral-docs/distral-app:latest)
+#   DISTRAL_IMAGE   image to run (default: registry.distral.app/distral-docs/distral-app:latest)
 #   DISTRAL_PULL=0  don't pull; use DISTRAL_IMAGE as it is on this machine
 #   BASE_URL, PORT  public URL and host port for a new install
 #   DISTRAL_BIND    address to publish the port on (default: 127.0.0.1, or 0.0.0.0 with a public BASE_URL)
@@ -21,7 +21,7 @@ set -euo pipefail
 
 main() {
   local repo_raw="https://raw.githubusercontent.com/Distral-Docs/distral-app/main"
-  local default_image="ghcr.io/distral-docs/distral-app:latest"
+  local default_image="registry.distral.app/distral-docs/distral-app:latest"
   local build=0
 
   for arg in "$@"; do
