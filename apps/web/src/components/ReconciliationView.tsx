@@ -25,6 +25,8 @@ import {
   type ReconciliationEntity,
 } from '../api';
 import { useNativeDialog } from '../ui/platform';
+import { useModeCopy } from './DeveloperMode';
+import { EmptyStateCard, ErrorRecoveryBanner, ListViewSkeleton } from './UiStates';
 
 type Tab = 'conflicts' | 'claims' | 'entities';
 
@@ -567,6 +569,7 @@ export function ReconciliationView({
   onConflictsChanged?: (openCount: number) => void;
   onNotify?: (msg: string) => void;
 }) {
+  const copy = useModeCopy();
   const [tab, setTab] = useState<Tab>(initialEntityId ? 'entities' : 'conflicts');
   const [entities, setEntities] = useState<ReconciliationEntity[]>([]);
   const [aliasesByEntity, setAliasesByEntity] = useState<Record<string, string[]>>({});
@@ -750,10 +753,10 @@ export function ReconciliationView({
             tabIndex={-1}
             className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)] focus:outline-none"
           >
-            Facts &amp; Reconciliation
+            {copy.factsHeading}
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            Review disputed claims, inspect evidence lineage, and project verified facts into your wiki.
+            {copy.factsSubtitle}
           </p>
         </div>
 
@@ -761,9 +764,9 @@ export function ReconciliationView({
           <div className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 text-xs">
             {(
               [
-                ['conflicts', `Conflicts (${openConflicts.length})`],
-                ['claims', `Claims (${claims.length})`],
-                ['entities', `Entities (${entities.length})`],
+                ['conflicts', `${copy.factsTabs.conflicts} (${openConflicts.length})`],
+                ['claims', `${copy.factsTabs.claims} (${claims.length})`],
+                ['entities', `${copy.factsTabs.entities} (${entities.length})`],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -804,24 +807,21 @@ export function ReconciliationView({
           {proposedCount} proposed
         </span>
         <span className="px-2.5 py-1 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border border-[var(--border-subtle)] font-medium">
-          {entities.length} entit{entities.length === 1 ? 'y' : 'ies'}
+          {entities.length}{' '}
+          {copy.mode === 'simple'
+            ? entities.length === 1
+              ? 'topic'
+              : 'topics'
+            : entities.length === 1
+              ? 'entity'
+              : 'entities'}
         </span>
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="p-3.5 rounded-lg text-xs text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)] flex items-center gap-2"
-        >
-          <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>{error}</span>
-        </div>
-      )}
+      {error && <ErrorRecoveryBanner message={error} onRetry={() => void loadAll()} />}
 
       {loading ? (
-        <div className="py-12 text-center text-sm text-[var(--ink-muted)]">
-          Loading reconciled facts…
-        </div>
+        <ListViewSkeleton rows={3} label="Loading fact checks…" showChips={false} />
       ) : tab === 'conflicts' ? (
         <section className="space-y-4">
           <div className="flex items-center justify-between gap-2">
@@ -843,12 +843,19 @@ export function ReconciliationView({
           </div>
 
           {visibleConflicts.length === 0 ? (
-            <div className="p-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-sm">
-              <div className="font-medium text-[var(--ink-primary)]">No open conflicts.</div>
-              <div className="text-xs text-[var(--ink-muted)] mt-1">
-                When agents disagree or challenge a human-verified fact, the competing claims appear here for review.
-              </div>
-            </div>
+            <EmptyStateCard
+              icon={<Scale className="w-5 h-5" aria-hidden="true" />}
+              title={
+                copy.mode === 'simple'
+                  ? 'No contradictions found'
+                  : 'No open conflicts.'
+              }
+              description={
+                copy.mode === 'simple'
+                  ? 'As you and your AI assistants write notes across spaces, Distral watches for disagreements (like two different launch dates or owners) and flags them here.'
+                  : 'When agents disagree or challenge a human-verified fact, the competing claims appear here for review.'
+              }
+            />
           ) : (
             <div className="space-y-4">
               {visibleConflicts.map((conflict) => {
@@ -1068,9 +1075,15 @@ export function ReconciliationView({
           </div>
 
           {filteredClaims.length === 0 ? (
-            <div className="p-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-sm text-[var(--ink-muted)]">
-              No matching claims.
-            </div>
+            <EmptyStateCard
+              icon={<ShieldCheck className="w-5 h-5" aria-hidden="true" />}
+              title={copy.mode === 'simple' ? 'No tracked facts yet' : 'No matching claims.'}
+              description={
+                copy.mode === 'simple'
+                  ? 'Key facts extracted from your pages and connected AI assistants appear here so you can verify them once.'
+                  : 'No claims match the current filters.'
+              }
+            />
           ) : (
             <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden">
               {filteredClaims.map((claim) => {
@@ -1101,10 +1114,12 @@ export function ReconciliationView({
                           {formatClaimValue(claim.value)}
                         </code>
                       </div>
-                      <div className="text-2xs font-mono text-[var(--ink-faint)]">
-                        {claim.workspace} · {claim.scope_key} · {formatDate(claim.valid_from ?? claim.recorded_at)}
-                        {claim.valid_until ? ` → ${formatDate(claim.valid_until)}` : ''}
-                      </div>
+                      {copy.mode === 'developer' && (
+                        <div className="text-2xs font-mono text-[var(--ink-faint)]">
+                          {claim.workspace} · {claim.scope_key} · {formatDate(claim.valid_from ?? claim.recorded_at)}
+                          {claim.valid_until ? ` → ${formatDate(claim.valid_until)}` : ''}
+                        </div>
+                      )}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <LockBadge locked={claim.human_locked} />
@@ -1119,9 +1134,15 @@ export function ReconciliationView({
       ) : (
         <section className="space-y-4">
           {entities.length === 0 ? (
-            <div className="p-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-sm text-[var(--ink-muted)]">
-              No tracked entities yet. Entities appear as agents or humans submit observations via MCP or the API.
-            </div>
+            <EmptyStateCard
+              icon={<GitBranch className="w-5 h-5" aria-hidden="true" />}
+              title={copy.mode === 'simple' ? 'No topics tracked yet' : 'No tracked entities yet.'}
+              description={
+                copy.mode === 'simple'
+                  ? 'Projects, services, and decisions mentioned across your docs are grouped here automatically.'
+                  : 'Entities appear as agents or humans submit observations via MCP or the API.'
+              }
+            />
           ) : (
             <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden">
               {entities.map((entity) => {

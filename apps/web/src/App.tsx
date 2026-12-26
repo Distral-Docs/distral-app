@@ -2,10 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   ArrowLeft,
   ArrowRight,
+  CheckCircle2,
   ChevronRight,
   Download,
   FileDown,
   History,
+  KeyRound,
+  Link2,
   Menu,
   Mic,
   FolderInput,
@@ -17,6 +20,7 @@ import {
   Share2,
   ShieldCheck,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   api,
@@ -55,7 +59,9 @@ import {
   useOnline,
   type PageProblem,
 } from './components/StatePanels';
-import { Toast, type Notice, type Notify } from './components/Toast';
+import { AppShellSkeleton, ConfirmDialog, DocumentSkeleton } from './components/UiStates';
+import { Toast, type Notice, type NoticeAction, type Notify } from './components/Toast';
+import { extractSpaces, SAMPLE_STARTER_PAGES } from './ui/page-templates';
 import { TokensModal } from './components/TokensModal';
 import { VoiceCaptureModal } from './components/VoiceCaptureModal';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
@@ -166,14 +172,22 @@ export function App() {
     entityId?: string;
   }>({});
   const [verifyingPage, setVerifyingPage] = useState(false);
-  const [exportMenuOpen, setExportMenuOpen] = useState(false);
-  const exportMenuRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<
     'reader' | 'editor' | 'activity' | 'reconciliation' | 'import' | 'graph'
   >('reader');
   const [graphFocus, setGraphFocus] = useState<string | undefined>(undefined);
   const [editorMode, setEditorMode] = useState<'create' | 'edit'>('edit');
   const [createPrefix, setCreatePrefix] = useState<string | undefined>(undefined);
+  const [createTemplateId, setCreateTemplateId] = useState<string | undefined>(undefined);
+  const [createInitialContent, setCreateInitialContent] = useState<string | undefined>(undefined);
+  const [pendingLeaveAction, setPendingLeaveAction] = useState<(() => void) | null>(null);
+  const [activationDismissed, setActivationDismissed] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem('distral:activation-dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const margin = useDocumentPanel(true);
   // The comment thread a notification pointed at, so the drawer can open on it.
   const [focusThread, setFocusThread] = useState<{ path: string; threadId: string } | null>(null);
@@ -218,22 +232,23 @@ export function App() {
     editorDirtyRef.current = dirty;
     setEditorDirty(dirty);
   }, []);
-  /** Asks before throwing away unsaved edits. Returns true when it's fine to leave. */
-  const confirmLeave = useCallback(() => {
+  /** Asks before throwing away unsaved edits using an accessible in-app dialog. */
+  const confirmLeave = useCallback((onProceed?: () => void) => {
     if (!editorDirtyRef.current) return true;
-    const ok = window.confirm('You have unsaved changes. Leave without saving?');
-    if (ok) {
-      editorDirtyRef.current = false;
-      setEditorDirty(false);
+    if (onProceed) {
+      setPendingLeaveAction(() => onProceed);
     }
-    return ok;
+    return false;
   }, []);
   const online = useOnline();
 
-  const notify = useCallback<Notify>((text, tone = 'success') => {
-    setToastMsg({ text, tone });
+  const notify = useCallback<Notify>((text, tone = 'success', action?: NoticeAction) => {
+    setToastMsg({ text, tone, action });
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = tone === 'error' ? null : window.setTimeout(() => setToastMsg(null), 2500);
+    toastTimerRef.current =
+      tone === 'error'
+        ? null
+        : window.setTimeout(() => setToastMsg(null), action ? 6000 : 2500);
   }, []);
   useEffect(() => () => { if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current); }, []);
 
@@ -446,18 +461,25 @@ export function App() {
       if (isDemo && (route.kind === 'new' || route.kind === 'import')) {
         return;
       }
-      if (!opts.force && !confirmLeave()) return;
-      const hash = opts.heading ? `#${opts.heading}` : '';
-      const url = `${routeHref(route)}${hash}`;
-      if (url !== `${currentLocation()}${hash && window.location.hash}`) {
-        if (opts.replace) window.history.replaceState(null, '', url);
-        else window.history.pushState(null, '', url);
-      }
-      void applyRoute(route);
-      if (route.kind === 'page' && opts.openMargin) {
-        openMarginOnLoad.current = true;
-        if (opts.threadId) setFocusThread({ path: route.path, threadId: opts.threadId });
-      }
+      const go = () => {
+        if (route.kind !== 'new') {
+          setCreateTemplateId(undefined);
+          setCreateInitialContent(undefined);
+        }
+        const hash = opts.heading ? `#${opts.heading}` : '';
+        const url = `${routeHref(route)}${hash}`;
+        if (url !== `${currentLocation()}${hash && window.location.hash}`) {
+          if (opts.replace) window.history.replaceState(null, '', url);
+          else window.history.pushState(null, '', url);
+        }
+        void applyRoute(route);
+        if (route.kind === 'page' && opts.openMargin) {
+          openMarginOnLoad.current = true;
+          if (opts.threadId) setFocusThread({ path: route.path, threadId: opts.threadId });
+        }
+      };
+      if (!opts.force && !confirmLeave(go)) return;
+      go();
     },
     [applyRoute, confirmLeave, isDemo],
   );
@@ -495,7 +517,11 @@ export function App() {
     const onPopState = () => {
       // Table-of-contents links change only the #hash; the page on screen stays.
       if (currentLocation() === appliedUrlRef.current) return;
-      if (!confirmLeave()) {
+      const targetUrl = currentLocation();
+      if (!confirmLeave(() => {
+        window.history.pushState(null, '', targetUrl);
+        void applyRoute(parseLocation(window.location.pathname, window.location.search));
+      })) {
         // Undo the Back or Forward step so the address still matches the open editor.
         if (appliedUrlRef.current) window.history.pushState(null, '', appliedUrlRef.current);
         return;
@@ -577,42 +603,27 @@ export function App() {
   }, [canWriteNow, view, page, searchOpen, tokensOpen, activeSource, editPage, margin.toggle]);
 
   async function handleLogout() {
-    if (!confirmLeave()) return;
-    beginNavigation();
-    try {
-      const res = await api.logout();
-      // Single sign-on: let the provider end its session too, so the next sign-in asks again.
-      if (res.logout_url && /^https?:\/\//.test(res.logout_url)) {
-        window.location.assign(res.logout_url);
-        return;
+    const runLogout = async () => {
+      beginNavigation();
+      try {
+        const res = await api.logout();
+        // Single sign-on: let the provider end its session too, so the next sign-in asks again.
+        if (res.logout_url && /^https?:\/\//.test(res.logout_url)) {
+          window.location.assign(res.logout_url);
+          return;
+        }
+      } catch {
+        // Signing out locally still matters if the server is unreachable.
       }
-    } catch {
-      // Signing out locally still matters if the server is unreachable.
-    }
-    setAuth((prev) => (prev ? { ...prev, authenticated: false, principal: undefined } : null));
-    setPage(null);
-    setTree([]);
-    treeRef.current = [];
-    setListsLoaded(false);
+      setAuth((prev) => (prev ? { ...prev, authenticated: false, principal: undefined } : null));
+      setPage(null);
+      setTree([]);
+      treeRef.current = [];
+      setListsLoaded(false);
+    };
+    if (!confirmLeave(() => void runLogout())) return;
+    await runLogout();
   }
-
-  useEffect(() => {
-    if (!exportMenuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
-        setExportMenuOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setExportMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [exportMenuOpen]);
 
   useEffect(() => {
     if (!pageMenuOpen) return;
@@ -688,6 +699,73 @@ export function App() {
     }
   }, [page, notify]);
 
+  const handleLoadSampleSpace = useCallback(async () => {
+    try {
+      for (const sample of SAMPLE_STARTER_PAGES) {
+        await api.createPage({
+          page_path: sample.page_path,
+          title: sample.title,
+          page_type: sample.page_type,
+          tags: sample.tags,
+          content_markdown: sample.content_markdown,
+          change_summary: 'Seed sample starter page',
+        });
+      }
+      await refreshLists();
+      navigate({ kind: 'page', path: SAMPLE_STARTER_PAGES[0]!.page_path }, { replace: true, force: true });
+      notify('Loaded 3 sample pages');
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'Could not load sample pages.', 'error');
+    }
+  }, [navigate, notify, refreshLists]);
+
+  /** Forgiving 1-click soft delete with Undo toast instead of a blocking modal. */
+  const handleQuickDeletePage = useCallback(async () => {
+    if (!page) return;
+    const target = page;
+    try {
+      const res = await api.deletePage({
+        page_path: target.page_path,
+        expected_revision: target.revision,
+      });
+      setPage(null);
+      await refreshLists();
+      navigate({ kind: 'home' }, { replace: true, force: true });
+      const linked = res.linked_from.length;
+      const msg =
+        linked > 0
+          ? `Moved "${target.frontmatter.title}" to trash (${linked} page${linked === 1 ? '' : 's'} linked here)`
+          : `Moved "${target.frontmatter.title}" to trash`;
+      notify(msg, 'info', {
+        label: 'Undo',
+        onClick: async () => {
+          try {
+            const restored = await api.restorePage({ trash_path: res.trash_path });
+            await refreshLists();
+            navigate({ kind: 'page', path: restored.page_path }, { replace: true, force: true });
+            notify('Page restored');
+          } catch (restoreErr) {
+            notify(
+              restoreErr instanceof ApiError ? restoreErr.message : 'Could not restore the page from Trash.',
+              'error',
+            );
+          }
+        },
+      });
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : 'The page was not moved to trash.', 'error');
+    }
+  }, [navigate, notify, page, refreshLists]);
+
+  const dismissActivation = useCallback(() => {
+    setActivationDismissed(true);
+    try {
+      window.localStorage.setItem('distral:activation-dismissed', '1');
+    } catch {
+      // Ignore storage failures.
+    }
+  }, []);
+
   const handleCommentMerged = useCallback(() => {
     void refreshLists();
     if (page) void refreshPage(page.page_path, page.revision);
@@ -699,6 +777,7 @@ export function App() {
   );
 
   const flatPages = useMemo(() => flattenTreeFiles(tree), [tree]);
+  const spaces = useMemo(() => extractSpaces(tree), [tree]);
   const pageTitles = useMemo(
     () => new Map(flatPages.map((item) => [item.path, item.title] as const)),
     [flatPages],
@@ -718,14 +797,7 @@ export function App() {
     if (bootError) {
       return <ServerUnreachable kind={bootError} onRetry={checkAuthAndLoad} />;
     }
-    return (
-      <div
-        role="status"
-        className="min-h-screen bg-[var(--bg-canvas)] flex items-center justify-center text-xs text-[var(--ink-muted)]"
-      >
-        Loading Distral…
-      </div>
-    );
+    return <AppShellSkeleton />;
   }
 
   if (!auth.authenticated || !auth.principal) {
@@ -856,29 +928,40 @@ export function App() {
         )}
         {view === 'editor' ? (
           <PageEditor
+            key={`${editorMode}:${createPrefix ?? ''}:${createTemplateId ?? ''}:${activePath ?? ''}`}
             mode={editorMode}
             theme={theme}
             initialPathPrefix={createPrefix}
             initialPage={editorMode === 'edit' && page ? page : undefined}
+            initialTemplateId={editorMode === 'create' ? createTemplateId : undefined}
+            initialContent={editorMode === 'create' ? createInitialContent : undefined}
+            spaces={spaces}
             pages={flatPages}
             onOpenMobileNav={() => setMobileNavOpen(true)}
             onDirtyChange={handleDirtyChange}
             onSaved={async (savedPath) => {
               handleDirtyChange(false);
+              setCreateTemplateId(undefined);
+              setCreateInitialContent(undefined);
               await refreshLists();
               // Replace the editor's address so Back doesn't reopen an empty editor.
               navigate({ kind: 'page', path: savedPath }, { replace: true, force: true });
               notify(developerMode ? 'Document committed' : 'Page saved');
             }}
             onCancel={() => {
-              if (!confirmLeave()) return;
-              if (editorMode === 'edit' && page) {
-                runViewTransition(() => setView('reader'), 'doc-heading', beginNavigation());
-              } else if (activePath && page) {
-                navigate({ kind: 'page', path: activePath }, { replace: true, force: true });
-              } else {
-                navigate({ kind: 'home' }, { replace: true, force: true });
-              }
+              const cancel = () => {
+                setCreateTemplateId(undefined);
+                setCreateInitialContent(undefined);
+                if (editorMode === 'edit' && page) {
+                  runViewTransition(() => setView('reader'), 'doc-heading', beginNavigation());
+                } else if (activePath && page) {
+                  navigate({ kind: 'page', path: activePath }, { replace: true, force: true });
+                } else {
+                  navigate({ kind: 'home' }, { replace: true, force: true });
+                }
+              };
+              if (!confirmLeave(cancel)) return;
+              cancel();
             }}
           />
         ) : (
@@ -912,7 +995,7 @@ export function App() {
                   <span className="hidden sm:inline">Workspace</span>
                   <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
                   <span className="text-[var(--ink-primary)] font-medium truncate">
-                    Facts &amp; Reconciliation
+                    {copy.factsHeading}
                   </span>
                 </>
               ) : view === 'graph' ? (
@@ -948,9 +1031,9 @@ export function App() {
             </nav>
           </div>
 
-          {/* On a phone only what the navigation menu doesn't have stays, so everything fits. */}
+          {/* Focused, high-hierarchy reader header (5–6 primary controls; secondary utilities live in More) */}
           {view === 'reader' && page && (
-            <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               {!isDemo && (
                 <LivePageStatus
                   pageId={page.page_id}
@@ -963,18 +1046,6 @@ export function App() {
                       : navigate({ kind: 'page', path: latestPath }, { replace: true, force: true })
                   }
                 />
-              )}
-              {canWrite && (
-                <button
-                  type="button"
-                  onClick={() => setVoiceCaptureOpen(true)}
-                  title="Capture a voice brainstorm into docs and follow-up tickets"
-                  aria-label="Open voice capture"
-                  className="hidden sm:inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium rounded-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
-                >
-                  <Mic className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="hidden md:inline">Voice</span>
-                </button>
               )}
               {revisionCount > 0 && (
                 <button
@@ -1016,41 +1087,85 @@ export function App() {
                   type="button"
                   disabled={loadingPage}
                   onClick={editPage}
-                  className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium text-[var(--ink-primary)] bg-[var(--bg-card)] hover:bg-[var(--bg-subtle)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] rounded-sm shadow-[var(--shadow-xs)] transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-sm shadow-[var(--shadow-xs)] transition cursor-pointer disabled:opacity-50"
                 >
-                  <Pencil className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Edit</span>
                 </button>
               )}
 
-              <div ref={exportMenuRef} className="relative">
+              <div ref={pageMenuRef} className="relative">
                 <button
                   type="button"
-                  aria-expanded={exportMenuOpen}
+                  aria-expanded={pageMenuOpen}
                   aria-haspopup="menu"
-                  onClick={() => setExportMenuOpen((prev) => !prev)}
-                  title="Export Markdown, ZIP bundle, or Swiss PDF"
-                  className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium rounded-sm transition cursor-pointer ${
-                    exportMenuOpen
+                  onClick={() => setPageMenuOpen((prev) => !prev)}
+                  title="More page actions and export options"
+                  aria-label="More page actions"
+                  className={`p-1.5 rounded-sm transition cursor-pointer ${
+                    pageMenuOpen
                       ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
                   }`}
                 >
-                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Export</span>
+                  <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
                 </button>
-
-                {exportMenuOpen && (
+                {pageMenuOpen && (
                   <div
                     role="menu"
-                    aria-label="Export options"
+                    aria-label="Page actions"
                     className="absolute right-0 mt-1.5 w-60 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] p-1.5 z-30 text-xs"
                   >
+                    {canWrite && (
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setPageMenuOpen(false);
+                            setVoiceCaptureOpen(true);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                        >
+                          <Mic className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+                          <span>Voice capture</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setPageMenuOpen(false);
+                            setPageAction('move');
+                          }}
+                          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                        >
+                          <FolderInput className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+                          <span>Rename or move…</span>
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        setExportMenuOpen(false);
+                        setPageMenuOpen(false);
+                        navigate({ kind: 'graph', focus: page.page_path });
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      <Network className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+                      <span>Show in knowledge graph</span>
+                    </button>
+
+                    <div className="my-1 border-t border-[var(--border-subtle)]" />
+                    <div className="px-2.5 py-1 text-2xs font-medium uppercase tracking-[0.05em] text-[var(--ink-faint)]">
+                      Export
+                    </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setPageMenuOpen(false);
                         triggerDownload(api.exportPageUrl(page.page_path));
                         notify('Downloading Markdown', 'info');
                       }}
@@ -1059,27 +1174,23 @@ export function App() {
                       <FileDown className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
                       <span>Download page (.md)</span>
                     </button>
-
                     <button
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        setExportMenuOpen(false);
+                        setPageMenuOpen(false);
                         window.setTimeout(() => window.print(), 60);
                       }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                     >
                       <Printer className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
-                      <span>Print / Save Swiss PDF</span>
+                      <span>Print / Save PDF</span>
                     </button>
-
-                    <div className="my-1 border-t border-[var(--border-subtle)]" />
-
                     <button
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        setExportMenuOpen(false);
+                        setPageMenuOpen(false);
                         triggerDownload(
                           api.exportBundleUrl({
                             workspace: page.frontmatter.workspace,
@@ -1093,105 +1204,40 @@ export function App() {
                       <Download className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
                       <span>Export {formatSpaceName(page.frontmatter.workspace)} (.zip)</span>
                     </button>
-
                     <button
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        setExportMenuOpen(false);
-                        triggerDownload(
-                          api.exportBundleUrl({
-                            workspace: page.frontmatter.workspace,
-                            format: 'markdown',
-                          }),
-                        );
-                        notify(`Exporting ${formatSpaceName(page.frontmatter.workspace)} bundle (.md)`, 'info');
-                      }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                    >
-                      <FileDown className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
-                      <span>Compiled space (.md bundle)</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setExportMenuOpen(false);
+                        setPageMenuOpen(false);
                         triggerDownload(api.exportBundleUrl({ format: 'zip' }));
-                        notify('Exporting complete wiki (.zip)', 'info');
+                        notify('Exporting entire wiki (.zip)', 'info');
                       }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
                       <span>Export entire wiki (.zip)</span>
                     </button>
+
+                    {canWrite && (
+                      <>
+                        <div className="my-1 border-t border-[var(--border-subtle)]" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setPageMenuOpen(false);
+                            void handleQuickDeletePage();
+                          }}
+                          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--status-red)] hover:bg-[var(--status-red-bg)] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Move to trash</span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
-
-              {canWrite && (
-                <div ref={pageMenuRef} className="relative">
-                  <button
-                    type="button"
-                    aria-expanded={pageMenuOpen}
-                    aria-haspopup="menu"
-                    onClick={() => setPageMenuOpen((prev) => !prev)}
-                    title="More page actions"
-                    aria-label="More page actions"
-                    className={`p-1.5 rounded-sm transition cursor-pointer ${
-                      pageMenuOpen
-                        ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
-                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
-                    }`}
-                  >
-                    <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                  {pageMenuOpen && (
-                    <div
-                      role="menu"
-                      aria-label="Page actions"
-                      className="absolute right-0 mt-1.5 w-52 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] p-1.5 z-30 text-xs"
-                    >
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setPageMenuOpen(false);
-                          setPageAction('move');
-                        }}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                      >
-                        <FolderInput className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
-                        <span>Rename or move…</span>
-                      </button>
-                      <div className="my-1 border-t border-[var(--border-subtle)]" />
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setPageMenuOpen(false);
-                          setPageAction('delete');
-                        }}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-left text-[var(--status-red)] hover:bg-[var(--status-red-bg)] cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Delete…</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => navigate({ kind: 'graph', focus: page.page_path })}
-                title="Show this page in the knowledge graph"
-                aria-label="Show this page in the knowledge graph"
-                className="hidden sm:block p-1.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
-              >
-                <Network className="w-4 h-4" aria-hidden="true" />
-              </button>
 
               <button
                 type="button"
@@ -1301,6 +1347,7 @@ export function App() {
             {view === 'import' && (
               <ImportTriage
                 defaultWorkspace={page?.frontmatter.workspace ?? 'default'}
+                spaces={spaces}
                 theme={theme}
                 onExecuted={() => {
                   void refreshLists();
@@ -1337,9 +1384,7 @@ export function App() {
                     onGoHome={() => navigate({ kind: 'home' })}
                   />
                 ) : loadingPage && !page ? (
-                  <div role="status" className="text-xs text-[var(--ink-muted)]">
-                    Loading page…
-                  </div>
+                  <DocumentSkeleton />
                 ) : page ? (
                   <article>
                     {/* Signboard + high-trust wiki header */}
@@ -1479,6 +1524,57 @@ export function App() {
                       )}
                     </header>
 
+                    {/* Zero-dead-end next-step strip for brand-new workspaces (1–2 pages) */}
+                    {!isDemo && canWrite && !activationDismissed && flatPages.length >= 1 && flatPages.length <= 2 && (
+                      <div
+                        role="region"
+                        aria-label="Suggested next steps"
+                        className="no-print mb-7 px-4 py-3 rounded-lg border border-[var(--accent)]/25 bg-[var(--accent-soft)]/50 flex flex-wrap items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[var(--status-green)] shrink-0" aria-hidden="true" />
+                            First page ready
+                          </span>
+                          <span className="text-[var(--ink-secondary)]">
+                            Next: connect your AI assistant or link a second page.
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setTokensOpen(true)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] cursor-pointer"
+                          >
+                            <KeyRound className="w-3 h-3" aria-hidden="true" />
+                            <span>Connect AI</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCreateTemplateId(undefined);
+                              setCreateInitialContent(
+                                `See also [[${page.page_path.replace(/^wiki\//, '').replace(/\.md$/, '')}|${page.frontmatter.title}]].\n\n`,
+                              );
+                              navigate({ kind: 'new', prefix: `wiki/${page.frontmatter.workspace}/` });
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm font-medium bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] text-[var(--ink-primary)] cursor-pointer"
+                          >
+                            <Link2 className="w-3 h-3" aria-hidden="true" />
+                            <span>Link a page</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={dismissActivation}
+                            aria-label="Dismiss next steps"
+                            className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Reading Canvas */}
                     <MarkdownRenderer
                       markdown={page.content_markdown}
@@ -1574,7 +1670,12 @@ export function App() {
                   </article>
                 ) : listsLoaded && tree.length === 0 && !listsError ? (
                   <EmptyWikiPanel
-                    onCreate={() => navigate({ kind: 'new' })}
+                    onCreateWithTemplate={(templateId) => {
+                      setCreateTemplateId(templateId);
+                      setCreateInitialContent(undefined);
+                      navigate({ kind: 'new' });
+                    }}
+                    onLoadSample={canWrite ? handleLoadSampleSpace : undefined}
                     onImport={() => navigate({ kind: 'import' })}
                     onConnect={() => setTokensOpen(true)}
                   />
@@ -1708,6 +1809,22 @@ export function App() {
           navigate({ kind: 'home' }, { replace: true, force: true });
           notify('Moved to trash');
         }}
+      />
+      <ConfirmDialog
+        open={pendingLeaveAction !== null}
+        title="Leave without saving?"
+        message="You have unsaved edits on this page. Leaving now will discard them."
+        confirmLabel="Discard and leave"
+        cancelLabel="Keep editing"
+        tone="danger"
+        onConfirm={() => {
+          const action = pendingLeaveAction;
+          setPendingLeaveAction(null);
+          editorDirtyRef.current = false;
+          setEditorDirty(false);
+          action?.();
+        }}
+        onCancel={() => setPendingLeaveAction(null)}
       />
       <Toast message={toastMsg} dismiss={() => setToastMsg(null)} />
     </div>

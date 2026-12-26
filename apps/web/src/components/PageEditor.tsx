@@ -7,6 +7,7 @@ import {
   Bold,
   Code,
   Columns2,
+  Folder,
   GitBranch,
   Heading2,
   ImagePlus,
@@ -17,7 +18,9 @@ import {
   Menu,
   PanelRight,
   PencilLine,
+  Plus,
   Save,
+  Sparkles,
   Table2,
   X,
 } from 'lucide-react';
@@ -25,6 +28,15 @@ import { api, ApiError, type OntologyIssue, type PageReadResponse, type SchemaRe
 import { addMissingSections, cleanRelations } from '../ui/ontology-logic';
 import { TypedFields } from './TypedFields';
 import type { ThemeMode } from '../ui/platform';
+import { formatSpaceName } from '../ui/platform';
+import {
+  findPageTemplate,
+  PAGE_TEMPLATES,
+  replaceSpaceInPath,
+  slugifySpace,
+  spaceOfPath,
+} from '../ui/page-templates';
+import { ConfirmDialog } from './UiStates';
 import { DocumentPanel, useDocumentPanel } from './DocumentPanel';
 import { LivingCanvas } from './LivingCanvas';
 import { MarkdownRenderer } from './MarkdownRenderer';
@@ -88,6 +100,9 @@ export function PageEditor({
   theme = 'light',
   initialPathPrefix,
   initialPage,
+  initialTemplateId,
+  initialContent,
+  spaces = ['default'],
   pages = [],
   onOpenMobileNav,
   onSaved,
@@ -98,6 +113,12 @@ export function PageEditor({
   theme?: ThemeMode;
   initialPathPrefix?: string;
   initialPage?: PageReadResponse;
+  /** Optional starter template id to pre-fill when creating a page. */
+  initialTemplateId?: string;
+  /** Optional initial body content (e.g., pre-linked page from activation strip). */
+  initialContent?: string;
+  /** Available top-level spaces for the inline Space picker in create mode. */
+  spaces?: string[];
   /** Pages offered when typing `[[` to link. */
   pages?: LinkablePage[];
   onOpenMobileNav?: () => void;
@@ -110,6 +131,7 @@ export function PageEditor({
   // Simple mode keeps the editor to the title, the Visual canvas, tags and Save; Developer
   // mode adds the Git path, SLA, commit note, and the Markdown and Split views.
   const developerMode = useDeveloperMode();
+  const initialTemplate = mode === 'create' ? findPageTemplate(initialTemplateId) : undefined;
   // The title field stands in for the body's leading `# H1`, so the editor
   // matches the reader; saving writes the H1 back from the title.
   const loadedBody = useRef(splitTitleHeading(initialPage?.content_markdown ?? '')).current;
@@ -117,10 +139,10 @@ export function PageEditor({
   const initialFields = useRef<DraftFields>({
     pagePath: initialPage?.page_path ?? initialPathPrefix ?? 'wiki/default/',
     title: initialPage?.frontmatter.title ?? '',
-    pageType: initialPage?.frontmatter.page_type ?? 'note',
+    pageType: initialPage?.frontmatter.page_type ?? initialTemplate?.pageType ?? 'note',
     status: initialPage?.frontmatter.status ?? 'active',
     tagsText: (initialPage?.frontmatter.tags ?? []).join(', '),
-    content: loadedBody.body,
+    content: mode === 'create' ? (initialContent ?? initialTemplate?.markdown ?? '') : loadedBody.body,
     changeSummary: '',
     properties: { ...(initialPage?.frontmatter.properties ?? {}) },
     relations: (initialPage?.frontmatter.relations ?? []).map((r) => ({ rel: r.rel, to: r.to })),
@@ -290,14 +312,21 @@ export function PageEditor({
   }, [dirty, liveDraft, onDirtyChange]);
   const editingWithOthers = liveEditor.active && live.others.some((m) => m.state === 'editing');
   const [discarding, setDiscarding] = useState(false);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  const [creatingSpace, setCreatingSpace] = useState(false);
+  const [newSpaceName, setNewSpaceName] = useState('');
+  const [templatesDismissed, setTemplatesDismissed] = useState(false);
+  const activeSpace = spaceOfPath(pagePath);
+  const availableSpaces = Array.from(new Set([...spaces, activeSpace])).sort((a, b) => a.localeCompare(b));
 
-  async function discardLiveDraft() {
+  function discardLiveDraft() {
     if (!live.connection) return;
-    const others = live.others.filter((m) => m.state === 'editing').map((m) => m.name);
-    const question = others.length
-      ? `Discard the draft for everyone? ${others.join(', ')} ${others.length === 1 ? 'is' : 'are'} editing too, and all unsaved changes go back to the saved page.`
-      : 'Discard the unsaved changes and go back to the saved page?';
-    if (!window.confirm(question)) return;
+    setDiscardConfirmOpen(true);
+  }
+
+  async function confirmDiscardLiveDraft() {
+    setDiscardConfirmOpen(false);
+    if (!live.connection) return;
     setDiscarding(true);
     try {
       const res = await live.connection.action('discard');
@@ -957,6 +986,121 @@ export function PageEditor({
               </div>
             )}
 
+            {/* Inline Space picker + starter template strip (create mode, both Simple & Developer modes) */}
+            {mode === 'create' && (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 text-2xs font-medium text-[var(--ink-muted)]">
+                    <Folder className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Space</span>
+                  </span>
+                  {creatingSpace ? (
+                    <div className="inline-flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={newSpaceName}
+                        onChange={(e) => setNewSpaceName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const slug = slugifySpace(newSpaceName);
+                            setPagePath(replaceSpaceInPath(pagePath, slug));
+                            setCreatingSpace(false);
+                            setNewSpaceName('');
+                          } else if (e.key === 'Escape') {
+                            setCreatingSpace(false);
+                            setNewSpaceName('');
+                          }
+                        }}
+                        placeholder="e.g. product"
+                        autoFocus
+                        aria-label="New space name"
+                        className="px-2 py-0.5 text-xs rounded-sm bg-[var(--bg-card)] border border-[var(--accent)] text-[var(--ink-primary)] focus:outline-none w-32"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const slug = slugifySpace(newSpaceName);
+                          setPagePath(replaceSpaceInPath(pagePath, slug));
+                          setCreatingSpace(false);
+                          setNewSpaceName('');
+                        }}
+                        className="px-2 py-0.5 text-2xs font-medium rounded-sm bg-[var(--accent)] text-[var(--accent-ink)] cursor-pointer"
+                      >
+                        Use
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCreatingSpace(false);
+                          setNewSpaceName('');
+                        }}
+                        className="px-1.5 py-0.5 text-2xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-1">
+                      {availableSpaces.map((sp) => (
+                        <button
+                          key={sp}
+                          type="button"
+                          aria-pressed={activeSpace === sp}
+                          onClick={() => setPagePath(replaceSpaceInPath(pagePath, sp))}
+                          className={`px-2.5 py-1 rounded-full text-2xs font-medium border transition cursor-pointer ${
+                            activeSpace === sp
+                              ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]'
+                              : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-default)]'
+                          }`}
+                        >
+                          {formatSpaceName(sp)}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setCreatingSpace(true)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-2xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] border border-dashed border-[var(--border-default)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" aria-hidden="true" />
+                        <span>New space</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {!templatesDismissed && !content.trim() && !title.trim() && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <span className="inline-flex items-center gap-1 text-2xs text-[var(--ink-muted)] mr-1">
+                      <Sparkles className="w-3 h-3 text-[var(--accent)]" aria-hidden="true" />
+                      Start from:
+                    </span>
+                    {PAGE_TEMPLATES.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => {
+                          setPageType(tpl.pageType);
+                          setContent(tpl.markdown);
+                        }}
+                        className="px-2.5 py-1 rounded-sm text-2xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] text-[var(--ink-secondary)] border border-[var(--border-subtle)] transition cursor-pointer"
+                      >
+                        {tpl.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setTemplatesDismissed(true)}
+                      aria-label="Hide templates"
+                      className="p-1 text-[var(--ink-faint)] hover:text-[var(--ink-primary)] cursor-pointer"
+                    >
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Pure Uninterrupted Document Title */}
             <div>
               <label htmlFor="editor-title" className="sr-only">
@@ -987,7 +1131,7 @@ export function PageEditor({
                     }
                   }
                 }}
-                placeholder="Untitled document"
+                placeholder={initialTemplate?.titlePlaceholder ?? 'Untitled document'}
                 required
                 aria-invalid={showTitleError || undefined}
                 aria-describedby={showTitleError ? 'editor-title-error' : undefined}
@@ -1353,6 +1497,23 @@ export function PageEditor({
           </aside>
         </DocumentPanel>
       </div>
+      <ConfirmDialog
+        open={discardConfirmOpen}
+        title="Discard unsaved changes?"
+        message={
+          live.others.some((m) => m.state === 'editing')
+            ? `Discard the draft for everyone? ${live.others
+                .filter((m) => m.state === 'editing')
+                .map((m) => m.name)
+                .join(', ')} will go back to the saved page.`
+            : 'Discard the unsaved changes and go back to the saved page?'
+        }
+        confirmLabel="Discard draft"
+        cancelLabel="Keep editing"
+        tone="danger"
+        onConfirm={() => void confirmDiscardLiveDraft()}
+        onCancel={() => setDiscardConfirmOpen(false)}
+      />
     </form>
   );
 }

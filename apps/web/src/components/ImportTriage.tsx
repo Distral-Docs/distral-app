@@ -20,6 +20,9 @@ import {
 import type { ThemeMode } from '../ui/platform';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { ExportImport } from './ExportImport';
+import { ErrorRecoveryBanner } from './UiStates';
+import { formatSpaceName } from '../ui/platform';
+import { slugifySpace } from '../ui/page-templates';
 
 interface StagedDoc {
   filename: string;
@@ -60,6 +63,7 @@ Deprecated in 2021. Do not use this endpoint. Superseded by REST and MCP.`,
 
 export function ImportTriage({
   defaultWorkspace,
+  spaces = ['default'],
   theme,
   onExecuted,
   onOpenPage,
@@ -67,6 +71,7 @@ export function ImportTriage({
   onNotify,
 }: {
   defaultWorkspace: string;
+  spaces?: string[];
   theme: ThemeMode;
   onExecuted: (result: ImportExecuteResult) => void;
   onOpenPage: (path: string) => void;
@@ -76,6 +81,10 @@ export function ImportTriage({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [stage, setStage] = useState<'intake' | 'triage' | 'done'>('intake');
   const [workspace, setWorkspace] = useState(defaultWorkspace || 'default');
+  const [customSpaceMode, setCustomSpaceMode] = useState(false);
+  const availableSpaces = Array.from(new Set([...spaces, workspace || 'default'])).sort((a, b) =>
+    a.localeCompare(b),
+  );
   const [staged, setStaged] = useState<StagedDoc[]>([]);
   const [pasteName, setPasteName] = useState('notes.md');
   const [pasteBody, setPasteBody] = useState('');
@@ -111,14 +120,15 @@ export function ImportTriage({
     setPasteBody('');
   }
 
-  async function runAnalyze() {
-    if (staged.length === 0) return;
+  async function runAnalyze(docsOverride?: StagedDoc[]) {
+    const docs = docsOverride ?? staged;
+    if (docs.length === 0) return;
     setBusy(true);
     setError(null);
     try {
       const res = await api.analyzeImport({
-        workspace: workspace.trim() || 'default',
-        documents: staged,
+        workspace: slugifySpace(workspace),
+        documents: docs,
       });
       setAnalyzed(res.items);
       const nextActions: Record<string, ImportExecuteItem['action']> = {};
@@ -135,6 +145,19 @@ export function ImportTriage({
     } finally {
       setBusy(false);
     }
+  }
+
+  async function analyzePastedNow() {
+    if (!pasteBody.trim()) return;
+    const nextDoc: StagedDoc = {
+      filename: pasteName.trim() || `pasted-${staged.length + 1}.md`,
+      content: pasteBody.trim(),
+      format: 'auto',
+    };
+    const nextDocs = [...staged, nextDoc];
+    setStaged(nextDocs);
+    setPasteBody('');
+    await runAnalyze(nextDocs);
   }
 
   async function runExecute() {
@@ -190,24 +213,57 @@ export function ImportTriage({
           </p>
         </div>
 
-        <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs">
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs">
           <span className="font-medium text-[var(--ink-muted)]">Target space</span>
-          <input
-            type="text"
-            value={workspace}
-            onChange={(e) => setWorkspace(e.target.value)}
-            className="w-28 bg-transparent font-mono text-[var(--ink-primary)] focus:outline-none"
-          />
-        </label>
+          {customSpaceMode ? (
+            <input
+              type="text"
+              value={workspace}
+              onChange={(e) => setWorkspace(e.target.value)}
+              onBlur={() => {
+                if (!workspace.trim()) setWorkspace('default');
+              }}
+              aria-label="New target space name"
+              placeholder="e.g. product"
+              className="w-28 bg-transparent font-mono text-[var(--ink-primary)] focus:outline-none"
+            />
+          ) : (
+            <select
+              value={workspace}
+              aria-label="Target space"
+              onChange={(e) => {
+                if (e.target.value === '__new__') {
+                  setCustomSpaceMode(true);
+                  setWorkspace('');
+                } else {
+                  setWorkspace(e.target.value);
+                }
+              }}
+              className="bg-transparent font-medium text-[var(--ink-primary)] focus:outline-none cursor-pointer"
+            >
+              {availableSpaces.map((sp) => (
+                <option key={sp} value={sp}>
+                  {formatSpaceName(sp)}
+                </option>
+              ))}
+              <option value="__new__">+ New space…</option>
+            </select>
+          )}
+        </div>
       </header>
 
       {error && (
-        <div
-          role="alert"
-          className="p-3.5 rounded-lg text-xs text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)]"
-        >
-          {error}
-        </div>
+        <ErrorRecoveryBanner
+          message={error}
+          onRetry={
+            stage === 'intake' && staged.length > 0
+              ? () => void runAnalyze()
+              : stage === 'triage'
+                ? () => void runExecute()
+                : undefined
+          }
+          retryLabel={stage === 'triage' ? 'Retry import' : 'Retry analysis'}
+        />
       )}
 
       {/* Whole exports from other tools */}
@@ -296,14 +352,22 @@ export function ImportTriage({
               placeholder="Paste Confluence HTML or Markdown text here…"
               className="w-full p-3 text-xs font-mono rounded-sm bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:border-[var(--accent)] focus:outline-none"
             />
-            <div className="flex justify-end">
+            <div className="flex flex-wrap justify-end gap-2">
               <button
                 type="button"
-                disabled={!pasteBody.trim()}
+                disabled={!pasteBody.trim() || busy}
                 onClick={addPastedDoc}
                 className="px-3 py-1.5 rounded-sm text-xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] text-[var(--ink-primary)] disabled:opacity-45 cursor-pointer"
               >
                 Add to batch
+              </button>
+              <button
+                type="button"
+                disabled={!pasteBody.trim() || busy}
+                onClick={() => void analyzePastedNow()}
+                className="px-3.5 py-1.5 rounded-sm text-xs font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] disabled:opacity-45 cursor-pointer"
+              >
+                {busy ? 'Analyzing…' : 'Analyze pasted text'}
               </button>
             </div>
           </div>
@@ -318,7 +382,7 @@ export function ImportTriage({
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={runAnalyze}
+                  onClick={() => void runAnalyze()}
                   className="px-4 py-2 rounded-sm text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 shadow-[var(--shadow-xs)] cursor-pointer transition"
                 >
                   {busy ? 'Analyzing…' : 'Analyze & Classify'}
