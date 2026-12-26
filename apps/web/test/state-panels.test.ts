@@ -40,12 +40,29 @@ describe('state panels', () => {
     expect(renderProblem({ kind: 'failed', target: 'wiki/a.md' })).toContain('didn’t load');
   });
 
-  it('gives an empty wiki three ways to start', () => {
+  it('gives an empty wiki value-first templates and starter options', () => {
     const html = renderToStaticMarkup(
-      createElement(EmptyWikiPanel, { onCreate: noop, onImport: noop, onConnect: noop }),
+      createElement(EmptyWikiPanel, {
+        onCreateWithTemplate: noop,
+        onLoadSample: async () => {},
+        onImport: noop,
+        onConnect: noop,
+      }),
     );
-    expect(html).toContain('Your wiki is empty');
+    expect(html).toContain('Start your workspace');
+    expect(html).toContain('Project Overview');
+    expect(html).toContain('Blank page');
     expect(html.match(/<li/g)).toHaveLength(3);
+  });
+
+  it('renders toast action buttons when provided', () => {
+    const html = renderToStaticMarkup(
+      createElement(Toast, {
+        message: { text: 'Moved to trash', tone: 'info', action: { label: 'Undo', onClick: noop } },
+      }),
+    );
+    expect(html).toContain('Moved to trash');
+    expect(html).toContain('Undo');
   });
 
   it('keeps the toast live region mounted when there is no message', () => {

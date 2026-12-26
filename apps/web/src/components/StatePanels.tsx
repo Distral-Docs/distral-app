@@ -1,15 +1,21 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   FileQuestion,
+  FileText,
   KeyRound,
+  Layers,
+  ListChecks,
   Plus,
   RefreshCw,
+  Scale,
   Search,
   ShieldAlert,
+  Sparkles,
   Upload,
   WifiOff,
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
+import { PAGE_TEMPLATES } from '../ui/page-templates';
 
 export type ProblemKind = 'not_found' | 'forbidden' | 'offline' | 'failed' | 'bad_url';
 
@@ -237,84 +243,156 @@ export function PageProblemPanel({
   }
 }
 
-/** Reader state for a brand-new wiki with no pages. */
+/** Reader state for a brand-new wiki with no pages — value-first templates before setup. */
 export function EmptyWikiPanel({
   onCreate,
+  onCreateWithTemplate,
+  onLoadSample,
   onImport,
   onConnect,
 }: {
-  onCreate: () => void;
+  onCreate?: () => void;
+  onCreateWithTemplate?: (templateId?: string) => void;
+  onLoadSample?: () => Promise<void>;
   onImport: () => void;
   onConnect: () => void;
 }) {
-  const steps: Array<{ icon: ReactNode; title: string; body: string; action: ReactNode }> = [
-    {
-      icon: <KeyRound className="w-4 h-4" aria-hidden="true" />,
-      title: 'Connect an AI client',
-      body: 'Make a key for Claude Code, Cursor or any MCP client. Brainstorms you save there land here as pages.',
-      action: (
-        <button type="button" onClick={onConnect} className={primaryButton}>
-          Make a key
-        </button>
-      ),
-    },
-    {
-      icon: <Upload className="w-4 h-4" aria-hidden="true" />,
-      title: 'Import what you already have',
-      body: 'Bring in Markdown or HTML exports. Distral sorts them into spaces for you to review.',
-      action: (
-        <button type="button" onClick={onImport} className={secondaryButton}>
-          Import documents
-        </button>
-      ),
-    },
-    {
-      icon: <Plus className="w-4 h-4" aria-hidden="true" />,
-      title: 'Write the first page',
-      body: 'Start with a project overview. Agents will link new pages to it.',
-      action: (
-        <button type="button" onClick={onCreate} className={secondaryButton}>
-          New page
-        </button>
-      ),
-    },
-  ];
+  const [loadingSample, setLoadingSample] = useState(false);
+  const startTemplate = (templateId?: string) => {
+    if (onCreateWithTemplate) onCreateWithTemplate(templateId);
+    else onCreate?.();
+  };
+
+  const templateIcons: Record<string, ReactNode> = {
+    overview: <Layers className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />,
+    decision: <Scale className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />,
+    runbook: <ListChecks className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />,
+    notes: <FileText className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />,
+  };
+
+  const featuredTemplates = PAGE_TEMPLATES.slice(0, 3);
 
   return (
-    <section aria-labelledby="empty-heading" className="py-6">
-      <h1
-        id="empty-heading"
-        tabIndex={-1}
-        className="doc-headline text-xl font-semibold tracking-[-0.025em] text-[var(--ink-primary)] focus:outline-none"
-      >
-        Your wiki is empty
-      </h1>
-      <p className="mt-2 text-base text-[var(--ink-secondary)] max-w-[520px]">
-        Pages appear here as you and your AI tools write them. Pick one way to start.
-      </p>
-      <ol className="mt-6 space-y-3">
-        {steps.map((step, idx) => (
-          <li
-            key={step.title}
-            className="flex gap-4 p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)]"
-          >
-            <span
-              aria-hidden="true"
-              className="w-7 h-7 shrink-0 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)] flex items-center justify-center font-mono text-2xs font-semibold"
+    <section aria-labelledby="empty-heading" className="py-6 space-y-7">
+      <div>
+        <h1
+          id="empty-heading"
+          tabIndex={-1}
+          className="doc-headline text-2xl font-semibold tracking-[-0.03em] text-[var(--ink-primary)] focus:outline-none"
+        >
+          Start your workspace
+        </h1>
+        <p className="mt-2 text-sm text-[var(--ink-secondary)] max-w-[540px] leading-relaxed">
+          Create your first page from a starter template, explore a 3-page sample space, or bring in docs you already have.
+        </p>
+      </div>
+
+      {/* Primary row: 1-click starter templates */}
+      <div className="space-y-2.5">
+        <div className="text-2xs font-semibold uppercase tracking-[0.07em] text-[var(--ink-muted)]">
+          Quick-start templates
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {featuredTemplates.map((tpl) => (
+            <button
+              key={tpl.id}
+              type="button"
+              onClick={() => startTemplate(tpl.id)}
+              className="group text-left p-4 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--accent)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] transition cursor-pointer"
             >
-              {idx + 1}
-            </span>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-1.5 text-base font-semibold text-[var(--ink-primary)]">
-                {step.icon}
-                {step.title}
+              <div className="flex items-center gap-2 text-sm font-semibold text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition-colors">
+                {templateIcons[tpl.id]}
+                <span>{tpl.label}</span>
               </div>
-              <p className="mt-1 text-sm text-[var(--ink-secondary)]">{step.body}</p>
-              <div className="mt-3">{step.action}</div>
+              <p className="mt-1 text-xs text-[var(--ink-muted)] leading-relaxed">{tpl.description}</p>
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => startTemplate(undefined)}
+            className="group text-left p-4 rounded-lg border border-dashed border-[var(--border-default)] hover:border-[var(--accent)] bg-[var(--bg-subtle)]/45 hover:bg-[var(--bg-card)] transition cursor-pointer"
+          >
+            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition-colors">
+              <Plus className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)]" aria-hidden="true" />
+              <span>Blank page</span>
+            </div>
+            <p className="mt-1 text-xs text-[var(--ink-muted)] leading-relaxed">
+              Open a clean writing canvas and structure it yourself.
+            </p>
+          </button>
+        </div>
+      </div>
+
+      {/* Secondary row: sample space, import, connect AI */}
+      <div className="space-y-2.5 pt-2 border-t border-[var(--border-subtle)]">
+        <div className="text-2xs font-semibold uppercase tracking-[0.07em] text-[var(--ink-muted)]">
+          Other ways to get started
+        </div>
+        <ol className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {onLoadSample && (
+            <li className="flex flex-col justify-between p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)]">
+              <div>
+                <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--ink-primary)]">
+                  <Sparkles className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
+                  <span>Try sample docs</span>
+                </div>
+                <p className="mt-1 text-xs text-[var(--ink-muted)] leading-relaxed">
+                  Load 3 linked pages to explore reading, linking, and the graph right away.
+                </p>
+              </div>
+              <div className="mt-3">
+                <button
+                  type="button"
+                  disabled={loadingSample}
+                  onClick={async () => {
+                    setLoadingSample(true);
+                    try {
+                      await onLoadSample();
+                    } finally {
+                      setLoadingSample(false);
+                    }
+                  }}
+                  className={`${secondaryButton} w-full justify-center disabled:opacity-60`}
+                >
+                  {loadingSample ? 'Loading samples…' : 'Load sample space'}
+                </button>
+              </div>
+            </li>
+          )}
+          <li className="flex flex-col justify-between p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)]">
+            <div>
+              <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--ink-primary)]">
+                <Upload className="w-4 h-4 text-[var(--ink-secondary)]" aria-hidden="true" />
+                <span>Import docs</span>
+              </div>
+              <p className="mt-1 text-xs text-[var(--ink-muted)] leading-relaxed">
+                Drop Markdown, HTML, or exports from another wiki tool.
+              </p>
+            </div>
+            <div className="mt-3">
+              <button type="button" onClick={onImport} className={`${secondaryButton} w-full justify-center`}>
+                Import documents
+              </button>
             </div>
           </li>
-        ))}
-      </ol>
+          <li className="flex flex-col justify-between p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)]">
+            <div>
+              <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--ink-primary)]">
+                <KeyRound className="w-4 h-4 text-[var(--ink-secondary)]" aria-hidden="true" />
+                <span>Connect AI</span>
+              </div>
+              <p className="mt-1 text-xs text-[var(--ink-muted)] leading-relaxed">
+                Link Claude, ChatGPT, or coding agents once your first pages are ready.
+              </p>
+            </div>
+            <div className="mt-3">
+              <button type="button" onClick={onConnect} className={`${secondaryButton} w-full justify-center`}>
+                Connect assistant
+              </button>
+            </div>
+          </li>
+        </ol>
+      </div>
     </section>
   );
 }

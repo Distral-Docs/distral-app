@@ -6,6 +6,7 @@ import {
   Clock,
   Eye,
   GitPullRequestDraft,
+  Inbox,
   RefreshCw,
   ShieldCheck,
   XCircle,
@@ -24,6 +25,7 @@ import { DiffViewer } from './DiffViewer';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { ProposalReviewPanel } from './ProposalReviewPanel';
 import { useModeCopy } from './DeveloperMode';
+import { EmptyStateCard, ErrorRecoveryBanner } from './UiStates';
 
 const OPERATION_LABEL: Record<string, string> = {
   create: 'New page',
@@ -132,8 +134,9 @@ export function ActivityInbox({
     }
   }
 
-  const showFreshness = filter === 'all' || filter === 'freshness';
-  const showPending = filter === 'all' || filter === 'pending';
+  const allClear = filter === 'all' && attentionPages.length === 0 && pending.length === 0;
+  const showFreshness = (filter === 'all' && !allClear && attentionPages.length > 0) || filter === 'freshness';
+  const showPending = (filter === 'all' && !allClear && pending.length > 0) || filter === 'pending';
   const showResolved = filter === 'all' || filter === 'resolved';
   const showAudit = filter === 'all' || filter === 'audit' || filter === 'watching';
   const mainAuditEntries = includeReads
@@ -219,13 +222,34 @@ export function ActivityInbox({
         </div>
       </header>
 
-      {error && (
-        <div
-          role="alert"
-          className="p-3.5 rounded-lg text-xs text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)] flex items-center gap-2"
-        >
-          <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>{error}</span>
+      {error && <ErrorRecoveryBanner message={error} onRetry={onRefresh} />}
+
+      {allClear && (
+        <div className="px-4 py-3 rounded-lg border border-[var(--status-green-border)] bg-[var(--status-green-bg)]/55 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-[var(--ink-primary)] min-w-0">
+            <CheckCircle2 className="w-4 h-4 text-[var(--status-green)] shrink-0" aria-hidden="true" />
+            <span className="font-medium">All caught up.</span>
+            <span className="text-[var(--ink-secondary)]">
+              No pages are overdue and nothing waits for review.
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setFilter('freshness')}
+              className="text-[var(--accent)] font-medium hover:underline cursor-pointer"
+            >
+              {copy.filterFreshness(0)}
+            </button>
+            <span className="text-[var(--ink-faint)]" aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => setFilter('pending')}
+              className="text-[var(--accent)] font-medium hover:underline cursor-pointer"
+            >
+              {copy.filterPending(0)}
+            </button>
+          </div>
         </div>
       )}
 
@@ -626,13 +650,24 @@ export function ActivityInbox({
           </div>
 
           {auditEntries.length === 0 ? (
-            <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-xs text-[var(--ink-muted)]">
-              {filter === 'watching'
-                ? watched === null
-                  ? 'Loading…'
-                  : 'No changes yet to pages you watch. Use Watch on a page to follow it.'
-                : 'No recorded mutations yet.'}
-            </div>
+            <EmptyStateCard
+              compact
+              icon={<Inbox className="w-5 h-5" aria-hidden="true" />}
+              title={
+                filter === 'watching'
+                  ? watched === null
+                    ? 'Loading watched changes…'
+                    : 'No changes to watched pages yet'
+                  : 'No activity recorded yet'
+              }
+              description={
+                filter === 'watching'
+                  ? watched === null
+                    ? 'Fetching recent updates for pages you follow.'
+                    : 'Click Watch on any page to follow edits and updates right here.'
+                  : 'Page edits, approvals, and AI updates will show up in this feed as your team works.'
+              }
+            />
           ) : (
             <div className="overflow-x-auto border border-[var(--border-subtle)] rounded-lg bg-[var(--bg-card)] shadow-[var(--shadow-xs)]">
               <table className="w-full text-left border-collapse text-xs">

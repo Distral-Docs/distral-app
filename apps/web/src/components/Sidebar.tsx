@@ -306,9 +306,11 @@ export function Sidebar({
           ) : (
             <BrandWordmark />
           )}
-          <span className="text-2xs font-mono uppercase tracking-[0.06em] px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-muted)] border border-[var(--border-subtle)]">
-            Canon
-          </span>
+          {developerMode && (
+            <span className="text-2xs font-mono uppercase tracking-[0.06em] px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-muted)] border border-[var(--border-subtle)]">
+              Canon
+            </span>
+          )}
         </div>
         <button
           type="button"
@@ -335,6 +337,20 @@ export function Sidebar({
             ⌘K
           </kbd>
         </button>
+
+        {onOpenNewPage && (
+          <button
+            type="button"
+            onClick={() => {
+              onCloseMobile();
+              onOpenNewPage();
+            }}
+            className="w-full flex items-center justify-center gap-1.5 px-2.5 py-2 text-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-sm shadow-[var(--shadow-xs)] transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>New Page</span>
+          </button>
+        )}
 
         <div className="space-y-0.5 pt-1">
           {notifications}
@@ -397,7 +413,7 @@ export function Sidebar({
                 }`}
                 aria-hidden="true"
               />
-              <span>Facts &amp; Conflicts</span>
+              <span>{modeCopy(developerMode).factsNavLabel}</span>
             </span>
             <span className="flex items-center gap-1.5">
               {conflictCount > 0 && (
@@ -473,16 +489,6 @@ export function Sidebar({
             )}
           </button>
 
-          {onOpenNewPage && (
-            <button
-              type="button"
-              onClick={onOpenNewPage}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 text-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4 text-[var(--ink-faint)]" aria-hidden="true" />
-              <span>New Document</span>
-            </button>
-          )}
           {onOpenVoiceCapture && (
             <button
               type="button"
@@ -501,11 +507,27 @@ export function Sidebar({
 
       {/* Spaces Tree */}
       <div className="flex-1 overflow-y-auto px-2.5 pt-3 pb-4 border-t border-[var(--border-subtle)] app-scroll">
-        <div className="px-2 mb-2 text-2xs font-semibold uppercase tracking-[0.07em] text-[var(--ink-muted)]">
-          Spaces
+        <div className="px-2 mb-2 flex items-center justify-between gap-2">
+          <span className="text-2xs font-semibold uppercase tracking-[0.07em] text-[var(--ink-muted)]">
+            Spaces
+          </span>
+          {onOpenNewPage && (
+            <button
+              type="button"
+              onClick={() => {
+                onCloseMobile();
+                onOpenNewPage();
+              }}
+              aria-label="New space"
+              title="Create a page in a new space"
+              className="p-0.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
         </div>
         {spaces.length === 0 ? (
-          <div className="px-2 py-2 text-xs text-[var(--ink-muted)]">No canonical pages yet.</div>
+          <div className="px-2 py-2 text-xs text-[var(--ink-muted)]">{modeCopy(developerMode).emptySpacesLabel}</div>
         ) : (
           <SpaceBranch
             nodes={spaces}

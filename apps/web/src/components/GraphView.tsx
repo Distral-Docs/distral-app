@@ -28,6 +28,8 @@ import {
   typeColor,
   type GraphFilters,
 } from '../ui/graph-logic';
+import { useDeveloperMode } from './DeveloperMode';
+import { EmptyStateCard, ErrorRecoveryBanner, ListViewSkeleton } from './UiStates';
 
 type Transform = { x: number; y: number; k: number };
 
@@ -66,6 +68,7 @@ export function GraphView({
   /** Lets the app keep the focused page in the address bar. */
   onFocusChange?: (path: string | null) => void;
 }) {
+  const developerMode = useDeveloperMode();
   const [data, setData] = useState<GraphResponse | null>(null);
   const [ontology, setOntology] = useState<Ontology | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -340,25 +343,16 @@ export function GraphView({
 
   if (loadError) {
     return (
-      <div className="max-w-[740px] mx-auto px-6 sm:px-10 pt-16 text-center space-y-3" role="alert">
-        <p className="text-base font-medium text-[var(--ink-primary)]">The graph didn’t load.</p>
-        <p className="text-sm text-[var(--ink-muted)]">{loadError}</p>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
-        >
-          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-          Try again
-        </button>
+      <div className="max-w-[740px] mx-auto px-6 sm:px-10 pt-10">
+        <ErrorRecoveryBanner message={`The graph didn’t load. ${loadError}`} onRetry={() => void load()} />
       </div>
     );
   }
 
   if (!data || !model || !facets) {
     return (
-      <div className="px-6 pt-16 text-center text-sm text-[var(--ink-muted)]" aria-busy="true">
-        Loading the knowledge graph…
+      <div className="max-w-5xl mx-auto px-6 sm:px-10 py-9">
+        <ListViewSkeleton label="Loading the knowledge graph…" height="canvas" />
       </div>
     );
   }
@@ -398,7 +392,9 @@ export function GraphView({
           <p aria-live="polite" className="text-base font-semibold text-[var(--ink-primary)] break-words">
             {selectedNode.title}
           </p>
-          <p className="text-2xs font-mono text-[var(--ink-muted)] break-all">{selectedNode.path}</p>
+          {developerMode && (
+            <p className="text-2xs font-mono text-[var(--ink-muted)] break-all">{selectedNode.path}</p>
+          )}
         </div>
         <button
           type="button"
@@ -649,12 +645,36 @@ export function GraphView({
         </div>
       </div>
 
-      {model.nodes.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-[var(--border-default)] p-10 text-center text-sm text-[var(--ink-muted)]">
-          {data.nodes.length === 0
-            ? 'No pages yet. Pages and their links show up here as the wiki grows.'
-            : 'The filters hide every page. Turn a type or link kind back on to see pages.'}
+      {data.nodes.length > 0 && data.edges.length === 0 && (
+        <div
+          role="status"
+          className="px-3.5 py-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 text-xs text-[var(--ink-secondary)] flex flex-wrap items-center justify-between gap-2"
+        >
+          <span>
+            No links between pages yet. Type <code className="px-1 py-0.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] font-mono">[[</code> inside any page to connect related docs.
+          </span>
+          {data.nodes[0] && (
+            <button
+              type="button"
+              onClick={() => onOpenPage(data.nodes[0]!.path)}
+              className="text-[var(--accent)] font-medium hover:underline cursor-pointer shrink-0"
+            >
+              Open {data.nodes[0].title}
+            </button>
+          )}
         </div>
+      )}
+
+      {model.nodes.length === 0 ? (
+        <EmptyStateCard
+          icon={<Network className="w-5 h-5" aria-hidden="true" />}
+          title={data.nodes.length === 0 ? 'No pages in your graph yet' : 'Filters hide every page'}
+          description={
+            data.nodes.length === 0
+              ? 'Pages and the links between them appear here automatically as you write and connect docs.'
+              : 'Turn a page type or link filter back on to see matching pages.'
+          }
+        />
       ) : mode === 'list' ? (
         <div className="flex flex-col lg:flex-row gap-4">
           <div className="flex-1 min-w-0 overflow-x-auto rounded-lg border border-[var(--border-subtle)]">

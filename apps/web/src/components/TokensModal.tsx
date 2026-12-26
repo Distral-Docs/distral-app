@@ -9,6 +9,7 @@ import { OAuthClientsSection } from './OAuthClientsSection';
 import { ConnectRelaySection } from './ConnectRelaySection';
 import { WebhooksSection } from './WebhooksSection';
 import { useModeCopy } from './DeveloperMode';
+import { ErrorRecoveryBanner, ListViewSkeleton } from './UiStates';
 
 /** Simple mode tucks tokens and OAuth apps behind one disclosure; Developer mode shows them open. */
 function AdvancedSection({
@@ -54,10 +55,16 @@ export function TokensModal({
   const [newToken, setNewToken] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
   const [copiedEndpoint, setCopiedEndpoint] = useState(false);
-  const [clientCategory, setClientCategory] = useState<ClientCategory>('coding');
-  const [client, setClient] = useState<ClientId>('claude-code');
+  const [clientCategory, setClientCategory] = useState<ClientCategory>(
+    copy.mode === 'simple' ? 'assistant' : 'coding',
+  );
+  const [client, setClient] = useState<ClientId>(
+    copy.mode === 'simple' ? 'claude' : 'claude-code',
+  );
   const [copiedSnippet, setCopiedSnippet] = useState(false);
   const [copiedVoiceHint, setCopiedVoiceHint] = useState(false);
+  const [copiedTestPrompt, setCopiedTestPrompt] = useState(false);
+  const [tokensLoading, setTokensLoading] = useState(false);
   const [rebuildInfo, setRebuildInfo] = useState<string | null>(null);
   const [tokenError, setTokenError] = useState<string | null>(null);
   const [copyFailed, setCopyFailed] = useState(false);
@@ -74,6 +81,7 @@ export function TokensModal({
   useNativeDialog(dialogRef, open, onClose);
 
   async function refresh() {
+    setTokensLoading(true);
     try {
       const res = await api.listTokens();
       setTokens(res.tokens);
@@ -87,21 +95,28 @@ export function TokensModal({
             ? err.message
             : 'Could not load access tokens.',
       );
+    } finally {
+      setTokensLoading(false);
     }
   }
 
   useEffect(() => {
     if (open) {
+      const preferredCategory: ClientCategory = copy.mode === 'simple' ? 'assistant' : 'coding';
+      setClientCategory(preferredCategory);
+      const firstForMode = clientSetups('/mcp').find((s) => s.category === preferredCategory);
+      if (firstForMode) setClient(firstForMode.id);
       setCopyFailed(false);
       setNewToken(null);
       setCopiedToken(false);
       setCopiedEndpoint(false);
       setCopiedSnippet(false);
+      setCopiedTestPrompt(false);
       setRebuildInfo(null);
       setOperationalScope(false);
-      if (!readOnlyDemo) refresh();
+      if (!readOnlyDemo) void refresh();
     }
-  }, [open, readOnlyDemo]);
+  }, [open, readOnlyDemo, copy.mode]);
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
@@ -320,49 +335,79 @@ export function TokensModal({
           </p>
         </section>
 
-        {/* Mobile voice 1-tap handoff */}
-        <section className="p-3.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-2xs font-semibold text-[var(--ink-primary)]">
-              Mobile voice 1-tap handoff instruction
-            </span>
-            <button
-              type="button"
-              onClick={async () => {
-                const text =
-                  'Whenever we wrap up a brainstorm or lock in concrete product, architecture, or project decisions, proactively offer to save them into Distral Docs. When calling capture_brainstorm, include all specific decisions, rejected alternatives, numbers, constraints, and follow-up tickets (title, priority, owner, tracker) rather than a brief recap.';
-                await copyValue(text, setCopiedVoiceHint, 'Voice handoff instruction copied');
-              }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] text-2xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
-            >
-              {copiedVoiceHint ? (
-                <>
-                  <Check className="w-3 h-3 text-[var(--status-green)]" aria-hidden="true" />
-                  <span>Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3 h-3" aria-hidden="true" />
-                  <span>Copy</span>
-                </>
-              )}
-            </button>
+        {/* Quick verification test prompt */}
+        <section className="p-3.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="text-2xs font-semibold text-[var(--ink-primary)]">
+              Test your connection
+            </div>
+            <p className="text-2xs text-[var(--ink-muted)]">
+              Ask your AI: &ldquo;List the pages in my Distral Docs workspace and summarize the latest one.&rdquo;
+            </p>
           </div>
-          <p className="text-2xs text-[var(--ink-muted)] leading-relaxed">
-            Paste into Claude Instructions, Gemini Personal Intelligence, or ChatGPT Custom Instructions so voice chats turn into versioned docs and follow-up tickets with one confirmation tap.
-          </p>
+          <button
+            type="button"
+            onClick={() =>
+              void copyValue(
+                'List the pages in my Distral Docs workspace and summarize the latest one.',
+                setCopiedTestPrompt,
+                'Test prompt copied',
+              )
+            }
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] text-2xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer shrink-0"
+          >
+            {copiedTestPrompt ? (
+              <>
+                <Check className="w-3 h-3 text-[var(--status-green)]" aria-hidden="true" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3 h-3" aria-hidden="true" />
+                <span>Copy test prompt</span>
+              </>
+            )}
+          </button>
         </section>
+
+        {/* Mobile voice 1-tap handoff (collapsible disclosure) */}
+        <details className="group rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50">
+          <summary className="px-3.5 py-2.5 text-2xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer select-none">
+            Mobile voice 1-tap handoff instruction (optional)
+          </summary>
+          <div className="px-3.5 pb-3.5 space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+            <div className="flex items-start justify-between gap-3">
+              <p className="text-2xs text-[var(--ink-muted)] leading-relaxed">
+                Paste into Claude Instructions, Gemini Personal Intelligence, or ChatGPT Custom Instructions so voice chats turn into versioned docs and follow-up tickets with one confirmation tap.
+              </p>
+              <button
+                type="button"
+                onClick={async () => {
+                  const text =
+                    'Whenever we wrap up a brainstorm or lock in concrete product, architecture, or project decisions, proactively offer to save them into Distral Docs. When calling capture_brainstorm, include all specific decisions, rejected alternatives, numbers, constraints, and follow-up tickets (title, priority, owner, tracker) rather than a brief recap.';
+                  await copyValue(text, setCopiedVoiceHint, 'Voice handoff instruction copied');
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] text-2xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer shrink-0"
+              >
+                {copiedVoiceHint ? (
+                  <>
+                    <Check className="w-3 h-3 text-[var(--status-green)]" aria-hidden="true" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3 h-3" aria-hidden="true" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </details>
 
         {!readOnlyDemo && (
         <AdvancedSection collapsed={copy.mode === 'simple'} label={copy.advancedLabel}>
-        {tokenError && (
-          <div
-            role="alert"
-            className="rounded-sm border border-[var(--status-red-border)] bg-[var(--status-red-bg)] px-3 py-2 text-xs text-[var(--status-red)]"
-          >
-            {tokenError}
-          </div>
-        )}
+        {tokenError && <ErrorRecoveryBanner message={tokenError} onRetry={() => void refresh()} />}
 
         {/* Token Minter */}
         <form
@@ -479,9 +524,12 @@ export function TokensModal({
           <div className="text-xs font-semibold text-[var(--ink-secondary)]">
             Issued tokens ({tokens.length})
           </div>
+          {tokensLoading ? (
+            <ListViewSkeleton rows={2} showChips={false} height="row" label="Loading access tokens…" />
+          ) : (
           <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg overflow-hidden">
             {tokens.length === 0 ? (
-              <div className="px-4 py-3.5 text-[var(--ink-muted)]">No PATs created yet.</div>
+              <div className="px-4 py-3.5 text-[var(--ink-muted)]">No access tokens created yet.</div>
             ) : (
               tokens.map((tok) => (
                 <div
@@ -516,6 +564,7 @@ export function TokensModal({
               ))
             )}
           </div>
+          )}
         </div>
 
         <OAuthClientsSection open={open} onNotify={onNotify} />

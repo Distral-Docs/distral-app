@@ -95,11 +95,18 @@ export interface ModeCopy {
   freshnessHeading: (days: number) => string;
   freshnessChips: (s: { verified: number; active: number; due_soon: number; stale: number }) => string[];
   verifyButtonTitle: string;
+  // Facts & Conflicts
+  factsNavLabel: string;
+  factsHeading: string;
+  factsSubtitle: string;
+  factsTabs: { conflicts: string; claims: string; entities: string };
   // AI connections
   connectAiLabel: string;
   connectAiSubtitle: string;
   endpointLabel: string;
   advancedLabel: string;
+  // Sidebar
+  emptySpacesLabel: string;
   // Margin drawer
   sourcesHeading: (n: number) => string;
   detailsHeading: string;
@@ -128,10 +135,15 @@ const SIMPLE: ModeCopy = {
     `${s.due_soon + s.stale} need review`,
   ],
   verifyButtonTitle: 'Mark this page as checked and up to date',
+  factsNavLabel: 'Fact Checks',
+  factsHeading: 'Fact Checks',
+  factsSubtitle: 'Catch contradictions across your docs and lock in the right answer.',
+  factsTabs: { conflicts: 'Conflicts', claims: 'Tracked Facts', entities: 'Topics' },
   connectAiLabel: 'Connect AI',
   connectAiSubtitle: 'Add this wiki to Claude, ChatGPT and other AI assistants',
   endpointLabel: 'Your wiki’s address for AI assistants',
   advancedLabel: 'Advanced: access tokens and OAuth apps',
+  emptySpacesLabel: 'No pages yet.',
   sourcesHeading: (n) => `Sources (${n})`,
   detailsHeading: 'Page details',
 };
@@ -159,10 +171,15 @@ const DEVELOPER: ModeCopy = {
     `${s.due_soon} due soon · ${s.stale} stale`,
   ],
   verifyButtonTitle: 'Stamp human verification for the Freshness SLA',
+  factsNavLabel: 'Facts & Conflicts',
+  factsHeading: 'Facts & Reconciliation',
+  factsSubtitle: 'Resolve competing claims, verify canonical facts, and inspect provenance across sources.',
+  factsTabs: { conflicts: 'Conflicts', claims: 'Claims', entities: 'Entities' },
   connectAiLabel: 'MCP & API Keys',
   connectAiSubtitle: 'Connect coding assistants and manage scoped personal access tokens',
   endpointLabel: 'Streamable HTTP MCP Endpoint',
   advancedLabel: 'Personal access tokens, OAuth clients and relay',
+  emptySpacesLabel: 'No canonical pages yet.',
   sourcesHeading: (n) => `Provenance & citations (${n})`,
   detailsHeading: 'Document details',
 };
