@@ -71,7 +71,9 @@ export default defineConfig({
             handler: 'NetworkFirst',
             options: {
               cacheName: 'distral-html',
-              networkTimeoutSeconds: 4,
+              // Keep above the Cloud router's 5s wake wait so online navigations receive its waking
+              // page instead of prematurely falling back to the cached app shell.
+              networkTimeoutSeconds: 10,
               precacheFallback: { fallbackURL: 'index.html' },
             },
           },

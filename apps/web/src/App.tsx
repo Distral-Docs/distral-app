@@ -82,7 +82,14 @@ import {
   useTheme,
 } from './ui/platform';
 import { describeFreshness } from './ui/freshness';
-import { defaultDeveloperMode, loadDeveloperMode, modeCopy, saveDeveloperMode } from './ui/mode-copy';
+import {
+  defaultDeveloperMode,
+  isCloudWorkspace,
+  loadDeveloperMode,
+  modeCopy,
+  saveDeveloperMode,
+} from './ui/mode-copy';
+import { classifyBootError, type BootErrorState } from './ui/boot-error';
 import { DeveloperModeContext } from './components/DeveloperMode';
 import { parseLocation, routeHref, type Route } from './ui/routes';
 
@@ -213,7 +220,7 @@ export function App() {
   const [toastMsg, setToastMsg] = useState<Notice | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const toastTimerRef = useRef<number | null>(null);
-  const [bootError, setBootError] = useState<'offline' | 'failed' | null>(null);
+  const [bootError, setBootError] = useState<BootErrorState | null>(null);
   const [pageProblem, setPageProblem] = useState<PageProblem | null>(null);
   const [listsError, setListsError] = useState<string | null>(null);
   const [listsLoaded, setListsLoaded] = useState(false);
@@ -489,15 +496,21 @@ export function App() {
     [navigate],
   );
 
-  const checkAuthAndLoad = useCallback(async () => {
-    setBootError(null);
+  const checkAuthAndLoad = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setBootError(null);
     let me: AuthMeResponse;
     try {
       me = await api.me();
     } catch (err) {
-      setBootError(classifyError(err) === 'offline' ? 'offline' : 'failed');
+      const next = classifyBootError(err, { cloudWorkspace: isCloudWorkspace() });
+      if (next.redirectToLogin) {
+        window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+        return;
+      }
+      setBootError(next);
       return;
     }
+    setBootError(null);
     setAuth(me);
     if (me.authenticated) {
       await refreshLists();
@@ -795,7 +808,14 @@ export function App() {
 
   if (!auth) {
     if (bootError) {
-      return <ServerUnreachable kind={bootError} onRetry={checkAuthAndLoad} />;
+      return (
+        <ServerUnreachable
+          kind={bootError.kind}
+          retryAfterSeconds={bootError.retryAfter}
+          cloudWorkspace={isCloudWorkspace()}
+          onRetry={() => checkAuthAndLoad({ silent: bootError.kind === 'waking' })}
+        />
+      );
     }
     return <AppShellSkeleton />;
   }

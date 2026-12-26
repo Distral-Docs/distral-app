@@ -47,4 +47,8 @@ describe.skipIf(!built)('installed app service worker', () => {
   it('caches left-out chunks the first time a page loads them', () => {
     expect(sw).toContain('distral-lazy-chunks');
   });
+
+  it('waits longer than the Cloud router wake window before falling back to cached HTML', () => {
+    expect(sw).toContain('networkTimeoutSeconds:10');
+  });
 });
