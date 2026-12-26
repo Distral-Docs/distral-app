@@ -11,7 +11,7 @@ Distral is the team's canonical, Git-backed Markdown knowledge base. Use the `di
 
 ## Documenting work (when asked or when docs/behavior change)
 
-1. `search_knowledge` and `read_page` to find whether an existing page should be updated (or call `suggest_route` when unsure). Call `get_schema` once before writing so page types, properties, and relations are valid.
+1. `find_affected_pages` (passing `repo` and changed `files`), `search_knowledge`, and `read_page` to find whether an existing page should be updated (or call `suggest_route` when unsure). Call `get_schema` once before writing so page types, properties, and relations are valid.
 2. Write concise, structured Markdown (Summary, Decision and rationale, Architecture / implementation notes, Tests and evidence, Limitations and follow-ups). Never paste chat transcripts or large diffs.
 3. For spoken/mobile brainstorming sessions, call `capture_brainstorm` with concrete decisions, rejected alternatives, specifics/numbers, open questions, and `follow_up_tickets` — and confirm back with the returned `voice_confirmation`.
 4. For structured facts or evidence about services, infrastructure, or decisions, call `ingest_observation` with source references. Use `reconcile_claims` (`list_conflicts` / `propose_resolution`) to surface disputes or propose resolutions for human review; never claim to override locked facts or self-verify claims.

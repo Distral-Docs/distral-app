@@ -225,6 +225,9 @@ export function serializeCanonicalMarkdown(frontmatter: PageFrontmatter, body: s
     superseded_decisions: validated.superseded_decisions,
   };
   // Written only when used, so pages without typed data keep their exact bytes.
+  if (validated.code_paths.length > 0) {
+    ordered.code_paths = validated.code_paths;
+  }
   if (Object.keys(validated.properties).length > 0) {
     ordered.properties = validated.properties;
   }

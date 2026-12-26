@@ -2,7 +2,7 @@ import { BASE_PATH } from '../ui/base-path';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type React from 'react';
 import { Check, Copy, ExternalLink, KeyRound, RefreshCw, Trash2, X } from 'lucide-react';
-import { api, ApiError, type PatMetadata } from '../api';
+import { api, ApiError, type AutoSyncMode, type PatMetadata } from '../api';
 import { clientSetups, type ClientCategory, type ClientId } from '../ui/connect-clients';
 import { copyText, useNativeDialog } from '../ui/platform';
 import { OAuthClientsSection } from './OAuthClientsSection';
@@ -65,6 +65,8 @@ export function TokensModal({
   const [copiedVoiceHint, setCopiedVoiceHint] = useState(false);
   const [copiedTestPrompt, setCopiedTestPrompt] = useState(false);
   const [tokensLoading, setTokensLoading] = useState(false);
+  const [autoSyncMode, setAutoSyncMode] = useState<AutoSyncMode | null>(null);
+  const [savingSyncMode, setSavingSyncMode] = useState(false);
   const [rebuildInfo, setRebuildInfo] = useState<string | null>(null);
   const [tokenError, setTokenError] = useState<string | null>(null);
   const [copyFailed, setCopyFailed] = useState(false);
@@ -114,9 +116,37 @@ export function TokensModal({
       setCopiedTestPrompt(false);
       setRebuildInfo(null);
       setOperationalScope(false);
-      if (!readOnlyDemo) void refresh();
+      if (!readOnlyDemo) {
+        void refresh();
+        void api
+          .getSyncPolicy()
+          .then((res) => setAutoSyncMode(res.auto_sync_mode))
+          .catch(() => setAutoSyncMode(null));
+      }
     }
   }, [open, readOnlyDemo, copy.mode]);
+
+  async function handleSyncModeChange(next: AutoSyncMode) {
+    const prev = autoSyncMode;
+    setAutoSyncMode(next);
+    setSavingSyncMode(true);
+    try {
+      const res = await api.updateSyncPolicy(next);
+      setAutoSyncMode(res.auto_sync_mode);
+      onNotify?.(`Auto-sync mode set to ${res.auto_sync_mode.replace(/_/g, ' ')}`);
+    } catch (err) {
+      setAutoSyncMode(prev);
+      onNotify?.(
+        err instanceof ApiError && err.status === 403
+          ? 'Only an admin can change auto-sync policy.'
+          : err instanceof Error
+            ? err.message
+            : 'Could not update auto-sync policy.',
+      );
+    } finally {
+      setSavingSyncMode(false);
+    }
+  }
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
@@ -576,6 +606,27 @@ export function TokensModal({
         )}
 
         {/* Footer Index Utility */}
+        {!readOnlyDemo && autoSyncMode && !tokenError && (
+        <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-[var(--ink-primary)]">Auto-sync mode</div>
+            <div className="text-2xs text-[var(--ink-muted)]">
+              Controls how AI agents and PR checks sync pages matched by <code>code_paths</code>.
+            </div>
+          </div>
+          <select
+            aria-label="Auto-sync mode"
+            value={autoSyncMode}
+            disabled={savingSyncMode}
+            onChange={(e) => void handleSyncModeChange(e.target.value as AutoSyncMode)}
+            className="px-2.5 py-1.5 bg-[var(--bg-subtle)] border border-[var(--border-subtle)] rounded-sm text-xs font-medium text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none cursor-pointer disabled:opacity-60"
+          >
+            <option value="direct_when_in_scope">Direct when docs in scope</option>
+            <option value="propose">Always propose</option>
+            <option value="off">Off</option>
+          </select>
+        </div>
+        )}
         {!readOnlyDemo && (
         <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
           <span className="text-[var(--ink-muted)]">

@@ -107,6 +107,7 @@ const DEFAULT_WORKSPACE_POLICY_YAML = YAML.stringify({
   require_mutation_intent: true,
   enforce_human_locks: true,
   default_review_interval_days: 60,
+  auto_sync_mode: 'direct_when_in_scope',
   scoped_task_policies: [
     {
       id: 'coding-agent-docs',
@@ -397,6 +398,7 @@ export class GitKnowledgeStore {
             updated_at: now,
             sources: [],
             related: [],
+            code_paths: [],
             supersedes: [],
             superseded_by: null,
             superseded_decisions: [],

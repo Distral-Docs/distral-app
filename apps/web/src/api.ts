@@ -1,5 +1,7 @@
 import { withBase } from './ui/base-path';
 
+export type AutoSyncMode = 'off' | 'propose' | 'direct_when_in_scope';
+
 export interface AuthMeResponse {
   authenticated: boolean;
   /** True on public read-only preview deployments (demo.distral.app). */
@@ -91,6 +93,7 @@ export interface PageFrontmatter {
   updated_at: string;
   sources: SourceRef[];
   related: string[];
+  code_paths?: string[];
   supersedes: string[];
   superseded_by: string | null;
   superseded_decisions: SupersededDecision[];
@@ -1056,6 +1059,7 @@ export const api = {
     page_type?: string;
     status?: string;
     tags?: string[];
+    code_paths?: string[];
     content_markdown: string;
     change_summary?: string;
     properties?: Record<string, PropertyValue>;
@@ -1073,6 +1077,7 @@ export const api = {
     page_type?: string;
     status?: string;
     tags?: string[];
+    code_paths?: string[];
     content_markdown: string;
     change_summary?: string;
     properties?: Record<string, PropertyValue>;
@@ -1544,6 +1549,13 @@ export const api = {
     apiFetch<{ outcome?: ProjectionOutcomeResponse }>('/api/reconciliation/project', {
       method: 'POST',
       body: JSON.stringify(body),
+    }),
+  getSyncPolicy: () =>
+    apiFetch<{ auto_sync_mode: AutoSyncMode }>('/api/sync/policy'),
+  updateSyncPolicy: (auto_sync_mode: AutoSyncMode) =>
+    apiFetch<{ auto_sync_mode: AutoSyncMode }>('/api/admin/sync-policy', {
+      method: 'PUT',
+      body: JSON.stringify({ auto_sync_mode }),
     }),
   captureBrainstorm: (body: {
     topic: string;

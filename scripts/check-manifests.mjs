@@ -230,6 +230,17 @@ for (const skill of canonicalSkills) {
   }
 }
 
+const canonicalHook = 'plugins/distral-docs/hooks/distral-sync-hook.mjs';
+if (!fs.existsSync(canonicalHook)) {
+  fail(canonicalHook, 'missing canonical Stop hook script');
+} else {
+  const hookBuf = fs.readFileSync(canonicalHook);
+  const antigravityHook = 'plugins/antigravity/hooks/distral-sync-hook.mjs';
+  if (!fs.existsSync(antigravityHook) || !fs.readFileSync(antigravityHook).equals(hookBuf)) {
+    fail(antigravityHook, `drifted from ${canonicalHook} (run: node scripts/sync-plugin-skills.mjs)`);
+  }
+}
+
 const iconParity = [
   ['apps/web/public/icon-512.png', [
     'plugins/chatgpt/assets/logo.png',

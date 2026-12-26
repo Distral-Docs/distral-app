@@ -1,0 +1,11 @@
+{
+  "distral-doc-sync": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./hooks/distral-sync-hook.mjs",
+        "timeout": 10
+      }
+    ]
+  }
+}

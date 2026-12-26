@@ -121,6 +121,7 @@ describe('READ_ONLY_DEMO mode', () => {
     expect(names).toEqual([
       'explain_claim',
       'extract_actions',
+      'find_affected_pages',
       'get_revision',
       'get_schema',
       'list_comments',

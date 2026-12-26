@@ -403,6 +403,7 @@ export class KnowledgeProjector {
         updated_at: now,
         sources: [],
         related: [],
+        code_paths: [],
         supersedes: [],
         superseded_by: null,
         superseded_decisions: [],

@@ -160,6 +160,8 @@ export interface DraftFields {
   relations: Array<{ rel: string; to: string }>;
   /** Custom freshness review interval in days (empty string = workspace default). */
   reviewIntervalDays?: string;
+  /** Newline- or comma-separated `code_paths` globs linking code changes to this page. */
+  codePathsText?: string;
 }
 
 export interface StoredDraft {
@@ -234,6 +236,9 @@ export function loadDraft(
       ...(typeof f.reviewIntervalDays === 'string' && f.reviewIntervalDays
         ? { reviewIntervalDays: f.reviewIntervalDays }
         : {}),
+      ...(typeof f.codePathsText === 'string' && f.codePathsText
+        ? { codePathsText: f.codePathsText }
+        : {}),
     };
     return {
       version: 1,
@@ -265,7 +270,8 @@ export function sameFields(a: DraftFields, b: DraftFields): boolean {
     a.changeSummary === b.changeSummary &&
     JSON.stringify(a.properties) === JSON.stringify(b.properties) &&
     JSON.stringify(a.relations) === JSON.stringify(b.relations) &&
-    (a.reviewIntervalDays ?? '') === (b.reviewIntervalDays ?? '')
+    (a.reviewIntervalDays ?? '') === (b.reviewIntervalDays ?? '') &&
+    (a.codePathsText ?? '') === (b.codePathsText ?? '')
   );
 }
 
@@ -278,6 +284,20 @@ export function parseTags(tagsText: string): string[] {
     if (tag && !seen.has(tag.toLowerCase())) {
       seen.add(tag.toLowerCase());
       out.push(tag);
+    }
+  }
+  return out;
+}
+
+/** Splits newline- or comma-separated code_paths globs into clean, de-duplicated entries. */
+export function parseCodePaths(text: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of text.split(/[\r\n,]+/)) {
+    const entry = raw.trim();
+    if (entry && !seen.has(entry)) {
+      seen.add(entry);
+      out.push(entry);
     }
   }
   return out;

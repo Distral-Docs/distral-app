@@ -36,4 +36,27 @@ for (const skill of SKILLS) {
   }
 }
 
+const HOOK_SRC = path.join('plugins', SOURCE_PLUGIN, 'hooks', 'distral-sync-hook.mjs');
+const HOOK_TARGETS = ['antigravity'];
+const hookBuf = fs.readFileSync(HOOK_SRC);
+for (const plugin of HOOK_TARGETS) {
+  const dstPath = path.join('plugins', plugin, 'hooks', 'distral-sync-hook.mjs');
+  fs.mkdirSync(path.dirname(dstPath), { recursive: true });
+  let existing = null;
+  try {
+    existing = fs.readFileSync(dstPath);
+  } catch (err) {
+    if (err?.code !== 'ENOENT') throw err;
+  }
+  if (existing !== null && existing.equals(hookBuf)) {
+    unchanged += 1;
+    continue;
+  }
+  const tmpPath = `${dstPath}.${process.pid}.tmp`;
+  fs.writeFileSync(tmpPath, hookBuf);
+  fs.renameSync(tmpPath, dstPath);
+  console.log(`Synced ${dstPath}`);
+  updated += 1;
+}
+
 console.log(`Plugin skills in sync (${updated} updated, ${unchanged} unchanged).`);
