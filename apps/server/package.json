@@ -24,7 +24,7 @@
     "@opentelemetry/exporter-trace-otlp-http": "^0.303.0",
     "@opentelemetry/resources": "^3.1.2",
     "@opentelemetry/sdk-trace": "^3.1.2",
-    "hono": "^4.11.4",
+    "hono": "^5.0.5",
     "jose": "^6.1.3",
     "lib0": "^0.2.121",
     "prom-client": "^15.1.3",
