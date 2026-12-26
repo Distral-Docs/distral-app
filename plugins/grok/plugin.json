@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "distral-docs",
   "displayName": "Distral Docs",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "description": "Connect Grok and Grok Build to your Distral Docs knowledge base: look up decisions, architecture and specs before you work, and record what you built and why after.",
   "author": {
     "name": "Distral Docs",

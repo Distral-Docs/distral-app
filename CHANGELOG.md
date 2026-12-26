@@ -5,6 +5,19 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.23.0](https://github.com/Distral-Docs/distral-app/compare/v0.22.0...v0.23.0) (2026-12-26)
+
+
+### Features
+
+* **web:** overhaul onboarding, navigation hierarchy, 5-state resilience, and undo toast ([#237](https://github.com/Distral-Docs/distral-app/issues/237)) ([8c6ab86](https://github.com/Distral-Docs/distral-app/commit/8c6ab86e210366edb21a6afc4ea0befe28a551ada902cc242d211fff529633de))
+
+
+### Bug fixes
+
+* **activity:** render MCP reads as Read and hide them behind a toggle ([#236](https://github.com/Distral-Docs/distral-app/issues/236)) ([94a43d8](https://github.com/Distral-Docs/distral-app/commit/94a43d8d4caff02b5433c529e3236970dd62fefb758161837105242b3f4d62fe))
+* **ci:** print HTTP status and snippet in prod canary failures ([#226](https://github.com/Distral-Docs/distral-app/issues/226)) ([8ee2fac](https://github.com/Distral-Docs/distral-app/commit/8ee2fac361bbfc9b0d8cc81926f22cdbdeb77ae8043633628cd3ccd458c87332))
+
 ## [0.22.0](https://github.com/Distral-Docs/distral-app/compare/v0.21.1...v0.22.0) (2026-12-25)
 
 
