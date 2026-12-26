@@ -10,7 +10,10 @@ const INSTALLER = fileURLToPath(new URL('../../../install.sh', import.meta.url))
 /** Enough of docker and curl for install.sh to finish. Reports to distral.app go to reports.log. */
 const DOCKER = `#!/usr/bin/env bash
 case "$*" in
-  "compose config --images") sed -n 's/^DISTRAL_IMAGE=//p' .env ;;
+  "compose config --images")
+    image="\${DISTRAL_IMAGE:-$(sed -n 's/^DISTRAL_IMAGE=//p' .env)}"
+    echo "\${image:-registry.distral.app/distral-docs/distral-app:latest}" ;;
+  "compose pull") "$0" compose config --images >> "$PULLS" ;;
   "compose ps -q --status running") if [ -f started ]; then echo abc; fi ;;
   "compose up"*) touch started ;;
 esac
@@ -50,6 +53,7 @@ function install(env: Record<string, string> = {}) {
       HOME: dir,
       DISTRAL_DIR: path.join(dir, 'server'),
       REPORTS: path.join(dir, 'reports.log'),
+      PULLS: path.join(dir, 'pulls.log'),
       ...env,
     },
   });
@@ -58,6 +62,7 @@ function install(env: Record<string, string> = {}) {
   return run.stdout;
 }
 
+const pulls = () => fs.readFileSync(path.join(dir, 'pulls.log'), 'utf8').trim().split('\n');
 const settings = () => fs.readFileSync(path.join(dir, 'server/.env'), 'utf8');
 const reports = () => {
   const file = path.join(dir, 'reports.log');
@@ -86,8 +91,8 @@ describe('install.sh reporting a finished install', () => {
   });
 
   it('reports a server from before IDs as an update, not a new install', () => {
-    install({ DISTRAL_TELEMETRY: '0' });
-    const old = settings().replace(/^DISTRAL_(INSTALL_ID|TELEMETRY)=.*\n/gm, '');
+    install({ REPORT_FAILS: '1' });
+    const old = settings().replace(/^DISTRAL_INSTALL_ID=.*\n/m, '');
     fs.writeFileSync(path.join(dir, 'server/.env'), old);
     install();
     install();
@@ -96,14 +101,38 @@ describe('install.sh reporting a finished install', () => {
     expect(sent[0]!.id).toBe(sent[1]!.id);
   });
 
-  it('keeps an opt-out for later upgrades', () => {
-    expect(install({ DISTRAL_TELEMETRY: '0' })).not.toContain('tells distral.app');
+  it('says that the country is recorded', () => {
+    expect(install()).toContain('Your country is recorded too');
+  });
+
+  it.each([{ DISTRAL_TELEMETRY: '0' }, { DO_NOT_TRACK: '1' }])('skips the report and registry.distral.app with %o, for later upgrades too', (env) => {
+    expect(install(env)).not.toContain('tells distral.app');
     install();
     expect(reports()).toEqual([]);
+    expect(pulls()).toEqual(Array(2).fill('ghcr.io/distral-docs/distral-app:latest'));
+    expect(fs.statSync(path.join(dir, 'server/.env')).mode & 0o777).toBe(0o600);
   });
 
   it.each([
-    ['DO_NOT_TRACK', { DO_NOT_TRACK: '1' }],
+    ['in .env', 'DISTRAL_IMAGE=registry.distral.app/distral-docs/distral-app:0.24', {}, '0.24'],
+    ['missing from .env', '', {}, 'latest'],
+    ['from the shell', '', { DISTRAL_IMAGE: 'registry.distral.app/distral-docs/distral-app:0.23' }, '0.23'],
+  ])('moves an existing server to the same image on GitHub when it opts out, with the image %s', (_name, line, env, tag) => {
+    install();
+    const old = settings();
+    fs.writeFileSync(path.join(dir, 'server/.env'), old.replace(/^DISTRAL_IMAGE=.*$/m, line));
+    install({ ...env, DISTRAL_TELEMETRY: '0' });
+    expect(pulls()[1]).toBe(`ghcr.io/distral-docs/distral-app:${tag}`);
+    expect(settings()).toContain(old.match(/^JWT_SECRET=.*$/m)![0]);
+    expect(reports()).toHaveLength(1);
+  });
+
+  it('leaves an image from somewhere else alone when opting out', () => {
+    install({ DISTRAL_TELEMETRY: '0', DISTRAL_IMAGE: 'example.com/mirror:1' });
+    expect(pulls()).toEqual(['example.com/mirror:1']);
+  });
+
+  it.each([
     ['automated runs', { CI: 'true' }],
     ['a local image', { DISTRAL_PULL: '0' }],
     ['the image from GitHub', { DISTRAL_IMAGE: 'ghcr.io/distral-docs/distral-app:latest' }],

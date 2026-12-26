@@ -88,6 +88,21 @@ This needs only Docker. It installs into `~/distral-docs`, pulls the published i
 
 See [docs/deployment-and-oidc.md](docs/deployment-and-oidc.md) for OIDC setup, Cloudflare Tunnel bypass rules, backups, and upgrades.
 
+#### What installing counts
+
+We count installs, because it's the only way we know whether anyone uses Distral. It's on by default, and your running server never reports anything about its use, content or users.
+
+- **When an install or update finishes,** the installer sends a random ID for the server, whether it's new or an update, the version, and the OS and CPU type. We also record the date, your country and a hash of your IP address that changes daily, not the address itself.
+- **When the installer or the image is downloaded,** distral.app and `registry.distral.app` (run by [Scarf](https://about.scarf.sh)) count the download.
+
+To turn off the report and the image count, now and for later upgrades:
+
+```bash
+curl -fsSL https://distral.app/install | DISTRAL_TELEMETRY=0 bash
+```
+
+`DO_NOT_TRACK=1` does the same. To skip the script download count as well, [get the script from GitHub](docs/deployment-and-oidc.md#install-counts). The [privacy policy](https://distral.app/privacy/#install) has the details.
+
 ### Option B: Local Development (Node.js >= 22.5.0 & Git)
 
 ```bash
