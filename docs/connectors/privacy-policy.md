@@ -1,6 +1,6 @@
 # Privacy Policy — Distral Cloud (hosted service)
 
-> **Scope: Distral's hosted service only (Distral Cloud and its directory-listed connectors).** This is not a policy for self-hosted Distral Docs. If you run your own instance under the Apache-2.0 license, you are its operator and these pages don't apply to it; publish your own. The app does not serve these pages.
+> **Scope: Distral's hosted service only (Distral Cloud and its directory-listed connectors).** This is not a policy for self-hosted Distral Docs. If you run your own instance under the Apache-2.0 license, you are its operator and these pages don't apply to it; publish your own. The one exception is the download counts described under [Installing a self-hosted server](#installing-a-self-hosted-server). The app does not serve these pages.
 
 > **DRAFT for legal review.** Written by an AI assistant from how the software behaves today. Fill in the bracketed fields and have counsel review it before publishing or submitting to any directory.
 
@@ -8,7 +8,7 @@
 **Operator:** Distral Docs ("we")
 **Contact:** support@distral.app
 
-This policy covers the Distral Docs hosted service ("Distral Cloud") and the official connectors that let AI clients such as Claude and ChatGPT reach it, including Distral Connect, the connection service at mcp.distral.app. If you connect a client directly to a Distral Docs server that someone else runs (a self-hosted instance), that operator's policy applies instead, and we receive none of your data. If you reach a self-hosted server through Distral Connect, the section below describes the little we handle; the server's content stays with its operator.
+This policy covers the Distral Docs hosted service ("Distral Cloud") and the official connectors that let AI clients such as Claude and ChatGPT reach it, including Distral Connect, the connection service at mcp.distral.app. If you connect a client directly to a Distral Docs server that someone else runs (a self-hosted instance), that operator's policy applies instead, and we receive none of the data on it. Installing and updating a server is separate: see [Installing a self-hosted server](#installing-a-self-hosted-server). If you reach a self-hosted server through Distral Connect, the section below describes the little we handle; the server's content stays with its operator.
 
 ## What we collect
 
@@ -28,13 +28,21 @@ Distral Connect lets AI clients use one address for any Distral workspace, in Di
 - **Logs:** for each request, a request ID, the link, your server's host name, the HTTP method and status, how long it took and the request size, used to keep the service running and to stop abuse.
 - **Ending it:** disconnecting the app in your AI client, or a server admin turning Distral Connect off, ends the link and stops Distral Connect from using the server's tokens.
 
+## Installing a self-hosted server
+
+Once installed, a Distral Docs server does not report its use, content or users to us, apart from what Distral Connect handles if you use it (above). We do count downloads of the installer and of the server image, to see how many people install Distral Docs and roughly where.
+
+- **Installer:** when you download it from distral.app/install, we record the date, your country, the name and version of the program that downloaded it (its user agent), and a one-way hash of your IP address. The hash uses a secret and changes every day, so it lets us count an address once a day but not follow it from one day to the next. We don't store the IP address itself with these records. We keep these records with no set deletion date.
+- **Server image:** the installer, and later updates, download the image through registry.distral.app, which is run for us by [Scarf](https://about.scarf.sh). Scarf records the version downloaded, the container software and operating system, and what it can look up from your IP address, such as approximate location and the company or cloud provider it belongs to. [Scarf says](https://docs.scarf.sh/faq/) it discards the IP address after that lookup.
+- **Avoiding it:** get the installer and the image straight from GitHub, whose own privacy policy then applies: `curl -fsSL https://raw.githubusercontent.com/Distral-Docs/distral-app/main/install.sh | DISTRAL_IMAGE=ghcr.io/distral-docs/distral-app:latest bash`. On a server you already have, set the same `DISTRAL_IMAGE` in its `.env` file.
+
 ## How we use it
 
 To provide the service: authenticate you, store and serve your workspace, show history and audit trails, and keep the service secure and reliable. We do not sell your data, use it for advertising, or use your workspace content to train AI models.
 
 ## Sharing
 
-- **Sub-processors** that host and operate the service: Google Cloud (servers and storage, United States), Cloudflare (network, DNS and email routing) and Neon (the database behind Distral Connect, United States). `[ADD AN EMAIL OR PAYMENTS PROVIDER IF ONE IS ADDED]`
+- **Sub-processors** that host and operate the service: Google Cloud (servers and storage, United States), Cloudflare (network, DNS, email routing and the installer download records), Neon (the database behind Distral Connect, United States) and Scarf (counts of server image downloads). `[ADD AN EMAIL OR PAYMENTS PROVIDER IF ONE IS ADDED]`
 - **Optional AI assistance:** off by default. If a workspace admin turns it on, the text being routed or reconciled is sent to the model provider the admin chooses.
 - **Legal requirements:** when required by law, and then only what is required.
 
