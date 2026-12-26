@@ -4,7 +4,7 @@ Connects Antigravity to your [Distral Docs](https://distral.app) knowledge base 
 
 ## What is included
 
-- **MCP server (`distral`):** Connects to `https://mcp.distral.app/mcp` ([Distral Connect](../../apps/gateway/README.md)) over Streamable HTTP with OAuth 2.1.
+- **MCP server (`distral`):** Connects to `https://mcp.distral.app/mcp` ([Distral Connect](https://github.com/Distral-Docs/distral-app/blob/main/apps/gateway/README.md)) over Streamable HTTP with OAuth 2.1.
 - **`recall-context` skill:** Searches Distral for existing decisions, architecture, specs, and runbooks before starting non-trivial work.
 - **`document-implementation` skill:** Writes structured, revision-checked Markdown updates or change proposals back to Distral when you ask to record your work.
 
