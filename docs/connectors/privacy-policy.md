@@ -30,11 +30,12 @@ Distral Connect lets AI clients use one address for any Distral workspace, in Di
 
 ## Installing a self-hosted server
 
-Once installed, a Distral Docs server does not report its use, content or users to us, apart from what Distral Connect handles if you use it (above). We do count downloads of the installer and of the server image, to see how many people install Distral Docs and roughly where.
+Once installed, a Distral Docs server does not report its use, content or users to us, apart from what Distral Connect handles if you use it (above). We do count downloads of the installer and of the server image, and installs that finish, to see how many people install Distral Docs and roughly where.
 
 - **Installer:** when you download it from distral.app/install, we record the date, your country, the name and version of the program that downloaded it (its user agent), and a one-way hash of your IP address. The hash uses a secret and changes every day, so it lets us count an address once a day but not follow it from one day to the next. We don't store the IP address itself with these records. We keep these records with no set deletion date.
+- **Finished install:** when the installer has started your server, it tells distral.app that it finished. We record the date, a random ID the installer made for that server, whether it was a new install or an update, the Distral version, your operating system and processor type, your country, and the same daily hash of your IP address. The ID is kept in the server's `.env` file, so a later run of the installer on that server sends the same one. We keep these records with no set deletion date. To turn this off, set `DISTRAL_TELEMETRY=0` when you run the installer: `curl -fsSL https://distral.app/install | DISTRAL_TELEMETRY=0 bash`.
 - **Server image:** the installer, and later updates, download the image through registry.distral.app, which is run for us by [Scarf](https://about.scarf.sh). Scarf records the version downloaded, the container software and operating system, and what it can look up from your IP address, such as approximate location and the company or cloud provider it belongs to. [Scarf says](https://docs.scarf.sh/faq/) it discards the IP address after that lookup.
-- **Avoiding it:** get the installer and the image straight from GitHub, whose own privacy policy then applies: `curl -fsSL https://raw.githubusercontent.com/Distral-Docs/distral-app/main/install.sh | DISTRAL_IMAGE=ghcr.io/distral-docs/distral-app:latest bash`. On a server you already have, set the same `DISTRAL_IMAGE` in its `.env` file.
+- **Avoiding all of it:** get the installer and the image straight from GitHub, whose own privacy policy then applies: `curl -fsSL https://raw.githubusercontent.com/Distral-Docs/distral-app/main/install.sh | DISTRAL_IMAGE=ghcr.io/distral-docs/distral-app:latest bash`. On a server you already have, set the same `DISTRAL_IMAGE` in its `.env` file.
 
 ## How we use it
 
@@ -42,7 +43,7 @@ To provide the service: authenticate you, store and serve your workspace, show h
 
 ## Sharing
 
-- **Sub-processors** that host and operate the service: Google Cloud (servers and storage, United States), Cloudflare (network, DNS, email routing and the installer download records), Neon (the database behind Distral Connect, United States) and Scarf (counts of server image downloads). `[ADD AN EMAIL OR PAYMENTS PROVIDER IF ONE IS ADDED]`
+- **Sub-processors** that host and operate the service: Google Cloud (servers and storage, United States), Cloudflare (network, DNS, email routing and the installer download and finished-install records), Neon (the database behind Distral Connect, United States) and Scarf (counts of server image downloads). `[ADD AN EMAIL OR PAYMENTS PROVIDER IF ONE IS ADDED]`
 - **Optional AI assistance:** off by default. If a workspace admin turns it on, the text being routed or reconciled is sent to the model provider the admin chooses.
 - **Legal requirements:** when required by law, and then only what is required.
 
