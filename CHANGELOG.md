@@ -5,6 +5,24 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.25.0](https://github.com/Distral-Docs/distral-app/compare/v0.24.0...v0.25.0) (2026-12-26)
+
+
+### Features
+
+* report a finished install to distral.app, with an opt-out ([#248](https://github.com/Distral-Docs/distral-app/issues/248)) ([f6f3591](https://github.com/Distral-Docs/distral-app/commit/f6f35912cbf8ca46f6d50da525e895506453c20ebeb564cb1c3f95f1f289871b))
+
+
+### Bug fixes
+
+* fall back to ghcr.io when registry.distral.app doesn't answer ([#244](https://github.com/Distral-Docs/distral-app/issues/244)) ([3df79fb](https://github.com/Distral-Docs/distral-app/commit/3df79fb0aa9af3f52c14824e616210e74fde9d270953d46824e481a811152181))
+* make the install opt-out skip Scarf too, and say what is counted ([#249](https://github.com/Distral-Docs/distral-app/issues/249)) ([080b06b](https://github.com/Distral-Docs/distral-app/commit/080b06b1bacca988900bb6f9faf716dd7c08e39b8c694519eab88d0cd3447719))
+
+
+### Documentation
+
+* say what installing Distral Docs records ([#245](https://github.com/Distral-Docs/distral-app/issues/245)) ([3d794ec](https://github.com/Distral-Docs/distral-app/commit/3d794ec73984623cd14229403292511ae4182ee9080724a277e63f9fd6603390))
+
 ## [0.24.0](https://github.com/Distral-Docs/distral-app/compare/v0.23.0...v0.24.0) (2026-12-26)
 
 
