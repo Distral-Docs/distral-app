@@ -88,21 +88,26 @@ function runGit(cwd, args) {
 
 function readTranscriptTail(transcriptPath) {
   if (!transcriptPath) return '';
+  let fd;
   try {
-    const stat = fs.statSync(transcriptPath);
+    fd = fs.openSync(transcriptPath, 'r');
+    const stat = fs.fstatSync(fd);
     if (!stat.isFile() || stat.size === 0) return '';
     const start = Math.max(0, stat.size - MAX_TRANSCRIPT_TAIL_BYTES);
     const length = stat.size - start;
-    const fd = fs.openSync(transcriptPath, 'r');
-    try {
-      const buf = Buffer.alloc(length);
-      fs.readSync(fd, buf, 0, length, start);
-      return buf.toString('utf8');
-    } finally {
-      fs.closeSync(fd);
-    }
+    const buf = Buffer.alloc(length);
+    const bytesRead = fs.readSync(fd, buf, 0, length, start);
+    return buf.subarray(0, bytesRead).toString('utf8');
   } catch {
     return '';
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Ignore close errors.
+      }
+    }
   }
 }
 
@@ -275,10 +280,12 @@ function stateFilePath(artifactDirectoryPath) {
   if (artifactDirectoryPath) {
     return path.join(artifactDirectoryPath, 'scratch', 'distral-sync-hook-state.json');
   }
-  return path.join(os.tmpdir(), 'distral-sync-hook-state.json');
+  const home = os.homedir();
+  return home ? path.join(home, '.distral', 'sync-hook-state.json') : null;
 }
 
 function readState(file) {
+  if (!file) return {};
   try {
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
     return data && typeof data === 'object' ? data : {};
@@ -288,9 +295,19 @@ function readState(file) {
 }
 
 function writeState(file, state) {
+  if (!file) return;
   try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(state));
+    const entries = Object.entries(state);
+    const pruned =
+      entries.length > 100
+        ? Object.fromEntries(
+            entries
+              .sort((a, b) => (b[1]?.checkedAt ?? 0) - (a[1]?.checkedAt ?? 0))
+              .slice(0, 100),
+          )
+        : state;
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(file, JSON.stringify(pruned), { mode: 0o600 });
   } catch {
     // Non-fatal: fail open.
   }

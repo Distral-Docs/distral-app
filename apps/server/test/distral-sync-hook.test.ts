@@ -193,14 +193,29 @@ describe('distral-sync-hook Stop hook', () => {
       { role: 'user', message: { content: 'update arch' } },
       { role: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write', input: {} }] } },
     ]);
-    const ccRes = runHook({
-      session_id: 'cc-1',
-      hook_event_name: 'Stop',
-      cwd: repo,
-      transcript_path: ccTranscript,
-    });
+    const ccEnv = { HOME: artifactDir, USERPROFILE: artifactDir };
+    const ccRes = runHook(
+      {
+        session_id: 'cc-1',
+        hook_event_name: 'Stop',
+        cwd: repo,
+        transcript_path: ccTranscript,
+      },
+      ccEnv,
+    );
     expect(ccRes.decision).toBe('block');
     expect(ccRes.reason).toContain('docs/arch.md');
+
+    const ccSecond = runHook(
+      {
+        session_id: 'cc-1',
+        hook_event_name: 'Stop',
+        cwd: repo,
+        transcript_path: ccTranscript,
+      },
+      ccEnv,
+    );
+    expect(ccSecond).toEqual({});
   });
 
   it('respects live /api/sync/affected response for off, empty, and matched pages', async () => {
