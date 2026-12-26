@@ -2,7 +2,7 @@
   "name": "distral-docs",
   "displayName": "Distral Docs",
   "description": "Connect Antigravity to your Distral Docs knowledge base: look up decisions, architecture and specs before you work, and record what you built and why after.",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "author": {
     "name": "Distral Docs",
     "url": "https://github.com/Distral-Docs"
