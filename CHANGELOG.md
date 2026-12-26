@@ -5,6 +5,23 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.24.0](https://github.com/Distral-Docs/distral-app/compare/v0.23.0...v0.24.0) (2026-12-26)
+
+
+### Features
+
+* improve document/editor width readability and add Distral Docs auto-sync rules ([#242](https://github.com/Distral-Docs/distral-app/issues/242)) ([732d45f](https://github.com/Distral-Docs/distral-app/commit/732d45f85168e88f0bc66cc7b68221686d3cd6d44c759abcc4124e702c13cc7c))
+
+
+### Bug fixes
+
+* **web:** handle waking Cloud workspaces gracefully and avoid premature SW timeout ([#241](https://github.com/Distral-Docs/distral-app/issues/241)) ([6048f3f](https://github.com/Distral-Docs/distral-app/commit/6048f3f2bfc406e6355cd18eeca48987f1ea9f63abf25aea8f7ac852aa8cb118))
+
+
+### Documentation
+
+* **plugins:** use absolute gateway README link in antigravity plugin ([ae18522](https://github.com/Distral-Docs/distral-app/commit/ae185226a517deee1e656dac59a37690c23bd614a63ac2fe5b83f26dd5261251))
+
 ## [0.23.0](https://github.com/Distral-Docs/distral-app/compare/v0.22.0...v0.23.0) (2026-12-26)
 
 
