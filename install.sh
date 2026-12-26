@@ -19,6 +19,16 @@
 #   DISTRAL_BIND    address to publish the port on (default: 127.0.0.1, or 0.0.0.0 with a public BASE_URL)
 set -euo pipefail
 
+# registry.distral.app only forwards to GitHub's registry. When it doesn't answer, get the same image
+# from GitHub, under the name docker compose looks for.
+pull_from_ghcr() {
+  local image path
+  image="$(docker compose config --images | grep '^registry\.distral\.app/' | head -n 1)" || return 1
+  path="${image#registry.distral.app/}"
+  echo "registry.distral.app didn't answer. Trying ghcr.io…"
+  docker pull "ghcr.io/$path" && docker tag "ghcr.io/$path" "$image"
+}
+
 main() {
   local repo_raw="https://raw.githubusercontent.com/Distral-Docs/distral-app/main"
   local default_image="registry.distral.app/distral-docs/distral-app:latest"
@@ -152,7 +162,7 @@ EOF
     docker compose up -d --pull never
   else
     echo "Pulling the Distral Docs image…"
-    if ! docker compose pull; then
+    if ! docker compose pull && ! pull_from_ghcr; then
       echo "Error: could not pull the image. Check your network, or build from a checkout with ./install.sh --build" >&2
       exit 1
     fi
