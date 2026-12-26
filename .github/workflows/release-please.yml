@@ -141,7 +141,7 @@ jobs:
             echo "RELEASE_PLEASE_TOKEN is required when RELEASE_PLEASE_AUTO_MERGE=true."
             exit 0
           fi
-          pr="$(gh pr list --repo "$REPO" --head release-please--branches--main --state open --json number --jq '.[0].number // empty')"
+          pr="$(gh pr list --repo "$REPO" --head release-please--branches--main--components--distral-docs --state open --json number --jq '.[0].number // empty')"
           if [ -z "$pr" ]; then
             echo "No open Release Please PR."
             exit 0
