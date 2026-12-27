@@ -1493,26 +1493,22 @@ export function PageEditor({
                 </span>
               </div>
 
-              {(developerMode || codePathsText.trim().length > 0) && (
-                <>
-                  <label htmlFor="inspector-code-paths" className="text-2xs font-medium text-[var(--ink-muted)] self-start pt-1.5">
-                    Tracked code
-                  </label>
-                  <div>
-                    <textarea
-                      id="inspector-code-paths"
-                      rows={2}
-                      value={codePathsText}
-                      onChange={(e) => setCodePathsText(e.target.value)}
-                      placeholder={'my-repo:src/auth/**\ndocs/**'}
-                      className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] font-mono text-2xs focus:outline-none focus:border-[var(--accent)] resize-y"
-                    />
-                    <p className="mt-1 text-2xs text-[var(--ink-faint)]">
-                      One glob per line so agents and PR checks know when this page may be stale.
-                    </p>
-                  </div>
-                </>
-              )}
+              <label htmlFor="inspector-code-paths" className="text-2xs font-medium text-[var(--ink-muted)] self-start pt-1.5">
+                Tracked code
+              </label>
+              <div>
+                <textarea
+                  id="inspector-code-paths"
+                  rows={2}
+                  value={codePathsText}
+                  onChange={(e) => setCodePathsText(e.target.value)}
+                  placeholder={'my-repo:src/auth/**\ndocs/**'}
+                  className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] font-mono text-2xs focus:outline-none focus:border-[var(--accent)] resize-y"
+                />
+                <p className="mt-1 text-2xs text-[var(--ink-faint)]">
+                  One glob per line so agents and PR checks know when this page may be stale.
+                </p>
+              </div>
 
               {developerMode && (
                 <>

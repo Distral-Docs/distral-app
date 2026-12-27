@@ -85,9 +85,142 @@ async function apiJson(baseUrl, token, method, route, body) {
   return json;
 }
 
+const STICKY_MARKER = '<!-- distral-docs-sync -->';
+const VALID_MODES = new Set(['auto', 'comment', 'propose', 'pr-comment', 'summary-only']);
+const REPO_PATTERN = /^([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)$/;
+const PR_NUMBER_PATTERN = /^\d+$/;
+
+function parseFallbackMode(raw) {
+  const value = String(raw ?? 'auto').trim().toLowerCase();
+  if (!value || value === 'auto') return 'auto';
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  throw new Error(`Invalid include-search-fallback "${raw}". Expected auto, true, or false.`);
+}
+
+function distralPageUrl(baseUrl, pagePath) {
+  return `${baseUrl}/?page=${encodeURIComponent(pagePath)}`;
+}
+
+function escapeMarkdownCell(value) {
+  return String(value ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\|/g, '\\|')
+    .replace(/\[/g, '\\[')
+    .replace(/\]/g, '\\]')
+    .replace(/`/g, '\\`')
+    .replace(/\r?\n/g, ' ');
+}
+
+function buildStepSummary({ refLabel, mode, baseUrl, affectedRes, affected, actions, skipped }) {
+  const lines = ['### Distral Docs Sync', ''];
+  if (skipped === 'no_files') {
+    lines.push(`Skipped for \`${refLabel}\`: no non-noise changed files detected.`);
+    return lines.join('\n');
+  }
+  if (skipped === 'auto_sync_off') {
+    lines.push(`Skipped for \`${refLabel}\`: workspace \`auto_sync_mode\` is set to \`off\`.`);
+    return lines.join('\n');
+  }
+  if (skipped === 'no_affected_pages') {
+    lines.push(`No matching Distral Docs pages found for \`${refLabel}\`.`);
+    if (affectedRes?.mapped_pages_count === 0) {
+      lines.push('');
+      lines.push(
+        '> Tip: 0 pages in this workspace declare `code_paths` yet. Open **Connect AI → GitHub PR sync** to copy the AI mapping prompt and map pages deterministically.',
+      );
+    }
+    return lines.join('\n');
+  }
+
+  lines.push(`Mode: \`${mode}\` · Workspace policy: \`${affectedRes?.auto_sync_mode ?? 'unknown'}\` · Matched: **${affected.length}** page(s) for \`${refLabel}\``);
+  lines.push('');
+  lines.push('| Page | Match | Files / Patterns | Action |');
+  lines.push('| --- | --- | --- | --- |');
+  for (let i = 0; i < affected.length; i += 1) {
+    const page = affected[i];
+    const act = actions[i];
+    const link = `[${escapeMarkdownCell(page.title || page.page_path)}](${distralPageUrl(baseUrl, page.page_path)})`;
+    const matchKind = page.matched_by === 'code_path' ? '`code_path`' : '`search` (fallback)';
+    const details =
+      page.matched_by === 'code_path'
+        ? [...(page.matched_patterns ?? []), ...(page.matched_files ?? [])].map((v) => `\`${escapeMarkdownCell(v)}\``).join(', ')
+        : '—';
+    const actionLabel = act ? `\`${act.action}\`` : '—';
+    lines.push(`| ${link} | ${matchKind} | ${details} | ${actionLabel} |`);
+  }
+
+  if (affectedRes?.mapped_pages_count === 0) {
+    lines.push('');
+    lines.push(
+      '> Tip: Matched via search fallback because 0 pages declare `code_paths` yet. Add `code_paths` (or run the mapping prompt from **Connect AI → GitHub PR sync**) for deterministic matching.',
+    );
+  }
+  return lines.join('\n');
+}
+
+async function githubApiJson(apiBase, githubToken, method, route, body) {
+  const res = await fetch(`${apiBase}${route}`, {
+    method,
+    headers: {
+      accept: 'application/vnd.github+json',
+      authorization: `Bearer ${githubToken}`,
+      'x-github-api-version': '2022-11-28',
+      ...(body ? { 'content-type': 'application/json' } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15000),
+  });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  if (!res.ok) {
+    throw new Error(`GitHub API ${method} ${route} failed (${res.status}): ${json?.message ?? text.slice(0, 200)}`);
+  }
+  return json;
+}
+
+function buildPrPreviewComment({ baseUrl, refLabel, affected, mappedPagesCount }) {
+  if (affected.length === 0) {
+    return [
+      STICKY_MARKER,
+      '### Distral Docs',
+      `No canonical Distral Docs pages match the changes in \`${refLabel}\`.`,
+    ].join('\n');
+  }
+  const lines = [
+    STICKY_MARKER,
+    `### Distral Docs pages affected (${affected.length})`,
+    '',
+  ];
+  for (const page of affected) {
+    const url = distralPageUrl(baseUrl, page.page_path);
+    const title = page.title || page.page_path;
+    const filesNote =
+      Array.isArray(page.matched_files) && page.matched_files.length > 0
+        ? ` — matched ${page.matched_files.map((f) => `\`${f}\``).join(', ')}`
+        : page.matched_by === 'search'
+          ? ' — matched via search fallback'
+          : '';
+    lines.push(`- [${title}](${url}) (\`${page.page_path}\`)${filesNote}`);
+  }
+  if (mappedPagesCount === 0) {
+    lines.push('');
+    lines.push(
+      '_Tip: 0 pages declare `code_paths` yet. Add `code_paths` via **Connect AI → GitHub PR sync** for deterministic matching._',
+    );
+  }
+  return lines.join('\n');
+}
+
 export async function runSync(env = process.env) {
-  const baseUrl = String(env.INPUT_DISTRAL_URL ?? '').trim().replace(/\/$/, '');
+  const baseUrl = String(env.INPUT_DISTRAL_URL ?? '').trim().replace(/\/$/, '').replace(/\/mcp$/, '');
   const token = String(env.INPUT_DISTRAL_TOKEN ?? '').trim();
+  const githubToken = String(env.INPUT_GITHUB_TOKEN ?? '').trim();
   const repo = String(env.INPUT_REPO ?? env.GITHUB_REPOSITORY ?? '').trim();
   const prNumber = String(env.INPUT_PR_NUMBER ?? '').trim();
   const prTitle = String(env.INPUT_PR_TITLE ?? '').trim();
@@ -95,20 +228,32 @@ export async function runSync(env = process.env) {
   const commitSha = String(env.INPUT_COMMIT_SHA ?? env.GITHUB_SHA ?? '').trim();
   const mode = String(env.INPUT_MODE ?? 'auto').trim().toLowerCase();
   const workspace = String(env.INPUT_WORKSPACE ?? '').trim() || undefined;
-  const includeFallback = String(env.INPUT_INCLUDE_SEARCH_FALLBACK ?? 'false').trim().toLowerCase() === 'true';
+  const includeFallback = parseFallbackMode(env.INPUT_INCLUDE_SEARCH_FALLBACK);
 
   if (!baseUrl || !token) {
     throw new Error('INPUT_DISTRAL_URL and INPUT_DISTRAL_TOKEN are required');
   }
-  if (!['auto', 'comment', 'propose'].includes(mode)) {
-    throw new Error(`Invalid mode "${mode}". Expected auto, comment, or propose.`);
+  if (!VALID_MODES.has(mode)) {
+    throw new Error(`Invalid mode "${mode}". Expected auto, comment, propose, pr-comment, or summary-only.`);
+  }
+  if (mode === 'pr-comment') {
+    if (!githubToken) {
+      throw new Error('INPUT_GITHUB_TOKEN is required when mode is "pr-comment".');
+    }
+    if (!REPO_PATTERN.test(repo)) {
+      throw new Error(`Invalid repository "${repo}" for mode "pr-comment". Expected "owner/repo".`);
+    }
+    if (!PR_NUMBER_PATTERN.test(prNumber)) {
+      throw new Error(`Invalid pr-number "${prNumber}" for mode "pr-comment". Expected a numeric PR number.`);
+    }
   }
 
+  const refLabel = buildRefLabel(repo, prNumber, commitSha);
   const files = getChangedFiles(env.INPUT_FILES ?? '');
   if (files.length === 0) {
-    const summary = { skipped: 'no_files', affected: [], actions: [] };
+    const step_summary = buildStepSummary({ refLabel, mode, baseUrl, affected: [], actions: [], skipped: 'no_files' });
     writeOutputs({ 'affected-count': 0, 'affected-pages': '[]', 'actions-taken': '[]' });
-    return summary;
+    return { skipped: 'no_files', affected: [], actions: [], step_summary };
   }
 
   const affectedRes = await apiJson(baseUrl, token, 'POST', '/api/sync/affected', {
@@ -120,19 +265,105 @@ export async function runSync(env = process.env) {
 
   const affected = Array.isArray(affectedRes?.affected) ? affectedRes.affected : [];
   if (affectedRes?.auto_sync_mode === 'off') {
-    const summary = { skipped: 'auto_sync_off', affected: [], actions: [] };
+    const step_summary = buildStepSummary({ refLabel, mode, baseUrl, affectedRes, affected: [], actions: [], skipped: 'auto_sync_off' });
     writeOutputs({ 'affected-count': 0, 'affected-pages': '[]', 'actions-taken': '[]' });
-    return summary;
-  }
-  if (affected.length === 0) {
-    const summary = { skipped: 'no_affected_pages', affected: [], actions: [] };
-    writeOutputs({ 'affected-count': 0, 'affected-pages': '[]', 'actions-taken': '[]' });
-    return summary;
+    return { skipped: 'auto_sync_off', affected: [], actions: [], step_summary };
   }
 
-  const refLabel = buildRefLabel(repo, prNumber, commitSha);
-  const effectiveMode = mode === 'propose' ? 'propose' : 'comment';
   const actions = [];
+
+  if (mode === 'pr-comment') {
+    const [, owner, repoName] = repo.match(REPO_PATTERN);
+    const apiBase = String(env.GITHUB_API_URL || 'https://api.github.com').trim().replace(/\/$/, '');
+    const listRoute = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/issues/${encodeURIComponent(prNumber)}/comments?per_page=100`;
+    const comments = await githubApiJson(apiBase, githubToken, 'GET', listRoute);
+    const existing = Array.isArray(comments)
+      ? comments.find((c) => String(c?.body ?? '').includes(STICKY_MARKER))
+      : null;
+
+    if (affected.length === 0 && !existing) {
+      const step_summary = buildStepSummary({ refLabel, mode, baseUrl, affectedRes, affected: [], actions: [], skipped: 'no_affected_pages' });
+      writeOutputs({ 'affected-count': 0, 'affected-pages': '[]', 'actions-taken': '[]' });
+      return { skipped: 'no_affected_pages', affected: [], actions: [], step_summary };
+    }
+
+    const body = buildPrPreviewComment({
+      baseUrl,
+      refLabel,
+      affected,
+      mappedPagesCount: affectedRes?.mapped_pages_count ?? 0,
+    });
+    if (existing && PR_NUMBER_PATTERN.test(String(existing.id ?? ''))) {
+      await githubApiJson(
+        apiBase,
+        githubToken,
+        'PATCH',
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/issues/comments/${encodeURIComponent(String(existing.id))}`,
+        { body },
+      );
+      actions.push({ page_path: affected.map((p) => p.page_path).join(',') || 'pr', action: 'pr_comment_updated', comment_id: existing.id });
+    } else {
+      const created = await githubApiJson(
+        apiBase,
+        githubToken,
+        'POST',
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/issues/${encodeURIComponent(prNumber)}/comments`,
+        { body },
+      );
+      actions.push({ page_path: affected.map((p) => p.page_path).join(',') || 'pr', action: 'pr_comment_created', comment_id: created?.id ?? null });
+    }
+
+    const affectedPaths = affected.map((p) => p.page_path);
+    const step_summary = buildStepSummary({
+      refLabel,
+      mode,
+      baseUrl,
+      affectedRes,
+      affected,
+      actions: affected.map(() => actions[0]),
+      skipped: affected.length === 0 ? 'no_affected_pages' : undefined,
+    });
+    writeOutputs({
+      'affected-count': affectedPaths.length,
+      'affected-pages': JSON.stringify(affectedPaths),
+      'actions-taken': JSON.stringify(actions),
+    });
+    return {
+      auto_sync_mode: affectedRes.auto_sync_mode,
+      mapped_pages_count: affectedRes?.mapped_pages_count ?? null,
+      affected: affectedPaths,
+      actions,
+      step_summary,
+    };
+  }
+
+  if (affected.length === 0) {
+    const step_summary = buildStepSummary({ refLabel, mode, baseUrl, affectedRes, affected: [], actions: [], skipped: 'no_affected_pages' });
+    writeOutputs({ 'affected-count': 0, 'affected-pages': '[]', 'actions-taken': '[]' });
+    return { skipped: 'no_affected_pages', affected: [], actions: [], step_summary };
+  }
+
+  if (mode === 'summary-only') {
+    const affectedPaths = affected.map((p) => p.page_path);
+    for (const page of affected) {
+      actions.push({ page_path: page.page_path, action: 'listed' });
+    }
+    const step_summary = buildStepSummary({ refLabel, mode, baseUrl, affectedRes, affected, actions });
+    writeOutputs({
+      'affected-count': affectedPaths.length,
+      'affected-pages': JSON.stringify(affectedPaths),
+      'actions-taken': JSON.stringify(actions),
+    });
+    return {
+      auto_sync_mode: affectedRes.auto_sync_mode,
+      mapped_pages_count: affectedRes?.mapped_pages_count ?? null,
+      affected: affectedPaths,
+      actions,
+      step_summary,
+    };
+  }
+
+  const effectiveMode = mode === 'propose' ? 'propose' : 'comment';
 
   let pendingProposals = [];
   if (effectiveMode === 'propose') {
@@ -184,10 +415,18 @@ export async function runSync(env = process.env) {
         continue;
       }
 
+      const fallbackHint =
+        affectedRes?.mapped_pages_count === 0 && page.matched_by === 'search'
+          ? [
+              '',
+              '_Matched via search fallback because 0 pages declare `code_paths` yet. Add `code_paths` for deterministic matching._',
+            ]
+          : [];
       const body = [
         `Code changed in ${linkPart}${titlePart} affecting this page (${fileList}).`,
         '',
         'Please verify whether any facts, diagrams, or steps here need updating.',
+        ...fallbackHint,
       ].join('\n');
       await apiJson(baseUrl, token, 'POST', '/api/comments', {
         page_path: page.page_path,
@@ -233,12 +472,19 @@ export async function runSync(env = process.env) {
   }
 
   const affectedPaths = affected.map((p) => p.page_path);
+  const step_summary = buildStepSummary({ refLabel, mode: effectiveMode, baseUrl, affectedRes, affected, actions });
   writeOutputs({
     'affected-count': affectedPaths.length,
     'affected-pages': JSON.stringify(affectedPaths),
     'actions-taken': JSON.stringify(actions),
   });
-  return { auto_sync_mode: affectedRes.auto_sync_mode, affected: affectedPaths, actions };
+  return {
+    auto_sync_mode: affectedRes.auto_sync_mode,
+    mapped_pages_count: affectedRes?.mapped_pages_count ?? null,
+    affected: affectedPaths,
+    actions,
+    step_summary,
+  };
 }
 
 const isEntrypoint =

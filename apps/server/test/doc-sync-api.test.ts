@@ -111,15 +111,17 @@ describe('doc sync REST API and MCP find_affected_pages', () => {
       body: JSON.stringify({
         repo: 'Distral-Docs/demo-repo',
         files: ['src/auth/oidc.ts'],
-        include_search_fallback: false,
+        include_search_fallback: 'auto',
       }),
     });
     expect(affectedRes.status).toBe(200);
     const affected = (await affectedRes.json()) as {
       auto_sync_mode: string;
+      mapped_pages_count: number;
       affected: Array<{ page_path: string; matched_by: string }>;
     };
     expect(affected.auto_sync_mode).toBe('direct_when_in_scope');
+    expect(affected.mapped_pages_count).toBe(1);
     expect(affected.affected).toHaveLength(1);
     expect(affected.affected[0]).toMatchObject({
       page_path: 'wiki/default/auth-arch.md',
@@ -130,7 +132,11 @@ describe('doc sync REST API and MCP find_affected_pages', () => {
       headers: { authorization: `Bearer ${readerToken}` },
     });
     expect(policyRes.status).toBe(200);
-    expect(await policyRes.json()).toEqual({ auto_sync_mode: 'direct_when_in_scope' });
+    expect(await policyRes.json()).toEqual({
+      auto_sync_mode: 'direct_when_in_scope',
+      mapped_pages: 1,
+      total_pages: 2, // includes seeded wiki/index.md
+    });
 
     const forbiddenAdmin = await app.app.request('/api/admin/sync-policy', {
       method: 'PUT',

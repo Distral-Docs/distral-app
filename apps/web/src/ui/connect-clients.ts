@@ -310,3 +310,89 @@ export function clientSetups(mcpUrl: string, token?: string): ClientSetup[] {
     },
   ];
 }
+
+export type GithubSyncMode = 'comment' | 'propose' | 'pr-comment';
+
+export interface GithubSyncSnippets {
+  baseUrl: string;
+  workflowYaml: string;
+  cliCommand: string;
+  bootstrapPrompt: string;
+}
+
+/**
+ * Generates copy-paste GitHub Actions setup snippets and an AI mapping prompt
+ * for keeping Distral Docs synchronized with repository pull requests.
+ */
+export function githubSyncSnippets(
+  rawBaseUrl: string,
+  options?: { token?: string; mode?: GithubSyncMode },
+): GithubSyncSnippets {
+  const baseUrl = rawBaseUrl.trim().replace(/\/+$/, '').replace(/\/mcp$/, '');
+  const mode: GithubSyncMode = options?.mode ?? 'comment';
+  const tokenValue = options?.token?.trim() || 'YOUR_DISTRAL_TOKEN';
+
+  const workflowYaml =
+    mode === 'pr-comment'
+      ? `name: Sync Distral Docs
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: Distral-Docs/distral-app/actions/sync-docs@main
+        with:
+          distral-url: \${{ vars.DISTRAL_URL }}
+          distral-token: \${{ secrets.DISTRAL_TOKEN }}
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+          pr-number: \${{ github.event.pull_request.number }}
+          pr-title: \${{ github.event.pull_request.title }}
+          pr-url: \${{ github.event.pull_request.html_url }}
+          mode: pr-comment`
+      : `name: Sync Distral Docs
+on:
+  pull_request:
+    types: [closed]
+
+jobs:
+  sync:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: Distral-Docs/distral-app/actions/sync-docs@main
+        with:
+          distral-url: \${{ vars.DISTRAL_URL }}
+          distral-token: \${{ secrets.DISTRAL_TOKEN }}
+          pr-number: \${{ github.event.pull_request.number }}
+          pr-title: \${{ github.event.pull_request.title }}
+          pr-url: \${{ github.event.pull_request.html_url }}
+          mode: ${mode}`;
+
+  const cliCommand = [
+    `gh variable set DISTRAL_URL --body ${shellQuote(baseUrl)}`,
+    `gh secret set DISTRAL_TOKEN --body ${shellQuote(tokenValue)}`,
+    `mkdir -p .github/workflows`,
+    `cat <<'EOF' > .github/workflows/distral-sync.yml`,
+    workflowYaml,
+    `EOF`,
+    `# Commit and push .github/workflows/distral-sync.yml`,
+  ].join('\n');
+
+  const bootstrapPrompt =
+    'Inspect this repository layout, call list_pages and read_page on my Distral Docs workspace, and update each matching technical page with repo-qualified `code_paths` globs (for example `my-repo:src/auth/**`). Leave index/overview landing pages unmapped.';
+
+  return { baseUrl, workflowYaml, cliCommand, bootstrapPrompt };
+}

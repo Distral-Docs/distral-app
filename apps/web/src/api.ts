@@ -1551,7 +1551,9 @@ export const api = {
       body: JSON.stringify(body),
     }),
   getSyncPolicy: () =>
-    apiFetch<{ auto_sync_mode: AutoSyncMode }>('/api/sync/policy'),
+    apiFetch<{ auto_sync_mode: AutoSyncMode; mapped_pages: number; total_pages: number }>(
+      '/api/sync/policy',
+    ),
   updateSyncPolicy: (auto_sync_mode: AutoSyncMode) =>
     apiFetch<{ auto_sync_mode: AutoSyncMode }>('/api/admin/sync-policy', {
       method: 'PUT',

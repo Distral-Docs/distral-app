@@ -167,4 +167,56 @@ describe('code_paths and findAffectedPages', () => {
     expect(await f.knowledge.updateAutoSyncMode(f.admin, 'off', 'admin@test', 'test')).toBe('off');
     expect(await f.knowledge.getAutoSyncMode()).toBe('off');
   });
+
+  it('supports include_search_fallback="auto" and reports getSyncStatus coverage', async () => {
+    const f = await makeFixture();
+    closers.push(f.close);
+
+    const billing = await f.knowledge.createPage(f.admin, {
+      page_path: 'wiki/default/billing-guide.md',
+      title: 'Billing Guide',
+      page_type: 'guide',
+      content_markdown: '# Billing Guide\n\nStripe webhooks and checkout invoices.',
+      actor: 'admin@test',
+      client: 'test',
+      authorization_basis: { mode: 'user_directed', user_intent_summary: 'Seed unmapped page' },
+    });
+
+    // Zero pages have code_paths -> auto falls back to hybrid search
+    expect(await f.knowledge.getSyncStatus(f.admin)).toEqual({
+      auto_sync_mode: 'direct_when_in_scope',
+      mapped_pages: 0,
+      total_pages: 2, // includes seeded wiki/index.md
+    });
+    const dayOne = await f.knowledge.findAffectedPages(f.admin, {
+      files: ['apps/api/billing/invoices.ts'],
+      include_search_fallback: 'auto',
+    });
+    expect(dayOne.mapped_pages_count).toBe(0);
+    expect(dayOne.affected.some((a) => a.page_path === billing.page_path && a.matched_by === 'search')).toBe(true);
+
+    // Once at least 1 page has code_paths -> auto uses deterministic matching only
+    await f.knowledge.createPage(f.admin, {
+      page_path: 'wiki/default/cloud-infra.md',
+      title: 'Cloud Infrastructure',
+      page_type: 'architecture',
+      content_markdown: '# Cloud Infrastructure\n\nTenant host operations.',
+      code_paths: ['distral-cloud:infra/tenant-host/**'],
+      actor: 'admin@test',
+      client: 'test',
+      authorization_basis: { mode: 'user_directed', user_intent_summary: 'Seed mapped page' },
+    });
+
+    expect(await f.knowledge.getSyncStatus(f.admin)).toEqual({
+      auto_sync_mode: 'direct_when_in_scope',
+      mapped_pages: 1,
+      total_pages: 3, // includes seeded wiki/index.md
+    });
+    const deterministic = await f.knowledge.findAffectedPages(f.admin, {
+      files: ['apps/api/billing/invoices.ts'],
+      include_search_fallback: 'auto',
+    });
+    expect(deterministic.mapped_pages_count).toBe(1);
+    expect(deterministic.affected).toEqual([]);
+  });
 });
