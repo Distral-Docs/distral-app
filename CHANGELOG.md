@@ -5,6 +5,13 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.28.0](https://github.com/Distral-Docs/distral-app/compare/v0.27.0...v0.28.0) (2026-12-27)
+
+
+### Features
+
+* **web:** give every view one calmer, consistent design ([#257](https://github.com/Distral-Docs/distral-app/issues/257)) ([ec0b62f](https://github.com/Distral-Docs/distral-app/commit/ec0b62f98e63e4df3bbe26cfd1f71d6cb9b656e793dda5a6fbcdca6487f80873))
+
 ## [0.27.0](https://github.com/Distral-Docs/distral-app/compare/v0.26.0...v0.27.0) (2026-12-27)
 
 
