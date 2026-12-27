@@ -98,22 +98,18 @@ function parseFallbackMode(raw) {
   throw new Error(`Invalid include-search-fallback "${raw}". Expected auto, true, or false.`);
 }
 
-function writeStepSummary(env, markdown) {
-  const summaryPath = env.GITHUB_STEP_SUMMARY;
-  if (!summaryPath || !markdown) return;
-  try {
-    fs.appendFileSync(summaryPath, `${markdown.trimEnd()}\n\n`);
-  } catch {
-    // Non-fatal: do not fail sync if summary file is unavailable.
-  }
-}
-
 function distralPageUrl(baseUrl, pagePath) {
   return `${baseUrl}/?page=${encodeURIComponent(pagePath)}`;
 }
 
 function escapeMarkdownCell(value) {
-  return String(value ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  return String(value ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\|/g, '\\|')
+    .replace(/\[/g, '\\[')
+    .replace(/\]/g, '\\]')
+    .replace(/`/g, '\\`')
+    .replace(/\r?\n/g, ' ');
 }
 
 function buildStepSummary({ refLabel, mode, baseUrl, affectedRes, affected, actions, skipped }) {
@@ -255,10 +251,9 @@ export async function runSync(env = process.env) {
   const refLabel = buildRefLabel(repo, prNumber, commitSha);
   const files = getChangedFiles(env.INPUT_FILES ?? '');
   if (files.length === 0) {
-    const summary = { skipped: 'no_files', affected: [], actions: [] };
-    writeStepSummary(env, buildStepSummary({ refLabel, mode, baseUrl, affected: [], actions: [], skipped: 'no_files' }));
+    const step_summary = buildStepSummary({ refLabel, mode, baseUrl, affected: [], actions: [], skipped: 'no_files' });
     writeOutputs({ 'affected-count': 0, 'affected-pages': '[]', 'actions-taken': '[]' });
-    return summary;
+    return { skipped: 'no_files', affected: [], actions: [], step_summary };
   }
 
   const affectedRes = await apiJson(baseUrl, token, 'POST', '/api/sync/affected', {
@@ -270,10 +265,9 @@ export async function runSync(env = process.env) {
 
   const affected = Array.isArray(affectedRes?.affected) ? affectedRes.affected : [];
   if (affectedRes?.auto_sync_mode === 'off') {
-    const summary = { skipped: 'auto_sync_off', affected: [], actions: [] };
-    writeStepSummary(env, buildStepSummary({ refLabel, mode, baseUrl, affectedRes, affected: [], actions: [], skipped: 'auto_sync_off' }));
+    const step_summary = buildStepSummary({ refLabel, mode, baseUrl, affectedRes, affected: [], actions: [], skipped: 'auto_sync_off' });
     writeOutputs({ 'affected-count': 0, 'affected-pages': '[]', 'actions-taken': '[]' });
-    return summary;
+    return { skipped: 'auto_sync_off', affected: [], actions: [], step_summary };
   }
 
   const actions = [];
@@ -288,10 +282,9 @@ export async function runSync(env = process.env) {
       : null;
 
     if (affected.length === 0 && !existing) {
-      const summary = { skipped: 'no_affected_pages', affected: [], actions: [] };
-      writeStepSummary(env, buildStepSummary({ refLabel, mode, baseUrl, affectedRes, affected: [], actions: [], skipped: 'no_affected_pages' }));
+      const step_summary = buildStepSummary({ refLabel, mode, baseUrl, affectedRes, affected: [], actions: [], skipped: 'no_affected_pages' });
       writeOutputs({ 'affected-count': 0, 'affected-pages': '[]', 'actions-taken': '[]' });
-      return summary;
+      return { skipped: 'no_affected_pages', affected: [], actions: [], step_summary };
     }
 
     const body = buildPrPreviewComment({
@@ -321,18 +314,15 @@ export async function runSync(env = process.env) {
     }
 
     const affectedPaths = affected.map((p) => p.page_path);
-    writeStepSummary(
-      env,
-      buildStepSummary({
-        refLabel,
-        mode,
-        baseUrl,
-        affectedRes,
-        affected,
-        actions: affected.map(() => actions[0]),
-        skipped: affected.length === 0 ? 'no_affected_pages' : undefined,
-      }),
-    );
+    const step_summary = buildStepSummary({
+      refLabel,
+      mode,
+      baseUrl,
+      affectedRes,
+      affected,
+      actions: affected.map(() => actions[0]),
+      skipped: affected.length === 0 ? 'no_affected_pages' : undefined,
+    });
     writeOutputs({
       'affected-count': affectedPaths.length,
       'affected-pages': JSON.stringify(affectedPaths),
@@ -343,14 +333,14 @@ export async function runSync(env = process.env) {
       mapped_pages_count: affectedRes?.mapped_pages_count ?? null,
       affected: affectedPaths,
       actions,
+      step_summary,
     };
   }
 
   if (affected.length === 0) {
-    const summary = { skipped: 'no_affected_pages', affected: [], actions: [] };
-    writeStepSummary(env, buildStepSummary({ refLabel, mode, baseUrl, affectedRes, affected: [], actions: [], skipped: 'no_affected_pages' }));
+    const step_summary = buildStepSummary({ refLabel, mode, baseUrl, affectedRes, affected: [], actions: [], skipped: 'no_affected_pages' });
     writeOutputs({ 'affected-count': 0, 'affected-pages': '[]', 'actions-taken': '[]' });
-    return summary;
+    return { skipped: 'no_affected_pages', affected: [], actions: [], step_summary };
   }
 
   if (mode === 'summary-only') {
@@ -358,7 +348,7 @@ export async function runSync(env = process.env) {
     for (const page of affected) {
       actions.push({ page_path: page.page_path, action: 'listed' });
     }
-    writeStepSummary(env, buildStepSummary({ refLabel, mode, baseUrl, affectedRes, affected, actions }));
+    const step_summary = buildStepSummary({ refLabel, mode, baseUrl, affectedRes, affected, actions });
     writeOutputs({
       'affected-count': affectedPaths.length,
       'affected-pages': JSON.stringify(affectedPaths),
@@ -369,6 +359,7 @@ export async function runSync(env = process.env) {
       mapped_pages_count: affectedRes?.mapped_pages_count ?? null,
       affected: affectedPaths,
       actions,
+      step_summary,
     };
   }
 
@@ -481,7 +472,7 @@ export async function runSync(env = process.env) {
   }
 
   const affectedPaths = affected.map((p) => p.page_path);
-  writeStepSummary(env, buildStepSummary({ refLabel, mode: effectiveMode, baseUrl, affectedRes, affected, actions }));
+  const step_summary = buildStepSummary({ refLabel, mode: effectiveMode, baseUrl, affectedRes, affected, actions });
   writeOutputs({
     'affected-count': affectedPaths.length,
     'affected-pages': JSON.stringify(affectedPaths),
@@ -492,6 +483,7 @@ export async function runSync(env = process.env) {
     mapped_pages_count: affectedRes?.mapped_pages_count ?? null,
     affected: affectedPaths,
     actions,
+    step_summary,
   };
 }
 

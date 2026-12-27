@@ -82,4 +82,10 @@ runs:
         GITHUB_API_URL: ${{ github.api_url }}
         INPUT_INCLUDE_SEARCH_FALLBACK: ${{ inputs.include-search-fallback }}
         INPUT_WORKSPACE: ${{ inputs.workspace }}
-      run: node "${{ github.action_path }}/sync-pr.mjs"
+      run: |
+        set -euo pipefail
+        out="$(node "${{ github.action_path }}/sync-pr.mjs")"
+        printf '%s\n' "$out"
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          printf '%s' "$out" | node -e 'const fs = require("node:fs"); const data = JSON.parse(fs.readFileSync(0, "utf8")); if (data && typeof data.step_summary === "string" && data.step_summary.trim()) { process.stdout.write(data.step_summary.trimEnd() + "\n\n"); }' >> "$GITHUB_STEP_SUMMARY"
+        fi

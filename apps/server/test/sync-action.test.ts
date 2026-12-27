@@ -132,11 +132,7 @@ describe('actions/sync-docs/sync-pr.mjs', () => {
   it('supports Day-1 auto fallback, GITHUB_STEP_SUMMARY, summary-only, and sticky pr-comment mode', async () => {
     const { app, baseUrl, token } = await startFixture();
 
-    // Summary-only mode + GITHUB_STEP_SUMMARY output
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'distral-sync-sum-'));
-    cleanups.push(() => fs.rm(tmpDir, { recursive: true, force: true }));
-    const summaryFile = path.join(tmpDir, 'summary.md');
-
+    // Summary-only mode + step_summary output
     const sumRes = await runSync({
       INPUT_DISTRAL_URL: `${baseUrl}/mcp`,
       INPUT_DISTRAL_TOKEN: token,
@@ -146,14 +142,12 @@ describe('actions/sync-docs/sync-pr.mjs', () => {
       INPUT_FILES: 'src/auth/pkce.ts',
       INPUT_MODE: 'summary-only',
       INPUT_INCLUDE_SEARCH_FALLBACK: 'auto',
-      GITHUB_STEP_SUMMARY: summaryFile,
     });
     expect(sumRes.affected).toEqual(['wiki/default/auth.md']);
     expect(sumRes.actions).toEqual([{ page_path: 'wiki/default/auth.md', action: 'listed' }]);
-    const summaryText = await fs.readFile(summaryFile, 'utf8');
-    expect(summaryText).toContain('### Distral Docs Sync');
-    expect(summaryText).toContain('Auth Service');
-    expect(summaryText).toContain('`listed`');
+    expect(sumRes.step_summary).toContain('### Distral Docs Sync');
+    expect(sumRes.step_summary).toContain('Auth Service');
+    expect(sumRes.step_summary).toContain('`listed`');
 
     // Mock GitHub API for sticky pr-comment creation and PATCH update
     const ghComments: Array<{ id: number; body: string }> = [];
