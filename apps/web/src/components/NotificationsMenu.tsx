@@ -157,13 +157,14 @@ export function NotificationsMenu({
         <div
           role="dialog"
           aria-label="Notifications"
-          className="absolute z-40 left-0 mt-1 w-[min(22rem,calc(100vw-1.5rem))] max-h-[70vh] flex flex-col rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] overflow-hidden"
+          // The phone drawer clips what goes past its edge, so there the panel is as wide as the row.
+          className="absolute z-40 left-0 mt-1 w-full lg:w-[22rem] max-h-[70vh] flex flex-col rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] overflow-hidden"
         >
           {showEmail ? (
             <EmailSettingsPanel onBack={() => setShowEmail(false)} />
           ) : (
             <>
-              <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--border-subtle)]">
+              <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[var(--border-subtle)]">
                 <span className="text-xs font-semibold text-[var(--ink-primary)]">Notifications</span>
                 <span className="flex items-center gap-2">
                   <button

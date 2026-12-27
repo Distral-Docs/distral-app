@@ -508,7 +508,7 @@ export function GraphView({
             )}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm border border-[var(--border-default)] bg-[var(--bg-card)] focus-within:border-[var(--accent)]">
             <Search className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
             <span className="sr-only">Find a page in the graph</span>
