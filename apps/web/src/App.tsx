@@ -932,7 +932,7 @@ export function App() {
 
       <div className="app-sheet flex-1 min-w-0 flex flex-col bg-[var(--bg-canvas)] lg:overflow-hidden">
         {loadingPage && (
-          <div role="status" className="fixed top-0 inset-x-0 z-30 h-0.5 bg-[var(--accent)] pointer-events-none">
+          <div role="status" className="fixed top-0 inset-x-0 z-30 h-0.5 lit-bar pointer-events-none">
             <span className="sr-only">Opening {formatPageSlug(pendingPath)}…</span>
           </div>
         )}
@@ -1073,7 +1073,7 @@ export function App() {
                   type="button"
                   disabled={loadingPage}
                   onClick={editPage}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] rounded-sm transition cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium btn-lit rounded-sm transition cursor-pointer disabled:opacity-50"
                 >
                   <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Edit</span>
@@ -1500,7 +1500,7 @@ export function App() {
                           <button
                             type="button"
                             onClick={() => setTokensOpen(true)}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm font-medium bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm font-medium btn-lit cursor-pointer"
                           >
                             <KeyRound className="w-3 h-3" aria-hidden="true" />
                             <span>Connect AI</span>

@@ -384,7 +384,7 @@ export function ExtensionsModal({
                       <button
                         type="button"
                         onClick={() => enable(ext)}
-                        className="px-3 py-1 rounded-sm bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] font-medium cursor-pointer"
+                        className="px-3 py-1 rounded-sm btn-lit font-medium cursor-pointer"
                       >
                         {ext.enabled ? 'Save' : 'Turn on'}
                       </button>
@@ -431,7 +431,7 @@ export function ExtensionsModal({
                 <button
                   type="button"
                   onClick={() => setAdding(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] font-medium rounded-sm cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 btn-lit font-medium rounded-sm cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   Add an extension
@@ -471,7 +471,7 @@ export function ExtensionsModal({
                   <button
                     type="button"
                     onClick={addFromUrl}
-                    className="px-3 py-1.5 bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] font-medium rounded-sm cursor-pointer"
+                    className="px-3 py-1.5 btn-lit font-medium rounded-sm cursor-pointer"
                   >
                     Add from address
                   </button>
@@ -499,7 +499,7 @@ export function ExtensionsModal({
                   <button
                     type="button"
                     onClick={addFromManifest}
-                    className="px-3 py-1.5 bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] font-medium rounded-sm cursor-pointer"
+                    className="px-3 py-1.5 btn-lit font-medium rounded-sm cursor-pointer"
                   >
                     Add
                   </button>

@@ -221,7 +221,7 @@ export function ContextDrawer({
                         style={{ paddingInlineStart: h.level === 3 ? '1.35rem' : '0.85rem' }}
                         className={`block py-1 -ml-px border-l-[1.5px] transition-colors truncate ${
                           isActive
-                            ? 'border-[var(--ink-primary)] text-[var(--ink-primary)] font-medium'
+                            ? 'lit-edge text-[var(--ink-primary)] font-medium'
                             : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                         }`}
                       >

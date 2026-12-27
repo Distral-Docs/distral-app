@@ -11,6 +11,7 @@ Legacy files kept for reference (no longer read by this script):
 
 Outputs in apps/web/public/:
   brand/mark-{light,dark}.png  (192x192 transparent; the app sets "Distral Docs" as live text beside it)
+  brand/mark-art.webp          (1400x1400 transparent, behind the sign-in form)
   icon-192.png, icon-512.png, favicon.png   (the ribbon on a white rounded tile, so the dark
                                              graphite stays visible on dark browser tabs)
   icon-dark-{192,512}.png      (same white tile; MCP clients ask for these through
@@ -178,6 +179,13 @@ def save_small(img: Image.Image, name: str) -> None:
     print(f"{path.relative_to(ROOT)}: {size} bytes")
 
 
+def save_art(mark: Image.Image) -> None:
+    """The mark at the size the sign-in screen draws it, behind the form."""
+    out = OUT / "brand" / "mark-art.webp"
+    centred(mark, 1400).save(out, "WEBP", quality=82, method=6)
+    print(f"wrote {out.relative_to(ROOT)}")
+
+
 def main() -> None:
     mark_light = load_clean_mark("mark.png")
     mark_dark = lift_for_dark(mark_light, 0.42)  # bright enough to read at 28px on a dark sidebar
@@ -185,6 +193,7 @@ def main() -> None:
 
     save(centred(mark_light, 192), "brand/mark-light.png")
     save(centred(mark_dark, 192), "brand/mark-dark.png")
+    save_art(mark_light)
     # Favicons fill more of the tile than app icons: tabs show them at 16px.
     save(tile(mark_light, 64, 0.92), "favicon.png")
     (OUT / "favicon.svg").write_text(svg_favicon(tile(mark_light, 128, 0.92)))

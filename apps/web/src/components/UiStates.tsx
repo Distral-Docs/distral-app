@@ -271,7 +271,7 @@ export function ConfirmDialog({
             className={`px-3.5 py-1.5 rounded-sm text-xs font-medium cursor-pointer disabled:opacity-50 ${
               tone === 'danger'
                 ? 'bg-[var(--status-red)] text-[var(--bg-card)] hover:opacity-90'
-                : 'bg-[var(--action)] text-[var(--action-ink)] hover:bg-[var(--action-hover)]'
+                : 'btn-lit'
             }`}
           >
             {confirmLabel}

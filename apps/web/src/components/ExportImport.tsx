@@ -390,7 +390,7 @@ export function ExportImport({
                 <button
                   type="submit"
                   disabled={!canFetch || busy}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm text-xs font-medium bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] disabled:opacity-50 cursor-pointer transition"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm text-xs font-medium btn-lit disabled:opacity-50 cursor-pointer transition"
                 >
                   <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
                   Fetch and check what would be imported
@@ -447,7 +447,7 @@ export function ExportImport({
                   type="button"
                   disabled={!file || busy}
                   onClick={() => void startDryRun()}
-                  className="px-3.5 py-1.5 rounded-sm text-xs font-medium bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] disabled:opacity-50 cursor-pointer transition"
+                  className="px-3.5 py-1.5 rounded-sm text-xs font-medium btn-lit disabled:opacity-50 cursor-pointer transition"
                 >
                   Check what would be imported
                 </button>
@@ -497,7 +497,7 @@ export function ExportImport({
                   <button
                     type="button"
                     onClick={() => void runImport()}
-                    className="px-4 py-2 rounded-sm text-xs font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] cursor-pointer transition"
+                    className="px-4 py-2 rounded-sm text-xs font-medium btn-lit cursor-pointer transition"
                   >
                     Import {plural(report.pages, 'page')}
                   </button>

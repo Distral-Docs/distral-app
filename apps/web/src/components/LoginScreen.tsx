@@ -216,7 +216,7 @@ export function LoginScreen({
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full py-2.5 px-4 text-sm font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 rounded-sm flex items-center justify-center gap-2 transition cursor-pointer"
+                className="w-full py-2.5 px-4 text-sm font-medium btn-lit disabled:opacity-50 rounded-sm flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <span>{busy ? 'Creating account…' : 'Create account'}</span>
               </button>
@@ -286,7 +286,7 @@ export function LoginScreen({
               href={`${oidc.start_url}?return_to=${encodeURIComponent(
                 typeof window === 'undefined' ? '/' : window.location.pathname + window.location.search,
               )}`}
-              className="w-full py-2.5 px-4 text-sm font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] rounded-sm flex items-center justify-center gap-2 transition"
+              className="w-full py-2.5 px-4 text-sm font-medium btn-lit rounded-sm flex items-center justify-center gap-2 transition"
             >
               <span>Continue with {oidc.provider_name}</span>
             </a>
@@ -374,7 +374,7 @@ export function LoginScreen({
           <button
             type="submit"
             disabled={busy}
-            className="w-full py-2.5 px-4 text-sm font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 rounded-sm flex items-center justify-center gap-2 transition cursor-pointer"
+            className="w-full py-2.5 px-4 text-sm font-medium btn-lit disabled:opacity-50 rounded-sm flex items-center justify-center gap-2 transition cursor-pointer"
           >
             <span>{busy ? 'Signing in…' : 'Continue'}</span>
           </button>

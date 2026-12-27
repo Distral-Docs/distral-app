@@ -114,7 +114,7 @@ export function TimeScrubBar({
                   aria-hidden="true"
                   className={`w-2.5 h-2.5 rounded-full border-[1.5px] transition ${
                     isOpen
-                      ? 'bg-[var(--action)] border-[var(--action)]'
+                      ? 'bg-[var(--accent)] border-[var(--accent)]'
                       : isHead
                         ? 'bg-[var(--ink-secondary)] border-[var(--ink-secondary)]'
                         : 'bg-[var(--bg-canvas)] border-[var(--ink-muted)] group-hover:border-[var(--ink-primary)]'

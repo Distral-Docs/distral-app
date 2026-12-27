@@ -416,7 +416,7 @@ export function GraphView({
         <button
           type="button"
           onClick={() => onOpenPage(selectedNode.path)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium btn-lit cursor-pointer"
         >
           <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
           Open page
@@ -619,7 +619,7 @@ export function GraphView({
               type="checkbox"
               checked={filters.hideOrphans}
               onChange={(e) => setFilters((f) => ({ ...f, hideOrphans: e.target.checked }))}
-              className="accent-[var(--action)]"
+              className="accent-[var(--accent)]"
             />
             Hide unlinked pages
           </label>

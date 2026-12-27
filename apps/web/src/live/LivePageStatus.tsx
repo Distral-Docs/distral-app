@@ -45,7 +45,7 @@ export function LivePageStatus({
                   live.dismissChange();
                   onShowLatest(pathAfterChange(change, pagePath));
                 }}
-                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] cursor-pointer"
+                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-sm btn-lit cursor-pointer"
               >
                 <RefreshCw className="w-3 h-3" aria-hidden="true" />
                 Show latest

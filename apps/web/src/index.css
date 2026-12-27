@@ -7,9 +7,9 @@
  * code, paths and addresses only, never for labels, names or dates.
  * Corners: two radii. --radius-sm for controls, chips and inputs;
  * --radius-lg for cards, panels, menus and dialogs.
- * Colour carries meaning, and nothing else is coloured:
- *   ink     what a person does (buttons, selection, switches)
- *   accent  links, focus, and what an AI assistant suggested
+ * The look comes from the logo, a graphite ribbon lit violet to red along its inner edge:
+ *   lit     the action a view is for (.btn-lit) and where you are (.lit-here, .lit-under)
+ *   accent  links, focus, switches, and what an AI assistant suggested
  *   status  a dot beside plain text (.status), or a tint when something is wrong
  * Structure comes from spacing first, then a hairline. A shadow means the
  * surface floats above the page (menus, dialogs).
@@ -35,12 +35,12 @@
 
   /* White paper on a neutral ground, with graphite ink like the ribbon in the logo */
   --bg-canvas: #FFFFFF;
-  --bg-sidebar: #F4F4F5;
-  --bg-subtle: #F4F4F5;
+  --bg-sidebar: #F3F2F8;
+  --bg-subtle: #F5F4F9;
   --bg-card: #FFFFFF;
-  --bg-graph: #FAFAFA;
-  --bg-hover: rgba(0, 0, 0, 0.04);
-  --bg-active: rgba(0, 0, 0, 0.07);
+  --bg-graph: #FAF9FC;
+  --bg-hover: rgba(48, 28, 110, 0.05);
+  --bg-active: rgba(48, 28, 110, 0.09);
 
   --ink-primary: #1B1B1E;
   --ink-body: #2E2E33;
@@ -48,13 +48,15 @@
   --ink-muted: #67676F;
   --ink-faint: #87878F; /* ≥3:1 on every surface: icons, rules, placeholders. Text labels use --ink-muted (≥4.5:1). */
 
-  --border-subtle: #E9E9EB;
-  --border-default: #D6D6DA;
+  --border-subtle: #E8E6EE;
+  --border-default: #D5D3DD;
 
-  /* Filled buttons, switches and selection */
-  --action: #1B1B1E;
-  --action-hover: #38383D;
-  --action-ink: #FFFFFF;
+  /* The ribbon in the logo: graphite, catching light along its inner edge. Filled buttons are cut from it. */
+  --ribbon: #1D1C22;
+  --ribbon-top: #34333B;
+  --ribbon-ink: #FFFFFF;
+  --lit-violet: #5B33D1;
+  --lit-red: #F2452F;
 
   /* Links, focus and AI suggestions: the violet in the logo's glow, deepened for AA text contrast on white */
   --accent: #5B33D1;
@@ -76,9 +78,9 @@
   --status-blue-bg: rgba(59, 130, 246, 0.08);
   --status-blue-border: rgba(59, 130, 246, 0.28);
 
-  --code-bg: #F7F7F8;
-  --code-header-bg: #F7F7F8;
-  --code-border: #E9E9EB;
+  --code-bg: #F8F7FB;
+  --code-header-bg: #F8F7FB;
+  --code-border: #E8E6EE;
   --code-ink: #2E2E33;
 
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.08);
@@ -97,11 +99,11 @@
   color-scheme: dark;
 
   /* Graphite surfaces like the ribbon itself: the ground is darkest, raised surfaces are lighter */
-  --bg-canvas: #19191B;
-  --bg-sidebar: #111112;
-  --bg-subtle: #232326;
-  --bg-card: #1E1E21;
-  --bg-graph: #151517;
+  --bg-canvas: #19181D;
+  --bg-sidebar: #100F13;
+  --bg-subtle: #232228;
+  --bg-card: #1E1D23;
+  --bg-graph: #151419;
   --bg-hover: rgba(255, 255, 255, 0.05);
   --bg-active: rgba(255, 255, 255, 0.09);
 
@@ -114,9 +116,11 @@
   --border-subtle: rgba(255, 255, 255, 0.075);
   --border-default: rgba(255, 255, 255, 0.15);
 
-  --action: #EDEDEF;
-  --action-hover: #FFFFFF;
-  --action-ink: #1B1B1E;
+  --ribbon: #2A2930;
+  --ribbon-top: #42414B;
+  --ribbon-ink: #FFFFFF;
+  --lit-violet: #8C6BFF;
+  --lit-red: #FF5A42;
 
   --accent: #A68DFF;
   --accent-hover: #BBA7FF;
@@ -137,8 +141,8 @@
   --status-blue-bg: rgba(59, 130, 246, 0.13);
   --status-blue-border: rgba(147, 197, 253, 0.28);
 
-  --code-bg: #141416;
-  --code-header-bg: #141416;
+  --code-bg: #141317;
+  --code-header-bg: #141317;
   --code-border: rgba(255, 255, 255, 0.075);
   --code-ink: #D2D2D6;
 
@@ -188,8 +192,68 @@
     margin-block: 0.5rem;
     margin-inline-end: 0.5rem;
     border-radius: var(--radius-lg);
+    position: relative;
     box-shadow: 0 0 0 1px var(--border-subtle);
   }
+  /* The sheet is the opening in the knot: light runs along the edge nearest the sidebar. */
+  .app-sheet::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    padding: 2px;
+    border-radius: inherit;
+    background: radial-gradient(26rem 20rem at 0 5rem, var(--lit-red), var(--lit-violet) 42%, transparent 88%);
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    pointer-events: none;
+  }
+}
+
+/*
+ * The lit edge. In the logo, graphite ribbon catches a violet-red-violet light where it folds.
+ * It marks two things only: the action a view is for, and where you are.
+ */
+.btn-lit {
+  color: var(--ribbon-ink);
+  background:
+    linear-gradient(90deg, transparent, var(--lit-violet) 22%, var(--lit-red) 50%, var(--lit-violet) 78%, transparent) 50% 100% / 72% 2px no-repeat,
+    linear-gradient(var(--ribbon-top), var(--ribbon) 62%);
+  transition: background-size 0.22s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.15s;
+}
+.btn-lit:hover:not(:disabled) {
+  background-size: 125% 3px, auto;
+}
+.btn-lit:disabled,
+.btn-lit[aria-disabled="true"] {
+  background-size: 0 2px, auto;
+}
+.lit-here {
+  position: relative;
+}
+.lit-here::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 0.3125rem;
+  inline-size: 2.5px;
+  border-radius: 2px;
+  background: linear-gradient(var(--lit-violet), var(--lit-red) 50%, var(--lit-violet));
+}
+.lit-under {
+  border-image: linear-gradient(90deg, var(--lit-violet), var(--lit-red) 50%, var(--lit-violet)) 1;
+}
+.lit-edge {
+  border-image: linear-gradient(var(--lit-violet), var(--lit-red) 50%, var(--lit-violet)) 1;
+}
+.lit-bar {
+  background: linear-gradient(90deg, var(--lit-violet), var(--lit-red) 50%, var(--lit-violet));
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn-lit { transition: none; }
+}
+@media (forced-colors: active) {
+  .btn-lit { border: 1px solid ButtonText; }
+  .lit-here::before, .lit-bar { background: Highlight; }
 }
 
 .tabular {
@@ -304,8 +368,29 @@
 }
 
 /* The ground behind sign-in and other full-page messages */
+/* The sign-in ground: the knot itself, larger than the window. */
 .auth-backdrop {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   background-color: var(--bg-sidebar);
+}
+.auth-backdrop::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inline-size: max(68rem, 82vw);
+  aspect-ratio: 1;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  translate: -14% -42%;
+  background: url("/brand/mark-art.webp") center / contain no-repeat;
+}
+@media (max-width: 40rem) {
+  .auth-backdrop::before {
+    inline-size: 44rem;
+    translate: -30% 2%;
+  }
 }
 
 /* Native <dialog> top-layer entry & exit animations */

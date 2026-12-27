@@ -31,7 +31,7 @@ import { BrandWordmark } from './BrandMark';
 
 export const navRow =
   'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-sm rounded-sm transition-colors cursor-pointer text-left';
-export const navRowActive = 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium';
+export const navRowActive = 'lit-here bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium';
 export const navRowIdle = 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]';
 
 /** Drag data type for a page dragged in the sidebar. */
@@ -164,7 +164,7 @@ function SpaceBranch({
               aria-busy={node.path === pendingPath || undefined}
               className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-sm text-sm text-left transition-colors aria-busy:text-[var(--accent)] cursor-pointer ${
                 isActive
-                  ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
+                  ? 'lit-here bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
               }`}
             >
@@ -326,7 +326,7 @@ function AccountMenu({
             <span
               aria-hidden="true"
               className={`inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
-                developerMode ? 'bg-[var(--action)]' : 'bg-[var(--ink-faint)]'
+                developerMode ? 'bg-[var(--accent)]' : 'bg-[var(--ink-faint)]'
               }`}
             >
               <span
@@ -365,7 +365,7 @@ function AccountMenu({
         >
           <span
             aria-hidden="true"
-            className="w-5 h-5 rounded-full bg-[var(--action)] text-[var(--action-ink)] text-[11px] font-medium flex items-center justify-center shrink-0"
+            className="w-5 h-5 rounded-full bg-[var(--ribbon)] text-[var(--ribbon-ink)] text-[11px] font-medium flex items-center justify-center shrink-0"
           >
             {initial}
           </span>

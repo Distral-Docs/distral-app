@@ -2862,7 +2862,7 @@ export function LivingCanvas({
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {onUploadImage && (
-                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] cursor-pointer">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium btn-lit cursor-pointer">
                         <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{uploadingBlockId === block.id ? 'Uploading…' : 'Upload image'}</span>
                         <input

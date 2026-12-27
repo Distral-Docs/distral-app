@@ -170,7 +170,7 @@ export function ShareDialog({
                 type="button"
                 disabled={busy}
                 onClick={() => void createLink()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm font-medium btn-lit disabled:opacity-50 cursor-pointer"
               >
                 <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{busy ? 'Working…' : 'Create link'}</span>

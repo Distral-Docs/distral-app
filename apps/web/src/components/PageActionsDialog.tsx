@@ -197,7 +197,7 @@ export function PageActionsDialog({
               <button
                 type="submit"
                 disabled={busy || (!pathChanged && !titleChanged)}
-                className="px-3.5 py-1.5 rounded-sm font-medium bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] disabled:opacity-50 cursor-pointer"
+                className="px-3.5 py-1.5 rounded-sm font-medium btn-lit disabled:opacity-50 cursor-pointer"
               >
                 {busy ? 'Saving…' : 'Save'}
               </button>

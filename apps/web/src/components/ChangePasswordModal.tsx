@@ -187,7 +187,7 @@ export function ChangePasswordModal({
                 <button
                   type="submit"
                   disabled={busy}
-                  className="px-3.5 py-2 text-xs font-medium rounded-sm text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 transition cursor-pointer"
+                  className="px-3.5 py-2 text-xs font-medium rounded-sm btn-lit disabled:opacity-50 transition cursor-pointer"
                 >
                   {busy ? 'Saving…' : 'Update password'}
                 </button>

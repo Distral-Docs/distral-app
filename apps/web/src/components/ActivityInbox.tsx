@@ -477,7 +477,7 @@ export function ActivityInbox({
                           disabled={busyId === prop.id}
                           onClick={() => resolve(prop.id, 'approve')}
                           aria-label={`Approve and merge the proposal for ${prop.target_path}`}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 rounded-sm cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium btn-lit disabled:opacity-50 rounded-sm cursor-pointer"
                         >
                           <span>{busyId === prop.id ? 'Merging…' : 'Approve & merge'}</span>
                         </button>

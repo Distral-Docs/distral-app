@@ -168,7 +168,7 @@ export function OAuthClientsSection({ open, onNotify }: { open: boolean; onNotif
         <div className="flex justify-end">
           <button
             type="submit"
-            className="px-3.5 py-1.5 bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] font-medium rounded-sm cursor-pointer transition"
+            className="px-3.5 py-1.5 btn-lit font-medium rounded-sm cursor-pointer transition"
           >
             Create OAuth client
           </button>

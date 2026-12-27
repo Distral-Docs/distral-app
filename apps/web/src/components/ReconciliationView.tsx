@@ -445,7 +445,7 @@ function ClaimProvenanceDialog({
                         type="button"
                         disabled={busy !== null}
                         onClick={() => void runGovernance('verify')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-[var(--action)] text-[var(--action-ink)] font-medium hover:bg-[var(--action-hover)] disabled:opacity-50 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm btn-lit font-medium disabled:opacity-50 cursor-pointer"
                       >
                         <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{busy === 'verify' ? 'Verifying…' : 'Verify'}</span>
@@ -831,7 +831,7 @@ export function ReconciliationView({
                                       disabled={busyKey !== null}
                                       onClick={() => void acceptWinningClaim(conflict, claim.id)}
                                       aria-label={`${copy.factsAccept}: ${formatClaimValue(claim.value)}`}
-                                      className="px-3 py-1.5 rounded-sm bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] text-xs font-medium disabled:opacity-50 transition-colors cursor-pointer"
+                                      className="px-3 py-1.5 rounded-sm btn-lit text-xs font-medium disabled:opacity-50 transition-colors cursor-pointer"
                                     >
                                       {busyKey === `${conflict.id}:${claim.id}` ? 'Saving…' : copy.factsAccept}
                                     </button>
@@ -1066,7 +1066,7 @@ export function ReconciliationView({
                               type="button"
                               disabled={busyKey !== null}
                               onClick={() => void projectEntity(entity)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] text-2xs font-medium disabled:opacity-50 cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm btn-lit text-2xs font-medium disabled:opacity-50 cursor-pointer"
                             >
                               <span>
                                 {busyKey === `project:${entity.id}`

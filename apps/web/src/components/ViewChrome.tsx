@@ -74,7 +74,7 @@ export function ViewTabs<K extends string>({
             onClick={() => onChange(key)}
             className={`shrink-0 pb-2.5 pt-1 text-sm font-medium border-b-2 transition-colors cursor-pointer focus-visible:-outline-offset-2 ${
               on
-                ? 'border-[var(--ink-primary)] text-[var(--ink-primary)]'
+                ? 'lit-under text-[var(--ink-primary)]'
                 : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
             }`}
           >

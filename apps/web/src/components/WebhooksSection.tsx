@@ -168,7 +168,7 @@ export function WebhooksSection({ open, onNotify }: { open: boolean; onNotify?: 
                     aria-label={`Send to ${h.name}`}
                     onClick={() => toggle(h)}
                     className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                      h.enabled ? 'bg-[var(--action)]' : 'bg-[var(--ink-faint)]'
+                      h.enabled ? 'bg-[var(--accent)]' : 'bg-[var(--ink-faint)]'
                     }`}
                   >
                     <span
@@ -337,7 +337,7 @@ function AddWebhookForm({
         <button
           type="submit"
           disabled={saving || events.length === 0}
-          className="px-3 py-1 text-2xs font-medium rounded-sm bg-[var(--action)] text-[var(--action-ink)] cursor-pointer disabled:opacity-50"
+          className="px-3 py-1 text-2xs font-medium rounded-sm btn-lit cursor-pointer disabled:opacity-50"
         >
           {saving ? 'Adding…' : kind === 'slack' ? 'Add channel' : 'Add webhook'}
         </button>

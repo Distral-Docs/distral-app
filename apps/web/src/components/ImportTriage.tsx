@@ -295,7 +295,7 @@ export function ImportTriage({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="px-3.5 py-1.5 rounded-sm text-xs font-medium bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] cursor-pointer transition"
+                className="px-3.5 py-1.5 rounded-sm text-xs font-medium btn-lit cursor-pointer transition"
               >
                 Choose files
               </button>
@@ -343,7 +343,7 @@ export function ImportTriage({
                 type="button"
                 disabled={!pasteBody.trim() || busy}
                 onClick={() => void analyzePastedNow()}
-                className="px-3.5 py-1.5 rounded-sm text-xs font-medium bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] disabled:opacity-45 cursor-pointer"
+                className="px-3.5 py-1.5 rounded-sm text-xs font-medium btn-lit disabled:opacity-45 cursor-pointer"
               >
                 {busy ? 'Checking…' : 'Check pasted text'}
               </button>
@@ -361,7 +361,7 @@ export function ImportTriage({
                   type="button"
                   disabled={busy}
                   onClick={() => void runAnalyze()}
-                  className="px-4 py-2 rounded-sm text-xs font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 cursor-pointer transition"
+                  className="px-4 py-2 rounded-sm text-xs font-medium btn-lit disabled:opacity-50 cursor-pointer transition"
                 >
                   {busy ? 'Checking…' : 'Check against your pages'}
                 </button>
@@ -511,7 +511,7 @@ export function ImportTriage({
               type="button"
               disabled={busy}
               onClick={runExecute}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm text-xs font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 cursor-pointer transition"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm text-xs font-medium btn-lit disabled:opacity-50 cursor-pointer transition"
             >
               <span>{busy ? 'Importing…' : 'Import documents'}</span>
             </button>
@@ -564,7 +564,7 @@ export function ImportTriage({
               <button
                 type="button"
                 onClick={onOpenActivity}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm text-xs font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-sm text-xs font-medium btn-lit cursor-pointer"
               >
                 Review suggested merges
               </button>

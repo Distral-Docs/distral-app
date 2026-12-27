@@ -843,7 +843,7 @@ export function PageEditor({
             aria-label={saving ? 'Saving…' : mode === 'create' ? 'Create page' : 'Save changes'}
             onClick={() => void saveDocument()}
             title={`Save · ${MOD}S`}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 aria-disabled:opacity-60 rounded-sm transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium btn-lit disabled:opacity-50 aria-disabled:opacity-60 rounded-sm transition cursor-pointer"
           >
             <span className="hidden sm:inline">{saving ? 'Saving…' : mode === 'create' ? 'Create page' : 'Save changes'}</span>
             <span className="sm:hidden">{saving ? 'Saving…' : mode === 'create' ? 'Create' : 'Save'}</span>
@@ -921,7 +921,7 @@ export function PageEditor({
                 <button
                   type="button"
                   onClick={restoreDraft}
-                  className="px-3 py-1.5 rounded-sm font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] cursor-pointer"
+                  className="px-3 py-1.5 rounded-sm font-medium btn-lit cursor-pointer"
                 >
                   Restore edits
                 </button>
@@ -953,7 +953,7 @@ export function PageEditor({
                     type="button"
                     onClick={() => void reviewNewerVersion()}
                     disabled={loadingNewer}
-                    className="px-3 py-1.5 rounded-sm font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 cursor-pointer"
+                    className="px-3 py-1.5 rounded-sm font-medium btn-lit disabled:opacity-50 cursor-pointer"
                   >
                     {loadingNewer ? 'Loading…' : 'Compare versions'}
                   </button>
@@ -997,7 +997,7 @@ export function PageEditor({
                     type="button"
                     onClick={saveMineOnTop}
                     disabled={saving}
-                    className="px-3 py-1.5 rounded-sm font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 cursor-pointer"
+                    className="px-3 py-1.5 rounded-sm font-medium btn-lit disabled:opacity-50 cursor-pointer"
                   >
                     Save mine on top
                   </button>
@@ -1061,7 +1061,7 @@ export function PageEditor({
                           setCreatingSpace(false);
                           setNewSpaceName('');
                         }}
-                        className="px-2 py-0.5 text-2xs font-medium rounded-sm bg-[var(--action)] text-[var(--action-ink)] cursor-pointer"
+                        className="px-2 py-0.5 text-2xs font-medium rounded-sm btn-lit cursor-pointer"
                       >
                         Use
                       </button>

@@ -268,7 +268,7 @@ export function CommentsPanel({
             <button
               type="submit"
               disabled={busyId === comment.id || !editBody.trim()}
-              className="px-2.5 py-1 rounded-sm text-2xs font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 cursor-pointer"
+              className="px-2.5 py-1 rounded-sm text-2xs font-medium btn-lit disabled:opacity-50 cursor-pointer"
             >
               Save
             </button>
@@ -363,7 +363,7 @@ export function CommentsPanel({
             <button
               type="submit"
               disabled={posting || !body.trim()}
-              className="px-3 py-1 rounded-sm text-xs font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 cursor-pointer"
+              className="px-3 py-1 rounded-sm text-xs font-medium btn-lit disabled:opacity-50 cursor-pointer"
             >
               {posting ? 'Posting…' : 'Comment'}
             </button>
@@ -440,7 +440,7 @@ export function CommentsPanel({
                     <button
                       type="submit"
                       disabled={busyId === thread.id || !replyBody.trim()}
-                      className="px-2.5 py-1 rounded-sm text-2xs font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 cursor-pointer"
+                      className="px-2.5 py-1 rounded-sm text-2xs font-medium btn-lit disabled:opacity-50 cursor-pointer"
                     >
                       Reply
                     </button>
@@ -474,7 +474,7 @@ export function CommentsPanel({
                     onClick={() => resolve(thread.id, 'merge')}
                     className={
                       thread.suggested_markdown
-                        ? 'inline-flex items-center gap-1 whitespace-nowrap px-1.5 py-1 rounded-sm text-2xs font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 transition cursor-pointer'
+                        ? 'inline-flex items-center gap-1 whitespace-nowrap px-1.5 py-1 rounded-sm text-2xs font-medium btn-lit disabled:opacity-50 transition cursor-pointer'
                         : quietButton
                     }
                   >

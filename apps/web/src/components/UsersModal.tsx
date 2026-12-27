@@ -168,7 +168,7 @@ export function UsersModal({
           </div>
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] font-medium rounded-sm cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 btn-lit font-medium rounded-sm cursor-pointer"
           >
             Invite
           </button>
@@ -247,7 +247,7 @@ export function UsersModal({
                         onClick={() =>
                           run(() => api.updateUser(u.id, { grants: textToGrants(grantDrafts[u.id] ?? '') }), 'Access updated')
                         }
-                        className="px-2.5 py-1 rounded-sm bg-[var(--action)] text-[var(--action-ink)] cursor-pointer"
+                        className="px-2.5 py-1 rounded-sm btn-lit cursor-pointer"
                       >
                         Save
                       </button>

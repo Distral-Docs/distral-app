@@ -394,7 +394,7 @@ export function TokensModal({
                     }
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-2xs font-medium border cursor-pointer transition ${
                       syncCoverage && syncCoverage.mapped_pages === 0
-                        ? 'bg-[var(--action)] hover:bg-[var(--action-hover)] border-[var(--accent)] text-[var(--action-ink)]'
+                        ? 'btn-lit border-transparent'
                         : 'bg-[var(--bg-card)] border-[var(--border-subtle)] hover:border-[var(--border-default)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                     }`}
                   >
@@ -446,7 +446,7 @@ export function TokensModal({
                     type="button"
                     disabled={creatingCiToken}
                     onClick={() => void handleCreateCiToken()}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] text-2xs font-medium cursor-pointer disabled:opacity-60 transition"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm btn-lit text-2xs font-medium cursor-pointer disabled:opacity-60 transition"
                   >
                     <KeyRound className="w-3 h-3" aria-hidden="true" />
                     <span>{creatingCiToken ? 'Creating…' : newToken ? 'Replace CI token' : 'Create CI token'}</span>
@@ -543,7 +543,7 @@ export function TokensModal({
                 {setup.installUrl && (
                   <a
                     href={setup.installUrl}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] text-2xs font-medium"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-sm btn-lit text-2xs font-medium"
                   >
                     <ExternalLink className="w-3 h-3" aria-hidden="true" />
                     <span>{setup.installLabel}</span>
@@ -720,7 +720,7 @@ export function TokensModal({
               </label>
               <button
                 type="submit"
-                className="px-3.5 py-1.5 bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] font-medium rounded-sm cursor-pointer transition"
+                className="px-3.5 py-1.5 btn-lit font-medium rounded-sm cursor-pointer transition"
               >
                 Create Token
               </button>

@@ -224,7 +224,7 @@ export function ProposalReviewPanel({
                       <button type="button" onClick={() => setReplyTo(null)} className={smallButton}>
                         Cancel
                       </button>
-                      <button type="submit" disabled={busy || !reply.trim()} className="px-2.5 py-1 rounded-sm text-2xs font-medium text-[var(--action-ink)] bg-[var(--action)] disabled:opacity-50 cursor-pointer">
+                      <button type="submit" disabled={busy || !reply.trim()} className="px-2.5 py-1 rounded-sm text-2xs font-medium btn-lit disabled:opacity-50 cursor-pointer">
                         Reply
                       </button>
                     </div>
