@@ -1,0 +1,14 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "bd6edbbaa7394b9f",
+   "answer": {
+    "verdict": "no_change",
+    "summary": "The maximum number of attempts went from 4 to 8, but this page gives no number, only that a failed job is tried again a few times before Queuebird gives up, and leaves the details to the retries page.",
+    "edits": [],
+    "unsure": []
+   }
+  }
+ ]
+}

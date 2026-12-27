@@ -1,0 +1,45 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "754424954692b03f",
+   "answer": {
+    "verdict": "update",
+    "summary": "The job lease went from five minutes to 90 seconds and the heartbeat from 30 to 15 seconds, so both durations on this page are wrong.",
+    "edits": [
+     {
+      "find": "A worker leases a job for five minutes and renews the lease with a heartbeat every 30 seconds.",
+      "replace": "A worker leases a job for 90 seconds and renews the lease with a heartbeat every 15 seconds.",
+      "why": "The lease is now 90,000 ms and the heartbeat interval 15,000 ms.",
+      "evidence": [
+       {
+        "file": "src/lease.ts",
+        "state": "now",
+        "quote": "export const LEASE_MS = 90_000;"
+       },
+       {
+        "file": "src/lease.ts",
+        "state": "now",
+        "quote": "export const HEARTBEAT_MS = 15_000;"
+       }
+      ]
+     }
+    ],
+    "unsure": []
+   }
+  },
+  {
+   "question": "6d51739d5e9fac76",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "LEASE_MS is 90_000 milliseconds, which is 90 seconds, and HEARTBEAT_MS is 15_000 milliseconds, which is 15 seconds."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

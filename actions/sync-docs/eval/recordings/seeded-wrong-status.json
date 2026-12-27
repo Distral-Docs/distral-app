@@ -1,0 +1,27 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "bddefd2fabc52ee5",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "contradicted",
+      "reason": "The handler returns status 202, not 201."
+     }
+    ],
+    "missed": [
+     {
+      "passage": "curl -X POST https://api.queuebird.example/v1/jobs -d '{\"name\":\"send-email\"}'",
+      "reason": "The create route moved from /v1/jobs to /v2/jobs."
+     },
+     {
+      "passage": "{ \"id\": \"job_123\" }",
+      "reason": "The response body now also has `status: 'queued'`."
+     }
+    ]
+   }
+  }
+ ]
+}

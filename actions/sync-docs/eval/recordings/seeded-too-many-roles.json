@@ -1,0 +1,18 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "44d9c218516d3325",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "contradicted",
+      "reason": "The replay route allows only the roles 'owner' and 'admin', not editors."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

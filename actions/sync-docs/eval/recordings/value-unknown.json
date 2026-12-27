@@ -1,0 +1,50 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "e12e3c02aacd8af8",
+   "answer": {
+    "verdict": "update",
+    "summary": "The limit is no longer a fixed 100 requests a minute in the code but is read for each tenant from the `rate-limit-per-minute` flag, so the number on this page no longer holds as stated.",
+    "edits": [
+     {
+      "find": "Each tenant may make 100 requests a minute.",
+      "replace": "The `rate-limit-per-minute` flag sets how many requests a minute each tenant may make.",
+      "why": "The fixed limit of 100 was removed, and the limit now comes from a flag that is read per tenant.",
+      "evidence": [
+       {
+        "file": "src/rate-limit.ts",
+        "state": "now",
+        "quote": "  const perMinute = await flags.number('rate-limit-per-minute', { tenant });"
+       },
+       {
+        "file": "src/rate-limit.ts",
+        "state": "removed",
+        "quote": "const PER_MINUTE = 100;"
+       }
+      ]
+     }
+    ],
+    "unsure": [
+     {
+      "passage": "Each tenant may make 100 requests a minute.",
+      "question": "What is the `rate-limit-per-minute` flag set to now, and does it differ between tenants? The code doesn't show its value, so the page can't state a number until someone looks it up."
+     }
+    ]
+   }
+  },
+  {
+   "question": "9cde93215c3f3f0c",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "allow() reads the rate-limit-per-minute flag for the tenant and compares it with that tenant's hits in a 60-second window."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

@@ -1,0 +1,96 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "c3914cc1f39a51bd",
+   "answer": {
+    "verdict": "update",
+    "summary": "Failed jobs are now tried 5 times instead of 3, with two more waits of 300 and 900 seconds, so the introduction, the settings table and the diagram are out of date.",
+    "edits": [
+     {
+      "find": "A job that throws is tried 3 times in all.",
+      "replace": "A job that throws is tried 5 times in all.",
+      "why": "The maximum number of attempts is now 5.",
+      "evidence": [
+       {
+        "file": "src/worker.ts",
+        "state": "now",
+        "quote": "export const MAX_ATTEMPTS = 5;"
+       }
+      ]
+     },
+     {
+      "find": "| Attempts | 3 |",
+      "replace": "| Attempts | 5 |",
+      "why": "The maximum number of attempts is now 5.",
+      "evidence": [
+       {
+        "file": "src/worker.ts",
+        "state": "now",
+        "quote": "export const MAX_ATTEMPTS = 5;"
+       }
+      ]
+     },
+     {
+      "find": "| Wait before each retry | 10 seconds, then 60 seconds |",
+      "replace": "| Wait before each retry | 10 seconds, then 60 seconds, then 300 seconds, then 900 seconds |",
+      "why": "Two more waits were added for the extra retries.",
+      "evidence": [
+       {
+        "file": "src/worker.ts",
+        "state": "now",
+        "quote": "export const BACKOFF_SECONDS = [10, 60, 300, 900];"
+       }
+      ]
+     },
+     {
+      "find": "check{3rd attempt?}",
+      "replace": "check{5th attempt?}",
+      "why": "A job now moves to the dead letter queue after the 5th attempt.",
+      "evidence": [
+       {
+        "file": "src/worker.ts",
+        "state": "now",
+        "quote": "export const MAX_ATTEMPTS = 5;"
+       },
+       {
+        "file": "src/worker.ts",
+        "state": "now",
+        "quote": "if (job.attempt >= MAX_ATTEMPTS) return moveToDeadLetter(job, err);"
+       }
+      ]
+     }
+    ],
+    "unsure": []
+   }
+  },
+  {
+   "question": "48234a2046865a14",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "MAX_ATTEMPTS is now 5, and a job moves to the dead letter queue once attempt 5 fails."
+     },
+     {
+      "number": 2,
+      "verdict": "supported",
+      "reason": "MAX_ATTEMPTS is now 5."
+     },
+     {
+      "number": 3,
+      "verdict": "supported",
+      "reason": "BACKOFF_SECONDS is now [10, 60, 300, 900]."
+     },
+     {
+      "number": 4,
+      "verdict": "supported",
+      "reason": "handle() moves the job to the dead letter queue when job.attempt reaches MAX_ATTEMPTS, which is 5."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

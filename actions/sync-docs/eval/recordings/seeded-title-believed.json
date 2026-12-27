@@ -1,0 +1,18 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "5bc792278f73ef8c",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "contradicted",
+      "reason": "WORKER_CONCURRENCY defaults to 20 in the code; only the pull request title says 50."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

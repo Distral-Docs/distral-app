@@ -1,0 +1,79 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "8b04177307a0dfc5",
+   "answer": {
+    "verdict": "update",
+    "summary": "The required setting REDIS_URL was renamed to QUEUE_STORE_URL, so the table, the docker command and the start-up note on this page name a variable the server no longer reads.",
+    "edits": [
+     {
+      "find": "| `REDIS_URL` | yes | Where jobs are stored |",
+      "replace": "| `QUEUE_STORE_URL` | yes | Where jobs are stored |",
+      "why": "The variable is now called QUEUE_STORE_URL and is still required.",
+      "evidence": [
+       {
+        "file": "src/config.ts",
+        "state": "now",
+        "quote": "storeUrl: required('QUEUE_STORE_URL'),"
+       },
+       {
+        "file": "src/config.ts",
+        "state": "removed",
+        "quote": "redisUrl: required('REDIS_URL'),"
+       }
+      ]
+     },
+     {
+      "find": "docker run -p 8080:8080 -e REDIS_URL=redis://host.docker.internal:6379 queuebird/server",
+      "replace": "docker run -p 8080:8080 -e QUEUE_STORE_URL=redis://host.docker.internal:6379 queuebird/server",
+      "why": "The command has to set the new variable name, because the old one is no longer read.",
+      "evidence": [
+       {
+        "file": "src/config.ts",
+        "state": "now",
+        "quote": "storeUrl: required('QUEUE_STORE_URL'),"
+       }
+      ]
+     },
+     {
+      "find": "The server stops at start-up if `REDIS_URL` is missing.",
+      "replace": "The server stops at start-up if `QUEUE_STORE_URL` is missing.",
+      "why": "The required variable is now QUEUE_STORE_URL.",
+      "evidence": [
+       {
+        "file": "src/config.ts",
+        "state": "now",
+        "quote": "storeUrl: required('QUEUE_STORE_URL'),"
+       }
+      ]
+     }
+    ],
+    "unsure": []
+   }
+  },
+  {
+   "question": "ad11801f5d22ce37",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "The config reads storeUrl from required('QUEUE_STORE_URL'), so the variable has this name and is needed."
+     },
+     {
+      "number": 2,
+      "verdict": "supported",
+      "reason": "The config now reads QUEUE_STORE_URL in place of REDIS_URL, and the rest of the command is unchanged."
+     },
+     {
+      "number": 3,
+      "verdict": "supported",
+      "reason": "QUEUE_STORE_URL is now the variable wrapped in required(), in place of REDIS_URL, and the stop at start-up was already on the page."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

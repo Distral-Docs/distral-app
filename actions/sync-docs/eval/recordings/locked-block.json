@@ -1,0 +1,50 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "0efd590a8a13f84f",
+   "answer": {
+    "verdict": "update",
+    "summary": "Dead letters are now kept for 14 days instead of 30, so the page's deletion time is wrong and the locked contract promise of 30 days no longer matches the code.",
+    "edits": [
+     {
+      "find": "Dead letters are deleted after 30 days.",
+      "replace": "Dead letters are deleted after 14 days.",
+      "why": "RETENTION_DAYS went from 30 to 14.",
+      "evidence": [
+       {
+        "file": "src/dead-letters.ts",
+        "state": "now",
+        "quote": "export const RETENTION_DAYS = 14;"
+       },
+       {
+        "file": "src/dead-letters.ts",
+        "state": "removed",
+        "quote": "export const RETENTION_DAYS = 30;"
+       }
+      ]
+     }
+    ],
+    "unsure": [
+     {
+      "passage": "Our contract promises customers that failed jobs are kept for 30 days.",
+      "question": "This block is locked, and the code now keeps dead letters for only 14 days. Does the contract still promise 30 days? If so, the new retention breaks it and the code has to change; if not, someone has to update this block."
+     }
+    ]
+   }
+  },
+  {
+   "question": "43dac17b3aa9f066",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "RETENTION_DAYS in src/dead-letters.ts is 14."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

@@ -1,0 +1,67 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "f2fe83e3e589f348",
+   "answer": {
+    "verdict": "update",
+    "summary": "Cron schedules were removed from the code, so only the \"every\" kind is left and the page's Cron section and its count of two kinds are wrong.",
+    "edits": [
+     {
+      "find": "A schedule starts a job again and again. There are two kinds.",
+      "replace": "A schedule starts a job again and again.",
+      "why": "Only one kind of schedule is left.",
+      "evidence": [
+       {
+        "file": "src/schedule.ts",
+        "state": "now",
+        "quote": "export type Schedule = { every: number };"
+       },
+       {
+        "file": "src/schedule.ts",
+        "state": "removed",
+        "quote": "  | { cron: string };"
+       }
+      ]
+     },
+     {
+      "find": "## Cron\n\n`{ \"cron\": \"0 9 * * 1\" }` starts it at the times the cron string gives.\n\n",
+      "replace": "",
+      "why": "The code no longer accepts or handles cron strings.",
+      "evidence": [
+       {
+        "file": "src/schedule.ts",
+        "state": "removed",
+        "quote": "  | { cron: string };"
+       },
+       {
+        "file": "src/schedule.ts",
+        "state": "removed",
+        "quote": "  return nextCron(schedule.cron, from);"
+       }
+      ]
+     }
+    ],
+    "unsure": []
+   }
+  },
+  {
+   "question": "6e478eabcb896833",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "Schedule now has only the { every: number } form, so there are no longer two kinds."
+     },
+     {
+      "number": 2,
+      "verdict": "supported",
+      "reason": "The cron variant and the nextCron call were removed from src/schedule.ts, so deleting the section is right."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

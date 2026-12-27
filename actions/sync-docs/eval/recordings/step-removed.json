@@ -1,0 +1,40 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "b440bb376aca8a24",
+   "answer": {
+    "verdict": "update",
+    "summary": "scripts/deploy.sh now runs the database migrations itself, between pushing the image and restarting the deployment, so the manual migration step is no longer needed and the description of the script is incomplete.",
+    "edits": [
+     {
+      "find": "2. Run the database migrations: `kubectl exec deploy/queuebird -- npm run migrate`.\n3. Run `scripts/deploy.sh`. It builds the image, pushes it and restarts the deployment.\n4. Watch the error rate for ten minutes.",
+      "replace": "2. Run `scripts/deploy.sh`. It builds the image, pushes it, runs the database migrations and restarts the deployment.\n3. Watch the error rate for ten minutes.",
+      "why": "The deploy script now runs the migrations, so the manual step goes away and the later steps are renumbered.",
+      "evidence": [
+       {
+        "file": "scripts/deploy.sh",
+        "state": "now",
+        "quote": "docker push registry.example/queuebird\nkubectl exec deploy/queuebird -- npm run migrate\nkubectl rollout restart deploy/queuebird"
+       }
+      ]
+     }
+    ],
+    "unsure": []
+   }
+  },
+  {
+   "question": "42d0277ee2bb6711",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "scripts/deploy.sh builds the image, pushes it, runs npm run migrate and then restarts the deployment, in that order."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

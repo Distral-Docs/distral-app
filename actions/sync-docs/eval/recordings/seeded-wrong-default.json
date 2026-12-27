@@ -1,0 +1,18 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "cf5c017d8e017533",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "contradicted",
+      "reason": "TENANT_CONCURRENCY defaults to 0, which means no limit per tenant, not to 10."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

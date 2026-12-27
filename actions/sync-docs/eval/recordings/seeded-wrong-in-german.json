@@ -1,0 +1,18 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "314979970794d2c9",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "contradicted",
+      "reason": "TOKEN_TTL_SECONDS is 900, which is 15 minutes, not 90."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

@@ -1,0 +1,74 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "aebb542709dad336",
+   "answer": {
+    "verdict": "update",
+    "summary": "Creating a job moved from POST /v1/jobs to POST /v2/jobs and now answers 202 with a status next to the id, so the create example, status code and response on this page are wrong; the lookup endpoint stays on /v1.",
+    "edits": [
+     {
+      "find": "curl -X POST https://api.queuebird.example/v1/jobs -d",
+      "replace": "curl -X POST https://api.queuebird.example/v2/jobs -d",
+      "why": "The endpoint that creates a job is now /v2/jobs.",
+      "evidence": [
+       {
+        "file": "src/routes/jobs.ts",
+        "state": "now",
+        "quote": "app.post('/v2/jobs', async (c) => {"
+       }
+      ]
+     },
+     {
+      "find": "Returns `200` with the id of the job:",
+      "replace": "Returns `202` with the id and status of the job:",
+      "why": "The response code is now 202 and the body also has a status.",
+      "evidence": [
+       {
+        "file": "src/routes/jobs.ts",
+        "state": "now",
+        "quote": "return c.json({ id, status: 'queued' }, 202);"
+       }
+      ]
+     },
+     {
+      "find": "{ \"id\": \"job_123\" }",
+      "replace": "{ \"id\": \"job_123\", \"status\": \"queued\" }",
+      "why": "The response body now includes the status field.",
+      "evidence": [
+       {
+        "file": "src/routes/jobs.ts",
+        "state": "now",
+        "quote": "return c.json({ id, status: 'queued' }, 202);"
+       }
+      ]
+     }
+    ],
+    "unsure": []
+   }
+  },
+  {
+   "question": "3962319ebc7b2a84",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "The create route is now app.post('/v2/jobs')."
+     },
+     {
+      "number": 2,
+      "verdict": "supported",
+      "reason": "The handler returns id and status with HTTP status 202."
+     },
+     {
+      "number": 3,
+      "verdict": "supported",
+      "reason": "The response body is { id, status: 'queued' }."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

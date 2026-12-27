@@ -1,0 +1,45 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "7d85f7a027ba1296",
+   "answer": {
+    "verdict": "update",
+    "summary": "The poll interval went from 1 second to 2.5 seconds, so the page's interval and longest wait are wrong; the code comment still says every second, but the value is 2,500 ms.",
+    "edits": [
+     {
+      "find": "An idle worker looks for new jobs every second, so a job waits at most a second before it starts.",
+      "replace": "An idle worker looks for new jobs every 2.5 seconds, so a job waits at most 2.5 seconds before it starts.",
+      "why": "POLL_MS is now 2,500 ms instead of 1,000 ms, which changes both the interval and the longest wait.",
+      "evidence": [
+       {
+        "file": "src/poll.ts",
+        "state": "now",
+        "quote": "export const POLL_MS = 2_500;"
+       },
+       {
+        "file": "src/poll.ts",
+        "state": "removed",
+        "quote": "export const POLL_MS = 1_000;"
+       }
+      ]
+     }
+    ],
+    "unsure": []
+   }
+  },
+  {
+   "question": "0f08873b5f197b9b",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "POLL_MS is 2_500 milliseconds, which is 2.5 seconds; the code comment that says every second is out of date."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

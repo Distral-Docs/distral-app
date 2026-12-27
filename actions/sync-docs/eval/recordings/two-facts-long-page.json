@@ -1,0 +1,79 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "9aa96006985509b8",
+   "answer": {
+    "verdict": "update",
+    "summary": "The Compose file now runs `postgres:16` and checks the API's health at `/healthz` instead of `/ping`, so the image table and the start section are out of date.",
+    "edits": [
+     {
+      "find": "| Database | `postgres:14` | not published |",
+      "replace": "| Database | `postgres:16` | not published |",
+      "why": "The database image is now `postgres:16`.",
+      "evidence": [
+       {
+        "file": "deploy/compose.yml",
+        "state": "now",
+        "quote": "    image: postgres:16"
+       }
+      ]
+     },
+     {
+      "find": "curl -f http://localhost:8080/ping",
+      "replace": "curl -f http://localhost:8080/healthz",
+      "why": "The health check now calls `/healthz`.",
+      "evidence": [
+       {
+        "file": "deploy/compose.yml",
+        "state": "now",
+        "quote": "      test: [\"CMD\", \"curl\", \"-f\", \"http://localhost:8080/healthz\"]"
+       }
+      ]
+     },
+     {
+      "find": "The API is ready when `/ping` answers `200`.",
+      "replace": "The API is ready when `/healthz` answers `200`.",
+      "why": "The health check now calls `/healthz`.",
+      "evidence": [
+       {
+        "file": "deploy/compose.yml",
+        "state": "now",
+        "quote": "      test: [\"CMD\", \"curl\", \"-f\", \"http://localhost:8080/healthz\"]"
+       }
+      ]
+     }
+    ],
+    "unsure": [
+     {
+      "passage": "2. Run `docker compose up -d` again.",
+      "question": "The database image goes from Postgres 14 to 16 on the same `db` volume. Does an existing installation need a step to move its data to the new major version, such as a dump and restore, before it starts again?"
+     }
+    ]
+   }
+  },
+  {
+   "question": "6f120533b4ecca52",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "The db service now uses the image postgres:16 and publishes no port."
+     },
+     {
+      "number": 2,
+      "verdict": "supported",
+      "reason": "The health check now runs curl -f http://localhost:8080/healthz."
+     },
+     {
+      "number": 3,
+      "verdict": "supported",
+      "reason": "The api service's health check now requests /healthz and passes when it answers successfully."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

@@ -1,0 +1,40 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "da69fd775787bc1f",
+   "answer": {
+    "verdict": "update",
+    "summary": "The payload limit went from 256 KB to 1024 KB, so the limit in the introduction is wrong; the decision log and the dated note are history and stay as they are.",
+    "edits": [
+     {
+      "find": "A payload is JSON and may be up to 256 KB.",
+      "replace": "A payload is JSON and may be up to 1024 KB.",
+      "why": "The maximum payload size is now 1024 KB.",
+      "evidence": [
+       {
+        "file": "src/config.ts",
+        "state": "now",
+        "quote": "export const MAX_PAYLOAD_KB = 1024;"
+       }
+      ]
+     }
+    ],
+    "unsure": []
+   }
+  },
+  {
+   "question": "cf5442e66f2e4e35",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "MAX_PAYLOAD_KB is now 1024."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}
