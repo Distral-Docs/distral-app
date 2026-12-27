@@ -154,11 +154,11 @@ const text = (value, max = 400) => String(value ?? '').replace(/\s+/g, ' ').trim
 
 /**
  * @returns a result with `outcome`: `update` (with `markdown`), `retire` (with `markdown`),
- *   `no_change`, or `too_large`. `open` lists what a person still has to look at.
+ *   `no_change`, or `unread` when none of the change could be read. `open` lists what a person still has to look at.
  */
 export async function rewritePage({ repo, change, files, page, linkedPages, refs, model, maxChars, nonce }) {
   const context = gatherContext({ repo, change, files, page, linkedPages, refs, maxChars, nonce });
-  if (!context.hasDiff) return { outcome: 'too_large', unread: context.unread, edits: [], open: [] };
+  if (!context.hasDiff) return { outcome: 'unread', unread: context.unread, edits: [], open: [] };
   const knownPages = (linkedPages ?? []).map((p) => p.path);
   const rules = { code: context.code, corpus: context.corpus, knownPages };
   const at = (markdown) => ({ ...page, markdown });

@@ -124,7 +124,7 @@ Other outcomes:
 
 - **The page is still true.** Nothing is posted. The run's summary says `still_accurate`.
 - **All the code a page tracks is gone.** The proposal puts a notice at the top, and the reviewer decides whether to archive the page.
-- **The change is too large, or the model fails.** The page gets the same comment as in `comment` mode, so nothing is missed quietly. A wrong key fails the run.
+- **Part of the change is too long to read, or the model fails.** The page gets the same comment as in `comment` mode, so nothing is missed quietly. A wrong key fails the run.
 - **New code that no page tracks.** The run's summary lists it. `rewrite` doesn't start new pages.
 - **A re-run.** A page that already has a proposal for this change is skipped, also when the proposal was declined.
 

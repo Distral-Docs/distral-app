@@ -223,6 +223,18 @@ describe('sync-docs action, mode rewrite', () => {
     expect(comments[0].body).toContain('No update was written for you: Which limit does');
   });
 
+  it('never calls a page accurate when part of the change was too long to read', async () => {
+    const { env, cwd, get, event } = await fixture();
+    fs.writeFileSync(path.join(cwd, 'src/huge.ts'), 'export const row = 1;\n'.repeat(5000));
+    execFileSync('git', ['add', '-A'], { cwd });
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'big'], { cwd });
+    const { before } = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
+    const model = { ...goodModel(), ask: async () => ({ verdict: 'no_change', summary: 'Fine.', edits: [], unsure: [] }) };
+    const run = await runSync({ ...env, GITHUB_EVENT_PATH: event({ before, after: 'x' }) }, { cwd, model });
+    expect(run.actions[0].action).toBe('commented');
+    expect((await get('/api/comments?path=wiki/default/retries.md')).comments[0].body).toContain('the change to src/huge.ts is too long to read');
+  });
+
   it('falls back to a comment when the model fails, and rewrites the other pages', async () => {
     const { env, cwd, get } = await fixture({ retries: PAGE, broken: '# Broken\n\nAlso tried 3 times.\n' });
     const model = goodModel();

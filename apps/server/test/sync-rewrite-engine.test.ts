@@ -282,7 +282,7 @@ describe('drafting, checking and fixing a page', () => {
 
   it('says so instead of guessing when the change does not fit', async () => {
     const res = await rewritePage({ ...fixture(), model: script(), maxChars: 100 });
-    expect(res.outcome).toBe('too_large');
+    expect(res).toMatchObject({ outcome: 'unread', unread: ['src/worker.ts'] });
   });
 
   it('writes a note a reviewer can check, and pings nobody', () => {

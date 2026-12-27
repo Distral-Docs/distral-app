@@ -608,13 +608,16 @@ export async function runSync(env = process.env, { cwd = process.cwd(), model: g
       maxChars,
       nonce: nonce ?? randomBytes(6).toString('hex'),
     });
-    if (result.outcome === 'too_large') return leaveComment(page, 'the change is too large to read in one go');
+    const tooLong = result.unread.length > 0 ? `the change to ${result.unread.slice(0, 5).join(', ')} is too long to read in one go` : '';
+    if (result.outcome === 'unread') {
+      return leaveComment(page, tooLong || 'the changed files are not text, or may hold credentials');
+    }
     if (result.outcome === 'no_change') {
       // Nothing to approve. If a person still has to settle something, say so on the page.
-      if (result.open.length === 0 && result.stillNamed.length === 0) {
+      if (result.open.length === 0 && result.stillNamed.length === 0 && !tooLong) {
         return { page_path: page.page_path, action: 'still_accurate' };
       }
-      const what = [...result.open.map((o) => o.reason), ...result.stillNamed.map((n) => `the page still mentions ${n}, which the code no longer has`)];
+      const what = [...result.open.map((o) => o.reason), ...result.stillNamed.map((n) => `the page still mentions ${n}, which the code no longer has`), ...(tooLong ? [tooLong] : [])];
       return leaveComment(page, what.join(' ').replace(/[.\s]+$/, '').replace(/([\\@[\]<>])/g, '\\$1').slice(0, 1500));
     }
 
