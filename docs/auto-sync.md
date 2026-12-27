@@ -30,7 +30,7 @@ Set `DISTRAL_AUTO_SYNC=off` in your environment to disable the hook locally.
 
 ## 3. GitHub Action on PR Merge or Preview (`actions/sync-docs`)
 
-The fastest way for any team to set up Layer 3 is right inside Distral Docs: open **Connect AI → GitHub PR sync**. It shows current `code_paths` coverage, lets admins mint a `GitHub Actions · distral-sync` token in one click, and generates either a ready-to-run `gh` CLI command (sets `DISTRAL_URL`, `DISTRAL_TOKEN`, and writes `.github/workflows/distral-sync.yml`) or the raw workflow YAML.
+The fastest way for any team to set up Layer 3 is right inside Distral Docs: open **Connect AI → GitHub PR sync**. It shows current `code_paths` coverage, lets admins mint a `GitHub Actions · distral-sync` token in one click, and generates either a ready-to-run `gh` CLI command (sets `DISTRAL_URL`, `DISTRAL_TOKEN`, and writes `.github/workflows/distral-sync.yml`) or the raw workflow YAML. Choose **Written update** there for `mode: rewrite`: the command also sets the model's name and asks you for its key, which goes to GitHub and never to Distral Docs.
 
 To configure manually, add a workflow in any repository:
 

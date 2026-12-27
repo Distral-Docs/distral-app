@@ -420,6 +420,7 @@ export function TokensModal({
                     [
                       { id: 'comment', label: 'Merge comment' },
                       { id: 'propose', label: 'Merge proposal' },
+                      { id: 'rewrite', label: 'Written update' },
                       { id: 'pr-comment', label: 'PR preview comment' },
                     ] as const
                   ).map((m) => (
@@ -453,6 +454,13 @@ export function TokensModal({
                   </button>
                 )}
               </div>
+
+              {ciMode === 'rewrite' && (
+                <p className="text-2xs text-[var(--ink-secondary)]">
+                  A model you choose writes the finished update of each affected page, and a person approves it here. It uses
+                  your own key for that model, stored in GitHub. Your code goes to the model’s provider, not to Distral.
+                </p>
+              )}
 
               {/* Snippet panel */}
               <div className="rounded-lg border border-[var(--border-subtle)] overflow-hidden">

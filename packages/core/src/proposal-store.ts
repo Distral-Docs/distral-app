@@ -4,6 +4,7 @@ import {
   AuthorizationError,
   ChangeOperationSchema,
   ConflictError,
+  LlmAssistProviderNameSchema,
   NotFoundError,
   PolicyError,
   ValidationError,
@@ -110,6 +111,11 @@ export interface ProposeChangeInput {
   change_summary?: string;
   use_llm_assist?: boolean;
   include_mermaid_suggestion?: boolean;
+  /**
+   * The model that wrote the text before it got here, as `provider/model`, when the client says so
+   * (the sync-docs action does). Shown to reviewers; nothing depends on it.
+   */
+  drafted_with?: string;
   /** @handles to ask for a review. Not stored by the proposal itself; see ProposalEvent. */
   reviewers?: string[];
 }
@@ -132,6 +138,18 @@ export interface ResolveProposalInput {
   override_markdown?: string;
   actor: string;
   client: string;
+}
+
+/** Says that a model outside this server wrote the text. The model's name is the client's word. */
+function draftedElsewhere(label: string): ProviderMetadata {
+  const slash = label.indexOf('/');
+  const provider = LlmAssistProviderNameSchema.safeParse(slash === -1 ? '' : label.slice(0, slash));
+  return {
+    mode: 'llm_assisted',
+    ...(provider.success ? { provider: provider.data } : {}),
+    model: slash === -1 ? label : label.slice(slash + 1),
+    data_flow_disclosure: `client:drafted_with:${label}`,
+  };
 }
 
 export class ProposalService {
@@ -440,11 +458,13 @@ export class ProposalService {
     let unifiedDiff = '';
     let conflicts: ConflictHunk[] = [];
     let derivedMermaid: string | null = null;
-    let providerMeta: ProviderMetadata = {
-      mode: 'deterministic',
-      provider: 'none',
-      data_flow_disclosure: 'local:deterministic_no_llm',
-    };
+    let providerMeta: ProviderMetadata = input.drafted_with
+      ? draftedElsewhere(input.drafted_with)
+      : {
+          mode: 'deterministic',
+          provider: 'none',
+          data_flow_disclosure: 'local:deterministic_no_llm',
+        };
     let proposedTitle = input.title || normalizedPath;
 
     if (operation === 'create') {
@@ -491,7 +511,8 @@ export class ProposalService {
         unifiedDiff = reconciled.unified_diff;
         conflicts = reconciled.conflicts;
         derivedMermaid = reconciled.derived_mermaid_diagram ?? null;
-        providerMeta = reconciled.provider_metadata;
+        // Merging the draft into a newer page doesn't change who wrote it.
+        if (!input.drafted_with || input.use_llm_assist) providerMeta = reconciled.provider_metadata;
         baseRevision = current.revision;
         baseHash = current.contentHash;
       } else {

@@ -1355,6 +1355,7 @@ export function createWebApiRoutes(deps: {
           change_summary: z.string().optional(),
           use_llm_assist: z.boolean().optional(),
           include_mermaid_suggestion: z.boolean().optional(),
+          drafted_with: z.string().trim().min(1).max(200).optional(),
           reviewers: z.array(z.string().min(1).max(200)).max(20).optional(),
         })
         .parse(await c.req.json());
