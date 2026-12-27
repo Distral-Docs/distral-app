@@ -367,45 +367,81 @@
   background-color: color-mix(in oklab, var(--accent) 18%, transparent);
 }
 
-/* Sign-in and other full-page messages: a dotted ground with the logo's red and
-   violet light in opposite corners, and a card under the glow rule. The dots
-   fade out toward the edges so the card stays the center of the page. */
+/*
+ * Sign-in and other full-page messages keep their own, slightly cooler palette and
+ * smaller type, so the page people know stays as it is. The dots and the red and
+ * violet light sit behind one card, and the card is lit along its side like the
+ * page sheet in the app (.app-sheet).
+ */
 .auth-backdrop {
-  position: relative;
-  isolation: isolate;
-  background:
-    radial-gradient(64rem 40rem at 12% 0%, color-mix(in oklab, var(--lit-red) 9%, transparent), transparent 70%),
-    radial-gradient(64rem 44rem at 90% 100%, color-mix(in oklab, var(--lit-violet) 13%, transparent), transparent 70%),
-    var(--bg-sidebar);
+  --bg-canvas: #FFFFFF;
+  --bg-sidebar: #F7F7F9;
+  --bg-subtle: #F1F1F5;
+  --bg-card: #FFFFFF;
+  --ink-primary: #0F1014;
+  --ink-secondary: #4A4C57;
+  --ink-muted: #646776;
+  --ink-faint: #858897;
+  --border-subtle: #E7E7EC;
+  --border-default: #D2D2DB;
+  --accent-ink: #FFFFFF;
+  --shadow-xs: 0 1px 2px rgba(20, 18, 32, 0.05), 0 0 0 1px rgba(20, 18, 32, 0.03);
+  --shadow-dialog: 0 24px 54px -12px rgba(20, 18, 32, 0.22), 0 0 0 1px rgba(20, 18, 32, 0.06);
+  --auth-red: #D6312A;
+  --auth-violet: #6A3FE0;
+  --text-2xs: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-xl: 1.5rem;
+  --radius-sm: 0.375rem;
+  color: var(--ink-primary);
+  background-color: var(--bg-sidebar);
+  background-image:
+    radial-gradient(60rem 36rem at 18% 8%, color-mix(in oklab, var(--auth-red) 9%, transparent), transparent 62%),
+    radial-gradient(56rem 40rem at 86% 96%, color-mix(in oklab, var(--auth-violet) 11%, transparent), transparent 62%),
+    radial-gradient(var(--border-default) 1px, transparent 1px);
+  background-size: auto, auto, 24px 24px;
 }
-.auth-backdrop::before {
+[data-theme="dark"] .auth-backdrop {
+  --bg-canvas: #0C0C10;
+  --bg-sidebar: #111116;
+  --bg-subtle: #18181F;
+  --bg-card: #141419;
+  --ink-primary: #F4F4F6;
+  --ink-secondary: #A2A3AF;
+  --ink-muted: #8A8C99;
+  --ink-faint: #6C6E7C;
+  --border-subtle: rgba(255, 255, 255, 0.075);
+  --border-default: rgba(255, 255, 255, 0.135);
+  --accent-ink: #0C0C10;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-dialog: 0 24px 60px -12px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(60rem 36rem at 18% 8%, rgba(245, 84, 74, 0.11), transparent 62%),
+    radial-gradient(56rem 40rem at 86% 96%, rgba(140, 107, 255, 0.14), transparent 62%),
+    radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: auto, auto, 24px 24px;
+}
+[data-theme="dark"] .auth-backdrop .brand-dark {
+  filter: drop-shadow(0 0 14px rgba(140, 107, 255, 0.18)) drop-shadow(0 0 4px rgba(245, 84, 74, 0.1));
+}
+.auth-card { position: relative; }
+.auth-card::after {
   content: "";
   position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: radial-gradient(color-mix(in oklab, var(--ink-primary) 17%, transparent) 1px, transparent 1.4px) 50% 50% / 22px 22px;
-  mask: radial-gradient(closest-side, #000 35%, transparent);
+  inset: -1px;
+  padding: 2px;
+  border-radius: inherit;
+  background: radial-gradient(9rem 17rem at 0 6rem, var(--lit-red), var(--lit-violet) 48%, transparent 96%);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
   pointer-events: none;
-}
-.auth-card {
-  inline-size: 100%;
-  max-inline-size: 25.5rem;
-  padding: 2.375rem 2.25rem 2.25rem;
-  border-radius: 1rem;
-  background: linear-gradient(90deg, var(--lit-red), var(--lit-violet)) 0 0 / 100% 3px no-repeat, var(--bg-card);
-  box-shadow: 0 0 0 1px var(--border-subtle), 0 2px 4px rgba(30, 18, 70, 0.04), 0 28px 56px -20px rgba(30, 18, 70, 0.2);
 }
 .auth-tab-on {
   background-color: var(--bg-card);
   box-shadow: 0 0 0 1px var(--border-subtle), 0 1px 2px rgba(30, 18, 70, 0.08);
 }
 [data-theme="dark"] .auth-tab-on { background-color: var(--ribbon-top); }
-[data-theme="dark"] .auth-card {
-  box-shadow: 0 0 0 1px var(--border-subtle), 0 28px 56px -16px rgba(0, 0, 0, 0.6);
-}
-@media (max-width: 30rem) {
-  .auth-card { padding: 2rem 1.375rem 1.5rem; }
-}
 
 /* Native <dialog> top-layer entry & exit animations */
 dialog.app-dialog {

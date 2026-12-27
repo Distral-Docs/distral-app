@@ -107,7 +107,7 @@ export function ServerUnreachable({
     <div className="min-h-screen auth-backdrop flex items-center justify-center p-6">
       <div
         role={waking ? 'status' : 'alert'}
-        className="auth-card space-y-4"
+        className="auth-card w-full max-w-[420px] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg p-7 sm:p-8 shadow-[var(--shadow-dialog)] space-y-4"
       >
         <BrandMark className="w-8 h-8" />
         <h1 className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">

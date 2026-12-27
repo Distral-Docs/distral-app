@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, ArrowRight } from 'lucide-react';
 import { api, ApiError } from '../api';
 import { BASE_PATH } from '../ui/base-path';
 import { BrandWordmark } from './BrandMark';
@@ -108,17 +108,17 @@ export function LoginScreen({
   if (setupRequired && authMode === 'local') {
     return (
       <div className="min-h-screen auth-backdrop flex items-center justify-center p-6">
-        <div className="auth-card">
-          <div className="space-y-6">
-            <div className="space-y-5 text-center">
+        <div className="w-full max-w-[400px] bg-[var(--bg-card)] auth-card border border-[var(--border-subtle)] rounded-lg shadow-[var(--shadow-dialog)]">
+          <div className="p-7 sm:p-8 space-y-6">
+            <div className="space-y-3 text-center">
               <div className="flex justify-center">
-                <BrandWordmark markClassName="w-10 h-10" textClassName="text-xl" />
+                <BrandWordmark markClassName="w-11 h-11" textClassName="text-xl" />
               </div>
               <div>
-                <h1 className="doc-headline text-lg font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
+                <h1 className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">
                   Set up Distral
                 </h1>
-                <p className="mt-1 text-sm text-balance text-[var(--ink-muted)]">
+                <p className="mt-1 text-sm text-[var(--ink-muted)]">
                   Create your admin account to get started
                 </p>
               </div>
@@ -149,7 +149,7 @@ export function LoginScreen({
                   onChange={(e) => setUsername(e.target.value)}
                   required
                   autoComplete="username"
-                  className="w-full px-3 h-10 text-base sm:text-sm bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
+                  className="w-full px-3 py-2 text-sm bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
                 />
               </div>
               <div>
@@ -168,7 +168,7 @@ export function LoginScreen({
                   minLength={8}
                   autoComplete="new-password"
                   placeholder="At least 8 characters"
-                  className="w-full px-3 h-10 text-base sm:text-sm bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
+                  className="w-full px-3 py-2 text-sm bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
                 />
               </div>
               <div>
@@ -186,7 +186,7 @@ export function LoginScreen({
                   required
                   minLength={8}
                   autoComplete="new-password"
-                  className="w-full px-3 h-10 text-base sm:text-sm bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
+                  className="w-full px-3 py-2 text-sm bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
                 />
               </div>
               {setupTokenRequired && (
@@ -204,7 +204,7 @@ export function LoginScreen({
                     onChange={(e) => setSetupToken(e.target.value)}
                     required
                     autoComplete="off"
-                    className="w-full px-3 h-10 text-base sm:text-sm font-mono bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
+                    className="w-full px-3 py-2 text-sm font-mono bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
                   />
                   <p className="mt-1 text-2xs text-[var(--ink-muted)]">
                     Open the setup link the installer printed, or copy the token from it. It’s also in the
@@ -216,9 +216,10 @@ export function LoginScreen({
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full h-10 px-4 text-sm font-medium btn-lit disabled:opacity-50 rounded-sm flex items-center justify-center gap-2 transition cursor-pointer"
+                className="w-full py-2.5 px-4 text-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-sm shadow-[var(--shadow-xs)] flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <span>{busy ? 'Creating account…' : 'Create account'}</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </form>
           </div>
@@ -229,17 +230,17 @@ export function LoginScreen({
 
   return (
     <div className="min-h-screen auth-backdrop flex items-center justify-center p-6">
-      <div className="auth-card">
-        <div className="space-y-6">
-        <div className="space-y-5 text-center">
+      <div className="w-full max-w-[400px] bg-[var(--bg-card)] auth-card border border-[var(--border-subtle)] rounded-lg shadow-[var(--shadow-dialog)]">
+        <div className="p-7 sm:p-8 space-y-6">
+        <div className="space-y-3 text-center">
           <div className="flex justify-center">
-            <BrandWordmark markClassName="w-10 h-10" textClassName="text-xl" />
+            <BrandWordmark markClassName="w-11 h-11" textClassName="text-xl" />
           </div>
           <div>
-            <h1 className="doc-headline text-lg font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
+            <h1 className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">
               Sign in to Distral
             </h1>
-            <p className="mt-1 text-sm text-balance text-[var(--ink-muted)]">
+            <p className="mt-1 text-sm text-[var(--ink-muted)]">
               Your team’s wiki, shared with your AI assistants
             </p>
           </div>
@@ -286,9 +287,10 @@ export function LoginScreen({
               href={`${oidc.start_url}?return_to=${encodeURIComponent(
                 typeof window === 'undefined' ? '/' : window.location.pathname + window.location.search,
               )}`}
-              className="w-full h-10 px-4 text-sm font-medium btn-lit rounded-sm flex items-center justify-center gap-2 transition"
+              className="w-full py-2.5 px-4 text-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-sm shadow-[var(--shadow-xs)] flex items-center justify-center gap-2 transition"
             >
               <span>Continue with {oidc.provider_name}</span>
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </a>
             {!showTokenForm && (
               <button
@@ -330,7 +332,7 @@ export function LoginScreen({
                   onChange={(e) => setUsername(e.target.value)}
                   required
                   autoComplete="username"
-                  className="w-full px-3 h-10 text-base sm:text-sm bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
+                  className="w-full px-3 py-2 text-sm bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
                 />
               </div>
               <div>
@@ -347,7 +349,7 @@ export function LoginScreen({
                   onChange={(e) => setPassword(e.target.value)}
                   required
                   autoComplete="current-password"
-                  className="w-full px-3 h-10 text-base sm:text-sm bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
+                  className="w-full px-3 py-2 text-sm bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
                 />
               </div>
             </>
@@ -357,7 +359,7 @@ export function LoginScreen({
                 htmlFor="login-pat"
                 className="block text-xs font-medium text-[var(--ink-secondary)] mb-1.5"
               >
-                Access token
+                Personal Access Token
               </label>
               <input
                 id="login-pat"
@@ -366,7 +368,7 @@ export function LoginScreen({
                 onChange={(e) => setPat(e.target.value)}
                 placeholder="dst_pat_..."
                 required
-                className="w-full px-3 h-10 text-base sm:text-sm font-mono bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
+                className="w-full px-3 py-2 text-sm font-mono bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
               />
             </div>
           )}
@@ -374,9 +376,10 @@ export function LoginScreen({
           <button
             type="submit"
             disabled={busy}
-            className="w-full h-10 px-4 text-sm font-medium btn-lit disabled:opacity-50 rounded-sm flex items-center justify-center gap-2 transition cursor-pointer"
+            className="w-full py-2.5 px-4 text-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-sm shadow-[var(--shadow-xs)] flex items-center justify-center gap-2 transition cursor-pointer"
           >
             <span>{busy ? 'Signing in…' : 'Continue'}</span>
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </button>
         </form>
         )}

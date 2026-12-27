@@ -5,8 +5,9 @@
  * feel like one flow rather than four different sites.
  *
  * It matches the web app's sign-in screen (apps/web LoginScreen): Geist, the
- * ribbon mark with "Distral Docs", the red-to-violet glow rule, the dotted
- * backdrop, buttons with the logo's lit edge, and light and dark themes that follow the site preference or system.
+ * ribbon mark with "Distral Docs", the dotted backdrop, a card lit red to
+ * violet along its side, and light and dark themes that follow the site preference
+ * or system.
  *
  * No scripts and no third-party assets. The pages load the mark and the font
  * from their own host: `${assetBase}/brand/mark-{light,dark}.png` and
@@ -49,37 +50,45 @@ export const ICONS = {
 export function authPageStyle(assetBase: string): string {
   const dark = `
   color-scheme: dark;
-  --bg: #100F13; --card: #1E1D23; --subtle: #232228; --ink: #EDEDEF; --body: #D2D2D6; --muted: #929299; --faint: #75757D;
-  --line: rgba(255,255,255,.075); --line-strong: #75757D; --ribbon: #2A2930; --ribbon-top: #42414B; --lit-violet: #8C6BFF; --lit-red: #FF5A42; --accent: #A68DFF;
-  --halo-red: rgba(255,90,66,.09); --halo-violet: rgba(140,107,255,.13); --dot: rgba(237,237,239,.17); --shadow: 0 0 0 1px var(--line), 0 28px 56px -16px rgba(0,0,0,.6);
-  --red: #F87171; --red-bg: rgba(239,68,68,.14); --amber: #FBBF24; --amber-bg: rgba(245,158,11,.11);`;
+  --bg: #0C0C10; --card: #141419; --subtle: #18181F; --ink: #F4F4F6; --body: #D5D5DC; --muted: #8A8C99; --faint: #6C6E7C;
+  --line: rgba(255,255,255,.075); --line-strong: #6C6E7C; --accent: #A68DFF; --accent-hover: #B9A5FF; --accent-ink: #0C0C10; --accent-soft: rgba(166,141,255,.12);
+  --red: #F87171; --red-bg: rgba(239,68,68,.12); --red-line: rgba(239,68,68,.3);
+  --amber: #FBBF24; --amber-bg: rgba(245,158,11,.1); --amber-line: rgba(245,158,11,.3);
+  --halo-red: rgba(245,84,74,.11); --halo-violet: rgba(140,107,255,.14); --dot: rgba(255,255,255,.06);
+  --shadow: 0 24px 54px -12px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.06); --shadow-xs: 0 1px 2px rgba(0,0,0,.3);
+  --lit-violet: #8C6BFF; --lit-red: #FF5A42;`;
   return `
 @font-face { font-family: "Geist"; src: url("${assetBase}/fonts/geist.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 :root { color-scheme: light;
-  --bg: #F3F2F8; --card: #FFFFFF; --subtle: #F5F4F9; --ink: #1B1B1E; --body: #2E2E33; --muted: #67676F; --faint: #87878F;
-  --line: #E8E6EE; --line-strong: #87878F; --ribbon: #1D1C22; --ribbon-top: #34333B; --lit-violet: #5B33D1; --lit-red: #F2452F; --accent: #5B33D1;
-  --halo-red: rgba(242,69,47,.09); --halo-violet: rgba(91,51,209,.13); --dot: rgba(27,27,30,.17); --shadow: 0 0 0 1px var(--line), 0 2px 4px rgba(30,18,70,.04), 0 28px 56px -20px rgba(30,18,70,.2);
-  --red: #B91C1C; --red-bg: rgba(239,68,68,.09); --amber: #8F5400; --amber-bg: rgba(245,158,11,.09); }
+  --bg: #F7F7F9; --card: #FFFFFF; --subtle: #F1F1F5; --ink: #0F1014; --body: #25262D; --muted: #646776; --faint: #858897;
+  --line: #E7E7EC; --line-strong: #858897; --accent: #5B33D1; --accent-hover: #4824B3; --accent-ink: #FFFFFF; --accent-soft: rgba(91,51,209,.08);
+  --red: #B91C1C; --red-bg: rgba(239,68,68,.09); --red-line: rgba(239,68,68,.25);
+  --amber: #9A5B00; --amber-bg: rgba(245,158,11,.09); --amber-line: rgba(180,83,9,.28);
+  --halo-red: rgba(214,49,42,.09); --halo-violet: rgba(106,63,224,.11); --dot: #D2D2DB;
+  --shadow: 0 24px 54px -12px rgba(20,18,32,.22), 0 0 0 1px rgba(20,18,32,.06); --shadow-xs: 0 1px 2px rgba(20,18,32,.05);
+  --lit-violet: #5B33D1; --lit-red: #F2452F; }
 :root[data-theme="dark"] {${dark} }
 @media (prefers-color-scheme: dark) { :root:not([data-theme]) {${dark} } }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 32px 16px;
   color: var(--body); font: 14px/1.5 "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased;
-  position: relative; isolation: isolate;
-  background: radial-gradient(64rem 40rem at 12% 0%, var(--halo-red), transparent 70%), radial-gradient(64rem 44rem at 90% 100%, var(--halo-violet), transparent 70%), var(--bg); }
-body::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: radial-gradient(var(--dot) 1px, transparent 1.4px) 50% 50% / 22px 22px; mask: radial-gradient(closest-side, #000 35%, transparent); }
-.card { width: 100%; max-width: 420px; background: linear-gradient(90deg, var(--lit-red), var(--lit-violet)) 0 0 / 100% 3px no-repeat, var(--card); box-shadow: var(--shadow); border-radius: 16px; overflow-wrap: anywhere; transition: background-color .18s; }
-.inner { padding: 38px 32px 34px; }
-.brand { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 20px; color: var(--ink); }
-.brand img { display: block; width: 40px; height: 40px; }
-.brand .word { font-size: 20px; line-height: 1; letter-spacing: -0.025em; white-space: nowrap; }
+  background-color: var(--bg);
+  background-image: radial-gradient(60rem 36rem at 18% 8%, var(--halo-red), transparent 62%), radial-gradient(56rem 40rem at 86% 96%, var(--halo-violet), transparent 62%), radial-gradient(var(--dot) 1px, transparent 1px);
+  background-size: auto, auto, 24px 24px; background-attachment: fixed; }
+.card { position: relative; width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; box-shadow: var(--shadow); transition: background-color .18s, border-color .18s; }
+.card::after { content: ""; position: absolute; inset: -1px; padding: 2px; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(9rem 17rem at 0 6rem, var(--lit-red), var(--lit-violet) 48%, transparent 96%);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.inner { padding: 30px 30px 28px; }
+.brand { display: flex; align-items: center; justify-content: center; gap: 9px; margin-bottom: 22px; color: var(--ink); }
+.brand img { display: block; width: 36px; height: 36px; }
+.brand .word { font-size: 19px; line-height: 1; letter-spacing: -0.025em; white-space: nowrap; }
 .brand .word b { font-weight: 600; }
 .brand .word span { font-weight: 400; color: var(--muted); }
-.head { text-align: center; margin-bottom: 24px; }
-h1 { margin: 0; color: var(--ink); font-size: 18px; line-height: 1.35; font-weight: 600; letter-spacing: -0.015em; overflow-wrap: anywhere; }
-.lead { margin: 6px 0 0; text-wrap: balance; color: var(--muted); font-size: 14px; }
+.head { text-align: center; margin-bottom: 22px; }
+h1 { margin: 0; color: var(--ink); font-size: 20px; line-height: 1.3; font-weight: 600; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.lead { margin: 6px 0 0; color: var(--muted); font-size: 13.5px; }
 p { margin: 0 0 14px; }
 a { color: var(--accent); }
 code, .mono { font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
@@ -88,10 +97,9 @@ code, .mono { font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, mo
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 form { margin: 0; }
 .btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 40px; margin: 0; padding: 9px 16px;
-  border: 1px solid transparent; border-radius: 7px; color: #FFFFFF;
-  background: linear-gradient(90deg, transparent, var(--lit-violet) 22%, var(--lit-red) 50%, var(--lit-violet) 78%, transparent) 50% 100% / 72% 2px no-repeat, linear-gradient(var(--ribbon-top), var(--ribbon) 62%);
-  font: inherit; font-size: 14px; font-weight: 500; text-align: center; text-decoration: none; cursor: pointer; transition: background-size .22s, border-color .15s; }
-.btn:hover { background-size: 125% 3px, auto; }
+  border: 1px solid transparent; border-radius: 6px; background: var(--accent); color: var(--accent-ink); box-shadow: var(--shadow-xs);
+  font: inherit; font-size: 14px; font-weight: 500; text-align: center; text-decoration: none; cursor: pointer; transition: background-color .15s, border-color .15s; }
+.btn:hover { background: var(--accent-hover); }
 .btn.secondary { background: var(--card); color: var(--ink); border-color: var(--line-strong); }
 .btn.secondary:hover { background: var(--subtle); }
 a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -156,7 +164,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .legal a:hover { color: var(--ink); text-decoration: underline; }
 .legal a + a { margin-left: 16px; }
 @media (max-width: 460px) {
-  .inner { padding: 26px 22px 24px; }
+  .inner { padding: 26px 20px 22px; }
   input[type=text], input[type=email], input[type=password] { height: 44px; font-size: 16px; }
   .btn, .choice { min-height: 44px; }
 }
@@ -175,7 +183,7 @@ export function withAuthTheme(page: string, preference?: string): string {
 }
 
 /** Default to the system theme. withAuthTheme also covers the mark inside a connection strip. */
-export function brandMark(assetBase: string, size = 40): string {
+export function brandMark(assetBase: string, size = 36): string {
   return `<picture><source srcset="${escapeHtml(assetBase)}/brand/mark-dark.png" media="(prefers-color-scheme: dark)"><img src="${escapeHtml(assetBase)}/brand/mark-light.png" width="${size}" height="${size}" alt=""></picture>`;
 }
 
