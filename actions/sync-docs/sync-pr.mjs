@@ -91,7 +91,7 @@ function sanitizeInlineTitle(raw) {
   // Prevent PR titles from triggering @mention notifications, HTML tags, or Markdown link injection in Distral comments.
   return String(raw ?? '')
     .replace(/[\r\n]+/g, ' ')
-    .replace(/([@[\]<>`])/g, '\\$1')
+    .replace(/([\\@[\]<>`])/g, '\\$1')
     .trim();
 }
 

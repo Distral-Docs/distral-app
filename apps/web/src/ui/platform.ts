@@ -215,11 +215,21 @@ export const reducedMotion = () =>
 export function runViewTransition(updateDom: () => void, focusElementId?: string, isCurrent = () => true): void {
   const focusTarget = () => {
     if (!focusElementId) return;
-    requestAnimationFrame(() => {
+    let attempts = 0;
+    const tryFocus = () => {
       if (!isCurrent() || document.querySelector('dialog[open]')) return;
       const el = document.getElementById(focusElementId);
-      el?.focus({ preventScroll: true });
-    });
+      if (el) {
+        el.focus({ preventScroll: true });
+        return;
+      }
+      // Lazy-loaded route chunks (<Suspense>) may finish mounting a few frames after setView().
+      if (attempts < 120) {
+        attempts += 1;
+        requestAnimationFrame(tryFocus);
+      }
+    };
+    requestAnimationFrame(tryFocus);
   };
 
   const doc = document as Document & {

@@ -1,7 +1,7 @@
 import dns from 'node:dns';
 import net from 'node:net';
-import { isPublicRoutableIp } from '@distral/shared';
 import { Agent, fetch as undiciFetch } from 'undici';
+import { isPublicRoutableIp } from './ip-address.js';
 
 /**
  * Outbound fencing for self-hosted servers. A service that connects to any address a stranger
