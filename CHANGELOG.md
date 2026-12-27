@@ -5,6 +5,13 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.27.0](https://github.com/Distral-Docs/distral-app/compare/v0.26.0...v0.27.0) (2026-12-27)
+
+
+### Features
+
+* frictionless GitHub Actions onboarding and Day-1 fallback for auto-sync ([#254](https://github.com/Distral-Docs/distral-app/issues/254)) ([2aa4c2c](https://github.com/Distral-Docs/distral-app/commit/2aa4c2ce9944ab4b404d4a9d39fdf8aff2fffa252dee967a2eae5bac9000a009))
+
 ## [0.26.0](https://github.com/Distral-Docs/distral-app/compare/v0.25.0...v0.26.0) (2026-12-27)
 
 
