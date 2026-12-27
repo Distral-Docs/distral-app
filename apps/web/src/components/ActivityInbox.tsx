@@ -13,7 +13,7 @@ import {
   type FreshnessReportResponse,
 } from '../api';
 import { formatSpaceName, type ThemeMode } from '../ui/platform';
-import { describeAuditOutcome, filterActivityEntries } from '../ui/activity-outcome';
+import { describeAuditOutcome, describeModelUse, filterActivityEntries, writtenBy } from '../ui/activity-outcome';
 import { countChanges, parseUnifiedDiff } from '../ui/diff';
 import { DiffViewer } from './DiffViewer';
 import { MarkdownRenderer } from './MarkdownRenderer';
@@ -369,6 +369,7 @@ export function ActivityInbox({
                           {copy.mode === 'simple' ? (
                             <>
                               Suggested by <span className="font-medium text-[var(--ink-secondary)]">{prop.created_by}</span>
+                              {writtenBy(prop.provider_metadata) && `, written by ${writtenBy(prop.provider_metadata)}`}
                               {prop.operation !== 'create' && (
                                 <>
                                   {'. '}
@@ -391,12 +392,13 @@ export function ActivityInbox({
                                   type="button"
                                   onClick={() => onOpenPage(prop.target_path)}
                                   title="Open the current page"
-                                  className="font-mono text-[var(--accent)] hover:underline cursor-pointer"
+                                  className="font-mono text-left text-[var(--accent)] hover:underline cursor-pointer"
                                 >
                                   {prop.target_path}
                                 </button>
                               )}{' '}
-                              by {prop.created_by}. {prop.provider_metadata.data_flow_disclosure}
+                              by {prop.created_by}.{' '}
+                              <span title={prop.provider_metadata.data_flow_disclosure}>{describeModelUse(prop.provider_metadata)}</span>
                             </>
                           )}
                         </div>

@@ -209,4 +209,26 @@ describe('doc sync REST API and MCP find_affected_pages', () => {
     });
     expect(payload.audit_receipt?.receipt_id).toBeTruthy();
   });
+
+  it('shows reviewers which model wrote a proposed update, when the client says so', async () => {
+    const { app, cookie } = await startServer();
+    const send = async (route: string, body: object) =>
+      (await app.app.request(route, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) })).json() as Promise<any>;
+    const page = await send('/api/page', { page_path: 'wiki/default/limits.md', title: 'Limits', content_markdown: '# Limits\n\nTen.\n' });
+    const update = { operation: 'update', page_path: 'wiki/default/limits.md', expected_revision: page.revision, content_markdown: '# Limits\n\nTwenty.\n' };
+
+    const written = await send('/api/proposals', { ...update, drafted_with: 'anthropic/some-model' });
+    expect(written.provider_metadata).toEqual({
+      mode: 'llm_assisted',
+      provider: 'anthropic',
+      model: 'some-model',
+      data_flow_disclosure: 'client:drafted_with:anthropic/some-model',
+    });
+    expect((await send('/api/proposals', { ...update, drafted_with: 'house-model' })).provider_metadata).toEqual({
+      mode: 'llm_assisted',
+      model: 'house-model',
+      data_flow_disclosure: 'client:drafted_with:house-model',
+    });
+    expect((await send('/api/proposals', update)).provider_metadata.mode).toBe('deterministic');
+  });
 });

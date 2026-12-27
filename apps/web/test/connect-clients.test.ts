@@ -168,4 +168,14 @@ describe('connect clients', () => {
     expect(preview.workflowYaml).toContain('github-token: ${{ secrets.GITHUB_TOKEN }}');
     expect(preview.workflowYaml).toContain('mode: pr-comment');
   });
+
+  it('sets up written updates on push, with the model key asked for and never shown', () => {
+    const rewrite = githubSyncSnippets('https://docs.example.com/mcp', { mode: 'rewrite', token: 'dst_pat_abc' });
+    expect(rewrite.workflowYaml).toContain('push:\n    branches: [main]');
+    expect(rewrite.workflowYaml).not.toContain('pull_request');
+    expect(rewrite.workflowYaml).toContain('mode: rewrite');
+    expect(rewrite.workflowYaml).toContain('model-api-key: ${{ secrets.DOCS_MODEL_KEY }}');
+    expect(rewrite.cliCommand).toMatch(/\ngh variable set DOCS_MODEL && gh secret set DOCS_MODEL_KEY$/);
+    expect(githubSyncSnippets('https://docs.example.com/mcp', { mode: 'comment' }).cliCommand).not.toContain('DOCS_MODEL');
+  });
 });

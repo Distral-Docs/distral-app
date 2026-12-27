@@ -311,7 +311,7 @@ export function clientSetups(mcpUrl: string, token?: string): ClientSetup[] {
   ];
 }
 
-export type GithubSyncMode = 'comment' | 'propose' | 'pr-comment';
+export type GithubSyncMode = 'comment' | 'propose' | 'rewrite' | 'pr-comment';
 
 export interface GithubSyncSnippets {
   baseUrl: string;
@@ -359,7 +359,32 @@ jobs:
           pr-title: \${{ github.event.pull_request.title }}
           pr-url: \${{ github.event.pull_request.html_url }}
           mode: pr-comment`
-      : `name: Sync Distral Docs
+      : mode === 'rewrite'
+        ? // On push, so merged pull requests from forks count too: GitHub gives those no secrets.
+          `name: Update Distral Docs
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: Distral-Docs/distral-app/actions/sync-docs@main
+        with:
+          distral-url: \${{ vars.DISTRAL_URL }}
+          distral-token: \${{ secrets.DISTRAL_TOKEN }}
+          mode: rewrite
+          model-provider: anthropic # or openai_compatible, gemini, ollama
+          model: \${{ vars.DOCS_MODEL }}
+          model-api-key: \${{ secrets.DOCS_MODEL_KEY }}`
+        : `name: Sync Distral Docs
 on:
   pull_request:
     types: [closed]
@@ -389,6 +414,9 @@ jobs:
     workflowYaml,
     `EOF`,
     `# Commit and push .github/workflows/distral-sync.yml`,
+    // No --body here: gh asks for the values, so the key stays out of the shell history and of Distral.
+    // Last and on one line, so a pasted block has no later line that gh could read as the answer.
+    ...(mode === 'rewrite' ? [`gh variable set DOCS_MODEL && gh secret set DOCS_MODEL_KEY`] : []),
   ].join('\n');
 
   const bootstrapPrompt =

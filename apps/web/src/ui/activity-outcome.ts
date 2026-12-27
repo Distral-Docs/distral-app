@@ -1,4 +1,4 @@
-import type { AuditRecord } from '../api';
+import type { AuditRecord, ChangeProposal } from '../api';
 
 export type ActivityOutcomeTone = 'green' | 'neutral' | 'amber' | 'red';
 export type ActivityOutcomeIcon = 'check' | 'clock' | 'alert' | 'x' | 'eye';
@@ -33,4 +33,18 @@ export function filterActivityEntries(
   options: { includeReads: boolean },
 ): AuditRecord[] {
   return options.includeReads ? [...entries] : entries.filter((e) => e.outcome !== 'read');
+}
+
+/** The model that wrote a proposal's text before it reached Distral, when the client said so. */
+export function writtenBy(meta: ChangeProposal['provider_metadata']): string | null {
+  const prefix = 'client:drafted_with:';
+  return meta.data_flow_disclosure.startsWith(prefix) ? meta.data_flow_disclosure.slice(prefix.length) : null;
+}
+
+/** Says in words which model touched a proposal. The exact disclosure stays available beside it. */
+export function describeModelUse(meta: ChangeProposal['provider_metadata']): string {
+  const writer = writtenBy(meta);
+  if (writer) return `Written by ${writer}.`;
+  if (meta.mode === 'deterministic') return 'Distral used no AI model.';
+  return `Merged with help from ${[meta.provider, meta.model].filter(Boolean).join('/') || 'an AI model'}.`;
 }
