@@ -34,19 +34,24 @@ function isNoiseFile(filePath) {
   return NOISE_FILENAMES.has(base) || base.endsWith('.map') || base.endsWith('.snap');
 }
 
-function getChangedFiles(rawFiles) {
+export function getChangedFiles(rawFiles) {
   if (rawFiles && rawFiles.trim()) {
     return [...new Set(rawFiles.split(/\r?\n/).map((f) => f.trim()).filter((f) => !isNoiseFile(f)))];
   }
-  try {
-    const out = execFileSync('git', ['diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD'], {
-      encoding: 'utf8',
-      timeout: 5000,
-    });
-    return [...new Set(out.split(/\r?\n/).map((f) => f.trim()).filter((f) => !isNoiseFile(f)))];
-  } catch {
-    return [];
+  // Comparing with the first parent also covers merge commits, for which diff-tree prints nothing.
+  // A repository's very first commit has no parent, so that one still uses diff-tree.
+  for (const args of [
+    ['diff', '--name-only', 'HEAD^1', 'HEAD'],
+    ['diff-tree', '--root', '--no-commit-id', '--name-only', '-r', 'HEAD'],
+  ]) {
+    try {
+      const out = execFileSync('git', args, { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
+      return [...new Set(out.split(/\r?\n/).map((f) => f.trim()).filter((f) => !isNoiseFile(f)))];
+    } catch {
+      // Try the next one.
+    }
   }
+  return [];
 }
 
 function writeOutputs(outputs) {

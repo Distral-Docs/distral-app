@@ -32,11 +32,11 @@ inputs:
     required: false
     default: ${{ github.sha }}
   files:
-    description: Optional newline-separated changed file paths (defaults to git diff-tree on HEAD).
+    description: Optional newline-separated changed file paths (defaults to what HEAD changed since its first parent).
     required: false
     default: ''
   mode:
-    description: Sync mode: auto (defaults to comment), comment (idempotent review thread), propose (stages a change proposal), pr-comment (sticky GitHub PR preview comment), or summary-only (write step summary without mutations).
+    description: "Sync mode: auto (defaults to comment), comment (idempotent review thread), propose (stages a change proposal), pr-comment (sticky GitHub PR preview comment), or summary-only (write step summary without mutations)."
     required: false
     default: auto
   github-token:
@@ -44,7 +44,7 @@ inputs:
     required: false
     default: ''
   include-search-fallback:
-    description: Search fallback mode when explicit code_paths globs do not match: auto (only when 0 pages declare code_paths), true, or false.
+    description: "Search fallback mode when explicit code_paths globs do not match: auto (only when 0 pages declare code_paths), true, or false."
     required: false
     default: auto
   workspace:
