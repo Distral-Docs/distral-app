@@ -28,7 +28,7 @@ A move is refused when:
 
 - Links to a deleted page are left as they are, so they work again after a restore. The response lists the pages that link to it (`linked_from`).
 - Agents can't delete pages that have `<!-- human:lock -->` sections.
-- `list_trash` / `GET /api/trash` / **Trash** in the sidebar lists deleted pages the caller can read.
+- `list_trash` / `GET /api/trash` / **Trash** in the account menu (your name, at the bottom of the sidebar) lists deleted pages the caller can read.
 - `restore_page` / `POST /api/trash/restore` puts a page back at its old path. If a new page has taken that path, pass `restore_to`.
 
 There is no "empty trash" yet: deleted pages stay in `trash/` until someone removes them with Git. Git keeps every version either way.

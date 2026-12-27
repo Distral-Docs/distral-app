@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { FolderInput, Trash2, X } from 'lucide-react';
+import { Trash2, X } from 'lucide-react';
 import { api, ApiError, type PageReadResponse } from '../api';
 import { useNativeDialog } from '../ui/platform';
 
@@ -103,21 +103,8 @@ export function PageActionsDialog({
       aria-labelledby="page-action-title"
       className="app-dialog w-[min(30rem,calc(100vw-2rem))] overflow-hidden"
     >
-      <div className="px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between">
+      <div className="dialog-head flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <div
-            className={`w-7 h-7 rounded-sm flex items-center justify-center ${
-              action === 'delete'
-                ? 'bg-[var(--status-red-bg)] text-[var(--status-red)]'
-                : 'bg-[var(--accent-soft)] text-[var(--accent)]'
-            }`}
-          >
-            {action === 'delete' ? (
-              <Trash2 className="w-4 h-4" aria-hidden="true" />
-            ) : (
-              <FolderInput className="w-4 h-4" aria-hidden="true" />
-            )}
-          </div>
           <h2 id="page-action-title" className="font-semibold text-sm text-[var(--ink-primary)]">
             {action === 'delete' ? 'Delete page' : 'Rename or move page'}
           </h2>
@@ -167,7 +154,7 @@ export function PageActionsDialog({
                 type="button"
                 disabled={busy}
                 onClick={handleDelete}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm font-medium bg-[var(--status-red)] text-white hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm font-medium bg-[var(--status-red)] text-[var(--bg-card)] hover:opacity-90 disabled:opacity-60 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                 {busy ? 'Deleting…' : 'Move to trash'}
@@ -210,7 +197,7 @@ export function PageActionsDialog({
               <button
                 type="submit"
                 disabled={busy || (!pathChanged && !titleChanged)}
-                className="px-3.5 py-1.5 rounded-sm font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] disabled:opacity-50 cursor-pointer"
+                className="px-3.5 py-1.5 rounded-sm font-medium bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] disabled:opacity-50 cursor-pointer"
               >
                 {busy ? 'Saving…' : 'Save'}
               </button>

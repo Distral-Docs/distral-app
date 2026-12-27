@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  Check,
   FileText,
   GitBranch,
   History,
@@ -24,34 +23,32 @@ import {
   type ReconciliationConflict,
   type ReconciliationEntity,
 } from '../api';
-import { useNativeDialog } from '../ui/platform';
+import { formatSpaceName, useNativeDialog } from '../ui/platform';
 import { useModeCopy } from './DeveloperMode';
 import { EmptyStateCard, ErrorRecoveryBanner, ListViewSkeleton } from './UiStates';
+import { Status, ViewHeader, ViewTabs, type StatusTone } from './ViewChrome';
+
+const iconButton =
+  'p-2 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer';
 
 type Tab = 'conflicts' | 'claims' | 'entities';
 
 const ACTIVE_CONFLICT_STATUSES = new Set(['open', 'under_review', 'reopened']);
 
-const CLAIM_STATE_STYLE: Record<ReconciliationClaimState, string> = {
-  verified:
-    'bg-[var(--status-green-bg)] text-[var(--status-green)] border-[var(--status-green-border)]',
-  proposed:
-    'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/25',
-  disputed:
-    'bg-[var(--status-amber-bg)] text-[var(--status-amber)] border-[var(--status-amber-border)]',
-  superseded:
-    'bg-[var(--bg-subtle)] text-[var(--ink-muted)] border-[var(--border-subtle)] line-through',
-  obsolete:
-    'bg-[var(--status-red-bg)] text-[var(--status-red)] border-[var(--status-red-border)]',
-  unknown:
-    'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)]',
+const CLAIM_STATE_TONE: Record<ReconciliationClaimState, StatusTone> = {
+  verified: 'green',
+  proposed: 'accent',
+  disputed: 'amber',
+  superseded: 'gray',
+  obsolete: 'red',
+  unknown: 'gray',
 };
 
 const CONFLICT_KIND_LABEL: Record<ReconciliationConflict['conflict_kind'], string> = {
-  contradiction: 'Contradiction',
-  human_lock_blocked: 'Lock protected',
-  ambiguous_entity: 'Ambiguous entity',
-  temporal_overlap: 'Temporal overlap',
+  contradiction: 'Two answers on record',
+  human_lock_blocked: 'Challenges a locked fact',
+  ambiguous_entity: 'Could mean more than one thing',
+  temporal_overlap: 'Overlapping dates',
 };
 
 function formatClaimValue(value: unknown): string {
@@ -72,21 +69,20 @@ function formatDate(iso: string | null | undefined): string {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+/** `rate_limit` reads as "rate limit". */
+function predicateLabel(predicate: string): string {
+  return predicate.replace(/[_-]+/g, ' ');
+}
+
 function StatePill({ state }: { state: ReconciliationClaimState }) {
-  return (
-    <span
-      className={`inline-flex items-center px-2 py-0.5 rounded-full border text-2xs font-medium capitalize ${CLAIM_STATE_STYLE[state]}`}
-    >
-      {state}
-    </span>
-  );
+  return <Status tone={CLAIM_STATE_TONE[state]}>{state.charAt(0).toUpperCase() + state.slice(1)}</Status>;
 }
 
 function LockBadge({ locked }: { locked: boolean }) {
   if (!locked) return null;
   return (
-    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border border-[var(--status-amber-border)] bg-[var(--status-amber-bg)] text-[var(--status-amber)] text-2xs font-medium">
-      <Lock className="w-2.5 h-2.5" aria-hidden="true" />
+    <span className="inline-flex items-center gap-1 text-xs text-[var(--ink-secondary)]">
+      <Lock className="w-3 h-3" aria-hidden="true" />
       <span>Locked</span>
     </span>
   );
@@ -107,6 +103,7 @@ function ClaimProvenanceDialog({
   onSelectClaim: (claimId: string, workspace: string) => void;
   onNotify?: (msg: string) => void;
 }) {
+  const developer = useModeCopy().mode === 'developer';
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<ExplainClaimResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -196,27 +193,24 @@ function ClaimProvenanceDialog({
       aria-labelledby="provenance-dialog-title"
       className="app-dialog w-[min(46rem,calc(100vw-2rem))] overflow-hidden"
     >
-      <div className="px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-start justify-between gap-3">
+      <div className="dialog-head flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2
               id="provenance-dialog-title"
-              className="font-semibold text-sm text-[var(--ink-primary)] truncate"
+              className="font-semibold text-base text-[var(--ink-primary)] truncate"
             >
-              {data ? data.entity.canonical_name : 'Claim provenance'}
+              {data ? `${data.entity.canonical_name} ${data.claim.predicate.replaceAll('_', ' ')}` : 'Evidence'}
             </h2>
-            {data && (
-              <code className="text-2xs font-mono text-[var(--ink-muted)]">
-                {data.claim.predicate}
-              </code>
-            )}
             {data && <StatePill state={data.claim.state} />}
             {data && <LockBadge locked={data.claim.human_locked} />}
           </div>
           <p className="text-2xs text-[var(--ink-muted)]">
             {data
-              ? `${data.claim.workspace} · scope ${data.claim.scope_key} · v${data.claim.version}`
-              : 'Audit trail, 5D evidence quality, and supersession history.'}
+              ? developer
+                ? `${data.claim.workspace}, scope ${data.claim.scope_key}, v${data.claim.version}`
+                : `In ${formatSpaceName(data.claim.workspace)}`
+              : 'Where this answer came from.'}
           </p>
         </div>
         <button
@@ -248,19 +242,24 @@ function ClaimProvenanceDialog({
           <>
             {/* Summary & Echo warnings */}
             <div className="space-y-2.5">
-              <p className="text-sm text-[var(--ink-primary)] leading-relaxed">{data.summary}</p>
+              <p className="text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)] break-words">
+                {formatClaimValue(data.claim.value)}
+              </p>
+              {developer && (
+                <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">{data.summary}</p>
+              )}
               {(data.evidence_profile.has_echo_chamber_warning ||
                 data.uncertainties.warnings.length > 0) && (
-                <div className="p-3 rounded-lg border border-[var(--status-amber-border)] bg-[var(--status-amber-bg)] text-[var(--status-amber)] space-y-1">
+                <div className="p-3 rounded-lg bg-[var(--status-amber-bg)] text-[var(--status-amber)] space-y-1">
                   <div className="flex items-center gap-1.5 font-semibold text-2xs">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>Uncertainties &amp; warnings</span>
+                    <span>Before you rely on this</span>
                   </div>
                   <ul className="space-y-0.5 pl-5 list-disc text-2xs">
                     {data.evidence_profile.has_echo_chamber_warning && (
                       <li>
-                        Multiple observations trace back to the same source lineage (echo-chamber
-                        corroboration detected).
+                        Several of these records trace back to the same source, so they don’t confirm each
+                        other.
                       </li>
                     )}
                     {data.uncertainties.warnings.map((w) => (
@@ -272,110 +271,66 @@ function ClaimProvenanceDialog({
             </div>
 
             {/* Metadata strip */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
+            <dl className="flex flex-wrap gap-x-10 gap-y-3 text-sm">
+              <div>
+                <dt className="text-xs text-[var(--ink-muted)]">Holds</dt>
+                <dd className="mt-0.5 text-[var(--ink-primary)]">
+                  {data.claim.valid_from && `from ${formatDate(data.claim.valid_from)} `}
+                  {data.claim.valid_until ? `until ${formatDate(data.claim.valid_until)}` : 'until replaced'}
+                </dd>
+              </div>
               <div className="min-w-0">
-                <div className="text-2xs text-[var(--ink-muted)]">Value</div>
-                <div className="font-mono text-xs text-[var(--ink-primary)] font-medium mt-0.5 break-words">
-                  {formatClaimValue(data.claim.value)}
-                </div>
+                <dt className="text-xs text-[var(--ink-muted)]">Verified by</dt>
+                <dd className="mt-0.5 text-[var(--ink-primary)] truncate">
+                  {data.human_governance.verified_by ?? 'Nobody yet'}
+                </dd>
               </div>
               <div>
-                <div className="text-2xs text-[var(--ink-muted)]">Valid window</div>
-                <div className="text-xs text-[var(--ink-primary)] mt-0.5">
-                  {formatDate(data.claim.valid_from)} → {data.claim.valid_until ? formatDate(data.claim.valid_until) : 'now'}
-                </div>
+                <dt className="text-xs text-[var(--ink-muted)]">Records</dt>
+                <dd className="mt-0.5 text-[var(--ink-primary)] tabular">
+                  {data.evidence_profile.supporting_total} for, {data.evidence_profile.contradicting_total} against
+                  {developer && ` (${data.evidence_profile.supporting_independent_lineages} independent)`}
+                </dd>
               </div>
-              <div>
-                <div className="text-2xs text-[var(--ink-muted)]">Verified by</div>
-                <div className="font-mono text-xs text-[var(--ink-primary)] mt-0.5 truncate">
-                  {data.human_governance.verified_by ?? 'Unverified'}
-                </div>
-              </div>
-              <div>
-                <div className="text-2xs text-[var(--ink-muted)]">Lineages</div>
-                <div className="text-xs text-[var(--ink-primary)] mt-0.5 tabular">
-                  {data.evidence_profile.supporting_independent_lineages} indep. ({data.evidence_profile.supporting_total} sup / {data.evidence_profile.contradicting_total} con)
-                </div>
-              </div>
-            </div>
+            </dl>
 
             {/* Evidence timeline */}
             <section className="space-y-2.5">
               <h3 className="text-xs font-semibold text-[var(--ink-secondary)]">
-                Evidence timeline ({data.evidence_profile.items.length})
+                Evidence ({data.evidence_profile.items.length})
               </h3>
               {data.evidence_profile.items.length === 0 ? (
                 <p className="text-[var(--ink-muted)]">No evidence items attached yet.</p>
               ) : (
-                <ol className="relative space-y-3 pl-5">
-                  <span
-                    aria-hidden="true"
-                    className="absolute left-[7px] top-3 bottom-3 w-px bg-[var(--border-default)]"
-                  />
-                  {data.evidence_profile.items.map((item) => {
-                    const dotColor =
-                      item.stance === 'supports'
-                        ? 'bg-[var(--status-green)]'
-                        : item.stance === 'contradicts'
-                          ? 'bg-[var(--status-amber)]'
-                          : 'bg-[var(--ink-faint)]';
-                    return (
-                      <li key={`${item.evidence.id}-${item.stance}`} className="relative">
-                        <span
-                          aria-hidden="true"
-                          className={`absolute -left-[17.5px] top-2.5 w-2.5 h-2.5 rounded-full ring-4 ring-[var(--bg-card)] ${dotColor}`}
-                        />
-                        <div className="p-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] space-y-1.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-semibold text-[var(--ink-primary)]">
-                                {item.evidence.actor}
-                              </span>
-                              <span className="font-mono text-2xs text-[var(--ink-muted)]">
-                                {item.evidence.evidence_kind} · {item.evidence.origin_kind}
-                              </span>
-                              <span
-                                className={`px-1.5 py-0.5 rounded-full text-2xs font-medium capitalize ${
-                                  item.stance === 'supports'
-                                    ? 'bg-[var(--status-green-bg)] text-[var(--status-green)]'
-                                    : item.stance === 'contradicts'
-                                      ? 'bg-[var(--status-amber-bg)] text-[var(--status-amber)]'
-                                      : 'bg-[var(--bg-subtle)] text-[var(--ink-muted)]'
-                                }`}
-                              >
-                                {item.stance}
-                              </span>
-                            </div>
-                            <span className="font-mono text-2xs text-[var(--ink-faint)]">
-                              {formatDate(item.evidence.occurred_at ?? item.evidence.recorded_at)}
-                            </span>
-                          </div>
-                          {item.evidence.excerpt && (
-                            <p className="text-xs text-[var(--ink-secondary)] leading-relaxed whitespace-pre-wrap">
-                              {item.evidence.excerpt}
-                            </p>
-                          )}
-                          <div className="flex flex-wrap gap-1.5 pt-0.5 text-2xs font-mono text-[var(--ink-muted)]">
-                            <span className="px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
-                              auth:{item.dimensions.authority}
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
-                              direct:{item.dimensions.directness}
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
-                              recency:{item.dimensions.recency.bucket}
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
-                              lineages:{item.dimensions.corroboration.independent_lineages}
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
-                              integrity:{item.dimensions.integrity.status}
-                            </span>
-                          </div>
-                        </div>
-                      </li>
-                    );
-                  })}
+                <ol className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+                  {data.evidence_profile.items.map((item) => (
+                    <li key={`${item.evidence.id}-${item.stance}`} className="py-3 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <span className="text-sm font-medium text-[var(--ink-primary)]">{item.evidence.actor}</span>
+                        <Status
+                          tone={item.stance === 'supports' ? 'green' : item.stance === 'contradicts' ? 'amber' : 'gray'}
+                        >
+                          <span className="capitalize">{item.stance}</span>
+                        </Status>
+                        <span className="text-[var(--ink-muted)]">
+                          {formatDate(item.evidence.occurred_at ?? item.evidence.recorded_at)}
+                        </span>
+                      </div>
+                      {item.evidence.excerpt && (
+                        <p className="text-sm text-[var(--ink-secondary)] leading-relaxed whitespace-pre-wrap">
+                          {item.evidence.excerpt}
+                        </p>
+                      )}
+                      {developer && (
+                        <p className="text-[var(--ink-muted)]">
+                          {item.evidence.evidence_kind}, {item.evidence.origin_kind}. Authority{' '}
+                          {item.dimensions.authority}, directness {item.dimensions.directness}, recency{' '}
+                          {item.dimensions.recency.bucket}, {item.dimensions.corroboration.independent_lineages}{' '}
+                          independent, integrity {item.dimensions.integrity.status}.
+                        </p>
+                      )}
+                    </li>
+                  ))}
                 </ol>
               )}
             </section>
@@ -436,7 +391,7 @@ function ClaimProvenanceDialog({
               </section>
             )}
 
-            {data.policies_applied.length > 0 && (
+            {developer && data.policies_applied.length > 0 && (
               <section className="space-y-2">
                 <h3 className="text-xs font-semibold text-[var(--ink-secondary)]">
                   Policies applied
@@ -490,7 +445,7 @@ function ClaimProvenanceDialog({
                         type="button"
                         disabled={busy !== null}
                         onClick={() => void runGovernance('verify')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-[var(--status-green)] text-[var(--bg-canvas)] font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-[var(--action)] text-[var(--action-ink)] font-medium hover:bg-[var(--action-hover)] disabled:opacity-50 cursor-pointer"
                       >
                         <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{busy === 'verify' ? 'Verifying…' : 'Verify'}</span>
@@ -639,15 +594,6 @@ export function ReconciliationView({
   );
   const visibleConflicts = showResolvedConflicts ? conflicts : openConflicts;
 
-  const verifiedCount = useMemo(
-    () => claims.filter((c) => c.state === 'verified').length,
-    [claims],
-  );
-  const proposedCount = useMemo(
-    () => claims.filter((c) => c.state === 'proposed').length,
-    [claims],
-  );
-
   const filteredClaims = useMemo(() => {
     const q = claimQuery.trim().toLowerCase();
     return claims.filter((c) => {
@@ -745,78 +691,28 @@ export function ReconciliationView({
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-6 sm:px-10 py-9 space-y-8">
-      <header className="pb-5 border-b border-[var(--border-subtle)] flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1
-            id="reconciliation-heading"
-            tabIndex={-1}
-            className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)] focus:outline-none"
-          >
-            {copy.factsHeading}
-          </h1>
-          <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            {copy.factsSubtitle}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 text-xs">
-            {(
-              [
-                ['conflicts', `${copy.factsTabs.conflicts} (${openConflicts.length})`],
-                ['claims', `${copy.factsTabs.claims} (${claims.length})`],
-                ['entities', `${copy.factsTabs.entities} (${entities.length})`],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={tab === key}
-                onClick={() => setTab(key)}
-                className={`px-2.5 py-1 rounded-sm font-medium transition cursor-pointer ${
-                  tab === key
-                    ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
-                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={() => void loadAll()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] rounded-sm shadow-[var(--shadow-xs)] transition cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Refresh</span>
+    <div className="max-w-[52rem] mx-auto px-6 sm:px-10 pt-10 pb-20 space-y-8">
+      <ViewHeader
+        id="reconciliation-heading"
+        title={copy.factsHeading}
+        subtitle={copy.factsSubtitle}
+        actions={
+          <button type="button" onClick={() => void loadAll()} aria-label="Refresh" title="Refresh" className={iconButton}>
+            <RefreshCw className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
-        </div>
-      </header>
-
-      {/* Summary chips */}
-      <div className="flex flex-wrap items-center gap-2 text-2xs tabular">
-        <span className="px-2.5 py-1 rounded-full bg-[var(--status-amber-bg)] text-[var(--status-amber)] border border-[var(--status-amber-border)] font-medium">
-          {openConflicts.length} open conflict{openConflicts.length === 1 ? '' : 's'}
-        </span>
-        <span className="px-2.5 py-1 rounded-full bg-[var(--status-green-bg)] text-[var(--status-green)] border border-[var(--status-green-border)] font-medium">
-          {verifiedCount} verified
-        </span>
-        <span className="px-2.5 py-1 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border border-[var(--border-subtle)] font-medium">
-          {proposedCount} proposed
-        </span>
-        <span className="px-2.5 py-1 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border border-[var(--border-subtle)] font-medium">
-          {entities.length}{' '}
-          {copy.mode === 'simple'
-            ? entities.length === 1
-              ? 'topic'
-              : 'topics'
-            : entities.length === 1
-              ? 'entity'
-              : 'entities'}
-        </span>
-      </div>
+        }
+      >
+        <ViewTabs
+          label="Facts"
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            ['conflicts', `${copy.factsTabs.conflicts} (${openConflicts.length})`],
+            ['claims', `${copy.factsTabs.claims} (${claims.length})`],
+            ['entities', `${copy.factsTabs.entities} (${entities.length})`],
+          ]}
+        />
+      </ViewHeader>
 
       {error && <ErrorRecoveryBanner message={error} onRetry={() => void loadAll()} />}
 
@@ -824,23 +720,19 @@ export function ReconciliationView({
         <ListViewSkeleton rows={3} label="Loading fact checks…" showChips={false} />
       ) : tab === 'conflicts' ? (
         <section className="space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-secondary)]">
-              <Scale className="w-4 h-4 text-[var(--status-amber)]" aria-hidden="true" />
-              <span>{showResolvedConflicts ? 'All conflicts' : 'Conflicts needing review'}</span>
-            </h2>
-            {conflicts.length > openConflicts.length && (
+          {conflicts.length > openConflicts.length && (
+            <div className="flex justify-end">
               <button
                 type="button"
                 onClick={() => setShowResolvedConflicts((v) => !v)}
-                className="text-xs text-[var(--accent)] hover:underline cursor-pointer"
+                className="text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
               >
                 {showResolvedConflicts
                   ? 'Show open only'
                   : `Show resolved (${conflicts.length - openConflicts.length})`}
               </button>
-            )}
-          </div>
+            </div>
+          )}
 
           {visibleConflicts.length === 0 ? (
             <EmptyStateCard
@@ -857,46 +749,31 @@ export function ReconciliationView({
               }
             />
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-12">
               {visibleConflicts.map((conflict) => {
                 const entity = conflict.entity_id ? entityById.get(conflict.entity_id) : undefined;
                 const isActive = ACTIVE_CONFLICT_STATUSES.has(conflict.status);
                 return (
-                  <article
-                    key={conflict.id}
-                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden"
-                  >
-                    <div className="px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        <span className="px-1.5 py-0.5 rounded-sm bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-2xs font-semibold uppercase">
-                          {conflict.workspace}
-                        </span>
-                        <span className="font-semibold text-sm text-[var(--ink-primary)] truncate">
-                          {entity?.canonical_name ?? conflict.entity_id ?? 'Entity'}
-                        </span>
-                        {conflict.predicate && (
-                          <code className="text-xs font-mono text-[var(--ink-muted)]">
-                            {conflict.predicate}
-                          </code>
-                        )}
-                        {conflict.scope_key && conflict.scope_key !== 'global' && (
-                          <span className="text-2xs font-mono text-[var(--ink-faint)]">
-                            {conflict.scope_key}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded-full text-2xs font-medium border border-[var(--status-amber-border)] bg-[var(--status-amber-bg)] text-[var(--status-amber)]">
-                          {CONFLICT_KIND_LABEL[conflict.conflict_kind]}
-                        </span>
-                        <span className="text-2xs font-mono text-[var(--ink-muted)] capitalize">
-                          {conflict.status.replace('_', ' ')}
-                        </span>
-                      </div>
+                  <article key={conflict.id} aria-labelledby={`conflict-${conflict.id}`}>
+                    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                      <h2
+                        id={`conflict-${conflict.id}`}
+                        className="min-w-0 text-lg font-semibold tracking-[-0.02em] text-[var(--ink-primary)]"
+                      >
+                        {entity?.canonical_name ?? conflict.entity_id ?? 'Entity'}
+                        {conflict.predicate && ` ${predicateLabel(conflict.predicate)}`}
+                      </h2>
+                      <p className="text-xs text-[var(--ink-muted)]">
+                        {isActive
+                          ? CONFLICT_KIND_LABEL[conflict.conflict_kind]
+                          : conflict.status.charAt(0).toUpperCase() + conflict.status.slice(1).replace('_', ' ')}{' '}
+                        in {formatSpaceName(conflict.workspace)}
+                        {conflict.scope_key && conflict.scope_key !== 'global' && ` (${conflict.scope_key})`}
+                      </p>
                     </div>
 
                     {conflict.conflict_kind === 'ambiguous_entity' ? (
-                      <div className="px-4 py-3 text-xs text-[var(--ink-secondary)] space-y-2">
+                      <div className="text-sm text-[var(--ink-secondary)] space-y-2">
                         <div>
                           Candidate entities:{' '}
                           {conflict.candidate_entity_ids
@@ -914,12 +791,12 @@ export function ReconciliationView({
                         )}
                       </div>
                     ) : (
-                      <div className="divide-y divide-[var(--border-subtle)]">
+                      <div className="grid sm:grid-cols-2 gap-3">
                         {conflict.claim_ids.map((claimId) => {
                           const claim = claimById.get(claimId);
                           if (!claim) {
                             return (
-                              <div key={claimId} className="px-4 py-2.5 text-xs text-[var(--ink-muted)] font-mono">
+                              <div key={claimId} className="p-5 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--ink-muted)] font-mono break-all">
                                 {claimId}
                               </div>
                             );
@@ -927,37 +804,24 @@ export function ReconciliationView({
                           return (
                             <div
                               key={claim.id}
-                              className="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                              className="p-5 rounded-lg border border-[var(--border-default)] flex flex-col gap-5"
                             >
-                              <div className="min-w-0 space-y-0.5">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <code className="text-sm font-mono font-medium text-[var(--ink-primary)]">
-                                    {formatClaimValue(claim.value)}
-                                  </code>
+                              <div className="flex-1 min-w-0 space-y-2">
+                                <p className="text-lg font-medium tracking-[-0.015em] leading-snug text-[var(--ink-primary)] break-words">
+                                  {formatClaimValue(claim.value)}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--ink-muted)]">
                                   <StatePill state={claim.state} />
                                   <LockBadge locked={claim.human_locked} />
-                                </div>
-                                <div className="text-2xs text-[var(--ink-muted)] font-mono">
-                                  {claim.verified_by
-                                    ? `verified by ${claim.verified_by}`
-                                    : `recorded ${formatDate(claim.recorded_at)}`}
+                                  <span>
+                                    {claim.verified_by
+                                      ? `Checked by ${claim.verified_by}`
+                                      : `Recorded ${formatDate(claim.recorded_at)}`}
+                                  </span>
                                 </div>
                               </div>
 
-                              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setInspectedClaim({
-                                      claimId: claim.id,
-                                      workspace: claim.workspace,
-                                    })
-                                  }
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-[var(--bg-card)] border border-[var(--border-default)] hover:bg-[var(--bg-hover)] text-2xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
-                                >
-                                  <GitBranch className="w-3 h-3" aria-hidden="true" />
-                                  <span>Provenance</span>
-                                </button>
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 {canWrite &&
                                   isActive &&
                                   claim.state !== 'superseded' &&
@@ -966,16 +830,25 @@ export function ReconciliationView({
                                       type="button"
                                       disabled={busyKey !== null}
                                       onClick={() => void acceptWinningClaim(conflict, claim.id)}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-[var(--status-green)] text-[var(--bg-canvas)] text-2xs font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                                      aria-label={`${copy.factsAccept}: ${formatClaimValue(claim.value)}`}
+                                      className="px-3 py-1.5 rounded-sm bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] text-xs font-medium disabled:opacity-50 transition-colors cursor-pointer"
                                     >
-                                      <Check className="w-3 h-3" aria-hidden="true" />
-                                      <span>
-                                        {busyKey === `${conflict.id}:${claim.id}`
-                                          ? 'Saving…'
-                                          : 'Accept & verify'}
-                                      </span>
+                                      {busyKey === `${conflict.id}:${claim.id}` ? 'Saving…' : copy.factsAccept}
                                     </button>
                                   )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setInspectedClaim({
+                                      claimId: claim.id,
+                                      workspace: claim.workspace,
+                                    })
+                                  }
+                                  aria-label={`${copy.factsEvidence}: ${formatClaimValue(claim.value)}`}
+                                  className="px-3 py-1.5 rounded-sm text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                                >
+                                  {copy.factsEvidence}
+                                </button>
                               </div>
                             </div>
                           );
@@ -984,14 +857,14 @@ export function ReconciliationView({
                     )}
 
                     {conflict.resolution_summary && (
-                      <div className="px-4 py-2 border-t border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 text-2xs text-[var(--ink-muted)]">
+                      <div className="mt-3 text-xs text-[var(--ink-muted)]">
                         {conflict.resolution_summary}
-                        {conflict.resolved_by ? ` — ${conflict.resolved_by}` : ''}
+                        {conflict.resolved_by ? ` (${conflict.resolved_by})` : ''}
                       </div>
                     )}
 
                     {canWrite && isActive && conflict.conflict_kind !== 'ambiguous_entity' && (
-                      <div className="px-4 py-2 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex flex-wrap items-center justify-end gap-2">
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
                         {dismissTargetId === conflict.id ? (
                           <>
                             <input
@@ -1024,7 +897,7 @@ export function ReconciliationView({
                           <button
                             type="button"
                             onClick={() => setDismissTargetId(conflict.id)}
-                            className="text-2xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+                            className="text-xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
                           >
                             Dismiss conflict
                           </button>
@@ -1048,10 +921,10 @@ export function ReconciliationView({
                     type="button"
                     aria-pressed={claimStateFilter === st}
                     onClick={() => setClaimStateFilter(st)}
-                    className={`px-2 py-1 rounded-sm text-2xs font-medium capitalize border cursor-pointer transition ${
+                    className={`px-2.5 py-1 rounded-sm text-xs font-medium capitalize cursor-pointer transition-colors ${
                       claimStateFilter === st
-                        ? 'bg-[var(--bg-card)] border-[var(--border-default)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
-                        : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+                        ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
                     }`}
                   >
                     {st}
@@ -1068,7 +941,7 @@ export function ReconciliationView({
                 type="search"
                 value={claimQuery}
                 onChange={(e) => setClaimQuery(e.target.value)}
-                placeholder="Filter claims…"
+                placeholder={`Filter ${copy.factsTabs.claims.toLowerCase()}…`}
                 className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-sm focus:border-[var(--accent)] focus:outline-none"
               />
             </div>
@@ -1085,7 +958,7 @@ export function ReconciliationView({
               }
             />
           ) : (
-            <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden">
+            <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
               {filteredClaims.map((claim) => {
                 const entity = entityById.get(claim.entity_id);
                 return (
@@ -1095,29 +968,27 @@ export function ReconciliationView({
                     onClick={() =>
                       setInspectedClaim({ claimId: claim.id, workspace: claim.workspace })
                     }
-                    className="w-full px-4 py-3 text-left flex flex-wrap items-center justify-between gap-3 hover:bg-[var(--bg-hover)] transition cursor-pointer"
+                    className="w-full py-3 text-left flex flex-wrap items-center justify-between gap-x-4 gap-y-1 hover:bg-[var(--bg-hover)] transition cursor-pointer"
                   >
                     <div className="min-w-0 space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium text-sm text-[var(--ink-primary)]">
-                          {entity?.canonical_name ?? claim.entity_id}
+                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-sm">
+                        <span className="text-[var(--ink-muted)]">
+                          {entity?.canonical_name ?? claim.entity_id} {predicateLabel(claim.predicate)}
                         </span>
-                        <code className="text-xs font-mono text-[var(--ink-muted)]">
-                          {claim.predicate}
-                        </code>
-                        <span className="text-[var(--ink-faint)]">=</span>
-                        <code
-                          className={`text-xs font-mono text-[var(--ink-primary)] ${
-                            claim.state === 'superseded' ? 'line-through text-[var(--ink-muted)]' : ''
+                        <span
+                          className={`font-medium ${
+                            claim.state === 'superseded'
+                              ? 'line-through text-[var(--ink-muted)]'
+                              : 'text-[var(--ink-primary)]'
                           }`}
                         >
                           {formatClaimValue(claim.value)}
-                        </code>
+                        </span>
                       </div>
                       {copy.mode === 'developer' && (
                         <div className="text-2xs font-mono text-[var(--ink-faint)]">
-                          {claim.workspace} · {claim.scope_key} · {formatDate(claim.valid_from ?? claim.recorded_at)}
-                          {claim.valid_until ? ` → ${formatDate(claim.valid_until)}` : ''}
+                          {claim.workspace}, {claim.scope_key}, {formatDate(claim.valid_from ?? claim.recorded_at)}
+                          {claim.valid_until ? ` to ${formatDate(claim.valid_until)}` : ''}
                         </div>
                       )}
                     </div>
@@ -1144,35 +1015,32 @@ export function ReconciliationView({
               }
             />
           ) : (
-            <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden">
+            <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
               {entities.map((entity) => {
-                const aliases = aliasesByEntity[entity.id] ?? [];
+                const aliases = (aliasesByEntity[entity.id] ?? []).filter((a) => a !== entity.canonical_name);
                 const isEditing = editingEntityId === entity.id;
                 return (
-                  <div key={entity.id} className="px-4 py-3.5 space-y-2.5">
+                  <div key={entity.id} className="py-4 space-y-2.5">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="px-1.5 py-0.5 rounded-sm bg-[var(--sector-bg)] text-[var(--sector-ink)] font-mono text-2xs font-semibold uppercase">
-                            {entity.workspace}
-                          </span>
-                          <span className="font-semibold text-sm text-[var(--ink-primary)]">
+                          <span className="font-medium text-sm text-[var(--ink-primary)]">
                             {entity.canonical_name}
                           </span>
-                          <span className="px-2 py-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-2xs text-[var(--ink-secondary)]">
-                            {entity.entity_type}
+                          <span className="text-xs text-[var(--ink-muted)]">
+                            {formatSpaceName(entity.entity_type)} in {formatSpaceName(entity.workspace)}
                           </span>
                         </div>
                         {aliases.length > 0 && (
                           <div className="text-2xs text-[var(--ink-muted)]">
-                            Aliases: {aliases.join(', ')}
+                            Also called {aliases.join(', ')}
                           </div>
                         )}
                         {entity.wiki_page_path && (
                           <button
                             type="button"
                             onClick={() => onOpenPage(entity.wiki_page_path!)}
-                            className="inline-flex items-center gap-1 text-2xs font-mono text-[var(--accent)] hover:underline cursor-pointer"
+                            className="inline-flex items-center gap-1 text-2xs text-[var(--accent)] hover:underline cursor-pointer"
                           >
                             <FileText className="w-3 h-3" aria-hidden="true" />
                             <span>{entity.wiki_page_path}</span>
@@ -1198,7 +1066,7 @@ export function ReconciliationView({
                               type="button"
                               disabled={busyKey !== null}
                               onClick={() => void projectEntity(entity)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] text-2xs font-medium disabled:opacity-50 cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] text-2xs font-medium disabled:opacity-50 cursor-pointer"
                             >
                               <span>
                                 {busyKey === `project:${entity.id}`

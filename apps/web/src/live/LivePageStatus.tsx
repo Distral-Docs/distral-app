@@ -35,7 +35,7 @@ export function LivePageStatus({
           <div
             role="status"
             data-testid="live-change-toast"
-            className="no-print fixed z-40 bottom-5 left-1/2 -translate-x-1/2 max-w-[calc(100vw-2rem)] inline-flex items-center gap-2 pl-3.5 pr-1.5 py-1.5 rounded-full text-xs font-medium border border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-dialog)]"
+            className="no-print fixed z-40 bottom-5 left-1/2 -translate-x-1/2 max-w-[calc(100vw-2rem)] inline-flex items-center gap-2 pl-3.5 pr-1.5 py-1.5 rounded-lg text-xs font-medium border border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-dialog)]"
           >
             <span className="truncate">{describePageChange(change)}</span>
             {change.operation !== 'delete' && (
@@ -45,7 +45,7 @@ export function LivePageStatus({
                   live.dismissChange();
                   onShowLatest(pathAfterChange(change, pagePath));
                 }}
-                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
+                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] cursor-pointer"
               >
                 <RefreshCw className="w-3 h-3" aria-hidden="true" />
                 Show latest
@@ -55,7 +55,7 @@ export function LivePageStatus({
               type="button"
               onClick={live.dismissChange}
               aria-label="Dismiss"
-              className="shrink-0 p-1 rounded-full text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              className="shrink-0 p-1 rounded-sm text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] cursor-pointer"
             >
               <X className="w-3 h-3" aria-hidden="true" />
             </button>
@@ -68,7 +68,7 @@ export function LivePageStatus({
           onClick={onContinueEditing}
           title={draftTitle(live.draft.editors)}
           data-testid="live-draft-note"
-          className="no-print hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-medium border border-[var(--status-amber-border)] bg-[var(--status-amber-bg)] text-[var(--status-amber)] hover:brightness-95 cursor-pointer"
+          className="no-print hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm text-2xs font-medium border border-[var(--status-amber-border)] bg-[var(--status-amber-bg)] text-[var(--status-amber)] hover:brightness-95 cursor-pointer"
         >
           <PencilLine className="w-3 h-3" aria-hidden="true" />
           Unsaved draft

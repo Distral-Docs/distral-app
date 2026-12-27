@@ -21,8 +21,6 @@ import {
   PanelRight,
   PencilLine,
   Plus,
-  Save,
-  Sparkles,
   Table2,
   X,
 } from 'lucide-react';
@@ -780,7 +778,7 @@ export function PageEditor({
             <div
               role="group"
               aria-label="Editor layout"
-              className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 shrink-0"
+              className="inline-flex rounded-sm bg-[var(--bg-subtle)] p-0.5 shrink-0"
             >
               {viewButton('canvas', 'Visual', LayoutList)}
               {viewButton('markdown', 'Markdown', PencilLine)}
@@ -845,9 +843,8 @@ export function PageEditor({
             aria-label={saving ? 'Saving…' : mode === 'create' ? 'Create page' : 'Save changes'}
             onClick={() => void saveDocument()}
             title={`Save · ${MOD}S`}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 aria-disabled:opacity-60 rounded-sm shadow-[var(--shadow-xs)] transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 aria-disabled:opacity-60 rounded-sm transition cursor-pointer"
           >
-            <Save className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">{saving ? 'Saving…' : mode === 'create' ? 'Create page' : 'Save changes'}</span>
             <span className="sm:hidden">{saving ? 'Saving…' : mode === 'create' ? 'Create' : 'Save'}</span>
           </button>
@@ -924,7 +921,7 @@ export function PageEditor({
                 <button
                   type="button"
                   onClick={restoreDraft}
-                  className="px-3 py-1.5 rounded-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer"
+                  className="px-3 py-1.5 rounded-sm font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] cursor-pointer"
                 >
                   Restore edits
                 </button>
@@ -956,7 +953,7 @@ export function PageEditor({
                     type="button"
                     onClick={() => void reviewNewerVersion()}
                     disabled={loadingNewer}
-                    className="px-3 py-1.5 rounded-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+                    className="px-3 py-1.5 rounded-sm font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 cursor-pointer"
                   >
                     {loadingNewer ? 'Loading…' : 'Compare versions'}
                   </button>
@@ -1000,7 +997,7 @@ export function PageEditor({
                     type="button"
                     onClick={saveMineOnTop}
                     disabled={saving}
-                    className="px-3 py-1.5 rounded-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+                    className="px-3 py-1.5 rounded-sm font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 cursor-pointer"
                   >
                     Save mine on top
                   </button>
@@ -1029,7 +1026,7 @@ export function PageEditor({
             {mode === 'create' && (
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="inline-flex items-center gap-1.5 text-2xs font-medium text-[var(--ink-muted)]">
+                  <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
                     <Folder className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Space</span>
                   </span>
@@ -1064,7 +1061,7 @@ export function PageEditor({
                           setCreatingSpace(false);
                           setNewSpaceName('');
                         }}
-                        className="px-2 py-0.5 text-2xs font-medium rounded-sm bg-[var(--accent)] text-[var(--accent-ink)] cursor-pointer"
+                        className="px-2 py-0.5 text-2xs font-medium rounded-sm bg-[var(--action)] text-[var(--action-ink)] cursor-pointer"
                       >
                         Use
                       </button>
@@ -1087,10 +1084,10 @@ export function PageEditor({
                           type="button"
                           aria-pressed={activeSpace === sp}
                           onClick={() => setPagePath(replaceSpaceInPath(pagePath, sp))}
-                          className={`px-2.5 py-1 rounded-full text-2xs font-medium border transition cursor-pointer ${
+                          className={`px-2.5 py-1 rounded-sm text-xs font-medium transition-colors cursor-pointer ${
                             activeSpace === sp
-                              ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]'
-                              : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-default)]'
+                              ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                              : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
                           }`}
                         >
                           {formatSpaceName(sp)}
@@ -1099,7 +1096,7 @@ export function PageEditor({
                       <button
                         type="button"
                         onClick={() => setCreatingSpace(true)}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-2xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] border border-dashed border-[var(--border-default)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-sm text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
                       >
                         <Plus className="w-3 h-3" aria-hidden="true" />
                         <span>New space</span>
@@ -1110,9 +1107,8 @@ export function PageEditor({
 
                 {!templatesDismissed && !content.trim() && !title.trim() && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                    <span className="inline-flex items-center gap-1 text-2xs text-[var(--ink-muted)] mr-1">
-                      <Sparkles className="w-3 h-3 text-[var(--accent)]" aria-hidden="true" />
-                      Start from:
+                    <span className="inline-flex items-center gap-1 text-xs text-[var(--ink-muted)] mr-1">
+                      Start from
                     </span>
                     {PAGE_TEMPLATES.map((tpl) => (
                       <button
@@ -1122,7 +1118,7 @@ export function PageEditor({
                           setPageType(tpl.pageType);
                           setContent(tpl.markdown);
                         }}
-                        className="px-2.5 py-1 rounded-sm text-2xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] text-[var(--ink-secondary)] border border-[var(--border-subtle)] transition cursor-pointer"
+                        className="px-2.5 py-1 rounded-sm text-xs font-medium hover:bg-[var(--bg-hover)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
                       >
                         {tpl.label}
                       </button>
@@ -1174,7 +1170,7 @@ export function PageEditor({
                 required
                 aria-invalid={showTitleError || undefined}
                 aria-describedby={showTitleError ? 'editor-title-error' : undefined}
-                className="w-full text-display font-semibold tracking-[-0.03em] leading-[1.15] bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none"
+                className="w-full text-xl sm:text-display font-semibold tracking-[-0.03em] leading-[1.15] bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none"
               />
               {showTitleError && (
                 <p id="editor-title-error" className="mt-1.5 text-xs text-[var(--status-red)]">
@@ -1218,7 +1214,7 @@ export function PageEditor({
                         : 'space-y-4'
                     }
                   >
-                    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden">
+                    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] overflow-hidden">
                       <div
                         role="toolbar"
                         aria-label="Formatting"
@@ -1337,7 +1333,7 @@ export function PageEditor({
                     </div>
 
                     {editorView === 'split' && !showTheirs && (
-                      <div className="p-6 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg shadow-[var(--shadow-xs)] min-h-[24rem]">
+                      <div className="p-6 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg min-h-[24rem]">
                         <MarkdownRenderer markdown={effectiveContent} theme={theme} workspace={currentWorkspace} />
                       </div>
                     )}
@@ -1348,10 +1344,10 @@ export function PageEditor({
               {showTheirs && conflict && (
                 <section
                   aria-label="Newer version, read only"
-                  className="rounded-lg border border-[var(--status-amber-border)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden"
+                  className="rounded-lg border border-[var(--status-amber-border)] bg-[var(--bg-card)] overflow-hidden"
                 >
                   <div className="px-3 py-2 border-b border-[var(--border-subtle)] bg-[var(--status-amber-bg)] text-2xs font-medium text-[var(--ink-secondary)]">
-                    Newer version · {conflict.frontmatter.title} · read only
+                    Newer version of {conflict.frontmatter.title}, read only
                   </div>
                   <pre className="app-scroll max-h-[70vh] overflow-auto p-4 text-xs font-mono whitespace-pre-wrap text-[var(--ink-secondary)]">
                     {conflict.content_markdown}
@@ -1366,10 +1362,10 @@ export function PageEditor({
         <DocumentPanel panel={inspector} name="Document details">
           <aside
             aria-label="Document details"
-            className="w-full xl:w-[292px] shrink-0 border-t xl:border-t-0 xl:border-l border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/55 px-5 py-6 space-y-5 text-xs xl:overflow-y-auto app-scroll"
+            className="w-full xl:w-[292px] shrink-0 border-t xl:border-t-0 xl:border-l border-[var(--border-subtle)] px-5 py-6 space-y-5 text-xs xl:overflow-y-auto app-scroll"
           >
             <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-subtle)]">
-              <h2 className="hidden xl:block text-2xs font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
+              <h2 className="hidden xl:block text-xs font-medium text-[var(--ink-muted)]">
                 Document details
               </h2>
               <span className="text-2xs tabular text-[var(--ink-muted)]">

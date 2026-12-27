@@ -127,7 +127,7 @@ const SLASH_OPTIONS: SlashOption[] = [
   { kind: 'callout', label: 'Callout', description: 'Note, tip, warning or caution box', keywords: 'callout note tip info warning caution important alert admonition' },
   { kind: 'toggle', label: 'Toggle', description: 'Title that opens to show more', keywords: 'toggle collapse expand details accordion fold' },
   { kind: 'code', label: 'Code Block', description: 'Syntax container with language', keywords: 'code snippet pre fence' },
-  { kind: 'mermaid', label: 'Mermaid Diagram', description: 'Live architecture flowchart', keywords: 'mermaid diagram chart flow' },
+  { kind: 'mermaid', label: 'Mermaid diagram', description: 'Live architecture flowchart', keywords: 'mermaid diagram chart flow' },
   { kind: 'image', label: 'Image Upload', description: 'PNG, JPEG, WebP or GIF committed to Git', keywords: 'image img photo screenshot diagram upload' },
   { kind: 'human_lock', label: 'Lock section', description: "AI assistants can't change it (human:lock)", keywords: 'lock protected human' },
   { kind: 'divider', label: 'Divider', description: 'Subtle horizontal section rule', keywords: 'hr rule divider separator' },
@@ -152,7 +152,7 @@ function SlashIcon({ kind }: { kind: DocBlockKind }) {
     case 'image':
       return <ImagePlus className="w-4 h-4" aria-hidden="true" />;
     case 'human_lock':
-      return <Lock className="w-4 h-4 text-[var(--status-amber)]" aria-hidden="true" />;
+      return <Lock className="w-4 h-4 text-[var(--ink-muted)]" aria-hidden="true" />;
     case 'divider':
       return <Minus className="w-4 h-4" aria-hidden="true" />;
     case 'callout':
@@ -329,7 +329,7 @@ function TableAxisMenu({ label, items, className }: { label: string; items: Menu
           aria-label={label}
           onKeyDown={onMenuKey}
           style={{ position: 'fixed', top: place.top, right: place.right }}
-          className="z-50 min-w-[168px] max-h-[60vh] overflow-y-auto py-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] text-xs font-normal text-left"
+          className="z-50 min-w-[168px] max-h-[60vh] overflow-y-auto py-1 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] text-xs font-normal text-left"
         >
           {items.map((item) => (
             <button
@@ -1642,7 +1642,7 @@ export function LivingCanvas({
 
           <div className="flex-1 min-w-0">
             {/* Hover/focus controls sit above the block's top edge so they take no room in the flow */}
-            <div className="block-bar absolute -top-3.5 right-2 z-10 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity">
+            <div className="block-bar absolute -top-3.5 right-2 z-10 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity">
               {block.kind === 'heading' ? (
                 <div role="group" aria-label="Heading level" className="inline-flex items-center gap-0.5 mr-0.5">
                   {(block.level > 4 ? ([1, 2, 3, 4, block.level] as const) : ([1, 2, 3, 4] as const)).map((lvl) => (
@@ -1668,7 +1668,7 @@ export function LivingCanvas({
                   ))}
                 </div>
               ) : (
-                <span className="px-1.5 text-2xs font-mono uppercase tracking-[0.04em] text-[var(--ink-muted)] hidden sm:inline">
+                <span className="px-1.5 text-2xs font-mono text-[var(--ink-muted)] hidden sm:inline">
                   {BLOCK_KIND_LABELS[block.kind]}
                 </span>
               )}
@@ -2120,7 +2120,7 @@ export function LivingCanvas({
           )}
 
           {block.kind === 'table' && (
-            <div className="my-2 border border-[var(--border-subtle)] border-t-2 border-t-[var(--ink-primary)] rounded-lg overflow-hidden bg-[var(--bg-card)] shadow-[var(--shadow-xs)] clear-both">
+            <div className="my-2 border border-[var(--border-subtle)] border-t-2 border-t-[var(--ink-primary)] rounded-lg overflow-hidden bg-[var(--bg-card)] clear-both">
               <div className="overflow-x-auto app-scroll">
                 <table className="w-full min-w-[420px] border-collapse text-sm">
                   <thead className="bg-[var(--bg-subtle)]">
@@ -2620,7 +2620,7 @@ export function LivingCanvas({
 
           {block.kind === 'code' && (
             <div className="rounded-lg border border-[var(--code-border)] bg-[var(--code-bg)] overflow-hidden">
-              <div className="px-3 py-1.5 bg-[var(--code-header-bg)] border-b border-white/10 flex items-center gap-2">
+              <div className="px-3 py-1.5 bg-[var(--code-header-bg)] flex items-center gap-2">
                 <input
                   type="text"
                   value={block.language}
@@ -2633,9 +2633,9 @@ export function LivingCanvas({
                       b.kind === 'code' ? { ...b, language: e.target.value } : b,
                     )
                   }
-                  className={`bg-transparent text-xs font-mono text-white placeholder:text-[#9CA3AF] focus:outline-none ${block.language.startsWith('ext:') ? 'w-64' : 'w-28'}`}
+                  className={`bg-transparent text-xs font-mono text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none ${block.language.startsWith('ext:') ? 'w-64' : 'w-28'}`}
                 />
-                <span id={`code-hint-${block.id}`} className="hidden sm:inline ml-auto text-2xs text-[#9CA3AF]">
+                <span id={`code-hint-${block.id}`} className="hidden sm:inline ml-auto text-2xs text-[var(--ink-muted)]">
                   Tab indents · Esc then Tab moves on
                 </span>
                 <button
@@ -2646,7 +2646,7 @@ export function LivingCanvas({
                     window.setTimeout(() => setCodeCopy((value) => value === result ? null : value), result.ok ? 1500 : 4000);
                   }}
                   aria-label="Copy code"
-                  className="sm:ml-0 ml-auto inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-2xs text-[#9CA3AF] hover:text-white cursor-pointer"
+                  className="sm:ml-0 ml-auto inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-2xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
                 >
                   <Copy className="w-3 h-3" aria-hidden="true" />
                   <span aria-live="polite">{codeCopy?.id !== block.id ? 'Copy' : codeCopy.ok ? 'Copied' : 'Copy failed'}</span>
@@ -2670,7 +2670,7 @@ export function LivingCanvas({
                   if (handleMultilineBlockKey(e, block.id)) return;
                   handleArrowNav(e, block.id);
                 }}
-                className="field-compact app-scroll p-3.5 text-sm font-mono bg-transparent text-[var(--code-ink)] placeholder:text-[#6B7280] focus:outline-none resize-none [tab-size:4]"
+                className="field-compact app-scroll p-3.5 text-sm font-mono bg-transparent text-[var(--code-ink)] placeholder:text-[var(--ink-muted)] focus:outline-none resize-none [tab-size:4]"
               />
               {(() => {
                 const extBlock = findBlock(extensionBlocks, block.language, workspace);
@@ -2694,7 +2694,7 @@ export function LivingCanvas({
           {block.kind === 'mermaid' && (
             <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-[var(--ink-secondary)]">Mermaid Diagram</span>
+                <span className="font-medium text-[var(--ink-secondary)]">Mermaid diagram</span>
                 <button
                   type="button"
                   onClick={() =>
@@ -2862,7 +2862,7 @@ export function LivingCanvas({
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {onUploadImage && (
-                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] cursor-pointer shadow-[var(--shadow-xs)]">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] cursor-pointer">
                         <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{uploadingBlockId === block.id ? 'Uploading…' : 'Upload image'}</span>
                         <input

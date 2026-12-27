@@ -57,7 +57,10 @@ describe('state panels', () => {
     expect(html).toContain('Start your workspace');
     expect(html).toContain('Project Overview');
     expect(html).toContain('Blank page');
-    expect(html.match(/<li/g)).toHaveLength(3);
+    expect(html).toContain('Load sample space');
+    expect(html).toContain('Import documents');
+    expect(html).toContain('Connect assistant');
+    expect(html.match(/<li/g)).toHaveLength(7);
   });
 
   it('renders toast action buttons when provided', () => {

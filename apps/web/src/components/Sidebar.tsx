@@ -1,31 +1,38 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   Code2,
   ChevronDown,
   ChevronRight,
+  ChevronsUpDown,
   Download,
-  FileText,
-  Folder,
   Inbox,
   KeyRound,
   Puzzle,
   Users,
+  LockKeyhole,
   LogOut,
   Mic,
   Moon,
   Plus,
   Search,
+  SquarePen,
   Sun,
   Trash2,
   Network,
   Scale,
   Upload,
   X,
+  type LucideIcon,
 } from 'lucide-react';
 import type { PageTreeNode } from '../api';
 import { formatPageSlug, formatSpaceName, useNativeDialog, type ThemeMode } from '../ui/platform';
 import { modeCopy } from '../ui/mode-copy';
 import { BrandWordmark } from './BrandMark';
+
+export const navRow =
+  'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-sm rounded-sm transition-colors cursor-pointer text-left';
+export const navRowActive = 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium';
+export const navRowIdle = 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]';
 
 /** Drag data type for a page dragged in the sidebar. */
 const PAGE_DRAG_TYPE = 'application/x-distral-page';
@@ -53,12 +60,12 @@ function SpaceBranch({
   const [dropTarget, setDropTarget] = useState<string | null>(null);
 
   return (
-    <ul className={depth > 0 ? 'space-y-0.5 ml-3 pl-2.5 border-l border-[var(--border-subtle)]' : 'space-y-0.5'}>
+    <ul className={depth > 0 ? 'space-y-px pl-4' : 'space-y-px'}>
       {nodes.map((node) => {
         if (node.type === 'dir') {
           const isClosed = Boolean(collapsed[node.path]);
           return (
-            <li key={node.path} className={depth === 0 ? 'pt-1.5 first:pt-0' : 'pt-0.5'}>
+            <li key={node.path} className={depth === 0 ? 'pt-2 first:pt-0' : ''}>
               <div
                 onDragOver={
                   onMovePage
@@ -92,14 +99,13 @@ function SpaceBranch({
                   onClick={() =>
                     setCollapsed((prev) => ({ ...prev, [node.path]: !prev[node.path] }))
                   }
-                  className="flex-1 min-w-0 flex items-center gap-1.5 py-1.5 px-2 text-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer text-left"
+                  className="flex-1 min-w-0 flex items-center gap-1.5 py-1.5 px-2 text-sm font-medium text-[var(--ink-primary)] cursor-pointer text-left"
                 >
                   {isClosed ? (
                     <ChevronRight className="w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
                   ) : (
                     <ChevronDown className="w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
                   )}
-                  <Folder className="w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
                   <span className="truncate">{formatSpaceName(node.name)}</span>
                 </button>
                 {depth === 0 && onExportSpace && (
@@ -156,43 +162,231 @@ function SpaceBranch({
               }}
               aria-current={isActive ? 'page' : undefined}
               aria-busy={node.path === pendingPath || undefined}
-              className={`group w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-sm text-sm text-left transition-colors aria-busy:text-[var(--accent)] cursor-pointer border ${
+              className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-sm text-sm text-left transition-colors aria-busy:text-[var(--accent)] cursor-pointer ${
                 isActive
-                  ? 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium shadow-[var(--shadow-xs)]'
-                  : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+                  ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
               }`}
             >
-              <span className="flex items-center gap-2 min-w-0">
-                <FileText
-                  className={`w-3.5 h-3.5 shrink-0 ${
-                    isActive
-                      ? 'text-[var(--ink-primary)]'
-                      : 'text-[var(--ink-faint)] group-hover:text-[var(--ink-muted)]'
-                  }`}
-                  aria-hidden="true"
-                />
                 <span className="truncate">
                   {node.title || formatSpaceName(formatPageSlug(node.path))}
                 </span>
-              </span>
-              <span className="flex items-center gap-1.5 shrink-0">
-                {node.status === 'superseded' && (
-                  <span className="text-2xs font-medium px-1.5 py-0.5 rounded-full bg-[var(--status-amber-bg)] text-[var(--status-amber)]">
-                    Old
-                  </span>
-                )}
-                {isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="glow-dot"
-                  />
-                )}
-              </span>
+              {node.status === 'superseded' && (
+                <span className="shrink-0 text-2xs text-[var(--ink-muted)]">Old</span>
+              )}
             </button>
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/** One row of the workspace navigation: icon, label and a quiet count of things that need someone. */
+function NavItem({
+  icon: Icon,
+  label,
+  active = false,
+  count = 0,
+  countTitle,
+  onClick,
+}: {
+  icon: LucideIcon;
+  label: string;
+  active?: boolean;
+  count?: number;
+  countTitle?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? 'page' : undefined}
+      className={`${navRow} ${active ? navRowActive : navRowIdle}`}
+    >
+      <span className="flex items-center gap-2.5 min-w-0">
+        <Icon className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+        <span className="truncate">{label}</span>
+      </span>
+      {count > 0 && (
+        <span title={countTitle} className="tabular text-xs font-medium text-[var(--ink-primary)]">
+          {count}
+        </span>
+      )}
+    </button>
+  );
+}
+
+const menuRow =
+  'w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-sm text-left text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer';
+const menuIcon = 'w-4 h-4 shrink-0 text-[var(--ink-muted)]';
+
+/**
+ * The person's row at the foot of the sidebar. Things set up once (members, extensions,
+ * password) open from their name, which leaves the sidebar's height to the pages.
+ */
+function AccountMenu({
+  subject,
+  theme,
+  onToggleTheme,
+  developerMode,
+  onToggleDeveloperMode,
+  onOpenMembers,
+  onOpenExtensions,
+  onOpenTrash,
+  onOpenChangePassword,
+  onLogout,
+}: {
+  subject: string;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
+  developerMode: boolean;
+  onToggleDeveloperMode?: () => void;
+  onOpenMembers?: () => void;
+  onOpenExtensions?: () => void;
+  onOpenTrash?: () => void;
+  onOpenChangePassword?: () => void;
+  onLogout?: () => void;
+}) {
+  const initial = subject.trim().charAt(0).toUpperCase() || 'A';
+  const menuId = useId();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // Close only the menu, not the phone drawer it may be in.
+      e.preventDefault();
+      setMenuOpen(false);
+      menuButtonRef.current?.focus();
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
+  const fromMenu = (action: () => void) => () => {
+    setMenuOpen(false);
+    action();
+  };
+
+  return (
+    <div ref={menuRef} className="relative">
+      <div
+        id={menuId}
+        hidden={!menuOpen}
+        role="group"
+        aria-label="Workspace and account"
+        className="absolute z-40 bottom-full inset-x-0 mb-1.5 p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)]"
+      >
+        {onOpenMembers && (
+          <button type="button" onClick={fromMenu(onOpenMembers)} className={menuRow}>
+            <Users className={menuIcon} strokeWidth={1.75} aria-hidden="true" />
+            Members
+          </button>
+        )}
+        {onOpenExtensions && (
+          <button type="button" onClick={fromMenu(onOpenExtensions)} className={menuRow}>
+            <Puzzle className={menuIcon} strokeWidth={1.75} aria-hidden="true" />
+            Extensions
+          </button>
+        )}
+        {onOpenTrash && (
+          <button type="button" onClick={fromMenu(onOpenTrash)} className={menuRow}>
+            <Trash2 className={menuIcon} strokeWidth={1.75} aria-hidden="true" />
+            Trash
+          </button>
+        )}
+        {(onOpenMembers || onOpenExtensions || onOpenTrash) && (
+          <div className="my-1.5 mx-2.5 border-t border-[var(--border-subtle)]" />
+        )}
+        {onToggleDeveloperMode && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={developerMode}
+            onClick={onToggleDeveloperMode}
+            title={
+              developerMode
+                ? 'Developer mode is on: Git paths, commit SHAs, SLAs and MCP details are shown'
+                : 'Turn on to see Git paths, commit SHAs, SLAs and MCP details'
+            }
+            className={menuRow}
+          >
+            <Code2 className={menuIcon} strokeWidth={1.75} aria-hidden="true" />
+            <span className="flex-1">Developer mode</span>
+            <span
+              aria-hidden="true"
+              className={`inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                developerMode ? 'bg-[var(--action)]' : 'bg-[var(--ink-faint)]'
+              }`}
+            >
+              <span
+                className={`inline-block h-3 w-3 rounded-full bg-[var(--bg-card)] transition-transform ${
+                  developerMode ? 'translate-x-3.5' : 'translate-x-0.5'
+                }`}
+              />
+            </span>
+          </button>
+        )}
+        {onOpenChangePassword && (
+          <button type="button" onClick={fromMenu(onOpenChangePassword)} className={menuRow}>
+            <LockKeyhole className={menuIcon} strokeWidth={1.75} aria-hidden="true" />
+            Change password
+          </button>
+        )}
+        {onLogout && (
+          <button type="button" onClick={fromMenu(onLogout)} className={menuRow}>
+            <LogOut className={menuIcon} strokeWidth={1.75} aria-hidden="true" />
+            Sign out
+          </button>
+        )}
+      </div>
+
+      <div className="flex items-center gap-1">
+        <button
+          ref={menuButtonRef}
+          type="button"
+          aria-expanded={menuOpen}
+          aria-controls={menuId}
+          aria-label={`Account and workspace settings, signed in as ${subject}`}
+          onClick={() => setMenuOpen((open) => !open)}
+          className={`flex-1 min-w-0 flex items-center gap-2.5 px-2 py-1.5 rounded-sm text-sm transition-colors cursor-pointer ${
+            menuOpen ? navRowActive : `${navRowIdle} text-[var(--ink-primary)]`
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className="w-5 h-5 rounded-full bg-[var(--action)] text-[var(--action-ink)] text-[11px] font-medium flex items-center justify-center shrink-0"
+          >
+            {initial}
+          </span>
+          <span className="truncate font-medium">{subject}</span>
+          <ChevronsUpDown className="w-3.5 h-3.5 ml-auto shrink-0 text-[var(--ink-muted)]" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          className="p-2 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+        >
+          {theme === 'dark' ? (
+            <Sun className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <Moon className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+          )}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -274,7 +468,6 @@ export function Sidebar({
   onLogout?: () => void;
   subject: string;
 }) {
-  const initial = subject.trim().charAt(0).toUpperCase() || 'A';
   // The root index page is the home page, reached from the logo; it isn't a space.
   const spaces = tree.filter((node) => !(node.type === 'file' && node.path === ROOT_INDEX_PATH));
   const mobileDialogRef = useRef<HTMLDialogElement>(null);
@@ -285,33 +478,25 @@ export function Sidebar({
   const rail = (
     <nav
       aria-label="Workspace navigation"
-      className="glow-rule h-full flex flex-col bg-[var(--bg-sidebar)] pt-0.5 border-r border-[var(--border-subtle)] w-[256px] select-none"
+      className="h-full flex flex-col bg-[var(--bg-sidebar)] w-[264px] select-none"
     >
-      {/* Swiss-style header lockup */}
-      <div className="h-[52px] px-3.5 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          {onGoHome ? (
-            <button
-              type="button"
-              onClick={() => {
-                onGoHome();
-                onCloseMobile();
-              }}
-              aria-label="Go to the home page"
-              aria-current={activePath === ROOT_INDEX_PATH ? 'page' : undefined}
-              className="rounded-sm cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-            >
-              <BrandWordmark />
-            </button>
-          ) : (
+      <div className="h-[60px] pl-4 pr-3 flex items-center justify-between shrink-0">
+        {onGoHome ? (
+          <button
+            type="button"
+            onClick={() => {
+              onGoHome();
+              onCloseMobile();
+            }}
+            aria-label="Go to the home page"
+            aria-current={activePath === ROOT_INDEX_PATH ? 'page' : undefined}
+            className="rounded-sm cursor-pointer"
+          >
             <BrandWordmark />
-          )}
-          {developerMode && (
-            <span className="text-2xs font-mono uppercase tracking-[0.06em] px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-muted)] border border-[var(--border-subtle)]">
-              Canon
-            </span>
-          )}
-        </div>
+          </button>
+        ) : (
+          <BrandWordmark />
+        )}
         <button
           type="button"
           onClick={onCloseMobile}
@@ -322,195 +507,71 @@ export function Sidebar({
         </button>
       </div>
 
-      {/* Recessed Search + Primary Actions */}
-      <div className="px-2.5 pb-3 space-y-2 shrink-0">
+      <div className="px-2.5 pb-4 space-y-px shrink-0">
         <button
           type="button"
           onClick={onOpenSearch}
-          className="w-full flex items-center justify-between px-2.5 py-1.5 text-sm text-[var(--ink-muted)] bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] rounded-sm shadow-[var(--shadow-xs)] transition cursor-pointer"
+          className="w-full mb-2 flex items-center justify-between px-2.5 py-1.5 text-sm text-[var(--ink-muted)] bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] rounded-sm transition-colors cursor-pointer"
         >
-          <span className="flex items-center gap-2">
-            <Search className="w-3.5 h-3.5 text-[var(--ink-faint)]" aria-hidden="true" />
+          <span className="flex items-center gap-2.5">
+            <Search className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
             <span>Search docs…</span>
           </span>
-          <kbd className="px-1.5 py-0.5 text-2xs font-mono text-[var(--ink-muted)] bg-[var(--bg-subtle)] border border-[var(--border-subtle)] rounded-sm">
-            ⌘K
-          </kbd>
+          <kbd className="font-sans text-2xs text-[var(--ink-muted)]">⌘K</kbd>
         </button>
 
         {onOpenNewPage && (
-          <button
-            type="button"
+          <NavItem
+            icon={SquarePen}
+            label="New Page"
             onClick={() => {
               onCloseMobile();
               onOpenNewPage();
             }}
-            className="w-full flex items-center justify-center gap-1.5 px-2.5 py-2 text-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-sm shadow-[var(--shadow-xs)] transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4" aria-hidden="true" />
-            <span>New Page</span>
-          </button>
+          />
         )}
-
-        <div className="space-y-0.5 pt-1">
-          {notifications}
-          <button
-            type="button"
-            onClick={onOpenActivity}
-            aria-current={view === 'activity' ? 'page' : undefined}
-            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-sm rounded-sm transition-colors cursor-pointer border ${
-              view === 'activity'
-                ? 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium shadow-[var(--shadow-xs)]'
-                : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <Inbox
-                className={`w-4 h-4 ${
-                  view === 'activity' ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-faint)]'
-                }`}
-                aria-hidden="true"
-              />
-              <span>Review &amp; Activity</span>
-            </span>
-            <span className="flex items-center gap-1.5">
-              {pendingCount > 0 && (
-                <span className="tabular px-1.5 py-0.5 text-2xs font-semibold bg-[var(--accent)] text-[var(--accent-ink)] rounded-full leading-none">
-                  {pendingCount}
-                </span>
-              )}
-              {staleCount > 0 && (
-                <span
-                  title={`${staleCount} page${staleCount === 1 ? '' : 's'} need freshness review`}
-                  className="tabular px-1.5 py-0.5 text-2xs font-semibold bg-[var(--status-amber-bg)] text-[var(--status-amber)] border border-[var(--status-amber-border)] rounded-full leading-none"
-                >
-                  {staleCount}
-                </span>
-              )}
-              {view === 'activity' && (
-                <span
-                  aria-hidden="true"
-                  className="glow-dot"
-                />
-              )}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenReconciliation}
-            aria-current={view === 'reconciliation' ? 'page' : undefined}
-            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-sm rounded-sm transition-all cursor-pointer border ${
-              view === 'reconciliation'
-                ? 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium shadow-[var(--shadow-xs)]'
-                : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <Scale
-                className={`w-4 h-4 ${
-                  view === 'reconciliation' ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-faint)]'
-                }`}
-                aria-hidden="true"
-              />
-              <span>{modeCopy(developerMode).factsNavLabel}</span>
-            </span>
-            <span className="flex items-center gap-1.5">
-              {conflictCount > 0 && (
-                <span
-                  title={`${conflictCount} open fact conflict${conflictCount === 1 ? '' : 's'}`}
-                  className="tabular px-1.5 py-0.5 text-2xs font-semibold bg-[var(--status-amber-bg)] text-[var(--status-amber)] border border-[var(--status-amber-border)] rounded-full leading-none"
-                >
-                  {conflictCount}
-                </span>
-              )}
-              {view === 'reconciliation' && (
-                <span
-                  aria-hidden="true"
-                  className="glow-dot"
-                />
-              )}
-            </span>
-          </button>
-
-          {onOpenImport && (
-            <button
-              type="button"
-              onClick={onOpenImport}
-              aria-current={view === 'import' ? 'page' : undefined}
-              className={`w-full flex items-center justify-between px-2.5 py-1.5 text-sm rounded-sm transition-colors cursor-pointer border ${
-                view === 'import'
-                  ? 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium shadow-[var(--shadow-xs)]'
-                  : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
-              }`}
-            >
-              <span className="flex items-center gap-2">
-                <Upload
-                  className={`w-4 h-4 ${
-                    view === 'import' ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-faint)]'
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>Import &amp; Triage</span>
-              </span>
-              {view === 'import' && (
-                <span
-                  aria-hidden="true"
-                  className="glow-dot"
-                />
-              )}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onOpenGraph}
-            aria-current={view === 'graph' ? 'page' : undefined}
-            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-sm rounded-sm transition-all cursor-pointer border ${
-              view === 'graph'
-                ? 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium shadow-[var(--shadow-xs)]'
-                : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <Network
-                className={`w-4 h-4 ${
-                  view === 'graph' ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-faint)]'
-                }`}
-                aria-hidden="true"
-              />
-              <span>Knowledge Graph</span>
-            </span>
-            {view === 'graph' && (
-              <span
-                aria-hidden="true"
-                className="glow-dot"
-              />
-            )}
-          </button>
-
-          {onOpenVoiceCapture && (
-            <button
-              type="button"
-              onClick={() => {
-                onCloseMobile();
-                onOpenVoiceCapture();
-              }}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 text-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm transition-colors cursor-pointer"
-            >
-              <Mic className="w-4 h-4 text-[var(--ink-faint)]" aria-hidden="true" />
-              <span>Voice Capture</span>
-            </button>
-          )}
-        </div>
+        {notifications}
+        <NavItem
+          icon={Inbox}
+          label="Review & Activity"
+          active={view === 'activity'}
+          count={pendingCount + staleCount}
+          countTitle={[
+            pendingCount > 0 && `${pendingCount} suggested change${pendingCount === 1 ? '' : 's'} to review`,
+            staleCount > 0 && `${staleCount} page${staleCount === 1 ? '' : 's'} due for a check`,
+          ]
+            .filter(Boolean)
+            .join(', ')}
+          onClick={onOpenActivity}
+        />
+        <NavItem
+          icon={Scale}
+          label={modeCopy(developerMode).factsNavLabel}
+          active={view === 'reconciliation'}
+          count={conflictCount}
+          countTitle={`${conflictCount} open fact conflict${conflictCount === 1 ? '' : 's'}`}
+          onClick={onOpenReconciliation}
+        />
+        <NavItem icon={Network} label="Knowledge Graph" active={view === 'graph'} onClick={onOpenGraph} />
+        {onOpenImport && (
+          <NavItem icon={Upload} label="Import & Triage" active={view === 'import'} onClick={onOpenImport} />
+        )}
+        {onOpenVoiceCapture && (
+          <NavItem
+            icon={Mic}
+            label="Voice Capture"
+            onClick={() => {
+              onCloseMobile();
+              onOpenVoiceCapture();
+            }}
+          />
+        )}
       </div>
 
       {/* Spaces Tree */}
-      <div className="flex-1 overflow-y-auto px-2.5 pt-3 pb-4 border-t border-[var(--border-subtle)] app-scroll">
-        <div className="px-2 mb-2 flex items-center justify-between gap-2">
-          <span className="text-2xs font-semibold uppercase tracking-[0.07em] text-[var(--ink-muted)]">
-            Spaces
-          </span>
+      <div className="flex-1 min-h-0 overflow-y-auto px-2.5 pb-4 app-scroll">
+        <div className="pl-2.5 pr-1 mb-1 flex items-center justify-between gap-2">
+          <span className="text-xs text-[var(--ink-muted)]">Spaces</span>
           {onOpenNewPage && (
             <button
               type="button"
@@ -520,7 +581,7 @@ export function Sidebar({
               }}
               aria-label="New space"
               title="Create a page in a new space"
-              className="p-0.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition"
+              className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -541,126 +602,21 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Bottom Dock */}
-      <div className="px-2.5 py-2.5 border-t border-[var(--border-subtle)] shrink-0 space-y-1.5">
-        {onOpenMembers && (
-          <button
-            type="button"
-            onClick={onOpenMembers}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm transition-colors cursor-pointer"
-          >
-            <Users className="w-3.5 h-3.5 text-[var(--ink-faint)]" aria-hidden="true" />
-            <span>Members</span>
-          </button>
-        )}
-        {onOpenExtensions && (
-          <button
-            type="button"
-            onClick={onOpenExtensions}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm transition-colors cursor-pointer"
-          >
-            <Puzzle className="w-3.5 h-3.5 text-[var(--ink-faint)]" aria-hidden="true" />
-            <span>Extensions</span>
-          </button>
-        )}
-        {onOpenTrash && (
-          <button
-            type="button"
-            onClick={onOpenTrash}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm transition-colors cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5 text-[var(--ink-faint)]" aria-hidden="true" />
-            <span>Trash</span>
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={onOpenTokens}
-          className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm transition-colors cursor-pointer"
-        >
-          <KeyRound className="w-3.5 h-3.5 text-[var(--ink-faint)]" aria-hidden="true" />
-          <span>{modeCopy(developerMode).connectAiLabel}</span>
-        </button>
-        {onToggleDeveloperMode && (
-          <button
-            type="button"
-            role="switch"
-            aria-checked={developerMode}
-            onClick={onToggleDeveloperMode}
-            title={
-              developerMode
-                ? 'Developer mode is on: Git paths, commit SHAs, SLAs and MCP details are shown'
-                : 'Turn on to see Git paths, commit SHAs, SLAs and MCP details'
-            }
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] rounded-sm transition-colors cursor-pointer"
-          >
-            <Code2 className="w-3.5 h-3.5 text-[var(--ink-faint)]" aria-hidden="true" />
-            <span className="flex-1 text-left">Developer mode</span>
-            <span
-              aria-hidden="true"
-              className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
-                developerMode ? 'bg-[var(--accent)]' : 'bg-[var(--border-default)]'
-              }`}
-            >
-              <span
-                className={`inline-block h-3 w-3 rounded-full bg-[var(--bg-card)] shadow-[var(--shadow-xs)] transition-transform ${
-                  developerMode ? 'translate-x-3.5' : 'translate-x-0.5'
-                }`}
-              />
-            </span>
-          </button>
-        )}
+      <div className="px-2.5 py-2.5 shrink-0 space-y-px">
+        <NavItem icon={KeyRound} label={modeCopy(developerMode).connectAiLabel} onClick={onOpenTokens} />
 
-        <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-sm">
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              aria-hidden="true"
-              className="w-6 h-6 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-2xs font-semibold flex items-center justify-center shrink-0"
-            >
-              {initial}
-            </span>
-            <span className="truncate text-sm font-medium text-[var(--ink-primary)]">
-              {subject}
-            </span>
-          </div>
-          <div className="flex items-center gap-0.5 shrink-0">
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="p-1.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
-            >
-              {theme === 'dark' ? (
-                <Sun className="w-3.5 h-3.5" aria-hidden="true" />
-              ) : (
-                <Moon className="w-3.5 h-3.5" aria-hidden="true" />
-              )}
-            </button>
-            {onOpenChangePassword && (
-              <button
-                type="button"
-                onClick={onOpenChangePassword}
-                title="Change password"
-                aria-label="Change password"
-                className="p-1.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
-              >
-                <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            )}
-            {onLogout && (
-              <button
-                type="button"
-                onClick={onLogout}
-                title="Sign out"
-                aria-label="Sign out"
-                className="p-1.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            )}
-          </div>
-        </div>
+        <AccountMenu
+          subject={subject}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          developerMode={developerMode}
+          onToggleDeveloperMode={onToggleDeveloperMode}
+          onOpenMembers={onOpenMembers}
+          onOpenExtensions={onOpenExtensions}
+          onOpenTrash={onOpenTrash}
+          onOpenChangePassword={onOpenChangePassword}
+          onLogout={onLogout}
+        />
       </div>
     </nav>
   );

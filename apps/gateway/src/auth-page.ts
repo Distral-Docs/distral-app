@@ -5,8 +5,8 @@
  * feel like one flow rather than four different sites.
  *
  * It matches the web app's sign-in screen (apps/web LoginScreen): Geist, the
- * ribbon mark with "Distral Docs", the red-to-violet glow rule, the dotted
- * backdrop, and light and dark themes that follow the site preference or system.
+ * ribbon mark with "Distral Docs", a plain card on the neutral ground, graphite
+ * buttons, and light and dark themes that follow the site preference or system.
  *
  * No scripts and no third-party assets. The pages load the mark and the font
  * from their own host: `${assetBase}/brand/mark-{light,dark}.png` and
@@ -49,43 +49,32 @@ export const ICONS = {
 export function authPageStyle(assetBase: string): string {
   const dark = `
   color-scheme: dark;
-  --bg: #0C0C10; --card: #141419; --subtle: #18181F; --ink: #F4F4F6; --body: #D5D5DC; --muted: #8A8C99; --faint: #6C6E7C;
-  --line: rgba(255,255,255,.075); --line-strong: #6C6E7C; --accent: #A68DFF; --accent-hover: #B9A5FF; --accent-ink: #0C0C10; --accent-soft: rgba(166,141,255,.12);
-  --red: #F87171; --red-bg: rgba(239,68,68,.12); --red-line: rgba(239,68,68,.3);
-  --amber: #FBBF24; --amber-bg: rgba(245,158,11,.1); --amber-line: rgba(245,158,11,.3);
-  --glow: linear-gradient(90deg, #F5544A 0%, #D9457F 48%, #8C6BFF 100%);
-  --halo-red: rgba(245,84,74,.11); --halo-violet: rgba(140,107,255,.14); --dot: rgba(255,255,255,.06);
-  --shadow: 0 24px 54px -12px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.06); --shadow-xs: 0 1px 2px rgba(0,0,0,.3);`;
+  --bg: #111112; --card: #1E1E21; --subtle: #232326; --ink: #EDEDEF; --body: #D2D2D6; --muted: #929299; --faint: #75757D;
+  --line: rgba(255,255,255,.075); --line-strong: #75757D; --action: #EDEDEF; --action-hover: #FFFFFF; --action-ink: #1B1B1E; --accent: #A68DFF;
+  --red: #F87171; --red-bg: rgba(239,68,68,.14); --amber: #FBBF24; --amber-bg: rgba(245,158,11,.11);`;
   return `
 @font-face { font-family: "Geist"; src: url("${assetBase}/fonts/geist.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 :root { color-scheme: light;
-  --bg: #F7F7F9; --card: #FFFFFF; --subtle: #F1F1F5; --ink: #0F1014; --body: #25262D; --muted: #646776; --faint: #858897;
-  --line: #E7E7EC; --line-strong: #858897; --accent: #5B33D1; --accent-hover: #4824B3; --accent-ink: #FFFFFF; --accent-soft: rgba(91,51,209,.08);
-  --red: #B91C1C; --red-bg: rgba(239,68,68,.09); --red-line: rgba(239,68,68,.25);
-  --amber: #9A5B00; --amber-bg: rgba(245,158,11,.09); --amber-line: rgba(180,83,9,.28);
-  --glow: linear-gradient(90deg, #E8432F 0%, #C73A6E 48%, #6A3FE0 100%);
-  --halo-red: rgba(214,49,42,.09); --halo-violet: rgba(106,63,224,.11); --dot: #D2D2DB;
-  --shadow: 0 24px 54px -12px rgba(20,18,32,.22), 0 0 0 1px rgba(20,18,32,.06); --shadow-xs: 0 1px 2px rgba(20,18,32,.05); }
+  --bg: #F4F4F5; --card: #FFFFFF; --subtle: #F4F4F5; --ink: #1B1B1E; --body: #2E2E33; --muted: #67676F; --faint: #87878F;
+  --line: #E9E9EB; --line-strong: #87878F; --action: #1B1B1E; --action-hover: #38383D; --action-ink: #FFFFFF; --accent: #5B33D1;
+  --red: #B91C1C; --red-bg: rgba(239,68,68,.09); --amber: #8F5400; --amber-bg: rgba(245,158,11,.09); }
 :root[data-theme="dark"] {${dark} }
 @media (prefers-color-scheme: dark) { :root:not([data-theme]) {${dark} } }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 32px 16px;
   color: var(--body); font: 14px/1.5 "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased;
-  background-color: var(--bg);
-  background-image: radial-gradient(60rem 36rem at 18% 8%, var(--halo-red), transparent 62%), radial-gradient(56rem 40rem at 86% 96%, var(--halo-violet), transparent 62%), radial-gradient(var(--dot) 1px, transparent 1px);
-  background-size: auto, auto, 24px 24px; background-attachment: fixed; }
-.card { width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; overflow-wrap: anywhere; box-shadow: var(--shadow); transition: background-color .18s, border-color .18s; }
-.card::before { content: ""; display: block; height: 3px; background: var(--glow); }
-.inner { padding: 30px 30px 28px; }
-.brand { display: flex; align-items: center; justify-content: center; gap: 9px; margin-bottom: 22px; color: var(--ink); }
-.brand img { display: block; width: 36px; height: 36px; }
+  background: var(--bg); }
+.card { width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; overflow-wrap: anywhere; transition: background-color .18s, border-color .18s; }
+.inner { padding: 32px; }
+.brand { display: flex; align-items: center; gap: 9px; margin-bottom: 26px; color: var(--ink); }
+.brand img { display: block; width: 32px; height: 32px; }
 .brand .word { font-size: 19px; line-height: 1; letter-spacing: -0.025em; white-space: nowrap; }
 .brand .word b { font-weight: 600; }
 .brand .word span { font-weight: 400; color: var(--muted); }
-.head { text-align: center; margin-bottom: 22px; }
-h1 { margin: 0; color: var(--ink); font-size: 20px; line-height: 1.3; font-weight: 600; letter-spacing: -0.02em; overflow-wrap: anywhere; }
-.lead { margin: 6px 0 0; color: var(--muted); font-size: 13.5px; }
+.head { margin-bottom: 22px; }
+h1 { margin: 0; color: var(--ink); font-size: 22px; line-height: 1.3; font-weight: 600; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.lead { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
 p { margin: 0 0 14px; }
 a { color: var(--accent); }
 code, .mono { font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
@@ -94,9 +83,9 @@ code, .mono { font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, mo
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 form { margin: 0; }
 .btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 40px; margin: 0; padding: 9px 16px;
-  border: 1px solid transparent; border-radius: 6px; background: var(--accent); color: var(--accent-ink); box-shadow: var(--shadow-xs);
+  border: 1px solid transparent; border-radius: 7px; background: var(--action); color: var(--action-ink);
   font: inherit; font-size: 14px; font-weight: 500; text-align: center; text-decoration: none; cursor: pointer; transition: background-color .15s, border-color .15s; }
-.btn:hover { background: var(--accent-hover); }
+.btn:hover { background: var(--action-hover); }
 .btn.secondary { background: var(--card); color: var(--ink); border-color: var(--line-strong); }
 .btn.secondary:hover { background: var(--subtle); }
 a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -104,22 +93,22 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid 
 .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 label { display: block; margin: 0 0 6px; color: var(--ink); font-size: 13px; font-weight: 500; }
 .field + .field { margin-top: 12px; }
-input[type=text], input[type=email], input[type=password] { display: block; width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 6px;
+input[type=text], input[type=email], input[type=password] { display: block; width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 7px;
   background: var(--card); color: var(--ink); font: inherit; font-size: 14px; transition: border-color .15s, background-color .15s; }
 input::placeholder { color: var(--muted); opacity: 1; }
 .field input[aria-invalid="true"] { border-color: var(--red); }
 .field-end { margin-top: 12px; }
-.alert, .warn { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 6px; font-size: 13px; line-height: 1.45; margin: 0 0 16px; }
-.alert { color: var(--red); background: var(--red-bg); border: 1px solid var(--red-line); }
-.warn { color: var(--amber); background: var(--amber-bg); border: 1px solid var(--amber-line); }
+.alert, .warn { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 7px; font-size: 13px; line-height: 1.45; margin: 0 0 16px; }
+.alert { color: var(--red); background: var(--red-bg); }
+.warn { margin-top: 16px; color: var(--amber); background: var(--amber-bg); }
 .alert .icon, .warn .icon { margin-top: 1px; }
 .alert.inline { margin: 12px 0 0; }
 .note { display: flex; gap: 8px; align-items: flex-start; margin: 20px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 .note .icon { width: 14px; height: 14px; margin-top: 2px; color: var(--faint); }
 .field .note { display: block; margin-top: 10px; }
 .center { text-align: center; }
-.note.centered { display: block; text-align: center; }
-.link { display: flex; align-items: center; gap: 8px; margin: 0 0 20px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--subtle); }
+.note.centered { display: block; }
+.link { display: flex; align-items: center; gap: 8px; margin: 0 0 20px; padding: 12px; border-radius: 10px; background: var(--subtle); }
 .link .end { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .link .end:last-child { justify-content: flex-end; text-align: right; }
 .link .avatar { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--card); border: 1px solid var(--line);
@@ -128,40 +117,40 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .link .who { min-width: 0; }
 .link .name { color: var(--ink); font-weight: 500; font-size: 13.5px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .link .sub { color: var(--muted); font-size: 12px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.link .bridge { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 999px; color: var(--accent); background: var(--accent-soft); }
+.link .bridge { flex: none; display: grid; place-items: center; width: 26px; height: 26px; color: var(--muted); }
 .link .bridge .icon { width: 14px; height: 14px; }
-.section { margin: 0 0 8px; color: var(--muted); font-size: 12px; font-weight: 500; text-transform: uppercase; letter-spacing: .04em; }
-.perms { list-style: none; margin: 0 0 18px; padding: 0; border: 1px solid var(--line); border-radius: 10px; }
-.perms li { display: flex; gap: 11px; padding: 11px 14px; }
+.section { margin: 0 0 4px; color: var(--ink); font-size: 14px; font-weight: 600; }
+.perms { list-style: none; margin: 0 0 18px; padding: 0; }
+.perms li { display: flex; gap: 11px; padding: 11px 0; }
 .perms li + li { border-top: 1px solid var(--line); }
-.perms .icon { margin-top: 2px; color: var(--accent); }
+.perms .icon { margin-top: 2px; color: var(--muted); }
 .perms strong { display: block; color: var(--ink); font-weight: 500; font-size: 13.5px; }
 .perms span { display: block; color: var(--muted); font-size: 12.5px; }
 .meta { margin: 0 0 18px; color: var(--muted); font-size: 12.5px; }
 .meta p { margin: 0; }
 .meta p + p { margin-top: 4px; }
 .meta strong { color: var(--ink); font-weight: 500; }
-.host { margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--subtle); color: var(--ink);
+.host { margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--subtle); color: var(--ink);
   font: 500 14px/1.4 "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; text-align: center; }
 .choices { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .choice { display: flex; align-items: center; gap: 10px; width: 100%; margin: 0; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 8px;
   background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 500; text-align: left; text-decoration: none; cursor: pointer; transition: background-color .15s, border-color .15s; }
-.choice:hover { background: var(--subtle); border-color: var(--accent); }
+.choice:hover { background: var(--subtle); border-color: var(--ink); }
 .choice .grow { flex: 1; min-width: 0; }
 .choice small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; }
 .choice .icon { color: var(--faint); }
-.status { display: grid; place-items: center; width: 44px; height: 44px; margin: 0 auto 14px; border-radius: 999px; }
+.status { margin: 0 0 14px; }
 .status .icon { width: 22px; height: 22px; }
-.status.bad { color: var(--red); background: var(--red-bg); }
-.status.ok { color: var(--accent); background: var(--accent-soft); }
-.status.pending, .status.asleep { color: var(--muted); background: var(--subtle); }
+.status.bad { color: var(--red); }
+.status.ok { color: var(--ink); }
+.status.pending, .status.asleep { color: var(--muted); }
 .status:is(.pending, .asleep) + .head .lead, .status:is(.pending, .asleep) ~ .note { min-height: 3em; }
 .legal { color: var(--muted); font-size: 12px; text-align: center; }
 .legal a { color: inherit; text-decoration: none; }
 .legal a:hover { color: var(--ink); text-decoration: underline; }
-.legal .sep { margin: 0 6px; color: var(--faint); }
+.legal a + a { margin-left: 16px; }
 @media (max-width: 460px) {
-  .inner { padding: 26px 20px 22px; }
+  .inner { padding: 26px 22px 24px; }
   input[type=text], input[type=email], input[type=password] { height: 44px; font-size: 16px; }
   .btn, .choice { min-height: 44px; }
 }
@@ -180,7 +169,7 @@ export function withAuthTheme(page: string, preference?: string): string {
 }
 
 /** Default to the system theme. withAuthTheme also covers the mark inside a connection strip. */
-export function brandMark(assetBase: string, size = 36): string {
+export function brandMark(assetBase: string, size = 32): string {
   return `<picture><source srcset="${escapeHtml(assetBase)}/brand/mark-dark.png" media="(prefers-color-scheme: dark)"><img src="${escapeHtml(assetBase)}/brand/mark-light.png" width="${size}" height="${size}" alt=""></picture>`;
 }
 
@@ -222,7 +211,7 @@ export function renderAuthPage(opts: {
 <div class="brand">${brandMark(opts.assetBase)}<span class="word"><b>Distral</b> <span>Docs</span></span></div>
 ${opts.body}
 </div></main>
-<footer class="legal"><a href="https://distral.app">distral.app</a><span class="sep">·</span><a href="https://distral.app/privacy/">Privacy</a><span class="sep">·</span><a href="https://distral.app/terms/">Terms</a></footer>
+<footer class="legal"><a href="https://distral.app">distral.app</a><a href="https://distral.app/privacy/">Privacy</a><a href="https://distral.app/terms/">Terms</a></footer>
 </body>
 </html>`;
 }

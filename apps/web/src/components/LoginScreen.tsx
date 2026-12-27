@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { AlertCircle, ArrowRight, KeyRound, Lock } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { api, ApiError } from '../api';
 import { BASE_PATH } from '../ui/base-path';
 import { BrandWordmark } from './BrandMark';
@@ -108,12 +108,11 @@ export function LoginScreen({
   if (setupRequired && authMode === 'local') {
     return (
       <div className="min-h-screen auth-backdrop flex items-center justify-center p-6">
-        <div className="w-full max-w-[400px] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg overflow-hidden shadow-[var(--shadow-dialog)]">
-          <div className="h-[3px] w-full bg-[image:var(--signal-glow)]" aria-hidden="true" />
+        <div className="w-full max-w-[400px] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-[1rem]">
           <div className="p-7 sm:p-8 space-y-6">
-            <div className="space-y-3 text-center">
-              <div className="flex justify-center">
-                <BrandWordmark markClassName="w-11 h-11" textClassName="text-xl" />
+            <div className="space-y-6">
+              <div className="flex">
+                <BrandWordmark markClassName="w-8 h-8" textClassName="text-lg" />
               </div>
               <div>
                 <h1 className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">
@@ -217,10 +216,9 @@ export function LoginScreen({
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full py-2.5 px-4 text-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-sm shadow-[var(--shadow-xs)] flex items-center justify-center gap-2 transition cursor-pointer"
+                className="w-full py-2.5 px-4 text-sm font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 rounded-sm flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <span>{busy ? 'Creating account…' : 'Create account'}</span>
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </form>
           </div>
@@ -231,19 +229,18 @@ export function LoginScreen({
 
   return (
     <div className="min-h-screen auth-backdrop flex items-center justify-center p-6">
-      <div className="w-full max-w-[400px] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg overflow-hidden shadow-[var(--shadow-dialog)]">
-        <div className="h-[3px] w-full bg-[image:var(--signal-glow)]" aria-hidden="true" />
+      <div className="w-full max-w-[400px] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-[1rem]">
         <div className="p-7 sm:p-8 space-y-6">
-        <div className="space-y-3 text-center">
-          <div className="flex justify-center">
-            <BrandWordmark markClassName="w-11 h-11" textClassName="text-xl" />
+        <div className="space-y-6">
+          <div className="flex">
+            <BrandWordmark markClassName="w-8 h-8" textClassName="text-lg" />
           </div>
           <div>
             <h1 className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">
               Sign in to Distral
             </h1>
             <p className="mt-1 text-sm text-[var(--ink-muted)]">
-              Canonical project memory for humans and agents
+              Your team’s wiki, shared with your AI assistants
             </p>
           </div>
         </div>
@@ -252,7 +249,7 @@ export function LoginScreen({
           <div
             role="tablist"
             aria-label="Sign-in method"
-            className="grid grid-cols-2 p-1 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)]"
+            className="grid grid-cols-2 p-0.5 rounded-sm bg-[var(--bg-subtle)]"
           >
             <button
               type="button"
@@ -265,7 +262,6 @@ export function LoginScreen({
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
               }`}
             >
-              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Password</span>
             </button>
             <button
@@ -279,8 +275,7 @@ export function LoginScreen({
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
               }`}
             >
-              <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Access Token</span>
+              <span>Access token</span>
             </button>
           </div>
         )}
@@ -291,10 +286,9 @@ export function LoginScreen({
               href={`${oidc.start_url}?return_to=${encodeURIComponent(
                 typeof window === 'undefined' ? '/' : window.location.pathname + window.location.search,
               )}`}
-              className="w-full py-2.5 px-4 text-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-sm shadow-[var(--shadow-xs)] flex items-center justify-center gap-2 transition"
+              className="w-full py-2.5 px-4 text-sm font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] rounded-sm flex items-center justify-center gap-2 transition"
             >
               <span>Continue with {oidc.provider_name}</span>
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </a>
             {!showTokenForm && (
               <button
@@ -363,7 +357,7 @@ export function LoginScreen({
                 htmlFor="login-pat"
                 className="block text-xs font-medium text-[var(--ink-secondary)] mb-1.5"
               >
-                Personal Access Token
+                Access token
               </label>
               <input
                 id="login-pat"
@@ -380,10 +374,9 @@ export function LoginScreen({
           <button
             type="submit"
             disabled={busy}
-            className="w-full py-2.5 px-4 text-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-sm shadow-[var(--shadow-xs)] flex items-center justify-center gap-2 transition cursor-pointer"
+            className="w-full py-2.5 px-4 text-sm font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 rounded-sm flex items-center justify-center gap-2 transition cursor-pointer"
           >
             <span>{busy ? 'Signing in…' : 'Continue'}</span>
-            <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </button>
         </form>
         )}

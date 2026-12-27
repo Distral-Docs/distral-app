@@ -257,10 +257,10 @@ export function ExportImport({
   return (
     <section aria-labelledby="export-import-heading" className="space-y-5">
       <div>
-        <h2 id="export-import-heading" className="text-sm font-semibold text-[var(--ink-primary)]">
+        <h2 id="export-import-heading" className="text-base font-semibold text-[var(--ink-primary)]">
           Import from another tool
         </h2>
-        <p className="mt-1 text-xs text-[var(--ink-muted)]">
+        <p className="mt-1 max-w-[70ch] text-sm text-[var(--ink-muted)]">
           Bring over a Notion workspace, a Confluence space, Google Docs, an Obsidian vault or a docs site. The page tree, links between
           pages and images come along. You see everything before anything is created.
         </p>
@@ -273,8 +273,8 @@ export function ExportImport({
       )}
 
       {(stage === 'pick' || busy || (stage === 'failed' && !report)) && (
-        <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] space-y-4">
-          <div role="radiogroup" aria-label="How to import" className="inline-flex flex-wrap gap-1 p-0.5 rounded-md bg-[var(--bg-subtle)]">
+        <div className="space-y-5">
+          <div role="radiogroup" aria-label="How to import" className="inline-flex max-w-full p-0.5 rounded-sm bg-[var(--bg-subtle)]">
             {METHODS.map((m) => (
               <button
                 key={m.id}
@@ -286,7 +286,7 @@ export function ExportImport({
                   setMethod(m.id);
                   setError(null);
                 }}
-                className={`px-3 py-1.5 rounded-sm text-xs font-medium cursor-pointer transition disabled:opacity-50 ${
+                className={`px-2 sm:px-3 py-1.5 rounded-sm text-xs font-medium whitespace-nowrap cursor-pointer transition disabled:opacity-50 ${
                   method === m.id
                     ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
                     : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
@@ -299,13 +299,13 @@ export function ExportImport({
 
           <div className="grid gap-3 sm:grid-cols-2">
             {method === 'zip' && (
-              <label className="space-y-1 text-xs">
+              <label className="space-y-1.5 text-xs">
                 <span className="font-medium text-[var(--ink-secondary)]">Comes from</span>
                 <select
                   value={source}
                   onChange={(e) => setSource(e.target.value)}
                   disabled={busy}
-                  className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
+                  className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-default)] text-[var(--ink-primary)] focus:outline-none focus:border-[var(--accent)]"
                 >
                   <option value="auto">Recognise it for me</option>
                   {grouped.builtIn.map((s) => (
@@ -325,7 +325,7 @@ export function ExportImport({
                 </select>
               </label>
             )}
-            <label className="space-y-1 text-xs">
+            <label className="space-y-1.5 text-xs">
               <span className="font-medium text-[var(--ink-secondary)]">Put it in a folder (optional)</span>
               <input
                 type="text"
@@ -333,7 +333,7 @@ export function ExportImport({
                 onChange={(e) => setFolder(e.target.value)}
                 disabled={busy}
                 placeholder="e.g. from-notion"
-                className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none focus:border-[var(--accent)]"
+                className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-default)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none focus:border-[var(--accent)]"
               />
             </label>
           </div>
@@ -347,7 +347,7 @@ export function ExportImport({
                 e.preventDefault();
                 if (canFetch && !busy) void startFetch();
               }}
-              className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-sidebar)] space-y-3"
+              className="p-5 rounded-lg bg-[var(--bg-subtle)] space-y-3"
             >
               <p className="text-xs text-[var(--ink-muted)]">
                 {method === 'notion'
@@ -358,21 +358,21 @@ export function ExportImport({
               <div className="grid gap-3 sm:grid-cols-2">
                 {method === 'confluence' && (
                   <>
-                    <label className="space-y-1 text-xs">
+                    <label className="space-y-1.5 text-xs">
                       <span className="font-medium text-[var(--ink-secondary)]">Site address</span>
                       <input type="url" value={site} onChange={(e) => setSite(e.target.value)} disabled={busy} placeholder="https://your-team.atlassian.net" className={fieldClass} />
                     </label>
-                    <label className="space-y-1 text-xs">
+                    <label className="space-y-1.5 text-xs">
                       <span className="font-medium text-[var(--ink-secondary)]">Space key</span>
                       <input type="text" value={space} onChange={(e) => setSpace(e.target.value)} disabled={busy} placeholder="ENG" className={`${fieldClass} font-mono`} />
                     </label>
-                    <label className="space-y-1 text-xs">
+                    <label className="space-y-1.5 text-xs">
                       <span className="font-medium text-[var(--ink-secondary)]">Atlassian account email</span>
                       <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} disabled={busy} autoComplete="username" className={fieldClass} />
                     </label>
                   </>
                 )}
-                <label className="space-y-1 text-xs">
+                <label className="space-y-1.5 text-xs">
                   <span className="font-medium text-[var(--ink-secondary)]">{method === 'notion' ? 'Integration secret' : 'API token'}</span>
                   <input
                     type="password"
@@ -390,7 +390,7 @@ export function ExportImport({
                 <button
                   type="submit"
                   disabled={!canFetch || busy}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm text-xs font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] disabled:opacity-50 cursor-pointer transition"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-sm text-xs font-medium bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] disabled:opacity-50 cursor-pointer transition"
                 >
                   <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
                   Fetch and check what would be imported
@@ -407,16 +407,14 @@ export function ExportImport({
                 const dropped = e.dataTransfer.files[0];
                 if (dropped && !busy) setFile(dropped);
               }}
-              className="p-5 rounded-lg border border-dashed border-[var(--border-default)] bg-[var(--bg-sidebar)] flex flex-wrap items-center justify-between gap-3"
+              className="p-5 rounded-lg bg-[var(--bg-subtle)] flex flex-wrap items-center justify-between gap-3"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
-                  <FileArchive className="w-4.5 h-4.5" aria-hidden="true" />
-                </div>
+                <FileArchive className="w-5 h-5 shrink-0 text-[var(--ink-muted)]" strokeWidth={1.5} aria-hidden="true" />
                 <div className="min-w-0 text-xs">
                   {file ? (
                     <>
-                      <div className="font-mono font-medium text-[var(--ink-primary)] truncate">{file.name}</div>
+                      <div className="font-medium text-[var(--ink-primary)] truncate">{file.name}</div>
                       <div className="text-[var(--ink-muted)]">{formatBytes(file.size)}</div>
                     </>
                   ) : (
@@ -441,7 +439,7 @@ export function ExportImport({
                   type="button"
                   disabled={busy}
                   onClick={() => inputRef.current?.click()}
-                  className="whitespace-nowrap px-3.5 py-1.5 rounded-sm text-xs font-medium bg-[var(--bg-subtle)] hover:bg-[var(--bg-active)] text-[var(--ink-primary)] border border-[var(--border-subtle)] disabled:opacity-50 cursor-pointer transition"
+                  className="whitespace-nowrap px-3.5 py-1.5 rounded-sm text-xs font-medium bg-[var(--bg-card)] hover:bg-[var(--bg-hover)] text-[var(--ink-primary)] border border-[var(--border-default)] disabled:opacity-50 cursor-pointer transition"
                 >
                   {file ? 'Choose another' : 'Choose ZIP'}
                 </button>
@@ -449,7 +447,7 @@ export function ExportImport({
                   type="button"
                   disabled={!file || busy}
                   onClick={() => void startDryRun()}
-                  className="px-3.5 py-1.5 rounded-sm text-xs font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] disabled:opacity-50 cursor-pointer transition"
+                  className="px-3.5 py-1.5 rounded-sm text-xs font-medium bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] disabled:opacity-50 cursor-pointer transition"
                 >
                   Check what would be imported
                 </button>
@@ -499,7 +497,7 @@ export function ExportImport({
                   <button
                     type="button"
                     onClick={() => void runImport()}
-                    className="px-4 py-2 rounded-sm text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] shadow-[var(--shadow-xs)] cursor-pointer transition"
+                    className="px-4 py-2 rounded-sm text-xs font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] cursor-pointer transition"
                   >
                     Import {plural(report.pages, 'page')}
                   </button>

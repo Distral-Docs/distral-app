@@ -471,7 +471,7 @@ export function RichTextField({
         run();
       }}
       className={`p-1.5 rounded-sm cursor-pointer ${
-        active ? 'text-[var(--accent)] bg-[var(--accent-soft)]' : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
+        active ? 'text-[var(--ink-primary)] bg-[var(--bg-active)]' : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
       }`}
     >
       <Icon className="w-3.5 h-3.5" aria-hidden="true" />
@@ -596,7 +596,7 @@ export function RichTextField({
                 pickPage(page);
               }}
               onMouseEnter={() => setWikiIndex(i)}
-              className={`flex items-start gap-2 px-2.5 py-2 rounded-sm cursor-pointer ${i === wikiIndex ? 'bg-[var(--accent-soft)]' : ''}`}
+              className={`flex items-start gap-2 px-2.5 py-2 rounded-sm cursor-pointer ${i === wikiIndex ? 'bg-[var(--bg-active)]' : ''}`}
             >
               <FileText className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[var(--ink-muted)]" aria-hidden="true" />
               <span className="min-w-0">

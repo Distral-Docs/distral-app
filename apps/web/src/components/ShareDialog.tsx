@@ -119,7 +119,7 @@ export function ShareDialog({
       aria-labelledby="share-dialog-title"
       className="app-dialog w-[min(32rem,calc(100vw-2rem))] overflow-hidden"
     >
-      <div className="px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between gap-3">
+      <div className="dialog-head flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 id="share-dialog-title" className="font-semibold text-sm text-[var(--ink-primary)]">
             Share “{pageTitle}”
@@ -170,7 +170,7 @@ export function ShareDialog({
                 type="button"
                 disabled={busy}
                 onClick={() => void createLink()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] disabled:opacity-50 cursor-pointer"
               >
                 <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{busy ? 'Working…' : 'Create link'}</span>
@@ -213,7 +213,7 @@ export function ShareDialog({
         )}
 
         <section aria-labelledby="share-active-title" className="space-y-2">
-          <h3 id="share-active-title" className="text-2xs font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
+          <h3 id="share-active-title" className="text-xs font-medium text-[var(--ink-muted)]">
             Active links {shares ? `(${active.length})` : ''}
           </h3>
           {shares === null ? (

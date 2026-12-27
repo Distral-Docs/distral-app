@@ -102,11 +102,8 @@ export function UsersModal({
       aria-labelledby="users-dialog-title"
       className="app-dialog w-[min(46rem,calc(100vw-2rem))] overflow-hidden"
     >
-      <div className="px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between">
+      <div className="dialog-head flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-sm bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
-            <Users className="w-4 h-4" aria-hidden="true" />
-          </div>
           <div>
             <h2 id="users-dialog-title" className="font-semibold text-sm text-[var(--ink-primary)]">
               Members
@@ -171,9 +168,8 @@ export function UsersModal({
           </div>
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] font-medium rounded-sm cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] font-medium rounded-sm cursor-pointer"
           >
-            <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
             Invite
           </button>
           <p className="basis-full text-2xs text-[var(--ink-muted)]">
@@ -195,8 +191,8 @@ export function UsersModal({
                     </div>
                     <div className="text-2xs text-[var(--ink-muted)] truncate">
                       {u.email ?? u.subject}
-                      {u.status === 'invited' && ' · invited, has not signed in yet'}
-                      {u.status === 'deactivated' && ' · deactivated'}
+                      {u.status === 'invited' && ', invited but not signed in yet'}
+                      {u.status === 'deactivated' && ', deactivated'}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -251,7 +247,7 @@ export function UsersModal({
                         onClick={() =>
                           run(() => api.updateUser(u.id, { grants: textToGrants(grantDrafts[u.id] ?? '') }), 'Access updated')
                         }
-                        className="px-2.5 py-1 rounded-sm bg-[var(--accent)] text-[var(--accent-ink)] cursor-pointer"
+                        className="px-2.5 py-1 rounded-sm bg-[var(--action)] text-[var(--action-ink)] cursor-pointer"
                       >
                         Save
                       </button>

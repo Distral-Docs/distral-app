@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, ExternalLink, Plus, Puzzle, RefreshCw, X } from 'lucide-react';
+import { Status } from './ViewChrome';
 import {
   api,
   ApiError,
@@ -180,11 +181,8 @@ export function ExtensionsModal({
       aria-labelledby="extensions-dialog-title"
       className="app-dialog w-[min(48rem,calc(100vw-2rem))] overflow-hidden"
     >
-      <div className="px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between">
+      <div className="dialog-head flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-sm bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
-            <Puzzle className="w-4 h-4" aria-hidden="true" />
-          </div>
           <div>
             <h2 id="extensions-dialog-title" className="font-semibold text-sm text-[var(--ink-primary)]">
               Extensions
@@ -283,18 +281,17 @@ export function ExtensionsModal({
                       <h3 id={`ext-${ext.id}`} className="font-medium text-sm text-[var(--ink-primary)]">
                         {ext.name}{' '}
                         <span className="font-normal text-[var(--ink-muted)]">
-                          {ext.version} · {ext.publisher.name}
+                          {ext.version} by {ext.publisher.name}
                         </span>
                       </h3>
                       <p className="text-[var(--ink-secondary)]">{ext.description}</p>
                       <p className="mt-0.5 text-2xs text-[var(--ink-muted)]">
-                        <code className="font-mono">{ext.id}</code>
-                        {' · '}
-                        {ext.source === 'directory' ? `From the extensions folder (${ext.source_path})` : 'Added here'}
-                        {ext.runtime_host ? ` · Calls ${ext.runtime_host}` : ' · Nothing runs outside Distral'}
+                        <code className="font-mono">{ext.id}</code>{' '}
+                        {ext.source === 'directory' ? `from the extensions folder (${ext.source_path})` : 'added here'}.{' '}
+                        {ext.runtime_host ? `Calls ${ext.runtime_host}.` : 'Nothing runs outside Distral.'}
                         {ext.homepage && (
                           <>
-                            {' · '}
+                            {' '}
                             <a
                               href={ext.homepage}
                               target="_blank"
@@ -307,15 +304,7 @@ export function ExtensionsModal({
                         )}
                       </p>
                     </div>
-                    <span
-                      className={`shrink-0 px-2 py-0.5 rounded-full text-2xs font-medium ${
-                        ext.enabled
-                          ? 'bg-[var(--status-green-bg)] text-[var(--status-green)]'
-                          : 'bg-[var(--bg-hover)] text-[var(--ink-muted)]'
-                      }`}
-                    >
-                      {ext.enabled ? 'On' : 'Off'}
-                    </span>
+                    <Status tone={ext.enabled ? 'green' : 'gray'}>{ext.enabled ? 'On' : 'Off'}</Status>
                   </div>
 
                   <div>
@@ -395,7 +384,7 @@ export function ExtensionsModal({
                       <button
                         type="button"
                         onClick={() => enable(ext)}
-                        className="px-3 py-1 rounded-sm bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] font-medium cursor-pointer"
+                        className="px-3 py-1 rounded-sm bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] font-medium cursor-pointer"
                       >
                         {ext.enabled ? 'Save' : 'Turn on'}
                       </button>
@@ -442,7 +431,7 @@ export function ExtensionsModal({
                 <button
                   type="button"
                   onClick={() => setAdding(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] font-medium rounded-sm cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] font-medium rounded-sm cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   Add an extension
@@ -482,7 +471,7 @@ export function ExtensionsModal({
                   <button
                     type="button"
                     onClick={addFromUrl}
-                    className="px-3 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] font-medium rounded-sm cursor-pointer"
+                    className="px-3 py-1.5 bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] font-medium rounded-sm cursor-pointer"
                   >
                     Add from address
                   </button>
@@ -510,7 +499,7 @@ export function ExtensionsModal({
                   <button
                     type="button"
                     onClick={addFromManifest}
-                    className="px-3 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] font-medium rounded-sm cursor-pointer"
+                    className="px-3 py-1.5 bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] font-medium rounded-sm cursor-pointer"
                   >
                     Add
                   </button>

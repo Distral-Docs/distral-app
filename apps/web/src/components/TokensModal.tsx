@@ -29,11 +29,11 @@ function AdvancedSection({
 }) {
   if (!collapsed) return <>{children}</>;
   return (
-    <details className="group rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)]">
-      <summary className="px-4 py-3 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer select-none">
+    <details className="group border-t border-[var(--border-subtle)] pt-2">
+      <summary className="py-2 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer select-none">
         {label}
       </summary>
-      <div className="px-4 pb-4 space-y-5">{children}</div>
+      <div className="pt-2 space-y-5">{children}</div>
     </details>
   );
 }
@@ -251,11 +251,8 @@ export function TokensModal({
       aria-labelledby="tokens-dialog-title"
       className="app-dialog w-[min(42rem,calc(100vw-2rem))] overflow-hidden"
     >
-      <div className="px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between">
+      <div className="dialog-head flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-sm bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
-            <KeyRound className="w-4 h-4" aria-hidden="true" />
-          </div>
           <div>
             <h2 id="tokens-dialog-title" className="font-semibold text-sm text-[var(--ink-primary)]">
               {copy.connectAiLabel}
@@ -280,7 +277,7 @@ export function TokensModal({
       )}
       <div className="p-5 max-h-[75dvh] overflow-y-auto app-scroll space-y-5 text-xs bg-[var(--bg-card)]">
         {/* MCP Endpoint */}
-        <div className="p-3.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] space-y-2">
+        <div className="p-4 rounded-lg bg-[var(--bg-subtle)] space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-2xs font-semibold text-[var(--ink-primary)]">{copy.endpointLabel}</span>
             <button
@@ -301,7 +298,7 @@ export function TokensModal({
               )}
             </button>
           </div>
-          <div className="font-mono text-xs text-[var(--accent)] break-all">{mcpEndpoint}</div>
+          <div className="font-mono text-sm text-[var(--ink-primary)] break-all">{mcpEndpoint}</div>
           <div className="text-2xs text-[var(--ink-muted)]">
             {readOnlyDemo ? (
               'This read-only preview exposes MCP tools with no authentication. Self-host Distral Docs or start a Distral Cloud workspace for OAuth 2.1, PAT tokens, and write access.'
@@ -322,7 +319,7 @@ export function TokensModal({
             <h3 id="connect-client-title" className="text-xs font-semibold text-[var(--ink-secondary)]">
               Connect a client
             </h3>
-            <div role="group" aria-label="Client type" className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
+            <div role="group" aria-label="Client type" className="inline-flex rounded-sm bg-[var(--bg-subtle)] p-0.5">
               {(
                 [
                   { id: 'coding', label: 'Coding agents & IDEs' },
@@ -397,7 +394,7 @@ export function TokensModal({
                     }
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-2xs font-medium border cursor-pointer transition ${
                       syncCoverage && syncCoverage.mapped_pages === 0
-                        ? 'bg-[var(--accent)] hover:bg-[var(--accent-hover)] border-[var(--accent)] text-[var(--accent-ink)]'
+                        ? 'bg-[var(--action)] hover:bg-[var(--action-hover)] border-[var(--accent)] text-[var(--action-ink)]'
                         : 'bg-[var(--bg-card)] border-[var(--border-subtle)] hover:border-[var(--border-default)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                     }`}
                   >
@@ -436,8 +433,8 @@ export function TokensModal({
                       }}
                       className={`px-2 py-1 rounded-sm text-2xs font-medium border cursor-pointer transition ${
                         ciMode === m.id
-                          ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]'
-                          : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-default)]'
+                          ? 'bg-[var(--bg-active)] border-transparent text-[var(--ink-primary)]'
+                          : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
                       }`}
                     >
                       {m.label}
@@ -449,10 +446,10 @@ export function TokensModal({
                     type="button"
                     disabled={creatingCiToken}
                     onClick={() => void handleCreateCiToken()}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] text-2xs font-medium cursor-pointer disabled:opacity-60 transition"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] text-2xs font-medium cursor-pointer disabled:opacity-60 transition"
                   >
                     <KeyRound className="w-3 h-3" aria-hidden="true" />
-                    <span>{creatingCiToken ? 'Creating…' : newToken ? 'Regenerate CI Token' : 'Create CI Token'}</span>
+                    <span>{creatingCiToken ? 'Creating…' : newToken ? 'Replace CI token' : 'Create CI token'}</span>
                   </button>
                 )}
               </div>
@@ -463,7 +460,7 @@ export function TokensModal({
                   <div role="group" aria-label="Snippet format" className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-card)] p-0.5">
                     {(
                       [
-                        { id: 'cli', label: '10-sec gh CLI' },
+                        { id: 'cli', label: 'gh CLI' },
                         { id: 'yaml', label: 'Workflow YAML' },
                       ] as const
                     ).map((fmt) => (
@@ -531,8 +528,8 @@ export function TokensModal({
                 }}
                 className={`px-2 py-1 rounded-sm text-2xs font-medium border cursor-pointer transition ${
                   s.id === setup.id
-                    ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]'
-                    : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-default)]'
+                    ? 'bg-[var(--bg-active)] border-transparent text-[var(--ink-primary)]'
+                    : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
                 }`}
               >
                 {s.label}
@@ -546,7 +543,7 @@ export function TokensModal({
                 {setup.installUrl && (
                   <a
                     href={setup.installUrl}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] text-2xs font-medium"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] text-2xs font-medium"
                   >
                     <ExternalLink className="w-3 h-3" aria-hidden="true" />
                     <span>{setup.installLabel}</span>
@@ -572,7 +569,7 @@ export function TokensModal({
           </div>
           <p className="text-2xs text-[var(--ink-muted)]">
             {readOnlyDemo
-              ? 'No sign-in or access token needed — this live preview exposes 9 read-only MCP tools.'
+              ? 'No sign-in or access token needed. This live preview exposes 9 read-only MCP tools.'
               : copy.mode === 'simple'
                 ? setup.note.replace(
                     'Create a token below instead for headless or CI use.',
@@ -585,7 +582,7 @@ export function TokensModal({
         </section>
 
         {/* Quick verification test prompt */}
-        <section className="p-3.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
+        <section className="pt-4 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-0.5">
             <div className="text-2xs font-semibold text-[var(--ink-primary)]">
               Test your connection
@@ -620,11 +617,11 @@ export function TokensModal({
         </section>
 
         {/* Mobile voice 1-tap handoff (collapsible disclosure) */}
-        <details className="group rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50">
-          <summary className="px-3.5 py-2.5 text-2xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer select-none">
-            Mobile voice 1-tap handoff instruction (optional)
+        <details className="group border-t border-[var(--border-subtle)] pt-2">
+          <summary className="py-2 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer select-none">
+            Save voice chats from your phone (optional)
           </summary>
-          <div className="px-3.5 pb-3.5 space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+          <div className="pb-2 pt-1 space-y-2">
             <div className="flex items-start justify-between gap-3">
               <p className="text-2xs text-[var(--ink-muted)] leading-relaxed">
                 Paste into Claude Instructions, Gemini Personal Intelligence, or ChatGPT Custom Instructions so voice chats turn into versioned docs and follow-up tickets with one confirmation tap.
@@ -723,7 +720,7 @@ export function TokensModal({
               </label>
               <button
                 type="submit"
-                className="px-3.5 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] font-medium rounded-sm shadow-[var(--shadow-xs)] cursor-pointer transition"
+                className="px-3.5 py-1.5 bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] font-medium rounded-sm cursor-pointer transition"
               >
                 Create Token
               </button>
@@ -750,7 +747,7 @@ export function TokensModal({
         {newToken && (
           <div className="p-3.5 rounded-lg bg-[var(--status-green-bg)] border border-[var(--status-green-border)] space-y-2">
             <div className="font-semibold text-[var(--status-green)]">
-              Copy this token now — it will not be shown again:
+              Copy this token now. It won’t be shown again.
             </div>
             <div className="flex items-center gap-2">
               <code className="flex-1 p-2 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] font-mono text-2xs break-all">
@@ -789,13 +786,13 @@ export function TokensModal({
                     <div className="font-medium text-[var(--ink-primary)] flex items-center gap-2">
                       <span>{tok.label}</span>
                       {tok.revoked_at && (
-                        <span className="text-2xs font-medium px-1.5 py-0.5 rounded-full text-[var(--status-red)] bg-[var(--status-red-bg)]">
+                        <span className="text-2xs font-normal text-[var(--status-red)]">
                           Revoked
                         </span>
                       )}
                     </div>
-                    <div className="text-2xs text-[var(--ink-muted)] font-mono">
-                      scopes: {tok.scopes.join(', ')} · workspaces: {tok.workspaces.join(',')}
+                    <div className="text-2xs text-[var(--ink-muted)]">
+                      Can {tok.scopes.join(', ')} in {tok.workspaces.includes('*') ? 'all workspaces' : tok.workspaces.join(', ')}
                     </div>
                   </div>
                   {!tok.revoked_at && (

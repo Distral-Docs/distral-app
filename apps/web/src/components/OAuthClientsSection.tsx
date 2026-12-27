@@ -108,8 +108,8 @@ export function OAuthClientsSection({ open, onNotify }: { open: boolean; onNotif
               onClick={() => choosePreset(p)}
               className={`px-2 py-1 rounded-sm text-2xs font-medium border cursor-pointer transition ${
                 p.id === presetId
-                  ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]'
-                  : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-default)]'
+                  ? 'bg-[var(--bg-active)] border-transparent text-[var(--ink-primary)]'
+                  : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
               }`}
             >
               {p.label}
@@ -168,7 +168,7 @@ export function OAuthClientsSection({ open, onNotify }: { open: boolean; onNotif
         <div className="flex justify-end">
           <button
             type="submit"
-            className="px-3.5 py-1.5 bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] font-medium rounded-sm shadow-[var(--shadow-xs)] cursor-pointer transition"
+            className="px-3.5 py-1.5 bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] font-medium rounded-sm cursor-pointer transition"
           >
             Create OAuth client
           </button>

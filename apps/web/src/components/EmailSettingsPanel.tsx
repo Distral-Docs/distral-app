@@ -75,7 +75,7 @@ export function EmailSettingsPanel({ onBack }: { onBack: () => void }) {
                 <p className="text-2xs text-[var(--ink-muted)]">{EMAIL_CATEGORY_LABELS[category].detail}</p>
                 <div
                   role="radiogroup"
-                  className="flex rounded-md border border-[var(--border-subtle)] p-0.5 bg-[var(--bg-subtle,transparent)]"
+                  className="flex rounded-sm border border-[var(--border-subtle)] p-0.5 bg-[var(--bg-subtle,transparent)]"
                 >
                   {MODES.map((mode) => {
                     const on = settings.prefs[category] === mode;
@@ -107,7 +107,7 @@ export function EmailSettingsPanel({ onBack }: { onBack: () => void }) {
                 <button
                   type="button"
                   onClick={test}
-                  className="px-2.5 py-1 text-2xs font-medium rounded-md border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  className="px-2.5 py-1 text-2xs font-medium rounded-sm border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                 >
                   Send me a test email
                 </button>

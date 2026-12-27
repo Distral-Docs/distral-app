@@ -6,9 +6,6 @@ import {
   ChevronRight,
   Copy,
   ExternalLink,
-  ListChecks,
-  ListTree,
-  MessageSquare,
   ShieldAlert,
 } from 'lucide-react';
 import { api, type ExtractedActionItem, type PageReadResponse, type SourceRef } from '../api';
@@ -163,13 +160,13 @@ export function ContextDrawer({
   return (
     <aside
       aria-label="Document outline, provenance & comments"
-      className="w-full xl:w-[276px] shrink-0 border-t xl:border-t-0 xl:border-l border-[var(--border-subtle)] bg-[var(--bg-canvas)] xl:bg-[var(--bg-sidebar)]/45 px-6 xl:px-5 py-7 xl:py-8 space-y-6 text-xs xl:overflow-y-auto app-scroll"
+      className="w-full xl:w-[276px] shrink-0 border-t xl:border-t-0 border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-6 xl:pl-2 xl:pr-6 py-7 xl:pt-10 space-y-6 text-xs xl:overflow-y-auto app-scroll"
     >
       {/* Unified margin mode switcher */}
       <div
         role="tablist"
         aria-label="Margin panel"
-        className="grid grid-cols-2 p-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)]"
+        className="grid grid-cols-2 p-0.5 rounded-sm bg-[var(--bg-subtle)]"
       >
         <button
           type="button"
@@ -182,7 +179,6 @@ export function ContextDrawer({
               : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
           }`}
         >
-          <ListTree className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Outline</span>
         </button>
 
@@ -197,10 +193,9 @@ export function ContextDrawer({
               : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
           }`}
         >
-          <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Comments</span>
           {openCommentCount > 0 && (
-            <span className="tabular px-1.5 py-0.2 text-2xs font-semibold rounded-full bg-[var(--accent)] text-[var(--accent-ink)]">
+            <span className="tabular font-normal text-[var(--ink-muted)]">
               {openCommentCount}
             </span>
           )}
@@ -209,7 +204,6 @@ export function ContextDrawer({
 
       {tab === 'outline' ? (
         <div className="space-y-7">
-          {/* Live signal-red scrollspy: on this page */}
           {headings.length > 0 && (
             <section>
               <h3 className="text-xs font-semibold text-[var(--ink-primary)] mb-3">
@@ -225,9 +219,9 @@ export function ContextDrawer({
                         data-outline-link
                         onClick={() => setActiveId(h.id)}
                         style={{ paddingInlineStart: h.level === 3 ? '1.35rem' : '0.85rem' }}
-                        className={`block py-1 -ml-px border-l-2 transition-colors truncate ${
+                        className={`block py-1 -ml-px border-l-[1.5px] transition-colors truncate ${
                           isActive
-                            ? 'glow-edge text-[var(--ink-primary)] font-medium'
+                            ? 'border-[var(--ink-primary)] text-[var(--ink-primary)] font-medium'
                             : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                         }`}
                       >
@@ -256,22 +250,28 @@ export function ContextDrawer({
             </section>
           )}
 
-          {/* Typed properties from the ontology */}
-          {properties.length > 0 && (
-            <section>
+          {/* Page type, tags, and typed properties from the ontology */}
+          <section>
               <h3 className="text-xs font-semibold text-[var(--ink-primary)] mb-2.5">Properties</h3>
-              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
+                <dt className="text-[var(--ink-muted)]">Type</dt>
+                <dd className="text-[var(--ink-primary)]">{formatSpaceName(frontmatter.page_type)}</dd>
+                {frontmatter.tags.length > 0 && (
+                  <>
+                    <dt className="text-[var(--ink-muted)]">Tags</dt>
+                    <dd className="text-[var(--ink-primary)]">{frontmatter.tags.join(', ')}</dd>
+                  </>
+                )}
                 {properties.map(([name, value]) => (
                   <div key={name} className="contents">
-                    <dt className="text-[var(--ink-muted)]">{name.replace(/_/g, ' ')}</dt>
-                    <dd className="text-[var(--ink-primary)] font-medium truncate">
+                    <dt className="text-[var(--ink-muted)]">{formatSpaceName(name.replace(/_/g, ' '))}</dt>
+                    <dd className="text-[var(--ink-primary)] truncate">
                       {Array.isArray(value) ? value.join(', ') : String(value)}
                     </dd>
                   </div>
                 ))}
               </dl>
-            </section>
-          )}
+          </section>
 
           {/* Typed relations from the ontology (Developer mode only; Simple mode shows them under Related pages) */}
           {developerMode && relations.length > 0 && (
@@ -305,7 +305,7 @@ export function ContextDrawer({
               <h3 className="text-xs font-semibold text-[var(--ink-primary)] mb-2.5">
                 {copy.sourcesHeading(frontmatter.sources.length)}
               </h3>
-              <ul className="space-y-1.5">
+              <ul>
                 {frontmatter.sources.map((src, i) => {
                   const sectorCode = `S${String(i + 1).padStart(2, '0')}`;
                   return (
@@ -313,7 +313,7 @@ export function ContextDrawer({
                       <button
                         type="button"
                         onClick={() => onOpenSource(src, sectorCode)}
-                        className="w-full group flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-sm bg-[var(--bg-subtle)]/75 hover:bg-[var(--bg-active)] border border-[var(--border-subtle)] transition cursor-pointer text-left"
+                        className="group flex items-center justify-between gap-2 -mx-2 w-[calc(100%+1rem)] px-2 py-1.5 rounded-sm hover:bg-[var(--bg-hover)] transition-colors cursor-pointer text-left"
                       >
                         <div className="min-w-0 flex items-center gap-2">
                           {developerMode && (
@@ -322,7 +322,7 @@ export function ContextDrawer({
                             </span>
                           )}
                           <span
-                            className={`text-2xs font-medium text-[var(--ink-primary)] truncate ${
+                            className={`text-xs text-[var(--ink-secondary)] group-hover:text-[var(--ink-primary)] truncate ${
                               developerMode ? 'font-mono' : ''
                             }`}
                           >
@@ -349,7 +349,6 @@ export function ContextDrawer({
             <section className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-primary)]">
-                  <ListChecks className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
                   <span>Follow-up Tickets ({actions.length})</span>
                 </h3>
                 <button
@@ -389,17 +388,15 @@ export function ContextDrawer({
                 {actions.map((a, idx) => (
                   <li
                     key={`${a.title}-${idx}`}
-                    className="p-2 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 space-y-1"
+                    className="py-1 space-y-0.5"
                   >
                     <div className="text-xs font-medium text-[var(--ink-primary)] leading-snug">
                       {a.title}
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-2xs font-mono text-[var(--ink-muted)]">
+                    <div className="flex flex-wrap items-center gap-1.5 text-2xs text-[var(--ink-muted)]">
                       <span
-                        className={`px-1.5 py-0.5 rounded-full capitalize ${
-                          a.priority === 'urgent' || a.priority === 'high'
-                            ? 'bg-[var(--status-amber-bg)] text-[var(--status-amber)]'
-                            : 'bg-[var(--bg-card)] text-[var(--ink-secondary)] border border-[var(--border-subtle)]'
+                        className={`capitalize ${
+                          a.priority === 'urgent' || a.priority === 'high' ? 'text-[var(--status-amber)]' : ''
                         }`}
                       >
                         {a.priority}
@@ -497,7 +494,7 @@ export function ContextDrawer({
                   <li key={i} className="pl-2.5 border-l border-[var(--border-default)] space-y-1">
                     <div className="text-2xs font-mono text-[var(--ink-muted)] tabular">{sd.date}</div>
                     <div className="line-through text-[var(--status-red)]">{sd.replaced}</div>
-                    <div className="text-[var(--status-green)] font-medium">→ {sd.with}</div>
+                    <div className="text-[var(--status-green)] font-medium">{sd.with}</div>
                     {sd.rationale && <div className="text-[var(--ink-secondary)]">{sd.rationale}</div>}
                   </li>
                 ))}

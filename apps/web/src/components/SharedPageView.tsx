@@ -49,7 +49,7 @@ export function SharedPageView({ token }: { token: string }) {
       <header className="h-[52px] border-b border-[var(--border-subtle)] px-4 sm:px-7 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0 text-sm text-[var(--ink-muted)]">
           <BrandMark className="w-5 h-5 shrink-0" />
-          <span className="truncate">Shared from Distral Docs · read only</span>
+          <span className="truncate">Shared from Distral Docs, read only</span>
         </div>
         <button
           type="button"

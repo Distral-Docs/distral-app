@@ -29,7 +29,7 @@ permission it wasn't granted stays off.
 
 ## Installing and enabling
 
-Admins and owners manage extensions under **Extensions** in the sidebar.
+Admins and owners manage extensions under **Extensions** in the account menu (your name, at the bottom of the sidebar).
 
 - **Add one** from its address (Distral fetches the manifest, for example
   `https://ext.example.com/distral-extension.json`, which the SDK serves), by

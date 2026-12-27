@@ -18,7 +18,7 @@ function Chip({ name, kind }: { name: string; kind: 'person' | 'agent' }) {
           <Bot className="w-2.5 h-2.5" />
         </span>
       ) : (
-        <span aria-hidden="true" className="w-4 h-4 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-[9px] font-semibold inline-flex items-center justify-center">
+        <span aria-hidden="true" className="w-4 h-4 rounded-full bg-[var(--bg-active)] text-[var(--ink-primary)] text-[9px] font-semibold inline-flex items-center justify-center">
           {initials(name)}
         </span>
       )}
@@ -171,7 +171,7 @@ export function ProposalReviewPanel({
                 <span>Ask for review</span>
               </button>
               {asking && (
-                <div className="absolute z-30 left-0 mt-1 w-64 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-md,0_8px_24px_rgba(0,0,0,0.12))] p-1.5 space-y-1">
+                <div className="absolute z-30 left-0 mt-1 w-64 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] p-1.5 space-y-1">
                   <input
                     aria-label="Find a person or agent"
                     autoFocus
@@ -206,7 +206,7 @@ export function ProposalReviewPanel({
       {review && review.threads.length > 0 && (
         <ol aria-label="Discussion" className="space-y-2.5">
           {review.threads.map((t) => (
-            <li key={t.id} className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-2.5 space-y-2">
+            <li key={t.id} className="rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-2.5 space-y-2">
               {[t, ...t.replies].map((c, i) => (
                 <div key={c.id} className={i > 0 ? 'pl-3 border-l border-[var(--border-subtle)]' : ''}>
                   <div className="flex items-center gap-2">
@@ -224,7 +224,7 @@ export function ProposalReviewPanel({
                       <button type="button" onClick={() => setReplyTo(null)} className={smallButton}>
                         Cancel
                       </button>
-                      <button type="submit" disabled={busy || !reply.trim()} className="px-2.5 py-1 rounded-sm text-2xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] disabled:opacity-50 cursor-pointer">
+                      <button type="submit" disabled={busy || !reply.trim()} className="px-2.5 py-1 rounded-sm text-2xs font-medium text-[var(--action-ink)] bg-[var(--action)] disabled:opacity-50 cursor-pointer">
                         Reply
                       </button>
                     </div>

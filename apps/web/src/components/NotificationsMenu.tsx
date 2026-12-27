@@ -16,6 +16,7 @@ import { formatCommentTime } from '../ui/comment-logic';
 import { describeNotification } from '../ui/mentions';
 import { formatPageSlug, formatSpaceName } from '../ui/platform';
 import { EmailSettingsPanel } from './EmailSettingsPanel';
+import { navRow, navRowActive, navRowIdle } from './Sidebar';
 
 const POLL_MS = 30_000;
 
@@ -136,20 +137,16 @@ export function NotificationsMenu({
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="dialog"
-        className={`w-full flex items-center justify-between px-2.5 py-1.5 text-sm rounded-sm transition-all cursor-pointer border ${
-          open
-            ? 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium shadow-[var(--shadow-xs)]'
-            : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
-        }`}
+        className={`${navRow} ${open ? navRowActive : navRowIdle}`}
       >
-        <span className="flex items-center gap-2">
-          <Bell className={`w-4 h-4 ${open ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-faint)]'}`} aria-hidden="true" />
+        <span className="flex items-center gap-2.5">
+          <Bell className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
           <span>Notifications</span>
         </span>
         {unread > 0 && (
           <span
             aria-label={`${unread} unread`}
-            className="tabular px-1.5 py-0.5 text-2xs font-semibold bg-[var(--accent)] text-[var(--accent-ink)] rounded-full leading-none"
+            className="tabular text-xs font-medium text-[var(--ink-primary)]"
           >
             {unread > 99 ? '99+' : unread}
           </span>
@@ -160,7 +157,7 @@ export function NotificationsMenu({
         <div
           role="dialog"
           aria-label="Notifications"
-          className="absolute z-40 left-0 mt-1 w-[min(22rem,calc(100vw-1.5rem))] max-h-[70vh] flex flex-col rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-md,0_12px_32px_rgba(0,0,0,0.16))] overflow-hidden"
+          className="absolute z-40 left-0 mt-1 w-[min(22rem,calc(100vw-1.5rem))] max-h-[70vh] flex flex-col rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] overflow-hidden"
         >
           {showEmail ? (
             <EmailSettingsPanel onBack={() => setShowEmail(false)} />

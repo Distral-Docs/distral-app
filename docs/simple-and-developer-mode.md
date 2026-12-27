@@ -1,6 +1,6 @@
 # Simple mode and Developer mode
 
-Status: **Implemented** (sidebar toggle, per-user localStorage persistence, Cloud and read-only demo default to Simple mode, self-hosted defaults to Developer mode).
+Status: **Implemented** (toggle in the account menu, per-user localStorage persistence, Cloud and read-only demo default to Simple mode, self-hosted defaults to Developer mode).
 
 Distral serves both engineers and non-technical readers in the same workspace. A per-user **Developer mode** toggle keeps everyday reading, editing, and AI-assistant setup calm and jargon-free while keeping every Git, Markdown, and MCP detail one switch away for technical users.
 

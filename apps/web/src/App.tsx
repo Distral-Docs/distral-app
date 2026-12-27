@@ -52,7 +52,8 @@ import { Sidebar } from './components/Sidebar';
 import { NotificationsMenu } from './components/NotificationsMenu';
 import { WatchButton } from './components/WatchButton';
 import { SourceDrawer } from './components/SourceDrawer';
-import { MiniTransitTrack, TimeScrubBar } from './components/TimeScrubBar';
+import { TimeScrubBar } from './components/TimeScrubBar';
+import { Status } from './components/ViewChrome';
 import {
   EmptyWikiPanel,
   InlineBanner,
@@ -126,19 +127,6 @@ function headingInUrl(): string {
     return '';
   }
 }
-
-const FRESHNESS_TONE = {
-  green:
-    'text-[var(--status-green)] bg-[var(--status-green-bg)] border-[var(--status-green-border)]',
-  amber:
-    'text-[var(--status-amber)] bg-[var(--status-amber-bg)] border-[var(--status-amber-border)]',
-  gray: 'text-[var(--ink-secondary)] bg-[var(--bg-subtle)] border-[var(--border-default)]',
-} as const;
-const FRESHNESS_DOT = {
-  green: 'bg-[var(--status-green)]',
-  amber: 'bg-[var(--status-amber)]',
-  gray: 'bg-[var(--ink-muted)]',
-} as const;
 
 function findFirstFilePath(nodes: PageTreeNode[]): string | null {
   for (const n of nodes) {
@@ -670,7 +658,7 @@ export function App() {
         await refreshLists();
         if (activePath === pagePath && currentLocation() === routeHref({ kind: 'page', path: pagePath })) navigate({ kind: 'page', path: res.page_path }, { replace: true, force: true });
         const n = res.updated_references.length;
-        notify(`Moved to ${formatSpaceName(dirPath.replace(/^wiki\//, ''))}${n ? ` · ${n} linking page${n === 1 ? '' : 's'} updated` : ''}`);
+        notify(`Moved to ${formatSpaceName(dirPath.replace(/^wiki\//, ''))}${n ? `, and updated ${n} linking page${n === 1 ? '' : 's'}` : ''}`);
       } catch (err) {
         notify(err instanceof ApiError ? err.message : 'The page was not moved', 'error');
       }
@@ -697,7 +685,7 @@ export function App() {
         });
         await refreshLists();
         if (page?.page_path === pagePath && !(await refreshPage(pagePath))) return;
-        notify(`Verified · valid for ${res.review_interval_days}d`);
+        notify(`Verified for ${res.review_interval_days} days`);
       } catch (err) {
         notify(err instanceof ApiError ? err.message : 'Failed to verify page', 'error');
       } finally {
@@ -840,8 +828,6 @@ export function App() {
   const staleCount =
     (freshnessReport?.summary.stale ?? 0) + (freshnessReport?.summary.due_soon ?? 0);
   const revisionCount = page?.recent_revisions?.length ?? 0;
-  const authorActor = page?.frontmatter.last_modified_by?.actor ?? 'system';
-  const authorInitial = authorActor.charAt(0).toUpperCase();
   const freshness = page
     ? describeFreshness(page.frontmatter, page.freshness, new Date(), developerMode ? 'developer' : 'simple')
     : null;
@@ -850,7 +836,7 @@ export function App() {
 
   return (
     <DeveloperModeContext.Provider value={developerMode}>
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex bg-[var(--bg-canvas)] lg:bg-[var(--bg-sidebar)] text-[var(--ink-primary)]">
       <Sidebar
         tree={tree}
         onGoHome={() => navigate({ kind: 'home' })}
@@ -944,7 +930,7 @@ export function App() {
         subject={auth.principal.subject}
       />
 
-      <div className="flex-1 min-w-0 flex flex-col lg:h-screen lg:overflow-hidden">
+      <div className="app-sheet flex-1 min-w-0 flex flex-col bg-[var(--bg-canvas)] lg:overflow-hidden">
         {loadingPage && (
           <div role="status" className="fixed top-0 inset-x-0 z-30 h-0.5 bg-[var(--accent)] pointer-events-none">
             <span className="sr-only">Opening {formatPageSlug(pendingPath)}…</span>
@@ -992,8 +978,12 @@ export function App() {
           />
         ) : (
           <>
-            {/* Sticky Frosted Wayfinding Header */}
-            <header className="h-[52px] sticky top-0 z-20 border-b border-[var(--border-subtle)] px-4 lg:px-7 flex items-center justify-between gap-3 bg-[var(--bg-canvas)]/92 backdrop-blur-md shrink-0">
+            {/* Wayfinding. On a wide screen the sidebar and the view's own title already say where you are. */}
+            <header
+              className={`h-[52px] sticky top-0 z-20 pl-4 pr-3 lg:pl-6 flex items-center justify-between gap-3 bg-[var(--bg-canvas)] shrink-0 ${
+                view === 'reader' ? '' : 'lg:hidden'
+              }`}
+            >
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -1008,37 +998,7 @@ export function App() {
             <BrandMark className="lg:hidden shrink-0 w-5 h-5 max-[359px]:hidden" />
 
             <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm text-[var(--ink-muted)] min-w-0">
-              {view === 'activity' ? (
-                <>
-                  <span className="hidden sm:inline">Workspace</span>
-                  <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
-                  <span className="text-[var(--ink-primary)] font-medium truncate">
-                    Review &amp; Activity
-                  </span>
-                </>
-              ) : view === 'reconciliation' ? (
-                <>
-                  <span className="hidden sm:inline">Workspace</span>
-                  <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
-                  <span className="text-[var(--ink-primary)] font-medium truncate">
-                    {copy.factsHeading}
-                  </span>
-                </>
-              ) : view === 'graph' ? (
-                <>
-                  <span className="hidden sm:inline">Workspace</span>
-                  <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
-                  <span className="text-[var(--ink-primary)] font-medium truncate">Knowledge Graph</span>
-                </>
-              ) : view === 'import' ? (
-                <>
-                  <span className="hidden sm:inline">Workspace</span>
-                  <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
-                  <span className="text-[var(--ink-primary)] font-medium truncate">
-                    Import &amp; Triage
-                  </span>
-                </>
-              ) : page ? (
+              {view === 'reader' && page ? (
                 <>
                   <span className="hidden sm:inline truncate">
                     {formatSpaceName(page.frontmatter.workspace)}
@@ -1084,13 +1044,13 @@ export function App() {
                   }}
                   className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 text-xs font-medium rounded-sm transition cursor-pointer ${
                     historyOpen
-                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                      ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                       : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
                   }`}
                 >
                   <History className="w-3.5 h-3.5" aria-hidden="true" />
                   <span className="hidden sm:inline">{copy.historyButton}</span>
-                  <span className="hidden sm:inline tabular text-2xs opacity-80">({revisionCount})</span>
+                  <span className="hidden sm:inline tabular font-normal text-[var(--ink-muted)]">{revisionCount}</span>
                 </button>
               )}
 
@@ -1113,7 +1073,7 @@ export function App() {
                   type="button"
                   disabled={loadingPage}
                   onClick={editPage}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] rounded-sm shadow-[var(--shadow-xs)] transition cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--action-ink)] bg-[var(--action)] hover:bg-[var(--action-hover)] rounded-sm transition cursor-pointer disabled:opacity-50"
                 >
                   <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Edit</span>
@@ -1200,18 +1160,14 @@ export function App() {
                       <span className="flex-1">Full width</span>
                       <span
                         aria-hidden="true"
-                        className={`text-2xs font-medium px-1.5 py-0.5 rounded-full ${
-                          docWidth === 'wide'
-                            ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                            : 'bg-[var(--bg-subtle)] text-[var(--ink-muted)]'
-                        }`}
+                        className="text-xs text-[var(--ink-muted)]"
                       >
                         {docWidth === 'wide' ? 'On' : 'Off'}
                       </span>
                     </button>
 
                     <div className="my-1 border-t border-[var(--border-subtle)]" />
-                    <div className="px-2.5 py-1 text-2xs font-medium uppercase tracking-[0.05em] text-[var(--ink-faint)]">
+                    <div className="px-2.5 py-1 text-2xs font-medium text-[var(--ink-faint)]">
                       Export
                     </div>
                     <button
@@ -1444,21 +1400,11 @@ export function App() {
                   <DocumentSkeleton />
                 ) : page ? (
                   <article>
-                    {/* Signboard + high-trust wiki header */}
-                    <header className="mb-8 pb-6 border-b border-[var(--border-subtle)]">
-                      <div className="flex items-center gap-2 mb-3">
-                        <span className="space-tag">
-                          {formatSpaceName(page.frontmatter.workspace)}
-                        </span>
-                        <span className="text-xs font-medium text-[var(--ink-muted)]">
-                          {formatSpaceName(page.frontmatter.page_type)}
-                        </span>
-                      </div>
-
+                    <header className="mb-9">
                       <h1
                         id="doc-heading"
                         tabIndex={-1}
-                        className="doc-headline text-display font-semibold tracking-[-0.03em] leading-[1.18] text-[var(--ink-primary)] focus:outline-none"
+                        className="doc-headline text-display font-semibold tracking-[-0.035em] leading-[1.14] text-[var(--ink-primary)] focus:outline-none"
                       >
                         {page.frontmatter.title}
                       </h1>
@@ -1479,53 +1425,19 @@ export function App() {
                         </div>
                       )}
 
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 text-xs text-[var(--ink-muted)]">
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                      <div className="mt-3.5 text-xs text-[var(--ink-muted)]">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
                           {freshness && (
-                            <span
-                              title={freshness.detail}
-                              className={`inline-flex items-center gap-1.5 text-2xs font-medium border px-2 py-0.5 rounded-full ${FRESHNESS_TONE[freshness.tone]}`}
-                            >
-                              <span
-                                aria-hidden="true"
-                                className={`w-1.5 h-1.5 rounded-full ${FRESHNESS_DOT[freshness.tone]}`}
-                              />
-                              <span>{freshness.label}</span>
-                              <span className="sr-only">. {freshness.detail}</span>
-                            </span>
-                          )}
-
-                          {canWrite && page.frontmatter.status === 'active' && (
-                            <button
-                              type="button"
-                              disabled={verifyingPage}
-                              onClick={() => void handleVerifyPage(page.page_path, page.revision)}
-                              title={copy.verifyButtonTitle}
-                              className="no-print inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-medium border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:bg-[var(--bg-hover)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-50 transition cursor-pointer"
-                            >
-                              <ShieldCheck className="w-3 h-3 text-[var(--status-green)]" aria-hidden="true" />
+                            <Status tone={freshness.tone} title={freshness.detail}>
                               <span>
-                                {verifyingPage
-                                  ? 'Verifying…'
-                                  : page.frontmatter.verified_at
-                                    ? 'Re-verify'
-                                    : 'Verify'}
+                                {freshness.label}
+                                <span className="sr-only">. {freshness.detail}</span>
                               </span>
-                            </button>
+                            </Status>
                           )}
 
                           {page.frontmatter.last_modified_by && (
-                            <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
-                              <span
-                                aria-hidden="true"
-                                className="w-4 h-4 rounded-full bg-[var(--bg-active)] text-[var(--ink-primary)] text-2xs font-semibold inline-flex items-center justify-center"
-                              >
-                                {authorInitial}
-                              </span>
-                              <span className="font-medium text-[var(--ink-primary)]">
-                                {page.frontmatter.last_modified_by.actor}
-                              </span>
-                            </span>
+                            <span>{page.frontmatter.last_modified_by.actor}</span>
                           )}
 
                           <time dateTime={page.frontmatter.updated_at} className="tabular">
@@ -1535,37 +1447,24 @@ export function App() {
                           <span className="tabular">
                             {estimateReadingMinutes(page.content_markdown)} min read
                           </span>
-                        </div>
 
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          {revisionCount > 0 && (
-                            <MiniTransitTrack
-                              revisions={page.recent_revisions ?? []}
-                              currentRevision={page.revision}
-                              onSelectPass={(sha) => {
-                                setHistoryOpen(true);
-                                setSelectedRevSha(sha);
-                              }}
-                              onToggleHistory={() => {
-                                setHistoryOpen((prev) => !prev);
-                                setSelectedRevSha(null);
-                              }}
-                            />
-                          )}
-
-                          {page.frontmatter.tags.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5">
-                              {page.frontmatter.tags.map((t) => (
-                                <span
-                                  key={t}
-                                  className="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] text-2xs font-medium"
-                                >
-                                  {t}
-                                </span>
-                              ))}
-                            </div>
+                          {canWrite && page.frontmatter.status === 'active' && (
+                            <button
+                              type="button"
+                              disabled={verifyingPage}
+                              onClick={() => void handleVerifyPage(page.page_path, page.revision)}
+                              title={copy.verifyButtonTitle}
+                              className="no-print font-medium text-[var(--ink-primary)] underline decoration-[var(--border-default)] underline-offset-4 hover:decoration-[var(--ink-primary)] disabled:opacity-50 transition-colors cursor-pointer"
+                            >
+                              {verifyingPage
+                                ? 'Verifying…'
+                                : page.frontmatter.verified_at
+                                  ? 'Verify again'
+                                  : 'Verify'}
+                            </button>
                           )}
                         </div>
+
                       </div>
 
                       {historyOpen && (
@@ -1586,7 +1485,7 @@ export function App() {
                       <div
                         role="region"
                         aria-label="Suggested next steps"
-                        className="no-print mb-7 px-4 py-3 rounded-lg border border-[var(--accent)]/25 bg-[var(--accent-soft)]/50 flex flex-wrap items-center justify-between gap-3 text-xs"
+                        className="no-print mb-7 px-4 py-3 rounded-lg bg-[var(--bg-subtle)] flex flex-wrap items-center justify-between gap-3 text-xs"
                       >
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
                           <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
@@ -1601,7 +1500,7 @@ export function App() {
                           <button
                             type="button"
                             onClick={() => setTokensOpen(true)}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm font-medium bg-[var(--action)] hover:bg-[var(--action-hover)] text-[var(--action-ink)] cursor-pointer"
                           >
                             <KeyRound className="w-3 h-3" aria-hidden="true" />
                             <span>Connect AI</span>
@@ -1696,7 +1595,7 @@ export function App() {
                             >
                               <div className="flex items-center gap-1.5 text-2xs text-[var(--ink-muted)] mb-1">
                                 <ArrowLeft className="w-3.5 h-3.5 group-hover:-translate-x-0.5 transition-transform" aria-hidden="true" />
-                                <span>Previous · {formatSpaceName(prevPage.workspace)}</span>
+                                <span>Previous</span>
                               </div>
                               <div className="text-base font-semibold text-[var(--ink-primary)] truncate">
                                 {prevPage.title}
@@ -1713,7 +1612,7 @@ export function App() {
                               className="group text-right p-4 rounded-lg border border-[var(--border-subtle)] hover:border-[var(--border-default)] hover:bg-[var(--bg-subtle)]/60 transition cursor-pointer"
                             >
                               <div className="flex items-center justify-end gap-1.5 text-2xs text-[var(--ink-muted)] mb-1">
-                                <span>{formatSpaceName(nextPage.workspace)} · Next</span>
+                                <span>Next</span>
                                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
                               </div>
                               <div className="text-base font-semibold text-[var(--ink-primary)] truncate">
@@ -1857,7 +1756,7 @@ export function App() {
           await refreshLists();
           navigate({ kind: 'page', path: res.page_path }, { replace: true, force: true });
           const n = res.updated_references.length;
-          notify(n ? `Saved · ${n} linking page${n === 1 ? '' : 's'} updated` : 'Saved');
+          notify(n ? `Saved, and updated ${n} linking page${n === 1 ? '' : 's'}` : 'Saved');
         }}
         onDeleted={async () => {
           setPageAction(null);
