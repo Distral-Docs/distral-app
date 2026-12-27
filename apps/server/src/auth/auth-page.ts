@@ -5,8 +5,8 @@
  * feel like one flow rather than four different sites.
  *
  * It matches the web app's sign-in screen (apps/web LoginScreen): Geist, the
- * ribbon mark with "Distral Docs", a card and buttons with the logo's lit edge,
- * and light and dark themes that follow the site preference or system.
+ * ribbon mark with "Distral Docs", the red-to-violet glow rule, the dotted
+ * backdrop, buttons with the logo's lit edge, and light and dark themes that follow the site preference or system.
  *
  * No scripts and no third-party assets. The pages load the mark and the font
  * from their own host: `${assetBase}/brand/mark-{light,dark}.png` and
@@ -51,12 +51,14 @@ export function authPageStyle(assetBase: string): string {
   color-scheme: dark;
   --bg: #100F13; --card: #1E1D23; --subtle: #232228; --ink: #EDEDEF; --body: #D2D2D6; --muted: #929299; --faint: #75757D;
   --line: rgba(255,255,255,.075); --line-strong: #75757D; --ribbon: #2A2930; --ribbon-top: #42414B; --lit-violet: #8C6BFF; --lit-red: #FF5A42; --accent: #A68DFF;
+  --halo-red: rgba(255,90,66,.09); --halo-violet: rgba(140,107,255,.13); --dot: rgba(237,237,239,.17); --shadow: 0 0 0 1px var(--line), 0 28px 56px -16px rgba(0,0,0,.6);
   --red: #F87171; --red-bg: rgba(239,68,68,.14); --amber: #FBBF24; --amber-bg: rgba(245,158,11,.11);`;
   return `
 @font-face { font-family: "Geist"; src: url("${assetBase}/fonts/geist.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 :root { color-scheme: light;
   --bg: #F3F2F8; --card: #FFFFFF; --subtle: #F5F4F9; --ink: #1B1B1E; --body: #2E2E33; --muted: #67676F; --faint: #87878F;
   --line: #E8E6EE; --line-strong: #87878F; --ribbon: #1D1C22; --ribbon-top: #34333B; --lit-violet: #5B33D1; --lit-red: #F2452F; --accent: #5B33D1;
+  --halo-red: rgba(242,69,47,.09); --halo-violet: rgba(91,51,209,.13); --dot: rgba(27,27,30,.17); --shadow: 0 0 0 1px var(--line), 0 2px 4px rgba(30,18,70,.04), 0 28px 56px -20px rgba(30,18,70,.2);
   --red: #B91C1C; --red-bg: rgba(239,68,68,.09); --amber: #8F5400; --amber-bg: rgba(245,158,11,.09); }
 :root[data-theme="dark"] {${dark} }
 @media (prefers-color-scheme: dark) { :root:not([data-theme]) {${dark} } }
@@ -64,21 +66,20 @@ export function authPageStyle(assetBase: string): string {
 html, body { margin: 0; }
 body { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 32px 16px;
   color: var(--body); font: 14px/1.5 "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased;
-  background: var(--bg); }
-.card { width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow-wrap: anywhere; transition: background-color .18s, border-color .18s; }
-.card { position: relative; }
-.card::after { content: ""; position: absolute; inset: -1px; padding: 2px; border-radius: inherit; pointer-events: none;
-  background: radial-gradient(22rem 16rem at 0 4rem, var(--lit-red), var(--lit-violet) 42%, transparent 88%);
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
-.inner { padding: 32px; }
-.brand { display: flex; align-items: center; gap: 9px; margin-bottom: 26px; color: var(--ink); }
-.brand img { display: block; width: 32px; height: 32px; }
-.brand .word { font-size: 19px; line-height: 1; letter-spacing: -0.025em; white-space: nowrap; }
+  position: relative; isolation: isolate;
+  background: radial-gradient(64rem 40rem at 12% 0%, var(--halo-red), transparent 70%), radial-gradient(64rem 44rem at 90% 100%, var(--halo-violet), transparent 70%), var(--bg); }
+body::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(var(--dot) 1px, transparent 1.4px) 50% 50% / 22px 22px; mask: radial-gradient(closest-side, #000 35%, transparent); }
+.card { width: 100%; max-width: 420px; background: linear-gradient(90deg, var(--lit-red), var(--lit-violet)) 0 0 / 100% 3px no-repeat, var(--card); box-shadow: var(--shadow); border-radius: 16px; overflow-wrap: anywhere; transition: background-color .18s; }
+.inner { padding: 38px 32px 34px; }
+.brand { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 20px; color: var(--ink); }
+.brand img { display: block; width: 40px; height: 40px; }
+.brand .word { font-size: 20px; line-height: 1; letter-spacing: -0.025em; white-space: nowrap; }
 .brand .word b { font-weight: 600; }
 .brand .word span { font-weight: 400; color: var(--muted); }
-.head { margin-bottom: 22px; }
-h1 { margin: 0; color: var(--ink); font-size: 22px; line-height: 1.3; font-weight: 600; letter-spacing: -0.02em; overflow-wrap: anywhere; }
-.lead { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+.head { text-align: center; margin-bottom: 24px; }
+h1 { margin: 0; color: var(--ink); font-size: 18px; line-height: 1.35; font-weight: 600; letter-spacing: -0.015em; overflow-wrap: anywhere; }
+.lead { margin: 6px 0 0; text-wrap: balance; color: var(--muted); font-size: 14px; }
 p { margin: 0 0 14px; }
 a { color: var(--accent); }
 code, .mono { font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
@@ -112,7 +113,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .note .icon { width: 14px; height: 14px; margin-top: 2px; color: var(--faint); }
 .field .note { display: block; margin-top: 10px; }
 .center { text-align: center; }
-.note.centered { display: block; }
+.note.centered { display: block; text-align: center; }
 .link { display: flex; align-items: center; gap: 8px; margin: 0 0 20px; padding: 12px; border-radius: 10px; background: var(--subtle); }
 .link .end { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .link .end:last-child { justify-content: flex-end; text-align: right; }
@@ -144,7 +145,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .choice .grow { flex: 1; min-width: 0; }
 .choice small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; }
 .choice .icon { color: var(--faint); }
-.status { margin: 0 0 14px; }
+.status { display: grid; place-items: center; margin: 0 0 14px; }
 .status .icon { width: 22px; height: 22px; }
 .status.bad { color: var(--red); }
 .status.ok { color: var(--ink); }
@@ -174,7 +175,7 @@ export function withAuthTheme(page: string, preference?: string): string {
 }
 
 /** Default to the system theme. withAuthTheme also covers the mark inside a connection strip. */
-export function brandMark(assetBase: string, size = 32): string {
+export function brandMark(assetBase: string, size = 40): string {
   return `<picture><source srcset="${escapeHtml(assetBase)}/brand/mark-dark.png" media="(prefers-color-scheme: dark)"><img src="${escapeHtml(assetBase)}/brand/mark-light.png" width="${size}" height="${size}" alt=""></picture>`;
 }
 
