@@ -108,8 +108,8 @@ export function LoginScreen({
   if (setupRequired && authMode === 'local') {
     return (
       <div className="min-h-screen auth-backdrop flex items-center justify-center p-6">
-        <div className="w-full max-w-[400px] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-[1rem]">
-          <div className="p-7 sm:p-8 space-y-6">
+        <div className="auth-card">
+          <div className="space-y-6">
             <div className="space-y-6">
               <div className="flex">
                 <BrandWordmark markClassName="w-8 h-8" textClassName="text-lg" />
@@ -229,8 +229,8 @@ export function LoginScreen({
 
   return (
     <div className="min-h-screen auth-backdrop flex items-center justify-center p-6">
-      <div className="w-full max-w-[400px] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-[1rem]">
-        <div className="p-7 sm:p-8 space-y-6">
+      <div className="auth-card">
+        <div className="space-y-6">
         <div className="space-y-6">
           <div className="flex">
             <BrandWordmark markClassName="w-8 h-8" textClassName="text-lg" />

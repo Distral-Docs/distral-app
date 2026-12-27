@@ -368,29 +368,31 @@
 }
 
 /* The ground behind sign-in and other full-page messages */
-/* The sign-in ground: the knot itself, larger than the window. */
+/* Sign-in: the same ground, sheet and lit corner as the app behind it. */
 .auth-backdrop {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
   background-color: var(--bg-sidebar);
 }
-.auth-backdrop::before {
+.auth-card {
+  position: relative;
+  inline-size: 100%;
+  max-inline-size: 26rem;
+  padding: 2rem;
+  border-radius: 1rem;
+  background-color: var(--bg-card);
+  box-shadow: 0 0 0 1px var(--border-subtle);
+}
+.auth-card::after {
   content: "";
   position: absolute;
-  z-index: -1;
-  inline-size: max(68rem, 82vw);
-  aspect-ratio: 1;
-  inset-block-start: 50%;
-  inset-inline-start: 50%;
-  translate: -14% -42%;
-  background: url("/brand/mark-art.webp") center / contain no-repeat;
+  inset: 0;
+  padding: 2px;
+  border-radius: inherit;
+  background: radial-gradient(22rem 16rem at 0 4rem, var(--lit-red), var(--lit-violet) 42%, transparent 88%);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
 }
-@media (max-width: 40rem) {
-  .auth-backdrop::before {
-    inline-size: 44rem;
-    translate: -30% 2%;
-  }
+@media (max-width: 30rem) {
+  .auth-card { padding: 1.625rem 1.375rem; }
 }
 
 /* Native <dialog> top-layer entry & exit animations */
