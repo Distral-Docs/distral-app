@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clientSetups, cursorInstallUrl } from '../src/ui/connect-clients';
+import { clientSetups, cursorInstallUrl, githubSyncSnippets } from '../src/ui/connect-clients';
 
 const URL_ = 'https://docs.example.com/mcp';
 
@@ -143,5 +143,29 @@ describe('connect clients', () => {
     expect(setups.find((s) => s.id === 'claude-code')!.snippet).toContain(`'https://x.example/m'\\''cp'`);
     expect(setups.find((s) => s.id === 'gemini-cli')!.snippet).toContain(`'https://x.example/m'\\''cp'`);
     expect(setups.find((s) => s.id === 'codex')!.snippet).toContain(`'https://x.example/m'\\''cp'`);
+  });
+
+  it('builds GitHub Actions sync snippets across modes, stripping trailing /mcp and quoting tokens safely', () => {
+    const comment = githubSyncSnippets('https://cloud.distral.app/w/team/mcp/', {
+      mode: 'comment',
+      token: "dst_pat_a'b",
+    });
+    expect(comment.baseUrl).toBe('https://cloud.distral.app/w/team');
+    expect(comment.workflowYaml).toContain('types: [closed]');
+    expect(comment.workflowYaml).toContain('mode: comment');
+    expect(comment.cliCommand).toContain("gh variable set DISTRAL_URL --body 'https://cloud.distral.app/w/team'");
+    expect(comment.cliCommand).toContain("gh secret set DISTRAL_TOKEN --body 'dst_pat_a'\\''b'");
+    expect(comment.bootstrapPrompt).toContain('code_paths');
+
+    const propose = githubSyncSnippets('https://docs.example.com/mcp', { mode: 'propose' });
+    expect(propose.baseUrl).toBe('https://docs.example.com');
+    expect(propose.workflowYaml).toContain('mode: propose');
+    expect(propose.cliCommand).toContain("'YOUR_DISTRAL_TOKEN'");
+
+    const preview = githubSyncSnippets('https://docs.example.com/mcp', { mode: 'pr-comment' });
+    expect(preview.workflowYaml).toContain('types: [opened, synchronize]');
+    expect(preview.workflowYaml).toContain('pull-requests: write');
+    expect(preview.workflowYaml).toContain('github-token: ${{ secrets.GITHUB_TOKEN }}');
+    expect(preview.workflowYaml).toContain('mode: pr-comment');
   });
 });

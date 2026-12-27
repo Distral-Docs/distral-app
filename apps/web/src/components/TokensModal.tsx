@@ -3,7 +3,13 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type React from 'react';
 import { Check, Copy, ExternalLink, KeyRound, RefreshCw, Trash2, X } from 'lucide-react';
 import { api, ApiError, type AutoSyncMode, type PatMetadata } from '../api';
-import { clientSetups, type ClientCategory, type ClientId } from '../ui/connect-clients';
+import {
+  clientSetups,
+  githubSyncSnippets,
+  type ClientCategory,
+  type ClientId,
+  type GithubSyncMode,
+} from '../ui/connect-clients';
 import { copyText, useNativeDialog } from '../ui/platform';
 import { OAuthClientsSection } from './OAuthClientsSection';
 import { ConnectRelaySection } from './ConnectRelaySection';
@@ -58,14 +64,23 @@ export function TokensModal({
   const [clientCategory, setClientCategory] = useState<ClientCategory>(
     copy.mode === 'simple' ? 'assistant' : 'coding',
   );
+  const [activeSection, setActiveSection] = useState<ClientCategory | 'ci'>(
+    copy.mode === 'simple' ? 'assistant' : 'coding',
+  );
   const [client, setClient] = useState<ClientId>(
     copy.mode === 'simple' ? 'claude' : 'claude-code',
   );
   const [copiedSnippet, setCopiedSnippet] = useState(false);
   const [copiedVoiceHint, setCopiedVoiceHint] = useState(false);
   const [copiedTestPrompt, setCopiedTestPrompt] = useState(false);
+  const [copiedCiSnippet, setCopiedCiSnippet] = useState(false);
+  const [copiedCiPrompt, setCopiedCiPrompt] = useState(false);
+  const [ciMode, setCiMode] = useState<GithubSyncMode>('comment');
+  const [ciFormat, setCiFormat] = useState<'cli' | 'yaml'>('cli');
+  const [creatingCiToken, setCreatingCiToken] = useState(false);
   const [tokensLoading, setTokensLoading] = useState(false);
   const [autoSyncMode, setAutoSyncMode] = useState<AutoSyncMode | null>(null);
+  const [syncCoverage, setSyncCoverage] = useState<{ mapped_pages: number; total_pages: number } | null>(null);
   const [savingSyncMode, setSavingSyncMode] = useState(false);
   const [rebuildInfo, setRebuildInfo] = useState<string | null>(null);
   const [tokenError, setTokenError] = useState<string | null>(null);
@@ -106,6 +121,7 @@ export function TokensModal({
     if (open) {
       const preferredCategory: ClientCategory = copy.mode === 'simple' ? 'assistant' : 'coding';
       setClientCategory(preferredCategory);
+      setActiveSection(preferredCategory);
       const firstForMode = clientSetups('/mcp').find((s) => s.category === preferredCategory);
       if (firstForMode) setClient(firstForMode.id);
       setCopyFailed(false);
@@ -114,14 +130,22 @@ export function TokensModal({
       setCopiedEndpoint(false);
       setCopiedSnippet(false);
       setCopiedTestPrompt(false);
+      setCopiedCiSnippet(false);
+      setCopiedCiPrompt(false);
       setRebuildInfo(null);
       setOperationalScope(false);
       if (!readOnlyDemo) {
         void refresh();
         void api
           .getSyncPolicy()
-          .then((res) => setAutoSyncMode(res.auto_sync_mode))
-          .catch(() => setAutoSyncMode(null));
+          .then((res) => {
+            setAutoSyncMode(res.auto_sync_mode);
+            setSyncCoverage({ mapped_pages: res.mapped_pages, total_pages: res.total_pages });
+          })
+          .catch(() => {
+            setAutoSyncMode(null);
+            setSyncCoverage(null);
+          });
       }
     }
   }, [open, readOnlyDemo, copy.mode]);
@@ -190,7 +214,32 @@ export function TokensModal({
     onNotify?.('Search index rebuilt');
   }
 
+  async function handleCreateCiToken() {
+    setCreatingCiToken(true);
+    try {
+      const created = await api.createToken({
+        label: 'GitHub Actions · distral-sync',
+        scopes: ['knowledge:read', 'knowledge:write'],
+        workspaces: ['*'],
+      });
+      setTokenError(null);
+      setNewToken(created.token);
+      setCopiedToken(false);
+      setCopiedCiSnippet(false);
+      await refresh();
+      onNotify?.('CI access token created');
+    } catch (err) {
+      setTokenError(err instanceof Error ? err.message : 'Could not create the CI token.');
+    } finally {
+      setCreatingCiToken(false);
+    }
+  }
+
   const mcpEndpoint = typeof window !== 'undefined' ? `${window.location.origin}${BASE_PATH}/mcp` : '/mcp';
+  const ciSnippets = githubSyncSnippets(mcpEndpoint, {
+    token: newToken ?? undefined,
+    mode: ciMode,
+  });
   const setups = clientSetups(mcpEndpoint, newToken ?? undefined);
   const categorySetups = setups.filter((s) => s.category === clientCategory);
   const setup = categorySetups.find((s) => s.id === client) ?? categorySetups[0]!;
@@ -278,20 +327,26 @@ export function TokensModal({
                 [
                   { id: 'coding', label: 'Coding agents & IDEs' },
                   { id: 'assistant', label: 'AI assistants' },
+                  { id: 'ci', label: 'GitHub PR sync' },
                 ] as const
               ).map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
-                  aria-pressed={clientCategory === cat.id}
+                  aria-pressed={activeSection === cat.id}
                   onClick={() => {
-                    setClientCategory(cat.id);
-                    const first = setups.find((s) => s.category === cat.id);
-                    if (first) setClient(first.id);
-                    setCopiedSnippet(false);
+                    setActiveSection(cat.id);
+                    if (cat.id !== 'ci') {
+                      setClientCategory(cat.id);
+                      const first = setups.find((s) => s.category === cat.id);
+                      if (first) setClient(first.id);
+                      setCopiedSnippet(false);
+                    } else {
+                      setCopiedCiSnippet(false);
+                    }
                   }}
                   className={`px-2 py-0.5 rounded-xs text-2xs font-medium cursor-pointer transition ${
-                    clientCategory === cat.id
+                    activeSection === cat.id
                       ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
                       : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                   }`}
@@ -301,6 +356,168 @@ export function TokensModal({
               ))}
             </div>
           </div>
+          {activeSection === 'ci' ? (
+            <div className="space-y-3">
+              {/* Readiness strip */}
+              <div className="p-3 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2.5">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-2xs font-semibold text-[var(--ink-primary)]">
+                    {syncCoverage
+                      ? `${syncCoverage.mapped_pages} of ${syncCoverage.total_pages} pages have Tracked code`
+                      : 'Automatic GitHub PR sync'}
+                  </div>
+                  <p className="text-2xs text-[var(--ink-muted)]">
+                    {syncCoverage && syncCoverage.mapped_pages === 0
+                      ? 'Fallback search keeps Day 1 working. Ask your AI to map pages for deterministic matching.'
+                      : 'PRs matching a page’s code_paths trigger comments, proposals, or sticky previews.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {!readOnlyDemo && autoSyncMode && !tokenError && (
+                    <select
+                      aria-label="CI auto-sync mode"
+                      value={autoSyncMode}
+                      disabled={savingSyncMode}
+                      onChange={(e) => void handleSyncModeChange(e.target.value as AutoSyncMode)}
+                      className="px-2 py-1 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-sm text-2xs font-medium text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none cursor-pointer disabled:opacity-60"
+                    >
+                      <option value="direct_when_in_scope">Direct in scope</option>
+                      <option value="propose">Always propose</option>
+                      <option value="off">Off</option>
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyValue(
+                        ciSnippets.bootstrapPrompt,
+                        setCopiedCiPrompt,
+                        'AI mapping prompt copied',
+                      )
+                    }
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-2xs font-medium border cursor-pointer transition ${
+                      syncCoverage && syncCoverage.mapped_pages === 0
+                        ? 'bg-[var(--accent)] hover:bg-[var(--accent-hover)] border-[var(--accent)] text-[var(--accent-ink)]'
+                        : 'bg-[var(--bg-card)] border-[var(--border-subtle)] hover:border-[var(--border-default)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {copiedCiPrompt ? (
+                      <>
+                        <Check className="w-3 h-3" aria-hidden="true" />
+                        <span>Prompt copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" aria-hidden="true" />
+                        <span>Copy AI mapping prompt</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Mode + format controls + 1-click CI token */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div role="group" aria-label="GitHub sync mode" className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      { id: 'comment', label: 'Merge comment' },
+                      { id: 'propose', label: 'Merge proposal' },
+                      { id: 'pr-comment', label: 'PR preview comment' },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      aria-pressed={ciMode === m.id}
+                      onClick={() => {
+                        setCiMode(m.id);
+                        setCopiedCiSnippet(false);
+                      }}
+                      className={`px-2 py-1 rounded-sm text-2xs font-medium border cursor-pointer transition ${
+                        ciMode === m.id
+                          ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]'
+                          : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-default)]'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+                {!readOnlyDemo && !tokenError && (
+                  <button
+                    type="button"
+                    disabled={creatingCiToken}
+                    onClick={() => void handleCreateCiToken()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] text-2xs font-medium cursor-pointer disabled:opacity-60 transition"
+                  >
+                    <KeyRound className="w-3 h-3" aria-hidden="true" />
+                    <span>{creatingCiToken ? 'Creating…' : newToken ? 'Regenerate CI Token' : 'Create CI Token'}</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Snippet panel */}
+              <div className="rounded-lg border border-[var(--border-subtle)] overflow-hidden">
+                <div className="px-3 py-1.5 flex items-center justify-between gap-2 bg-[var(--bg-subtle)] border-b border-[var(--border-subtle)]">
+                  <div role="group" aria-label="Snippet format" className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-card)] p-0.5">
+                    {(
+                      [
+                        { id: 'cli', label: '10-sec gh CLI' },
+                        { id: 'yaml', label: 'Workflow YAML' },
+                      ] as const
+                    ).map((fmt) => (
+                      <button
+                        key={fmt.id}
+                        type="button"
+                        aria-pressed={ciFormat === fmt.id}
+                        onClick={() => {
+                          setCiFormat(fmt.id);
+                          setCopiedCiSnippet(false);
+                        }}
+                        className={`px-2 py-0.5 rounded-xs text-2xs font-medium cursor-pointer transition ${
+                          ciFormat === fmt.id
+                            ? 'bg-[var(--bg-subtle)] text-[var(--ink-primary)]'
+                            : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        {fmt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyValue(
+                        ciFormat === 'cli' ? ciSnippets.cliCommand : ciSnippets.workflowYaml,
+                        setCopiedCiSnippet,
+                        ciFormat === 'cli' ? 'gh setup command copied' : 'Workflow YAML copied',
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] text-2xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+                  >
+                    {copiedCiSnippet ? (
+                      <Check className="w-3 h-3 text-[var(--status-green)]" aria-hidden="true" />
+                    ) : (
+                      <Copy className="w-3 h-3" aria-hidden="true" />
+                    )}
+                    <span>{copiedCiSnippet ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+                <pre className="p-3 min-h-[120px] font-mono text-2xs text-[var(--ink-primary)] bg-[var(--bg-canvas)] overflow-x-auto app-scroll whitespace-pre">
+                  {ciFormat === 'cli' ? ciSnippets.cliCommand : ciSnippets.workflowYaml}
+                </pre>
+              </div>
+              <p className="text-2xs text-[var(--ink-muted)]">
+                {newToken
+                  ? 'Your new CI token is filled into the gh CLI command above — run it from your repo root, then commit and push .github/workflows/distral-sync.yml.'
+                  : readOnlyDemo
+                    ? 'Self-host Distral Docs or launch a Distral Cloud workspace to mint a CI token and connect GitHub Actions.'
+                    : 'Click Create CI Token to pre-fill the gh CLI command with a scoped token, or copy the Workflow YAML and set DISTRAL_URL and DISTRAL_TOKEN in GitHub.'}
+              </p>
+            </div>
+          ) : (
+          <>
           <div role="tablist" aria-label="Client" className="flex flex-wrap gap-1">
             {categorySetups.map((s) => (
               <button
@@ -363,6 +580,8 @@ export function TokensModal({
                   )
                 : setup.note}
           </p>
+          </>
+          )}
         </section>
 
         {/* Quick verification test prompt */}

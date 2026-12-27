@@ -36,13 +36,17 @@ inputs:
     required: false
     default: ''
   mode:
-    description: Sync mode: auto (defaults to comment), comment (idempotent review thread), or propose (stages a change proposal).
+    description: Sync mode: auto (defaults to comment), comment (idempotent review thread), propose (stages a change proposal), pr-comment (sticky GitHub PR preview comment), or summary-only (write step summary without mutations).
     required: false
     default: auto
-  include-search-fallback:
-    description: Fall back to hybrid search when fewer pages match explicit code_paths globs (true/false).
+  github-token:
+    description: Optional GitHub token used to post or update a sticky PR preview comment when mode is pr-comment.
     required: false
-    default: 'false'
+    default: ''
+  include-search-fallback:
+    description: Search fallback mode when explicit code_paths globs do not match: auto (only when 0 pages declare code_paths), true, or false.
+    required: false
+    default: auto
   workspace:
     description: Optional Distral workspace slug to scope affected-page matching.
     required: false
@@ -74,6 +78,8 @@ runs:
         INPUT_COMMIT_SHA: ${{ inputs.commit-sha }}
         INPUT_FILES: ${{ inputs.files }}
         INPUT_MODE: ${{ inputs.mode }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+        GITHUB_API_URL: ${{ github.api_url }}
         INPUT_INCLUDE_SEARCH_FALLBACK: ${{ inputs.include-search-fallback }}
         INPUT_WORKSPACE: ${{ inputs.workspace }}
       run: node "${{ github.action_path }}/sync-pr.mjs"

@@ -1463,7 +1463,7 @@ export function createWebApiRoutes(deps: {
           repo: z.string().min(1).max(200).optional(),
           workspace: z.string().min(1).max(64).optional(),
           limit: z.number().int().min(1).max(25).optional(),
-          include_search_fallback: z.boolean().optional(),
+          include_search_fallback: z.union([z.boolean(), z.literal('auto')]).optional(),
         })
         .parse(await c.req.json());
       const result = await knowledge.findAffectedPages(getPrincipal(c), body);
@@ -1476,11 +1476,9 @@ export function createWebApiRoutes(deps: {
   app.get('/sync/policy', async (c) => {
     try {
       const principal = getPrincipal(c);
-      if (!principal.scopes.includes('knowledge:read')) {
-        throw new AuthorizationError('INSUFFICIENT_SCOPE', 'Missing required scope "knowledge:read"');
-      }
-      const auto_sync_mode = await knowledge.getAutoSyncMode();
-      return c.json({ auto_sync_mode });
+      const workspace = c.req.query('workspace') || undefined;
+      const status = await knowledge.getSyncStatus(principal, workspace);
+      return c.json(status);
     } catch (err) {
       return handleApiError(c, err);
     }

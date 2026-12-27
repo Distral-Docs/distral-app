@@ -2787,6 +2787,33 @@ export class KnowledgeService {
   }
 
   /**
+   * Returns workspace auto-sync mode plus how many active pages have `code_paths` mapped.
+   */
+  async getSyncStatus(
+    principal: AuthPrincipal,
+    workspace?: string,
+  ): Promise<{ auto_sync_mode: AutoSyncMode; mapped_pages: number; total_pages: number }> {
+    this.policy.assertScope(principal, 'knowledge:read');
+    if (workspace) {
+      this.policy.assertWorkspaceAccess(principal, workspace);
+    }
+    const auto_sync_mode = await this.getAutoSyncMode();
+    const mapped_pages = this.index.listActivePagesWithCodePaths(
+      principal.workspaces,
+      workspace,
+    ).length;
+    const total_pages = this.index
+      .listIndexedPages(principal.workspaces)
+      .filter(
+        (p) =>
+          p.status !== 'superseded' &&
+          p.status !== 'archived' &&
+          (!workspace || p.workspace === workspace),
+      ).length;
+    return { auto_sync_mode, mapped_pages, total_pages };
+  }
+
+  /**
    * Finds active canonical pages impacted by changed code/repo files.
    * Pass 1 deterministically matches frontmatter `code_paths` globs; Pass 2 optionally
    * falls back to hybrid search on meaningful file/repo path terms.
@@ -2798,12 +2825,13 @@ export class KnowledgeService {
       repo?: string;
       workspace?: string;
       limit?: number;
-      include_search_fallback?: boolean;
+      include_search_fallback?: boolean | 'auto';
     },
   ): Promise<{
     auto_sync_mode: AutoSyncMode;
     repo: string | null;
     files_checked: number;
+    mapped_pages_count: number;
     affected: Array<{
       page_path: string;
       page_id: string;
@@ -2888,7 +2916,11 @@ export class KnowledgeService {
       matched_files: string[];
     }> = exactMatches.map(({ updated_at: _u, ...rest }) => rest);
 
-    if (input.include_search_fallback !== false && affected.length < limit && files.length > 0) {
+    const shouldFallback =
+      input.include_search_fallback === 'auto'
+        ? codePathPages.length === 0
+        : input.include_search_fallback !== false;
+    if (shouldFallback && affected.length < limit && files.length > 0) {
       const terms = extractSearchTermsFromFiles(files, input.repo);
       if (terms.length > 0) {
         const hits = await this.index.search({
@@ -2923,6 +2955,7 @@ export class KnowledgeService {
       auto_sync_mode: policy.auto_sync_mode,
       repo: input.repo ?? null,
       files_checked: files.length,
+      mapped_pages_count: codePathPages.length,
       affected: affected.slice(0, limit),
     };
   }
