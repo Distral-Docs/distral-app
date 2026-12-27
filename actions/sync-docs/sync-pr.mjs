@@ -628,7 +628,7 @@ export async function runSync(env = process.env, { cwd = process.cwd(), model: g
       content_markdown: result.markdown,
       change_summary: `Update for ${refLabel}${describeChange(page).rawTitlePart}`,
       sources,
-      drafted_with: model.label,
+      drafted_with: model.label.slice(0, 200),
     });
     const proposalId = res?.id ?? null;
     const action = {

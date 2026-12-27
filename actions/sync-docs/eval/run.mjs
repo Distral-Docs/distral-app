@@ -144,7 +144,7 @@ async function main(argv) {
   for (const kind of KINDS) out.push(`| ${kind} | ${rows.filter((r) => r.problems.some((p) => p.kind === kind)).length} |`);
   out.push('', '| Case | Outcome | Requests | Result |', '| --- | --- | --- | --- |');
   for (const r of rows) {
-    out.push(`| ${r.id} ${r.title} | ${r.outcome} | ${r.calls} | ${r.problems.length === 0 ? 'pass' : r.problems.map((p) => `${p.kind}: ${p.detail.replace(/\|/g, '\\|')}`).join('; ')} |`);
+    out.push(`| ${r.id} ${r.title} | ${r.outcome} | ${r.calls} | ${r.problems.length === 0 ? 'pass' : r.problems.map((p) => `${p.kind}: ${p.detail.replace(/[\\|]/g, '\\$&')}`).join('; ')} |`);
   }
   if (stale > 0) out.push('', `${stale} recordings were made with an older version of the questions. Run --live --record to renew them.`);
   if (live) out.push('', `Model: ${live.label}. ${live.usage.calls} requests, ${live.usage.input_tokens} tokens in, ${live.usage.output_tokens} out.`);

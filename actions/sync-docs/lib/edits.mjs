@@ -53,7 +53,7 @@ export function findQuote(text, quote) {
 const NAME_PATTERNS = [
   /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g, // MAX_RETRIES
   /(?<![\w-])--[a-z][a-z0-9-]+/g, // --dry-run
-  /\b[a-z][a-z0-9]*(?:[A-Z][A-Za-z0-9]*)+\b/g, // maxRetries
+  /\b[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*\b/g, // maxRetries
   /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g, // max_retries
   /(?<![\w/.:-])(?:[\w.-]+\/)+[\w-]+\.[a-z]{1,5}\b/g, // src/queue.ts
 ];

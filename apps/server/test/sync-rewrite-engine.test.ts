@@ -205,6 +205,13 @@ describe('edits that hold up', () => {
     expect(findQuote('a\n  const x =\n    1;\nb', 'const x = 1;')).toBe(2);
     expect([...codeNames('Set `LOG_LEVEL`, MAX_JOBS or --dry-run in src/a.ts on macOS and GitHub.')].sort()).toEqual(['--dry-run', 'LOG_LEVEL', 'MAX_JOBS', 'src/a.ts']);
   });
+
+  it('reads names out of hostile text without slowing down', () => {
+    const started = Date.now();
+    codeNames(`a${'A'.repeat(50_000)}_ ${'A_'.repeat(20_000)}- ${'a/'.repeat(20_000)}!`);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect([...codeNames('Set maxRetries, aBC or x2Y, not HTTPServer.')]).toEqual(['maxRetries', 'aBC', 'x2Y']);
+  });
 });
 
 describe('drafting, checking and fixing a page', () => {
