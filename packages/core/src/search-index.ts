@@ -199,6 +199,19 @@ export interface SearchIndex {
     updated_at: string;
     revision: string;
   }>;
+  listActivePagesWithCodePaths(
+    allowedWorkspaces: string[],
+    workspace?: string,
+  ): Array<{
+    path: string;
+    page_id: string;
+    title: string;
+    workspace: string;
+    page_type: string;
+    revision: string;
+    updated_at: string;
+    code_paths: string[];
+  }>;
   close(): void;
 }
 
@@ -1026,6 +1039,64 @@ export class SqliteSearchIndex implements SearchIndex {
         `SELECT path, page_id, title, workspace, page_type, status, frontmatter_json, updated_at, revision FROM pages WHERE is_raw = 0 AND workspace IN (${placeholders}) ORDER BY path ASC`,
       )
       .all(...allowedWorkspaces) as unknown as Row[];
+  }
+
+  /**
+   * Lists active, non-raw canonical pages that declare at least one `code_paths` glob pattern.
+   */
+  listActivePagesWithCodePaths(
+    allowedWorkspaces: string[],
+    workspace?: string,
+  ): Array<{
+    path: string;
+    page_id: string;
+    title: string;
+    workspace: string;
+    page_type: string;
+    revision: string;
+    updated_at: string;
+    code_paths: string[];
+  }> {
+    const scoped = workspace
+      ? allowedWorkspaces.includes('*') || allowedWorkspaces.includes(workspace)
+        ? [workspace]
+        : []
+      : allowedWorkspaces;
+    const rows = this.listIndexedPagesWithFrontmatter(scoped);
+    const out: Array<{
+      path: string;
+      page_id: string;
+      title: string;
+      workspace: string;
+      page_type: string;
+      revision: string;
+      updated_at: string;
+      code_paths: string[];
+    }> = [];
+    for (const row of rows) {
+      if (row.status !== 'active') continue;
+      let codePaths: string[] = [];
+      try {
+        const parsed = PageFrontmatterSchema.safeParse(JSON.parse(row.frontmatter_json));
+        if (parsed.success && !parsed.data.superseded_by && parsed.data.code_paths.length > 0) {
+          codePaths = parsed.data.code_paths;
+        }
+      } catch {
+        continue;
+      }
+      if (codePaths.length === 0) continue;
+      out.push({
+        path: row.path,
+        page_id: row.page_id,
+        title: row.title,
+        workspace: row.workspace,
+        page_type: row.page_type,
+        revision: row.revision,
+        updated_at: row.updated_at,
+        code_paths: codePaths,
+      });
+    }
+    return out;
   }
 
   close(): void {

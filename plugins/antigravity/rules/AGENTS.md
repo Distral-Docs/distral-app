@@ -8,7 +8,7 @@ When working in a repository whose team keeps knowledge in Distral Docs:
 
 ## Keep Distral Docs in sync when work completes
 
-Whenever you update repository documentation (`docs/`, `README.md`, runbooks) or change architecture, APIs, infrastructure, or operational behavior, check Distral Docs with `search_knowledge` and `read_page` for matching canonical pages before finishing:
+Whenever you update repository documentation (`docs/`, `README.md`, runbooks) or change architecture, APIs, infrastructure, or operational behavior, call `find_affected_pages` (passing `repo` and changed `files` to match `code_paths` globs) or `search_knowledge` and `read_page` for matching canonical pages before finishing:
 
 - **Direct update (`update_page`) when docs are in scope:** use this when the task includes an "update docs" step, implements an architecture or operational behavior change with docs in scope, or was explicitly requested by the user. Pass `expected_revision` from your latest read, attach structured `sources` (PR, commit, or issue references), preserve every `<!-- distral:lock --> ... <!-- /distral:lock -->` (and legacy `<!-- human:lock --> ... <!-- /human:lock -->`) block verbatim, and set `authorization_basis` to `{ "mode": "user_directed", "user_intent_summary": "..." }` (when asked) or `{ "mode": "scoped_task_policy", "policy_id": "coding-agent-docs", "task_ref": "<PR/issue/branch>" }`.
 - **Stage a proposal (`propose_change`) otherwise:** use this when the user did not ask for doc updates, when targeting `/docs/specs/`, when the server returns `PROPOSALS_ONLY`, or when page routing is uncertain — so the change appears in Review & Activity for human approval.

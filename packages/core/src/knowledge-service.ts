@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import YAML from 'yaml';
 import {
   AuthorizationError,
   ConflictError,
@@ -10,12 +11,16 @@ import {
   PageIdSchema,
   PolicyError,
   ValidationError,
+  WorkspacePolicySchema,
   derivePageIdFromPath,
   deriveVerificationStatus,
   evaluatePageFreshness,
+  extractSearchTermsFromFiles,
   inferWorkspaceFromAssetPath,
   inferWorkspaceFromPath,
+  matchCodePathPattern,
   normalizeAssetPath,
+  normalizeCodePaths,
   assertNewPagePath,
   extractHumanLocks,
   normalizeWikiPath,
@@ -26,6 +31,7 @@ import {
   workspaceForNewPage,
   type AuthPrincipal,
   type AuthorizationBasis,
+  type AutoSyncMode,
   type FreshnessEvaluation,
   type PageFrontmatter,
   type PageStatus,
@@ -176,6 +182,8 @@ export interface CreatePageInput {
   content_markdown: string;
   sources?: SourceRef[];
   related?: string[];
+  /** Optional repo-qualified or relative file globs mapped to this page. */
+  code_paths?: string[];
   /** Typed properties, checked against _schema/ontology.yaml. */
   properties?: Record<string, PropertyValue>;
   /** Typed relations to other pages, checked against _schema/ontology.yaml. */
@@ -199,6 +207,8 @@ export interface UpdatePageInput {
   sources?: SourceRef[];
   append_sources?: boolean;
   related?: string[];
+  /** Replaces the page's tracked code_paths globs when given. */
+  code_paths?: string[];
   /** Replaces the page's typed properties when given. */
   properties?: Record<string, PropertyValue>;
   /** Replaces the page's typed relations when given. */
@@ -960,6 +970,7 @@ export class KnowledgeService {
         updated_at: now,
         sources: input.sources ?? [],
         related: (input.related ?? []).map((p) => normalizeWikiPath(p)),
+        code_paths: normalizeCodePaths(input.code_paths),
         supersedes: [],
         superseded_by: null,
         superseded_decisions: [],
@@ -1176,6 +1187,10 @@ export class KnowledgeService {
         related: input.related
           ? input.related.map((p) => normalizeWikiPath(p))
           : current.frontmatter.related,
+        code_paths:
+          input.code_paths !== undefined
+            ? normalizeCodePaths(input.code_paths)
+            : current.frontmatter.code_paths,
         superseded_decisions: mergedSupersededDecisions,
         properties: input.properties ?? current.frontmatter.properties,
         relations: input.relations ? this.normalizeRelations(input.relations) : current.frontmatter.relations,
@@ -2726,6 +2741,189 @@ export class KnowledgeService {
       data: zipBuf,
       page_count: pages.length,
       asset_count: assetCount,
+    };
+  }
+
+  /**
+   * Returns the workspace policy's current automatic doc-sync mode.
+   */
+  async getAutoSyncMode(): Promise<AutoSyncMode> {
+    const policy = await this.policy.loadWorkspacePolicy();
+    return policy.auto_sync_mode;
+  }
+
+  /**
+   * Updates `auto_sync_mode` in `_schema/workspace-policy.yaml` atomically in Git.
+   */
+  async updateAutoSyncMode(
+    principal: AuthPrincipal,
+    mode: AutoSyncMode,
+    actor: string,
+    client: string,
+  ): Promise<AutoSyncMode> {
+    this.policy.assertScope(principal, 'admin');
+    return this.store.withWriteLock(async () => {
+      const raw = await this.store.readRawRepoFile('_schema/workspace-policy.yaml');
+      const parsed = YAML.parse(raw);
+      const next = WorkspacePolicySchema.parse({
+        ...(parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {}),
+        auto_sync_mode: mode,
+      });
+      await this.store.commitFilesAtomic(
+        [{ relPath: '_schema/workspace-policy.yaml', content: YAML.stringify(next) }],
+        {
+          operation: 'update',
+          summary: `Set auto_sync_mode to ${mode}`,
+          actor,
+          subject: principal.subject,
+          client,
+          pageIds: ['_schema/workspace-policy.yaml'],
+          intent: `Set workspace auto_sync_mode to ${mode}`,
+          sources: [],
+        },
+      );
+      return next.auto_sync_mode;
+    });
+  }
+
+  /**
+   * Finds active canonical pages impacted by changed code/repo files.
+   * Pass 1 deterministically matches frontmatter `code_paths` globs; Pass 2 optionally
+   * falls back to hybrid search on meaningful file/repo path terms.
+   */
+  async findAffectedPages(
+    principal: AuthPrincipal,
+    input: {
+      files: string[];
+      repo?: string;
+      workspace?: string;
+      limit?: number;
+      include_search_fallback?: boolean;
+    },
+  ): Promise<{
+    auto_sync_mode: AutoSyncMode;
+    repo: string | null;
+    files_checked: number;
+    affected: Array<{
+      page_path: string;
+      page_id: string;
+      title: string;
+      workspace: string;
+      page_type: string;
+      revision: string;
+      matched_by: 'code_path' | 'search';
+      matched_patterns: string[];
+      matched_files: string[];
+    }>;
+  }> {
+    this.policy.assertScope(principal, 'knowledge:read');
+    if (input.workspace) {
+      this.policy.assertWorkspaceAccess(principal, input.workspace);
+    }
+    const policy = await this.policy.loadWorkspacePolicy();
+    const limit = Math.min(25, Math.max(1, input.limit ?? 8));
+    const files = [...new Set(input.files.map((f) => f.trim()).filter(Boolean))];
+
+    const codePathPages = this.index.listActivePagesWithCodePaths(
+      principal.workspaces,
+      input.workspace,
+    );
+
+    const exactMatches: Array<{
+      page_path: string;
+      page_id: string;
+      title: string;
+      workspace: string;
+      page_type: string;
+      revision: string;
+      updated_at: string;
+      matched_by: 'code_path';
+      matched_patterns: string[];
+      matched_files: string[];
+    }> = [];
+
+    for (const page of codePathPages) {
+      const matchedPatterns = new Set<string>();
+      const matchedFiles = new Set<string>();
+      for (const pattern of page.code_paths) {
+        for (const file of files) {
+          if (matchCodePathPattern(pattern, file, input.repo)) {
+            matchedPatterns.add(pattern);
+            matchedFiles.add(file);
+          }
+        }
+      }
+      if (matchedFiles.size > 0) {
+        exactMatches.push({
+          page_path: page.path,
+          page_id: page.page_id,
+          title: page.title,
+          workspace: page.workspace,
+          page_type: page.page_type,
+          revision: page.revision,
+          updated_at: page.updated_at,
+          matched_by: 'code_path',
+          matched_patterns: [...matchedPatterns],
+          matched_files: [...matchedFiles],
+        });
+      }
+    }
+
+    exactMatches.sort(
+      (a, b) =>
+        b.matched_files.length - a.matched_files.length ||
+        b.updated_at.localeCompare(a.updated_at),
+    );
+
+    const seen = new Set(exactMatches.map((m) => m.page_path));
+    const affected: Array<{
+      page_path: string;
+      page_id: string;
+      title: string;
+      workspace: string;
+      page_type: string;
+      revision: string;
+      matched_by: 'code_path' | 'search';
+      matched_patterns: string[];
+      matched_files: string[];
+    }> = exactMatches.map(({ updated_at: _u, ...rest }) => rest);
+
+    if (input.include_search_fallback !== false && affected.length < limit && files.length > 0) {
+      const terms = extractSearchTermsFromFiles(files, input.repo);
+      if (terms.length > 0) {
+        const hits = await this.index.search({
+          query: terms.join(' '),
+          limit,
+          allowedWorkspaces: principal.workspaces,
+          workspace: input.workspace,
+          includeRaw: false,
+          defaultReviewIntervalDays: policy.default_review_interval_days,
+        });
+        for (const hit of hits) {
+          if (seen.has(hit.page_path)) continue;
+          if (hit.status !== 'active' || hit.superseded_by) continue;
+          seen.add(hit.page_path);
+          affected.push({
+            page_path: hit.page_path,
+            page_id: hit.page_id,
+            title: hit.title,
+            workspace: hit.workspace,
+            page_type: hit.page_type,
+            revision: hit.revision,
+            matched_by: 'search',
+            matched_patterns: [],
+            matched_files: [],
+          });
+          if (affected.length >= limit) break;
+        }
+      }
+    }
+
+    return {
+      auto_sync_mode: policy.auto_sync_mode,
+      repo: input.repo ?? null,
+      files_checked: files.length,
+      affected: affected.slice(0, limit),
     };
   }
 }

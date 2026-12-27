@@ -2,7 +2,7 @@
  * Toolset profiles for scoping the MCP endpoint (`/mcp?tools=...` or `X-Distral-Tools`).
  *
  * Callers can request any comma-separated combination of atomic toolsets, named presets,
- * or `extensions`. Omitting the parameter (or passing `full`) exposes all 33 built-in tools
+ * or `extensions`. Omitting the parameter (or passing `full`) exposes all 34 built-in tools
  * plus enabled extension tools and prompts, preserving full backwards compatibility.
  */
 
@@ -17,6 +17,7 @@ export const ATOMIC_TOOLSETS = {
     'link_pages',
     'get_schema',
     'suggest_route',
+    'find_affected_pages',
     'reconcile_conflict',
   ],
   reconcile: [
@@ -70,6 +71,7 @@ export const TOOLSET_PRESETS = {
     'list_pages',
     'get_revision',
     'get_schema',
+    'find_affected_pages',
     'query_knowledge',
     'explain_claim',
   ],

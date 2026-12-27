@@ -49,6 +49,7 @@ import {
   clearDraft,
   draftKey,
   loadDraft,
+  parseCodePaths,
   parseTags,
   sameFields,
   saveDraft,
@@ -156,6 +157,7 @@ export function PageEditor({
       initialPage?.frontmatter.review_interval_days !== undefined
         ? String(initialPage.frontmatter.review_interval_days)
         : '',
+    codePathsText: (initialPage?.frontmatter.code_paths ?? []).join('\n'),
   }).current;
   const [pagePath, setPagePath] = useState(initialFields.pagePath);
   const [pathTouched, setPathTouched] = useState(mode === 'edit');
@@ -168,6 +170,7 @@ export function PageEditor({
   const [properties, setProperties] = useState(initialFields.properties);
   const [relations, setRelations] = useState(initialFields.relations);
   const [reviewIntervalDays, setReviewIntervalDays] = useState(initialFields.reviewIntervalDays ?? '');
+  const [codePathsText, setCodePathsText] = useState(initialFields.codePathsText ?? '');
   const inspector = useDocumentPanel(developerMode);
   const [uploadingImage, setUploadingImage] = useState(false);
   const markdownFileInputRef = useRef<HTMLInputElement>(null);
@@ -198,6 +201,7 @@ export function PageEditor({
     properties,
     relations,
     reviewIntervalDays,
+    codePathsText,
   };
   const ontology = schema?.ontology ?? null;
 
@@ -278,7 +282,7 @@ export function PageEditor({
     }, 600);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, dirty, pendingDraft, baseRevision, pagePath, title, pageType, status, tagsText, content, changeSummary, propertiesJson, relationsJson, reviewIntervalDays]);
+  }, [key, dirty, pendingDraft, baseRevision, pagePath, title, pageType, status, tagsText, content, changeSummary, propertiesJson, relationsJson, reviewIntervalDays, codePathsText]);
 
   // Leaving inside the app means they chose to discard (the app asks first); closing the tab keeps it.
   useEffect(
@@ -376,6 +380,7 @@ export function PageEditor({
     setProperties(f.properties);
     setRelations(f.relations);
     setReviewIntervalDays(f.reviewIntervalDays ?? '');
+    setCodePathsText(f.codePathsText ?? '');
   }
 
   function restoreDraft() {
@@ -427,6 +432,7 @@ export function PageEditor({
             page_type: pageType,
             status,
             tags,
+            code_paths: parseCodePaths(codePathsText),
             content_markdown: bodyToSave,
             change_summary: changeSummary.trim() || undefined,
             properties,
@@ -442,6 +448,7 @@ export function PageEditor({
             change_summary: changeSummary.trim() || undefined,
             properties,
             relations: cleanRelations(relations),
+            code_paths: parseCodePaths(codePathsText),
             review_interval_days: parsedInterval ?? null,
           });
           if (res.status === 200) {
@@ -465,6 +472,7 @@ export function PageEditor({
             page_type: pageType,
             status,
             tags,
+            code_paths: parseCodePaths(codePathsText),
             content_markdown: bodyToSave,
             change_summary: changeSummary.trim() || undefined,
             properties,
@@ -503,7 +511,7 @@ export function PageEditor({
         setSaving(false);
       }
     },
-    [baseRevision, changeSummary, content, developerMode, initialPage, inspector.setOpen, keepTitleHeading, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, properties, relations, reviewIntervalDays, status, tagsText, title, titleMissing, liveEditor.active, liveEditor.canEdit, live.connection],
+    [baseRevision, changeSummary, codePathsText, content, developerMode, initialPage, inspector.setOpen, keepTitleHeading, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, properties, relations, reviewIntervalDays, status, tagsText, title, titleMissing, liveEditor.active, liveEditor.canEdit, live.connection],
   );
 
   /** Opens the usual compare-and-choose panel as soon as someone else saves, not at our next save. */
@@ -547,6 +555,7 @@ export function PageEditor({
         conflict.frontmatter.review_interval_days !== undefined
           ? String(conflict.frontmatter.review_interval_days)
           : '',
+      codePathsText: (conflict.frontmatter.code_paths ?? []).join('\n'),
     });
     setBaseRevision(conflict.revision);
     setConflict(null);
@@ -1483,6 +1492,27 @@ export function PageEditor({
                   Separate tags with commas.
                 </span>
               </div>
+
+              {(developerMode || codePathsText.trim().length > 0) && (
+                <>
+                  <label htmlFor="inspector-code-paths" className="text-2xs font-medium text-[var(--ink-muted)] self-start pt-1.5">
+                    Tracked code
+                  </label>
+                  <div>
+                    <textarea
+                      id="inspector-code-paths"
+                      rows={2}
+                      value={codePathsText}
+                      onChange={(e) => setCodePathsText(e.target.value)}
+                      placeholder={'my-repo:src/auth/**\ndocs/**'}
+                      className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] font-mono text-2xs focus:outline-none focus:border-[var(--accent)] resize-y"
+                    />
+                    <p className="mt-1 text-2xs text-[var(--ink-faint)]">
+                      One glob per line so agents and PR checks know when this page may be stale.
+                    </p>
+                  </div>
+                </>
+              )}
 
               {developerMode && (
                 <>

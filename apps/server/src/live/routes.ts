@@ -261,6 +261,7 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
         change_summary: z.string().max(500).optional(),
         properties: z.record(z.string(), PropertyValueSchema).optional(),
         relations: z.array(TypedRelationSchema).max(200).optional(),
+        code_paths: z.array(z.string().min(1).max(260)).max(100).optional(),
         review_interval_days: z.number().int().min(1).max(3650).nullable().optional(),
       })
       .safeParse(await c.req.json().catch(() => null));
@@ -303,6 +304,7 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
         change_summary: summary,
         ...(parsed.data.properties ? { properties: parsed.data.properties } : {}),
         ...(parsed.data.relations ? { relations: parsed.data.relations } : {}),
+        ...(parsed.data.code_paths !== undefined ? { code_paths: parsed.data.code_paths } : {}),
         ...(parsed.data.review_interval_days !== undefined ? { review_interval_days: parsed.data.review_interval_days } : {}),
         actor: principal.subject,
         client: 'distral-web-ui',

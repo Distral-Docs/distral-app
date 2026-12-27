@@ -77,7 +77,7 @@ const SERVER_INSTRUCTIONS_BASE = [
   '7. Call get_schema once before writing typed data. Record facts other agents will query (status, owner, dates) as properties, and connections between pages as typed relations (depends_on, implements, decided_in ...). If a write returns ONTOLOGY_VIOLATION, fix the listed fields using the allowed values and retry.',
   '8. Inspect verification_status, status, and superseded_by on search_knowledge and read_page results. If a page is superseded, prefer and read the target of superseded_by. Explicitly tell the user when relying on unverified, expired, or pending_proposal pages, and cite the canonical page_path and Git revision SHA. In voice or mobile sessions, pass compact: true on search_knowledge and read_page to keep payloads concise.',
   '9. For structured cross-agent reconciliation, query reconciled facts with query_knowledge and provenance with explain_claim; submit structured, hybrid, or raw observations via ingest_observation (pass idempotency_key to safely retry); and use reconcile_claims to list conflicts, reconcile normalized observations, or propose resolutions for human review (human governance remains on authenticated REST/Web UI endpoints).',
-  '10. Keep Distral Docs in sync when finishing changes: after updating repository docs (docs/, README.md, runbooks) or changing architecture, APIs, infrastructure, or operational behavior, search_knowledge and read_page for matching canonical pages. Update matching pages directly with update_page using user_directed (when asked) or scoped_task_policy (policy_id: "coding-agent-docs", task_ref: PR/issue/branch) with expected_revision and structured sources when docs are in scope; otherwise stage a reviewable propose_change (and always use propose_change for /docs/specs/, PROPOSALS_ONLY credentials, or uncertain routing).',
+  '10. Keep Distral Docs in sync when finishing changes: after updating repository docs (docs/, README.md, runbooks) or changing architecture, APIs, infrastructure, or operational behavior, call find_affected_pages (passing the repo and changed files) or search_knowledge + read_page for matching canonical pages. Update matching pages directly with update_page using user_directed (when asked) or scoped_task_policy (policy_id: "coding-agent-docs", task_ref: PR/issue/branch) with expected_revision and structured sources when docs are in scope; otherwise stage a reviewable propose_change (and always use propose_change for /docs/specs/, PROPOSALS_ONLY credentials, or uncertain routing).',
 ].join('\n');
 
 const SERVER_INSTRUCTIONS_COLLAB_RULE =
@@ -140,6 +140,7 @@ const READ_ONLY_DEMO_TOOLS = new Set([
   'list_comments',
   'list_trash',
   'suggest_route',
+  'find_affected_pages',
   'query_knowledge',
   'explain_claim',
   'extract_actions',
@@ -592,6 +593,46 @@ export function createDistralMcpServer(deps: {
     async (args) => runTool(() => knowledge.getRevision(principal, args)),
   );
 
+  // 4b. find_affected_pages
+  server.registerTool(
+    'find_affected_pages',
+    {
+      title: 'Find Affected Documentation Pages',
+      description:
+        'Find canonical Distral Docs pages affected by a list of changed code or repository files. Deterministically matches page code_paths globs first, optionally falls back to hybrid search, and returns the workspace auto_sync_mode.',
+      inputSchema: {
+        files: z.array(z.string().min(1).max(500)).min(1).max(200).describe('Changed file paths relative to repo root'),
+        repo: z.string().min(1).max(200).optional().describe('Optional repository name, e.g. org/repo or repo'),
+        workspace: z.string().min(1).max(64).optional().describe('Optional workspace slug filter'),
+        limit: z.number().int().min(1).max(25).optional().describe('Max affected pages to return (default 8)'),
+        include_search_fallback: z
+          .boolean()
+          .optional()
+          .describe('Fall back to hybrid search when fewer than limit pages match code_paths (default true)'),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    async (args) =>
+      runTool(async () => {
+        const result = await knowledge.findAffectedPages(principal, args);
+        const workspace =
+          args.workspace ??
+          (principal.workspaces.includes('*') ? 'all' : (principal.workspaces[0] ?? 'default'));
+        const audit_receipt = await recordReadReceipt({
+          tool: 'find_affected_pages',
+          args,
+          workspace,
+          returnedPages: result.affected.map((p) => ({
+            page_id: p.page_id,
+            page_path: p.page_path,
+            content_hash: '',
+          })),
+          summary: `MCP find_affected_pages (${result.affected.length} match(es) for ${args.files.length} file(s))`,
+        });
+        return { ...result, audit_receipt };
+      }),
+  );
+
   // 5. create_page
   server.registerTool(
     'create_page',
@@ -615,6 +656,11 @@ export function createDistralMcpServer(deps: {
             'Structured source references (Linear issues, PRs, commits, URLs). Any issue IDs, PR numbers, commit SHAs, or external URLs cited in content_markdown MUST also be passed here as structured entries, not only written inline in Markdown.',
           ),
         related: z.array(z.string().min(1)).optional().describe('Related wiki page paths'),
+        code_paths: z
+          .array(z.string().min(1).max(260))
+          .max(100)
+          .optional()
+          .describe('Optional file globs (e.g. my-repo:src/auth/**) linking code changes to this page'),
         properties: z
           .record(z.string(), PropertyValueSchema)
           .optional()
@@ -666,6 +712,11 @@ export function createDistralMcpServer(deps: {
           ),
         append_sources: z.boolean().optional().describe('Append to existing sources (default true)'),
         related: z.array(z.string().min(1)).optional(),
+        code_paths: z
+          .array(z.string().min(1).max(260))
+          .max(100)
+          .optional()
+          .describe('Replaces tracked file globs linking code changes to this page (e.g. my-repo:src/auth/**)'),
         properties: z
           .record(z.string(), PropertyValueSchema)
           .optional()

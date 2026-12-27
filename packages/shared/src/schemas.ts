@@ -58,6 +58,11 @@ export const TypedRelationSchema = z.object({
 });
 export type TypedRelation = z.infer<typeof TypedRelationSchema>;
 
+export const CodePathPatternSchema = z.string().trim().min(1).max(260);
+
+export const AutoSyncModeSchema = z.enum(['off', 'propose', 'direct_when_in_scope']);
+export type AutoSyncMode = z.infer<typeof AutoSyncModeSchema>;
+
 export const PageFrontmatterSchema = z.object({
   id: PageIdSchema,
   title: z.string().min(1).max(200),
@@ -69,6 +74,7 @@ export const PageFrontmatterSchema = z.object({
   updated_at: z.string().datetime(),
   sources: z.array(SourceRefSchema).default([]),
   related: z.array(z.string().min(1)).default([]),
+  code_paths: z.array(CodePathPatternSchema).default([]),
   supersedes: z.array(z.string().min(1)).default([]),
   superseded_by: z.string().min(1).nullable().default(null),
   superseded_decisions: z.array(SupersededDecisionSchema).default([]),
@@ -119,6 +125,7 @@ export const WorkspacePolicySchema = z.object({
   require_mutation_intent: z.boolean().default(true),
   enforce_human_locks: z.boolean().default(true),
   default_review_interval_days: z.number().int().min(1).max(3650).default(60),
+  auto_sync_mode: AutoSyncModeSchema.default('direct_when_in_scope'),
   scoped_task_policies: z.array(ScopedTaskPolicySchema).default([]),
   allowed_page_types: z.array(PageTypeSchema).default([
     'architecture',

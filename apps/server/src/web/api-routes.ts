@@ -7,6 +7,7 @@ import { SignJWT, jwtVerify } from 'jose';
 import { z } from 'zod';
 import {
   AuthorizationError,
+  AutoSyncModeSchema,
   DistralError,
   NotFoundError,
   PageStatusSchema,
@@ -433,14 +434,19 @@ export function createWebApiRoutes(deps: {
   // In READ_ONLY_DEMO mode, reject every mutation and admin/share route server-side.
   if (config.readOnlyDemo) {
     app.use('*', async (c, next) => {
-      if (c.req.path.slice(config.basePath.length) === '/api/auth/me') {
+      const relPath = c.req.path.slice(config.basePath.length);
+      if (relPath === '/api/auth/me') {
+        await next();
+        return;
+      }
+      if (relPath === '/api/sync/affected' && c.req.method === 'POST') {
+        c.set('webPrincipal' as never, DEMO_WEB_PRINCIPAL as never);
         await next();
         return;
       }
       if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
         return c.json(READ_ONLY_DEMO_BODY, 403);
       }
-      const relPath = c.req.path.slice(config.basePath.length);
       if (relPath.startsWith('/api/admin/') || relPath === '/api/admin' || relPath.startsWith('/api/shares')) {
         return c.json(READ_ONLY_DEMO_BODY, 403);
       }
@@ -864,6 +870,7 @@ export function createWebApiRoutes(deps: {
           content_markdown: z.string().min(1),
           sources: z.array(SourceRefSchema).optional(),
           related: z.array(z.string().min(1)).optional(),
+          code_paths: z.array(z.string().min(1).max(260)).max(100).optional(),
           properties: z.record(z.string(), PropertyValueSchema).optional(),
           relations: z.array(TypedRelationSchema).max(200).optional(),
           review_interval_days: z.number().int().min(1).max(3650).optional(),
@@ -901,6 +908,7 @@ export function createWebApiRoutes(deps: {
           content_markdown: z.string().min(1),
           sources: z.array(SourceRefSchema).optional(),
           related: z.array(z.string().min(1)).optional(),
+          code_paths: z.array(z.string().min(1).max(260)).max(100).optional(),
           properties: z.record(z.string(), PropertyValueSchema).optional(),
           relations: z.array(TypedRelationSchema).max(200).optional(),
           review_interval_days: z.number().int().min(1).max(3650).nullable().optional(),
@@ -1307,6 +1315,7 @@ export function createWebApiRoutes(deps: {
           tags: z.array(z.string()).optional(),
           content_markdown: z.string().optional(),
           expected_revision: z.string().optional(),
+          sources: z.array(SourceRefSchema).optional(),
           change_summary: z.string().optional(),
           use_llm_assist: z.boolean().optional(),
           include_mermaid_suggestion: z.boolean().optional(),
@@ -1441,6 +1450,53 @@ export function createWebApiRoutes(deps: {
         .parse(await c.req.json());
       const res = await proposals.suggestRoute(getPrincipal(c), body);
       return c.json(res);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/sync/affected', async (c) => {
+    try {
+      const body = z
+        .object({
+          files: z.array(z.string().min(1).max(500)).min(1).max(200),
+          repo: z.string().min(1).max(200).optional(),
+          workspace: z.string().min(1).max(64).optional(),
+          limit: z.number().int().min(1).max(25).optional(),
+          include_search_fallback: z.boolean().optional(),
+        })
+        .parse(await c.req.json());
+      const result = await knowledge.findAffectedPages(getPrincipal(c), body);
+      return c.json(result);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/sync/policy', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      if (!principal.scopes.includes('knowledge:read')) {
+        throw new AuthorizationError('INSUFFICIENT_SCOPE', 'Missing required scope "knowledge:read"');
+      }
+      const auto_sync_mode = await knowledge.getAutoSyncMode();
+      return c.json({ auto_sync_mode });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.put('/admin/sync-policy', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      const body = z.object({ auto_sync_mode: AutoSyncModeSchema }).parse(await c.req.json());
+      const auto_sync_mode = await knowledge.updateAutoSyncMode(
+        principal,
+        body.auto_sync_mode,
+        principal.subject,
+        clientLabel(principal),
+      );
+      return c.json({ auto_sync_mode });
     } catch (err) {
       return handleApiError(c, err);
     }

@@ -240,6 +240,22 @@ export function ContextDrawer({
             </section>
           )}
 
+          {/* Tracked code paths for automated doc-sync matching */}
+          {frontmatter.code_paths && frontmatter.code_paths.length > 0 && (
+            <section>
+              <h3 className="text-xs font-semibold text-[var(--ink-primary)] mb-2">Tracked code</h3>
+              <ul className="flex flex-wrap gap-1.5">
+                {frontmatter.code_paths.map((glob) => (
+                  <li key={glob}>
+                    <code className="inline-block font-mono text-2xs px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] break-all">
+                      {glob}
+                    </code>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {/* Typed properties from the ontology */}
           {properties.length > 0 && (
             <section>

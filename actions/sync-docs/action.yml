@@ -1,0 +1,79 @@
+name: Distral Docs Sync
+description: Detect canonical Distral Docs pages affected by a merged PR or commit using code_paths globs and post a review comment or proposal.
+branding:
+  icon: book-open
+  color: purple
+
+inputs:
+  distral-url:
+    description: Base URL of your Distral Docs instance (e.g. https://cloud.distral.app/w/my-team or https://docs.example.com).
+    required: true
+  distral-token:
+    description: Distral Docs personal access token (knowledge:read for comment/propose checks; knowledge:write or propose-only for posting).
+    required: true
+  repo:
+    description: Repository identifier matched against code_paths prefixes (defaults to github.repository).
+    required: false
+    default: ${{ github.repository }}
+  pr-number:
+    description: Pull request number, if triggered from a PR event.
+    required: false
+    default: ''
+  pr-title:
+    description: Pull request title or commit subject.
+    required: false
+    default: ''
+  pr-url:
+    description: URL to the pull request or commit.
+    required: false
+    default: ''
+  commit-sha:
+    description: Commit SHA associated with this change.
+    required: false
+    default: ${{ github.sha }}
+  files:
+    description: Optional newline-separated changed file paths (defaults to git diff-tree on HEAD).
+    required: false
+    default: ''
+  mode:
+    description: Sync mode: auto (defaults to comment), comment (idempotent review thread), or propose (stages a change proposal).
+    required: false
+    default: auto
+  include-search-fallback:
+    description: Fall back to hybrid search when fewer pages match explicit code_paths globs (true/false).
+    required: false
+    default: 'false'
+  workspace:
+    description: Optional Distral workspace slug to scope affected-page matching.
+    required: false
+    default: ''
+
+outputs:
+  affected-count:
+    description: Number of canonical Distral Docs pages matched.
+    value: ${{ steps.sync.outputs.affected-count }}
+  affected-pages:
+    description: JSON array of matched page paths.
+    value: ${{ steps.sync.outputs.affected-pages }}
+  actions-taken:
+    description: JSON array summarizing actions taken per page.
+    value: ${{ steps.sync.outputs.actions-taken }}
+
+runs:
+  using: composite
+  steps:
+    - id: sync
+      shell: bash
+      env:
+        INPUT_DISTRAL_URL: ${{ inputs.distral-url }}
+        INPUT_DISTRAL_TOKEN: ${{ inputs.distral-token }}
+        INPUT_REPO: ${{ inputs.repo }}
+        INPUT_PR_NUMBER: ${{ inputs.pr-number }}
+        INPUT_PR_TITLE: ${{ inputs.pr-title }}
+        INPUT_PR_URL: ${{ inputs.pr-url }}
+        INPUT_COMMIT_SHA: ${{ inputs.commit-sha }}
+        INPUT_FILES: ${{ inputs.files }}
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_INCLUDE_SEARCH_FALLBACK: ${{ inputs.include-search-fallback }}
+        INPUT_WORKSPACE: ${{ inputs.workspace }}
+      run: node "${{ github.action_path }}/sync-pr.mjs"

@@ -135,7 +135,7 @@ describe('MCP Toolset Profiles', () => {
 
     const defaultClient = await connect({ token });
     const defaultNames = new Set((await defaultClient.listTools()).tools.map((t) => t.name));
-    expect(defaultNames.size).toBe(33);
+    expect(defaultNames.size).toBe(34);
     expect(defaultNames).toEqual(ALL_BUILTIN_TOOL_NAMES);
     const defaultPrompts = (await defaultClient.listPrompts()).prompts.map((p) => p.name);
     expect(defaultPrompts).toContain('capture-voice-brainstorm');
@@ -152,7 +152,7 @@ describe('MCP Toolset Profiles', () => {
 
     const readerClient = await connect({ token, query: 'tools=reader' });
     expect(new Set((await readerClient.listTools()).tools.map((t) => t.name))).toEqual(new Set(TOOLSET_PRESETS.reader));
-    expect((await readerClient.listTools()).tools.length).toBe(7);
+    expect((await readerClient.listTools()).tools.length).toBe(8);
     const readerPrompts = (await readerClient.listPrompts()).prompts.map((p) => p.name);
     expect(readerPrompts).not.toContain('capture-voice-brainstorm');
     expect(readerPrompts).not.toContain('document-implementation');
@@ -169,7 +169,7 @@ describe('MCP Toolset Profiles', () => {
 
     const codingClient = await connect({ token, query: 'tools=coding' });
     expect(new Set((await codingClient.listTools()).tools.map((t) => t.name))).toEqual(new Set(TOOLSET_PRESETS.coding));
-    expect((await codingClient.listTools()).tools.length).toBe(20);
+    expect((await codingClient.listTools()).tools.length).toBe(21);
     expect((await codingClient.listPrompts()).prompts.map((p) => p.name)).toContain('document-implementation');
     expect(codingClient.getInstructions()).not.toContain('list_notifications');
 
@@ -187,7 +187,7 @@ describe('MCP Toolset Profiles', () => {
     const composedClient = await connect({ token, query: 'tools=core,reconcile' });
     const composedExpected = new Set([...ATOMIC_TOOLSETS.core, ...ATOMIC_TOOLSETS.reconcile]);
     expect(new Set((await composedClient.listTools()).tools.map((t) => t.name))).toEqual(composedExpected);
-    expect(composedExpected.size).toBe(14);
+    expect(composedExpected.size).toBe(15);
 
     // Calling an excluded tool fails with an MCP error
     const excludedCall = await composedClient.callTool({
