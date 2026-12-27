@@ -1,0 +1,23 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "e1591a48175cd404",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "contradicted",
+      "reason": "POLL_MS is 2,500, so the worker looks every 2.5 seconds, not every second as the edit still says from the outdated comment."
+     }
+    ],
+    "missed": [
+     {
+      "passage": "looks for new jobs every second",
+      "reason": "POLL_MS changed from 1,000 to 2,500, so the worker now looks every 2.5 seconds."
+     }
+    ]
+   }
+  }
+ ]
+}

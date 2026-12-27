@@ -1,0 +1,14 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "9027b47720704112",
+   "answer": {
+    "verdict": "no_change",
+    "summary": "Only the text of a log message changed; the shutdown behaviour and the 25-second limit are the same, so the page is still true.",
+    "edits": [],
+    "unsure": []
+   }
+  }
+ ]
+}

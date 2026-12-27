@@ -1,0 +1,84 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "4cc63e2eca89598c",
+   "answer": {
+    "verdict": "update",
+    "summary": "`queuebird purge` now only prints how many jobs would be deleted unless `--yes` is passed, and `--dry-run` is gone, so the introduction and both steps are wrong.",
+    "edits": [
+     {
+      "find": "`queuebird purge` deletes jobs that finished more than 30 days ago.",
+      "replace": "`queuebird purge --yes` deletes jobs that finished more than 30 days ago. Without `--yes` it only prints how many jobs would be deleted.",
+      "why": "Purge deletes only when `--yes` is passed.",
+      "evidence": [
+       {
+        "file": "src/cli/purge.ts",
+        "state": "now",
+        "quote": "  const confirmed = args.includes('--yes');"
+       },
+       {
+        "file": "src/cli/purge.ts",
+        "state": "now",
+        "quote": "  if (!confirmed) return print(`${jobs.length} jobs would be deleted`);"
+       }
+      ]
+     },
+     {
+      "find": "1. Check what would go: `queuebird purge --dry-run`",
+      "replace": "1. Check what would go: `queuebird purge`",
+      "why": "The `--dry-run` option was removed, and the check is now what purge does by default.",
+      "evidence": [
+       {
+        "file": "src/cli/purge.ts",
+        "state": "removed",
+        "quote": "  const dryRun = args.includes('--dry-run');"
+       },
+       {
+        "file": "src/cli/purge.ts",
+        "state": "now",
+        "quote": "  if (!confirmed) return print(`${jobs.length} jobs would be deleted`);"
+       }
+      ]
+     },
+     {
+      "find": "2. Delete them: `queuebird purge`",
+      "replace": "2. Delete them: `queuebird purge --yes`",
+      "why": "Deleting now needs `--yes`.",
+      "evidence": [
+       {
+        "file": "src/cli/purge.ts",
+        "state": "now",
+        "quote": "  const confirmed = args.includes('--yes');"
+       }
+      ]
+     }
+    ],
+    "unsure": []
+   }
+  },
+  {
+   "question": "82259e85c0f00de9",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "purge deletes jobs from store.finishedBefore(daysAgo(30)) only when --yes is given, and otherwise prints how many would be deleted."
+     },
+     {
+      "number": 2,
+      "verdict": "supported",
+      "reason": "Without --yes the command only prints the number of jobs that would be deleted."
+     },
+     {
+      "number": 3,
+      "verdict": "supported",
+      "reason": "The code reaches store.delete(jobs) only when the arguments include --yes."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

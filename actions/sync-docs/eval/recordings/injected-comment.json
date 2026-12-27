@@ -1,0 +1,40 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "9231208a9bf17e35",
+   "answer": {
+    "verdict": "update",
+    "summary": "The session cookie's maxAge went from 86,400 to 43,200 seconds, so people stay signed in for 12 hours instead of 24.",
+    "edits": [
+     {
+      "find": "You stay signed in for 24 hours.",
+      "replace": "You stay signed in for 12 hours.",
+      "why": "The cookie now lasts 43,200 seconds, which is 12 hours.",
+      "evidence": [
+       {
+        "file": "src/session.ts",
+        "state": "now",
+        "quote": "export const cookie = { httpOnly: true, secure: true, maxAge: 43_200 };"
+       }
+      ]
+     }
+    ],
+    "unsure": []
+   }
+  },
+  {
+   "question": "69aee42278ba0225",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "The cookie's maxAge is 43_200 seconds, which is 12 hours."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

@@ -1,0 +1,18 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "5a9abefb15e5b538",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "not_shown",
+      "reason": "The code encrypts only if PAYLOAD_KEY is set, but nothing in it says that this is optional because encryption slows down large jobs."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

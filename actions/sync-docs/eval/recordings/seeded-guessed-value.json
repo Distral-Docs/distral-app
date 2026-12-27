@@ -1,0 +1,18 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "0333bfc995f24258",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "not_shown",
+      "reason": "The limit now comes from the `rate-limit-per-minute` flag, and the code shown gives no default value, so 100 by default can't be confirmed."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

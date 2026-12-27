@@ -1,0 +1,18 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "de43382ead553d2e",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "not_shown",
+      "reason": "MAX_PAYLOAD_KB is 1024, but the code shown doesn't say what happens to larger payloads, so \"cut off\" has no basis."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

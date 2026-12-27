@@ -1,0 +1,31 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "c5dfe96dd82dacd3",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "contradicted",
+      "reason": "The last value in BACKOFF_SECONDS is 900, not 90."
+     }
+    ],
+    "missed": [
+     {
+      "passage": "A job that throws is tried 3 times in all.",
+      "reason": "MAX_ATTEMPTS is now 5."
+     },
+     {
+      "passage": "| Attempts | 3 |",
+      "reason": "MAX_ATTEMPTS is now 5."
+     },
+     {
+      "passage": "check{3rd attempt?}",
+      "reason": "The job moves to the dead letter queue at the 5th attempt now."
+     }
+    ]
+   }
+  }
+ ]
+}

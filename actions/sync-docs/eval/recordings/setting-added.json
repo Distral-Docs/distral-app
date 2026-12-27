@@ -1,0 +1,45 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "14271200a3e2f2b7",
+   "answer": {
+    "verdict": "update",
+    "summary": "The worker has a new limit, `TENANT_CONCURRENCY`, which is missing from the table on this page.",
+    "edits": [
+     {
+      "find": "| `WORKER_CONCURRENCY` | `10` | Jobs one worker runs at the same time |",
+      "replace": "| `WORKER_CONCURRENCY` | `10` | Jobs one worker runs at the same time |\n| `TENANT_CONCURRENCY` | `0` | Jobs of one tenant that one worker runs at the same time; `0` means no limit per tenant |",
+      "why": "The table lists every limit, and this one is new.",
+      "evidence": [
+       {
+        "file": "src/config.ts",
+        "state": "now",
+        "quote": "  tenantConcurrency: number('TENANT_CONCURRENCY', 0),"
+       },
+       {
+        "file": "src/worker.ts",
+        "state": "now",
+        "quote": "  if (limits.tenantConcurrency === 0) return true;\n  return running.filter((r) => r.tenant === job.tenant).length < limits.tenantConcurrency;"
+       }
+      ]
+     }
+    ],
+    "unsure": []
+   }
+  },
+  {
+   "question": "a1aaea7ecc0233c0",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "TENANT_CONCURRENCY defaults to 0, mayStart uses it to cap a tenant's running jobs, and 0 skips the per-tenant check."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

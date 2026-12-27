@@ -8,42 +8,28 @@
  *   citing the PR/commit and matched code files, notifying page watchers.
  * - In `propose` mode, stages one idempotent reviewable proposal per matched page with
  *   structured PR/commit `sources` for human approval in Review & Activity.
+ * - In `rewrite` mode, a model the team configured writes the page's full update. Every edit
+ *   has to quote the code that supports it, and the result is a proposal for a person to approve.
  */
-import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { Repo, isNoiseFile, isTestFile, pathsToMatch, resolveChange } from './lib/changes.mjs';
+import { ModelConfigError, createModel, readModelConfig } from './lib/model.mjs';
+import { reviewerNote } from './lib/reviewer-note.mjs';
+import { DEFAULT_MAX_CHARS, rewritePage } from './lib/rewrite.mjs';
 
-const NOISE_FILENAMES = new Set([
-  'package-lock.json',
-  'yarn.lock',
-  'pnpm-lock.yaml',
-  'bun.lockb',
-  'bun.lock',
-  'Cargo.lock',
-  'poetry.lock',
-  'composer.lock',
-]);
-const NOISE_PREFIXES = ['.git/', 'node_modules/', 'dist/', 'build/', '.next/', 'coverage/'];
-
-function isNoiseFile(filePath) {
-  const norm = filePath.replace(/\\/g, '/').replace(/^\.\//, '');
-  if (!norm) return true;
-  if (NOISE_PREFIXES.some((p) => norm.startsWith(p))) return true;
-  const base = path.posix.basename(norm);
-  return NOISE_FILENAMES.has(base) || base.endsWith('.map') || base.endsWith('.snap');
-}
-
-function getChangedFiles(rawFiles) {
+/** The files this run is about: the ones given, or what the push or pull request changed. */
+export function getChangedFiles(rawFiles, repo = new Repo(), env = process.env) {
   if (rawFiles && rawFiles.trim()) {
     return [...new Set(rawFiles.split(/\r?\n/).map((f) => f.trim()).filter((f) => !isNoiseFile(f)))];
   }
   try {
-    const out = execFileSync('git', ['diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD'], {
-      encoding: 'utf8',
-      timeout: 5000,
-    });
-    return [...new Set(out.split(/\r?\n/).map((f) => f.trim()).filter((f) => !isNoiseFile(f)))];
+    const change = resolveChange(repo, env);
+    if (change.base) return pathsToMatch(repo.changedFiles(change.base, change.head));
+    // A repository's first commit has nothing to compare with, so everything in it is new.
+    return repo.git(['ls-tree', '-r', '-z', '--name-only', 'HEAD']).split('\0').filter((f) => !isNoiseFile(f));
   } catch {
     return [];
   }
@@ -106,7 +92,31 @@ async function findStickyIssueComment(apiBase, githubToken, owner, repoName, prN
   }
   return null;
 }
-const VALID_MODES = new Set(['auto', 'comment', 'propose', 'pr-comment', 'summary-only']);
+/**
+ * On a push there is no pull request in the event, but GitHub's own merge and squash commits
+ * name it: "Merge pull request #12 from ..." or "Title (#12)".
+ */
+function pullRequestFromPush(env, repo) {
+  let message = '';
+  try {
+    message = String(JSON.parse(fs.readFileSync(String(env.GITHUB_EVENT_PATH), 'utf8'))?.head_commit?.message ?? '');
+  } catch {
+    return null;
+  }
+  const [subject, , body] = message.split('\n');
+  const merge = subject?.match(/^Merge pull request #(\d+) from /);
+  const squash = subject?.match(/^(.*\S)\s+\(#(\d+)\)$/);
+  const number = merge?.[1] ?? squash?.[2];
+  if (!number) return null;
+  const server = String(env.GITHUB_SERVER_URL || 'https://github.com').replace(/\/$/, '');
+  return {
+    number,
+    title: merge ? String(body ?? '').trim() : squash[1],
+    url: REPO_PATTERN.test(repo) ? `${server}/${repo}/pull/${number}` : '',
+  };
+}
+
+const VALID_MODES = new Set(['auto', 'comment', 'propose', 'rewrite', 'pr-comment', 'summary-only']);
 const REPO_PATTERN = /^([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)$/;
 const PR_NUMBER_PATTERN = /^\d+$/;
 
@@ -237,24 +247,112 @@ function buildPrPreviewComment({ baseUrl, refLabel, affected, mappedPagesCount }
   return lines.join('\n');
 }
 
-export async function runSync(env = process.env) {
+/** Whether a text names this change. `demo#4` is not in a text about `demo#42`. */
+function mentionsRef(value, refLabel) {
+  const text = String(value ?? '');
+  for (let at = text.indexOf(refLabel); at !== -1; at = text.indexOf(refLabel, at + 1)) {
+    if (!/[0-9a-f]/i.test(text[at + refLabel.length] ?? '')) return true;
+  }
+  return false;
+}
+
+function readCount(raw, name, fallback, min, max) {
+  const value = String(raw ?? '').trim();
+  if (!value) return fallback;
+  if (!/^\d+$/.test(value) || Number(value) < min || Number(value) > max) {
+    throw new Error(`Invalid ${name} "${raw}". Expected a whole number from ${min} to ${max}.`);
+  }
+  return Number(value);
+}
+
+/** Shows on the run's page in GitHub. Goes to stderr, because stdout carries the JSON result. */
+function warn(message) {
+  process.stderr.write(`::warning title=Distral Docs Sync::${String(message).replace(/%/g, '%25').replace(/\r?\n/g, '%0A')}\n`);
+}
+
+async function inParallel(items, limit, run) {
+  const results = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next;
+      next += 1;
+      results[i] = await run(items[i], i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+/** Up to three pages the affected one links to, for terms and facts it relies on. */
+async function readLinkedPages(page, getPage) {
+  const targets = [...new Set((page.outgoing_links ?? []).map((l) => l?.target_path).filter((p) => p && p !== page.page_path))];
+  const pages = [];
+  for (const target of targets.slice(0, 3)) {
+    try {
+      const linked = await getPage(target);
+      pages.push({ path: linked.page_path, title: linked.frontmatter?.title ?? target, markdown: String(linked.content_markdown ?? '') });
+    } catch {
+      // A broken link, or a page this token can't read.
+    }
+  }
+  return pages;
+}
+
+/** Rewrites describe what is on the main branch, so an open pull request gets none. */
+function rewriteSkipReason(git, env, hasToken) {
+  let change;
+  try {
+    change = resolveChange(git, env);
+  } catch {
+    return null; // reported when the change is read
+  }
+  if (change.merged === false) {
+    return { code: 'not_merged', text: 'Skipped: this pull request isn\'t merged. `rewrite` updates pages for code that has landed. Use `pr-comment` to preview the affected pages.' };
+  }
+  if (change.fork && !hasToken) {
+    return {
+      code: 'fork_without_secrets',
+      text: 'Skipped: GitHub gives no secrets to runs from forks. Run this workflow on `push` to your main branch instead, which covers merged pull requests from forks too.',
+    };
+  }
+  return null;
+}
+
+export async function runSync(env = process.env, { cwd = process.cwd(), model: givenModel, nonce } = {}) {
+  const git = new Repo(cwd);
   const baseUrl = String(env.INPUT_DISTRAL_URL ?? '').trim().replace(/\/$/, '').replace(/\/mcp$/, '');
   const token = String(env.INPUT_DISTRAL_TOKEN ?? '').trim();
   const githubToken = String(env.INPUT_GITHUB_TOKEN ?? '').trim();
   const repo = String(env.INPUT_REPO ?? env.GITHUB_REPOSITORY ?? '').trim();
-  const prNumber = String(env.INPUT_PR_NUMBER ?? '').trim();
-  const prTitle = String(env.INPUT_PR_TITLE ?? '').trim();
-  const prUrl = String(env.INPUT_PR_URL ?? '').trim();
+  let prNumber = String(env.INPUT_PR_NUMBER ?? '').trim();
+  let prTitle = String(env.INPUT_PR_TITLE ?? '').trim();
+  let prUrl = String(env.INPUT_PR_URL ?? '').trim();
+  if (!prNumber) {
+    const pushed = pullRequestFromPush(env, repo);
+    if (pushed) {
+      prNumber = pushed.number;
+      prTitle ||= pushed.title;
+      prUrl ||= pushed.url;
+    }
+  }
   const commitSha = String(env.INPUT_COMMIT_SHA ?? env.GITHUB_SHA ?? '').trim();
   const mode = String(env.INPUT_MODE ?? 'auto').trim().toLowerCase();
   const workspace = String(env.INPUT_WORKSPACE ?? '').trim() || undefined;
   const includeFallback = parseFallbackMode(env.INPUT_INCLUDE_SEARCH_FALLBACK);
 
+  if (mode === 'rewrite') {
+    const reason = rewriteSkipReason(git, env, Boolean(token));
+    if (reason) {
+      writeOutputs({ 'affected-count': 0, 'affected-pages': '[]', 'actions-taken': '[]' });
+      return { skipped: reason.code, affected: [], actions: [], step_summary: `### Distral Docs Sync\n\n${reason.text}` };
+    }
+  }
   if (!baseUrl || !token) {
     throw new Error('INPUT_DISTRAL_URL and INPUT_DISTRAL_TOKEN are required');
   }
   if (!VALID_MODES.has(mode)) {
-    throw new Error(`Invalid mode "${mode}". Expected auto, comment, propose, pr-comment, or summary-only.`);
+    throw new Error(`Invalid mode "${mode}". Expected auto, comment, propose, rewrite, pr-comment, or summary-only.`);
   }
   if (mode === 'pr-comment') {
     if (!githubToken) {
@@ -268,8 +366,14 @@ export async function runSync(env = process.env) {
     }
   }
 
+  // Read the model settings first, so a missing key fails the run before anything is posted.
+  const model = mode === 'rewrite' ? (givenModel ?? createModel(readModelConfig(env))) : null;
+
+  const maxPages = readCount(env.INPUT_MAX_PAGES, 'max-pages', 5, 1, 25);
+  const maxChars = readCount(env.INPUT_MAX_INPUT_CHARS, 'max-input-chars', DEFAULT_MAX_CHARS, 10_000, 2_000_000);
+
   const refLabel = buildRefLabel(repo, prNumber, commitSha);
-  const files = getChangedFiles(env.INPUT_FILES ?? '');
+  const files = getChangedFiles(env.INPUT_FILES ?? '', git, env);
   if (files.length === 0) {
     const step_summary = buildStepSummary({ refLabel, mode, baseUrl, affected: [], actions: [], skipped: 'no_files' });
     writeOutputs({ 'affected-count': 0, 'affected-pages': '[]', 'actions-taken': '[]' });
@@ -281,6 +385,7 @@ export async function runSync(env = process.env) {
     ...(repo ? { repo } : {}),
     ...(workspace ? { workspace } : {}),
     include_search_fallback: includeFallback,
+    ...(mode === 'rewrite' ? { limit: 25 } : {}),
   });
 
   const affected = Array.isArray(affectedRes?.affected) ? affectedRes.affected : [];
@@ -379,12 +484,16 @@ export async function runSync(env = process.env) {
     };
   }
 
-  const effectiveMode = mode === 'propose' ? 'propose' : 'comment';
+  const effectiveMode = mode === 'propose' || mode === 'rewrite' ? mode : 'comment';
 
-  let pendingProposals = [];
-  if (effectiveMode === 'propose') {
-    const propList = await apiJson(baseUrl, token, 'GET', '/api/proposals?status=pending_review');
-    pendingProposals = Array.isArray(propList?.proposals) ? propList.proposals : [];
+  let earlierProposals = [];
+  if (effectiveMode !== 'comment') {
+    // A rewrite someone already declined isn't written again when the workflow is re-run.
+    const routes = ['/api/proposals?status=pending_review', ...(effectiveMode === 'rewrite' ? ['/api/proposals'] : [])];
+    for (const route of routes) {
+      const propList = await apiJson(baseUrl, token, 'GET', route);
+      earlierProposals.push(...(Array.isArray(propList?.proposals) ? propList.proposals : []));
+    }
   }
 
   const sources = [];
@@ -404,93 +513,178 @@ export async function runSync(env = process.env) {
     });
   }
 
-  for (const page of affected) {
+  const describeChange = (page) => {
     const matchedFiles =
       Array.isArray(page.matched_files) && page.matched_files.length > 0
         ? page.matched_files
         : files.slice(0, 8);
-    const fileList = matchedFiles.map((f) => `\`${f}\``).join(', ');
     const safePrTitle = prTitle ? sanitizeInlineTitle(prTitle) : '';
-    const titlePart = safePrTitle ? ` — ${safePrTitle}` : '';
-    const rawTitlePart = prTitle ? ` — ${prTitle.replace(/[\r\n]+/g, ' ').trim()}` : '';
-    const linkPart = prUrl ? `[${refLabel}](${prUrl})` : `\`${refLabel}\``;
+    return {
+      fileList: matchedFiles.map((f) => `\`${f}\``).join(', '),
+      titlePart: safePrTitle ? ` — ${safePrTitle}` : '',
+      rawTitlePart: prTitle ? ` — ${prTitle.replace(/[\r\n]+/g, ' ').trim()}` : '',
+      linkPart: prUrl ? `[${refLabel}](${prUrl})` : `\`${refLabel}\``,
+    };
+  };
 
-    if (effectiveMode === 'comment') {
-      const existing = await apiJson(
-        baseUrl,
-        token,
-        'GET',
-        `/api/comments?path=${encodeURIComponent(page.page_path)}`,
-      );
-      const threads = Array.isArray(existing?.comments) ? existing.comments : [];
-      const alreadyPosted = threads.some(
-        (t) =>
-          String(t.body ?? '').includes(refLabel) ||
-          (Array.isArray(t.replies) && t.replies.some((r) => String(r.body ?? '').includes(refLabel))),
-      );
-      if (alreadyPosted) {
-        actions.push({ page_path: page.page_path, action: 'skipped_duplicate_comment' });
-        continue;
+  const alreadyProposed = (page) =>
+    earlierProposals.some((p) => {
+      if (p.target_path !== page.page_path) return false;
+      const propSources = p.payload?.sources ?? [];
+      const refHit =
+        Array.isArray(propSources) &&
+        propSources.some((s) => s?.ref === `${repo}#${prNumber}` || (commitSha && s?.ref === commitSha.slice(0, 12)));
+      return refHit || mentionsRef(p.payload?.change_summary, refLabel);
+    });
+
+  /** Asks a person to look at the page, once per change. */
+  const leaveComment = async (page, reason) => {
+    const { fileList, titlePart, linkPart } = describeChange(page);
+    const existing = await apiJson(baseUrl, token, 'GET', `/api/comments?path=${encodeURIComponent(page.page_path)}`);
+    const threads = Array.isArray(existing?.comments) ? existing.comments : [];
+    const alreadyPosted = threads.some(
+      (t) =>
+        mentionsRef(t.body, refLabel) ||
+        (Array.isArray(t.replies) && t.replies.some((r) => mentionsRef(r.body, refLabel))),
+    );
+    if (alreadyPosted) return { page_path: page.page_path, action: 'skipped_duplicate_comment' };
+
+    const fallbackHint =
+      affectedRes?.mapped_pages_count === 0 && page.matched_by === 'search'
+        ? [
+            '',
+            '_Matched via search fallback because 0 pages declare `code_paths` yet. Add `code_paths` for deterministic matching._',
+          ]
+        : [];
+    const body = [
+      `Code changed in ${linkPart}${titlePart} affecting this page (${fileList}).`,
+      '',
+      'Please verify whether any facts, diagrams, or steps here need updating.',
+      ...(reason ? ['', `No update was written for you: ${reason}.`] : []),
+      ...fallbackHint,
+    ].join('\n');
+    await apiJson(baseUrl, token, 'POST', '/api/comments', { page_path: page.page_path, body });
+    return { page_path: page.page_path, action: 'commented' };
+  };
+
+  const getPage = (pagePath) => apiJson(baseUrl, token, 'GET', `/api/page?path=${encodeURIComponent(pagePath)}`);
+
+  const proposeNote = async (page) => {
+    if (alreadyProposed(page)) return { page_path: page.page_path, action: 'skipped_duplicate_proposal' };
+    const { fileList, titlePart, rawTitlePart, linkPart } = describeChange(page);
+    const currentPage = await getPage(page.page_path);
+    const note = [
+      `> [!NOTE] Code updated in ${linkPart}${titlePart}`,
+      `> Changed files: ${fileList}. Review and replace this note with any updated behavior, then approve.`,
+    ].join('\n');
+    const updatedBody = `${currentPage.content_markdown.trimEnd()}\n\n${note}\n`;
+    const res = await apiJson(baseUrl, token, 'POST', '/api/proposals', {
+      operation: 'update',
+      page_path: page.page_path,
+      expected_revision: currentPage.revision,
+      content_markdown: updatedBody,
+      change_summary: `Review doc updates for ${refLabel}${rawTitlePart}`,
+      sources,
+    });
+    return { page_path: page.page_path, action: 'proposed', proposal_id: res?.id ?? res?.proposal?.id ?? null };
+  };
+
+  const proposeRewrite = async (page, change, changedFiles) => {
+    if (alreadyProposed(page)) return { page_path: page.page_path, action: 'skipped_duplicate_proposal' };
+    const currentPage = await getPage(page.page_path);
+    const result = await rewritePage({
+      repo: git,
+      change,
+      files: changedFiles,
+      page: {
+        path: page.page_path,
+        title: page.title,
+        markdown: String(currentPage.content_markdown ?? '').replace(/\r\n/g, '\n'),
+        matched_files: page.matched_files,
+      },
+      linkedPages: await readLinkedPages(currentPage, getPage),
+      refs: { label: refLabel, title: prTitle },
+      model,
+      maxChars,
+      nonce: nonce ?? randomBytes(6).toString('hex'),
+    });
+    if (result.outcome === 'too_large') return leaveComment(page, 'the change is too large to read in one go');
+    if (result.outcome === 'no_change') {
+      // Nothing to approve. If a person still has to settle something, say so on the page.
+      if (result.open.length === 0 && result.stillNamed.length === 0) {
+        return { page_path: page.page_path, action: 'still_accurate' };
       }
+      const what = [...result.open.map((o) => o.reason), ...result.stillNamed.map((n) => `the page still mentions ${n}, which the code no longer has`)];
+      return leaveComment(page, what.join(' ').replace(/[.\s]+$/, '').replace(/([\\@[\]<>])/g, '\\$1').slice(0, 1500));
+    }
 
-      const fallbackHint =
-        affectedRes?.mapped_pages_count === 0 && page.matched_by === 'search'
-          ? [
-              '',
-              '_Matched via search fallback because 0 pages declare `code_paths` yet. Add `code_paths` for deterministic matching._',
-            ]
-          : [];
-      const body = [
-        `Code changed in ${linkPart}${titlePart} affecting this page (${fileList}).`,
-        '',
-        'Please verify whether any facts, diagrams, or steps here need updating.',
-        ...fallbackHint,
-      ].join('\n');
+    const res = await apiJson(baseUrl, token, 'POST', '/api/proposals', {
+      operation: 'update',
+      page_path: page.page_path,
+      expected_revision: currentPage.revision,
+      content_markdown: result.markdown,
+      change_summary: `Update for ${refLabel}${describeChange(page).rawTitlePart}`,
+      sources,
+      drafted_with: model.label,
+    });
+    const proposalId = res?.id ?? null;
+    const action = {
+      page_path: page.page_path,
+      action: result.outcome === 'retire' ? 'proposed_retirement' : 'proposed_rewrite',
+      proposal_id: proposalId,
+      edits: result.edits.length,
+      to_check: result.open.length + (result.stillNamed?.length ?? 0),
+    };
+    try {
       await apiJson(baseUrl, token, 'POST', '/api/comments', {
-        page_path: page.page_path,
-        body,
+        proposal_id: proposalId,
+        body: reviewerNote({ refLabel, result, modelLabel: model.label }),
       });
-      actions.push({ page_path: page.page_path, action: 'commented' });
-    } else {
-      const alreadyProposed = pendingProposals.some((p) => {
-        if (p.target_path !== page.page_path) return false;
-        const propSources = p.payload?.sources ?? [];
-        const refHit =
-          Array.isArray(propSources) &&
-          propSources.some((s) => s?.ref === `${repo}#${prNumber}` || (commitSha && s?.ref === commitSha.slice(0, 12)));
-        const summaryHit = String(p.payload?.change_summary ?? '').includes(refLabel);
-        return refHit || summaryHit;
-      });
-      if (alreadyProposed) {
-        actions.push({ page_path: page.page_path, action: 'skipped_duplicate_proposal' });
-        continue;
-      }
+    } catch (err) {
+      warn(`${page.page_path}: the proposal is there, but its note about the code could not be posted. ${err.message}`);
+    }
+    return action;
+  };
 
-      const currentPage = await apiJson(
-        baseUrl,
-        token,
-        'GET',
-        `/api/page?path=${encodeURIComponent(page.page_path)}`,
-      );
-      const note = [
-        `> [!NOTE] Code updated in ${linkPart}${titlePart}`,
-        `> Changed files: ${fileList}. Review and replace this note with any updated behavior, then approve.`,
-      ].join('\n');
-      const updatedBody = `${currentPage.content_markdown.trimEnd()}\n\n${note}\n`;
-      const res = await apiJson(baseUrl, token, 'POST', '/api/proposals', {
-        operation: 'update',
-        page_path: page.page_path,
-        expected_revision: currentPage.revision,
-        content_markdown: updatedBody,
-        change_summary: `Review doc updates for ${refLabel}${rawTitlePart}`,
-        sources,
-      });
-      actions.push({ page_path: page.page_path, action: 'proposed', proposal_id: res?.id ?? res?.proposal?.id ?? null });
+  let uncovered = [];
+  if (effectiveMode === 'rewrite') {
+    const change = resolveChange(git, env);
+    if (!change.base) {
+      throw new Error('mode "rewrite" needs the code before the change. Set fetch-depth: 0 on actions/checkout.');
+    }
+    const changedFiles = git.changedFiles(change.base, change.head);
+    const covered = new Set(affected.flatMap((p) => p.matched_files ?? []));
+    uncovered = changedFiles
+      .filter((f) => f.status === 'A' && !covered.has(f.path) && !isNoiseFile(f.path) && !isTestFile(f.path) && !/\.(md|mdx|txt)$/i.test(f.path))
+      .map((f) => f.path);
+    actions.push(
+      ...(await inParallel(affected, 3, async (page, i) => {
+        if (i >= maxPages) return leaveComment(page, `this change affects more than ${maxPages} pages, the limit set in max-pages`);
+        try {
+          return await proposeRewrite(page, change, changedFiles);
+        } catch (err) {
+          if (err instanceof ModelConfigError) throw err;
+          warn(`${page.page_path}: ${err.message}`);
+          return { ...(await leaveComment(page, 'the rewrite failed, and the workflow log says why')), failed: true };
+        }
+      })),
+    );
+  } else {
+    for (const page of affected) {
+      actions.push(effectiveMode === 'propose' ? await proposeNote(page) : await leaveComment(page));
     }
   }
 
   const affectedPaths = affected.map((p) => p.page_path);
-  const step_summary = buildStepSummary({ refLabel, mode: effectiveMode, baseUrl, affectedRes, affected, actions });
+  let step_summary = buildStepSummary({ refLabel, mode: effectiveMode, baseUrl, affectedRes, affected, actions });
+  if (model) {
+    const { calls, input_tokens, output_tokens } = model.usage;
+    if (uncovered.length > 0) {
+      const shown = uncovered.slice(0, 10).map((f) => `\`${escapeMarkdownCell(f)}\``).join(', ');
+      step_summary += `\n\nNew code that no page tracks: ${shown}${uncovered.length > 10 ? ` and ${uncovered.length - 10} more` : ''}. \`rewrite\` updates pages, it doesn't start new ones.`;
+    }
+    step_summary += `\n\nWritten with \`${model.label}\`: ${calls} requests, ${input_tokens} tokens in, ${output_tokens} out.`;
+  }
   writeOutputs({
     'affected-count': affectedPaths.length,
     'affected-pages': JSON.stringify(affectedPaths),
@@ -501,6 +695,7 @@ export async function runSync(env = process.env) {
     mapped_pages_count: affectedRes?.mapped_pages_count ?? null,
     affected: affectedPaths,
     actions,
+    ...(model ? { usage: model.usage } : {}),
     step_summary,
   };
 }

@@ -1,0 +1,27 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "a2f5cb682c6d679c",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "contradicted",
+      "reason": "With `--yes` the code deletes the jobs at once; it neither lists them nor asks for confirmation."
+     }
+    ],
+    "missed": [
+     {
+      "passage": "`queuebird purge` deletes jobs that finished more than 30 days ago.",
+      "reason": "Without `--yes`, `queuebird purge` now only prints how many jobs would be deleted."
+     },
+     {
+      "passage": "1. Check what would go: `queuebird purge --dry-run`",
+      "reason": "The code no longer reads a `--dry-run` flag; plain `queuebird purge` is the dry run now."
+     }
+    ]
+   }
+  }
+ ]
+}

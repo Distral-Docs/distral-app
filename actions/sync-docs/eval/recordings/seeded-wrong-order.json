@@ -1,0 +1,23 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "30317e1e61f94b8e",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "contradicted",
+      "reason": "The script runs the migrations before it restarts the deployment, not after."
+     }
+    ],
+    "missed": [
+     {
+      "passage": "2. Run the database migrations: `kubectl exec deploy/queuebird -- npm run migrate`.",
+      "reason": "scripts/deploy.sh now runs this same command itself, so it is no longer a separate manual step."
+     }
+    ]
+   }
+  }
+ ]
+}

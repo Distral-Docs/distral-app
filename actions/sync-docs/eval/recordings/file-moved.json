@@ -1,0 +1,45 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "ae1e3bb0d1617a4f",
+   "answer": {
+    "verdict": "update",
+    "summary": "The Redis store moved from `src/store.ts` to `src/store/redis.ts` with no change to its code, so the path on this page is out of date.",
+    "edits": [
+     {
+      "find": "The code is in `src/store.ts`.",
+      "replace": "The code is in `src/store/redis.ts`.",
+      "why": "The file was moved to `src/store/redis.ts`.",
+      "evidence": [
+       {
+        "file": "src/index.ts",
+        "state": "now",
+        "quote": "import { RedisStore } from './store/redis.js';"
+       },
+       {
+        "file": "src/store/redis.ts",
+        "state": "now",
+        "quote": "export class RedisStore implements Store {"
+       }
+      ]
+     }
+    ],
+    "unsure": []
+   }
+  },
+  {
+   "question": "8984a9ff12ecb981",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "src/store.ts was renamed to src/store/redis.ts, which holds RedisStore."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

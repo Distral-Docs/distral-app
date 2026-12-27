@@ -1,0 +1,23 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "daaba5de01f5ae2f",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "contradicted",
+      "reason": "The new order is right, but a wrong signature is now answered with 403, not 401."
+     }
+    ],
+    "missed": [
+     {
+      "passage": "answers `401` if it is wrong",
+      "reason": "The change also turned the status for a wrong signature from 401 into 403."
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -36,7 +36,7 @@ inputs:
     required: false
     default: ''
   mode:
-    description: Sync mode: auto (defaults to comment), comment (idempotent review thread), propose (stages a change proposal), pr-comment (sticky GitHub PR preview comment), or summary-only (write step summary without mutations).
+    description: "Sync mode: auto (defaults to comment), comment (idempotent review thread), propose (stages a proposal with a review note), rewrite (a model you configure writes the full page update as a proposal), pr-comment (sticky GitHub PR preview comment), or summary-only (write step summary without mutations)."
     required: false
     default: auto
   github-token:
@@ -44,13 +44,41 @@ inputs:
     required: false
     default: ''
   include-search-fallback:
-    description: Search fallback mode when explicit code_paths globs do not match: auto (only when 0 pages declare code_paths), true, or false.
+    description: "Search fallback mode when explicit code_paths globs do not match: auto (only when 0 pages declare code_paths), true, or false."
     required: false
     default: auto
   workspace:
     description: Optional Distral workspace slug to scope affected-page matching.
     required: false
     default: ''
+  base-sha:
+    description: Commit to compare HEAD with. Defaults to the start of the push, or of the pull request.
+    required: false
+    default: ''
+  model-provider:
+    description: "For mode rewrite: anthropic, openai_compatible, gemini or ollama. The code change and the page go to this provider and nowhere else."
+    required: false
+    default: ''
+  model:
+    description: "For mode rewrite: the model id at that provider."
+    required: false
+    default: ''
+  model-api-key:
+    description: "For mode rewrite: your own key at that provider, from a repository secret."
+    required: false
+    default: ''
+  model-base-url:
+    description: "For mode rewrite: another address for the provider, such as a gateway or a model you host."
+    required: false
+    default: ''
+  max-pages:
+    description: "For mode rewrite: how many pages one run may rewrite. The rest get a comment."
+    required: false
+    default: '5'
+  max-input-chars:
+    description: "For mode rewrite: how much code and documentation one request may carry, in characters."
+    required: false
+    default: '120000'
 
 outputs:
   affected-count:
@@ -82,6 +110,13 @@ runs:
         GITHUB_API_URL: ${{ github.api_url }}
         INPUT_INCLUDE_SEARCH_FALLBACK: ${{ inputs.include-search-fallback }}
         INPUT_WORKSPACE: ${{ inputs.workspace }}
+        INPUT_BASE_SHA: ${{ inputs.base-sha }}
+        INPUT_MODEL_PROVIDER: ${{ inputs.model-provider }}
+        INPUT_MODEL: ${{ inputs.model }}
+        INPUT_MODEL_API_KEY: ${{ inputs.model-api-key }}
+        INPUT_MODEL_BASE_URL: ${{ inputs.model-base-url }}
+        INPUT_MAX_PAGES: ${{ inputs.max-pages }}
+        INPUT_MAX_INPUT_CHARS: ${{ inputs.max-input-chars }}
       run: |
         set -euo pipefail
         out="$(node "${{ github.action_path }}/sync-pr.mjs")"

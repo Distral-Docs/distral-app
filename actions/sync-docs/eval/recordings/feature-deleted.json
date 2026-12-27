@@ -1,0 +1,14 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "e3aa6fa0631f4cba",
+   "answer": {
+    "verdict": "retire",
+    "summary": "The change deleted the Slack alert code and its SLACK_WEBHOOK_URL setting, and nothing happens in the onDead handler any more, so everything this page describes is gone.",
+    "edits": [],
+    "unsure": []
+   }
+  }
+ ]
+}

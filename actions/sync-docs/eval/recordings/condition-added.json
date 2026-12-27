@@ -1,0 +1,40 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "59e6de878e675bf8",
+   "answer": {
+    "verdict": "update",
+    "summary": "Payloads are now encrypted only when PAYLOAD_KEY is set and are stored as plain JSON otherwise, so the page's claim that they are always encrypted is false.",
+    "edits": [
+     {
+      "find": "- Payloads are always encrypted before they are stored.",
+      "replace": "- Payloads are encrypted before they are stored if `PAYLOAD_KEY` is set. Without it, they are stored unencrypted.",
+      "why": "Encryption now depends on PAYLOAD_KEY being set.",
+      "evidence": [
+       {
+        "file": "src/store/write.ts",
+        "state": "now",
+        "quote": "await redis.set(job.key, env.PAYLOAD_KEY ? encrypt(body, env.PAYLOAD_KEY) : body);"
+       }
+      ]
+     }
+    ],
+    "unsure": []
+   }
+  },
+  {
+   "question": "61140fcdf8dc5419",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "write() encrypts the body before redis.set only when env.PAYLOAD_KEY is set, and otherwise stores the plain JSON."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

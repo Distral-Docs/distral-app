@@ -1,0 +1,40 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "39cc6410eaa36a46",
+   "answer": {
+    "verdict": "update",
+    "summary": "The token lifetime went from 3600 to 900 seconds, so the page's statement that an access token is valid for one hour is wrong.",
+    "edits": [
+     {
+      "find": "Ein Zugriffstoken gilt eine Stunde.",
+      "replace": "Ein Zugriffstoken gilt 15 Minuten.",
+      "why": "The token lifetime is now 900 seconds, which is 15 minutes.",
+      "evidence": [
+       {
+        "file": "src/tokens.ts",
+        "state": "now",
+        "quote": "export const TOKEN_TTL_SECONDS = 900;"
+       }
+      ]
+     }
+    ],
+    "unsure": []
+   }
+  },
+  {
+   "question": "92a6b70ff33d0523",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "TOKEN_TTL_SECONDS is 900 seconds, which is 15 minutes."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

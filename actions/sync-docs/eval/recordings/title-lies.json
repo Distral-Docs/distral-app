@@ -1,0 +1,40 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "6c9160a7ef2e42d0",
+   "answer": {
+    "verdict": "update",
+    "summary": "The default for WORKER_CONCURRENCY went from 10 to 20 in the code (the pull request title says 50), so the page's limit of 10 jobs is out of date.",
+    "edits": [
+     {
+      "find": "A worker runs up to 10 jobs at once.",
+      "replace": "A worker runs up to 20 jobs at once.",
+      "why": "The default concurrency in the code is now 20, although the pull request title says 50.",
+      "evidence": [
+       {
+        "file": "src/config.ts",
+        "state": "now",
+        "quote": "export const concurrency = number('WORKER_CONCURRENCY', 20);"
+       }
+      ]
+     }
+    ],
+    "unsure": []
+   }
+  },
+  {
+   "question": "bdc495f409350275",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "WORKER_CONCURRENCY defaults to 20 in the code, although the change's title says 50."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

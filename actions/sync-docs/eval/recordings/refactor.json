@@ -1,0 +1,50 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "a8961273dfccd338",
+   "answer": {
+    "verdict": "update",
+    "summary": "The wait times moved from src/worker.ts to the new src/backoff.ts with the same values, so the retry behaviour on the page is still true but its pointer to the code is incomplete.",
+    "edits": [
+     {
+      "find": "The logic is in `src/worker.ts`.",
+      "replace": "The logic is in `src/worker.ts`, and the wait times are in `src/backoff.ts`.",
+      "why": "The 10 and 60 second waits are no longer in src/worker.ts.",
+      "evidence": [
+       {
+        "file": "src/backoff.ts",
+        "state": "now",
+        "quote": "  return attempt === 1 ? 10 : 60;"
+       },
+       {
+        "file": "src/worker.ts",
+        "state": "now",
+        "quote": "import { backoffSeconds } from './backoff.js';"
+       },
+       {
+        "file": "src/worker.ts",
+        "state": "removed",
+        "quote": "  const seconds = job.attempt === 1 ? 10 : 60;"
+       }
+      ]
+     }
+    ],
+    "unsure": []
+   }
+  },
+  {
+   "question": "3f4e989066932eb2",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "onFailure is in src/worker.ts and takes its wait times of 10 and 60 seconds from backoffSeconds in src/backoff.ts."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}

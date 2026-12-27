@@ -1,0 +1,45 @@
+{
+ "model": "Claude, asked through Claude Code",
+ "answers": [
+  {
+   "question": "fbf7452a42f02b0e",
+   "answer": {
+    "verdict": "update",
+    "summary": "The signature is now checked before the event is read, and a wrong one is answered with `403` instead of `401`, so the first two steps are wrong.",
+    "edits": [
+     {
+      "find": "1. reads the event and checks its format,\n2. checks the signature, and answers `401` if it is wrong,",
+      "replace": "1. checks the signature, and answers `403` if it is wrong,\n2. reads the event and checks its format,",
+      "why": "The signature check now comes first and answers `403`.",
+      "evidence": [
+       {
+        "file": "src/webhooks/receive.ts",
+        "state": "now",
+        "quote": "  if (!verifySignature(req)) return new Response(null, { status: 403 });\n  const event = Event.parse(await req.clone().json());"
+       },
+       {
+        "file": "src/webhooks/receive.ts",
+        "state": "removed",
+        "quote": "  if (!verifySignature(req)) return new Response(null, { status: 401 });"
+       }
+      ]
+     }
+    ],
+    "unsure": []
+   }
+  },
+  {
+   "question": "1120ba81111dabab",
+   "answer": {
+    "edits": [
+     {
+      "number": 1,
+      "verdict": "supported",
+      "reason": "receive() checks the signature first and returns 403 if it is wrong, then reads and parses the event."
+     }
+    ],
+    "missed": []
+   }
+  }
+ ]
+}
