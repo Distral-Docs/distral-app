@@ -5,6 +5,13 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.28.1](https://github.com/Distral-Docs/distral-app/compare/v0.28.0...v0.28.1) (2026-12-27)
+
+
+### Bug fixes
+
+* harden auth, CSRF, SSRF, locks, licensing, SDK, and optimize PWA bundle ([#260](https://github.com/Distral-Docs/distral-app/issues/260)) ([9fc9187](https://github.com/Distral-Docs/distral-app/commit/9fc9187b67c54a383a7bb577fc8936a85161600b106add4175c3db58a24a4732))
+
 ## [0.28.0](https://github.com/Distral-Docs/distral-app/compare/v0.27.0...v0.28.0) (2026-12-27)
 
 
