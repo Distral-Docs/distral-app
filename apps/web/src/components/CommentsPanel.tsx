@@ -38,7 +38,7 @@ function Avatar({ comment, small = false }: { comment: PageComment; small?: bool
   return (
     <span
       aria-hidden="true"
-      className={`${size} rounded-full bg-[var(--accent-soft)] text-[var(--accent)] font-semibold inline-flex items-center justify-center shrink-0`}
+      className={`${size} rounded-full bg-[var(--bg-active)] text-[var(--ink-primary)] font-semibold inline-flex items-center justify-center shrink-0`}
     >
       {initials(name)}
     </span>
@@ -52,13 +52,13 @@ function AuthorLine({ comment, small = false }: { comment: PageComment; small?: 
       <Avatar comment={comment} small={small} />
       <span className="font-medium text-[var(--ink-primary)] truncate">{name}</span>
       {agent && (
-        <span className="shrink-0 text-2xs px-1.5 rounded-full bg-[var(--bg-active)] text-[var(--ink-muted)]" title={`An agent working for ${agent}`}>
+        <span className="shrink-0 text-2xs text-[var(--ink-muted)]" title={`An agent working for ${agent}`}>
           agent
         </span>
       )}
       <span className="ml-auto text-2xs text-[var(--ink-muted)] tabular shrink-0" title={new Date(comment.created_at).toLocaleString()}>
         {formatCommentTime(comment.created_at)}
-        {comment.edited_at && ' · edited'}
+        {comment.edited_at && ', edited'}
       </span>
     </div>
   );
@@ -268,7 +268,7 @@ export function CommentsPanel({
             <button
               type="submit"
               disabled={busyId === comment.id || !editBody.trim()}
-              className="px-2.5 py-1 rounded-sm text-2xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+              className="px-2.5 py-1 rounded-sm text-2xs font-medium btn-lit disabled:opacity-50 cursor-pointer"
             >
               Save
             </button>
@@ -318,7 +318,7 @@ export function CommentsPanel({
       {canWrite && (
         <form
           onSubmit={startThread}
-          className="p-3 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] space-y-2.5"
+          className="p-3 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] space-y-2.5"
         >
           {headings.length > 0 && (
             <select
@@ -363,7 +363,7 @@ export function CommentsPanel({
             <button
               type="submit"
               disabled={posting || !body.trim()}
-              className="px-3 py-1 rounded-sm text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+              className="px-3 py-1 rounded-sm text-xs font-medium btn-lit disabled:opacity-50 cursor-pointer"
             >
               {posting ? 'Posting…' : 'Comment'}
             </button>
@@ -382,7 +382,7 @@ export function CommentsPanel({
               key={thread.id}
               id={`comment-thread-${thread.id}`}
               aria-label={`Comment thread by ${commentAuthorLabel(thread).name}`}
-              className={`rounded-lg border bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden transition-colors ${
+              className={`rounded-lg border bg-[var(--bg-card)] overflow-hidden transition-colors ${
                 flashId === thread.id ? 'border-[var(--accent)] ring-2 ring-[var(--accent-soft)]' : 'border-[var(--border-subtle)]'
               }`}
             >
@@ -440,7 +440,7 @@ export function CommentsPanel({
                     <button
                       type="submit"
                       disabled={busyId === thread.id || !replyBody.trim()}
-                      className="px-2.5 py-1 rounded-sm text-2xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+                      className="px-2.5 py-1 rounded-sm text-2xs font-medium btn-lit disabled:opacity-50 cursor-pointer"
                     >
                       Reply
                     </button>
@@ -474,7 +474,7 @@ export function CommentsPanel({
                     onClick={() => resolve(thread.id, 'merge')}
                     className={
                       thread.suggested_markdown
-                        ? 'inline-flex items-center gap-1 whitespace-nowrap px-1.5 py-1 rounded-sm text-2xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 transition cursor-pointer'
+                        ? 'inline-flex items-center gap-1 whitespace-nowrap px-1.5 py-1 rounded-sm text-2xs font-medium btn-lit disabled:opacity-50 transition cursor-pointer'
                         : quietButton
                     }
                   >
@@ -527,7 +527,7 @@ export function CommentsPanel({
                   >
                     {thread.status === 'merged'
                       ? developerMode && thread.merged_revision
-                        ? `Merged · ${thread.merged_revision.slice(0, 7)}`
+                        ? `Merged ${thread.merged_revision.slice(0, 7)}`
                         : 'Merged'
                       : 'Resolved'}
                   </span>

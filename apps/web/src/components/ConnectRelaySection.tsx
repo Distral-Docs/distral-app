@@ -67,13 +67,13 @@ export function ConnectRelaySection({ open, onNotify }: { open: boolean; onNotif
           aria-labelledby="connect-relay-title"
           disabled={saving}
           onClick={toggle}
-          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition cursor-pointer disabled:opacity-60 ${
-            allowed ? 'bg-[var(--accent)] border-[var(--accent)]' : 'bg-[var(--bg-subtle)] border-[var(--border-default)]'
+          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-60 ${
+            allowed ? 'bg-[var(--accent)]' : 'bg-[var(--ink-faint)]'
           }`}
         >
           <span
             aria-hidden="true"
-            className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${allowed ? 'translate-x-4' : 'translate-x-0.5'}`}
+            className={`inline-block h-3.5 w-3.5 rounded-full bg-[var(--bg-card)] transition-transform ${allowed ? 'translate-x-4' : 'translate-x-0.5'}`}
           />
         </button>
       </div>

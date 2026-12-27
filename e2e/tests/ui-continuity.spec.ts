@@ -133,3 +133,18 @@ test.describe('compact workspaces', () => {
     });
   }
 });
+
+test('Escape closes the account menu but not the phone drawer it is in', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await reader(page);
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  const drawer = page.locator('dialog[open]');
+  const account = drawer.getByRole('button', { name: /^Account and workspace settings/ });
+  await account.click();
+  await expect(account).toHaveAttribute('aria-expanded', 'true');
+  for (const name of ['Trash', 'Sign out']) await expect(drawer.getByRole('button', { name })).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(account).toHaveAttribute('aria-expanded', 'false');
+  await expect(account).toBeFocused();
+  await expect(drawer).toBeVisible();
+});

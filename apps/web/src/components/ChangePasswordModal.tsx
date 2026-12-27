@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { AlertCircle, KeyRound, X } from 'lucide-react';
+import { AlertCircle, X } from 'lucide-react';
 import { api, ApiError } from '../api';
 import { useNativeDialog } from '../ui/platform';
 
@@ -69,12 +69,11 @@ export function ChangePasswordModal({
       ref={dialogRef}
       {...({ closedby: 'any' } as Record<string, string>)}
       aria-labelledby="change-password-title"
-      className="app-dialog app-modal w-full max-w-[420px] p-0"
+      className="app-dialog w-[min(26rem,calc(100vw-2rem))] overflow-hidden"
     >
-      <div className="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg shadow-[var(--shadow-dialog)] overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--border-subtle)]">
-          <div className="flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
+      <div>
+        <div className="dialog-head flex items-center justify-between">
+          <div>
             <h2 id="change-password-title" className="text-sm font-semibold text-[var(--ink-primary)]">
               Change password
             </h2>
@@ -188,7 +187,7 @@ export function ChangePasswordModal({
                 <button
                   type="submit"
                   disabled={busy}
-                  className="px-3.5 py-2 text-xs font-medium rounded-sm text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 transition cursor-pointer"
+                  className="px-3.5 py-2 text-xs font-medium rounded-sm btn-lit disabled:opacity-50 transition cursor-pointer"
                 >
                   {busy ? 'Saving…' : 'Update password'}
                 </button>

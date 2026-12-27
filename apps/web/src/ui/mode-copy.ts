@@ -100,6 +100,8 @@ export interface ModeCopy {
   factsHeading: string;
   factsSubtitle: string;
   factsTabs: { conflicts: string; claims: string; entities: string };
+  factsAccept: string;
+  factsEvidence: string;
   // AI connections
   connectAiLabel: string;
   connectAiSubtitle: string;
@@ -139,6 +141,8 @@ const SIMPLE: ModeCopy = {
   factsHeading: 'Fact Checks',
   factsSubtitle: 'Catch contradictions across your docs and lock in the right answer.',
   factsTabs: { conflicts: 'Conflicts', claims: 'Tracked Facts', entities: 'Topics' },
+  factsAccept: 'Use this answer',
+  factsEvidence: 'See evidence',
   connectAiLabel: 'Connect AI',
   connectAiSubtitle: 'Add this wiki to Claude, ChatGPT and other AI assistants',
   endpointLabel: 'Your wiki’s address for AI assistants',
@@ -175,6 +179,8 @@ const DEVELOPER: ModeCopy = {
   factsHeading: 'Facts & Reconciliation',
   factsSubtitle: 'Resolve competing claims, verify canonical facts, and inspect provenance across sources.',
   factsTabs: { conflicts: 'Conflicts', claims: 'Claims', entities: 'Entities' },
+  factsAccept: 'Accept & verify',
+  factsEvidence: 'Provenance',
   connectAiLabel: 'MCP & API Keys',
   connectAiSubtitle: 'Connect coding assistants and manage scoped personal access tokens',
   endpointLabel: 'Streamable HTTP MCP Endpoint',

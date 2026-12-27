@@ -17,7 +17,7 @@ export function AppShellSkeleton() {
       <span className="sr-only">Loading Distral…</span>
       <div className="hidden lg:flex w-[256px] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-3 gap-4">
         <div className="flex items-center gap-2.5 h-[36px] px-1">
-          <Shimmer className="w-6 h-6 rounded-md" />
+          <Shimmer className="w-6 h-6 rounded-sm" />
           <Shimmer className="h-4 w-28" />
         </div>
         <Shimmer className="h-8 w-full" />
@@ -58,12 +58,12 @@ export function DocumentSkeleton() {
       <span className="sr-only">Loading page…</span>
       <div className="space-y-3 pb-6 border-b border-[var(--border-subtle)]">
         <div className="flex items-center gap-2">
-          <Shimmer className="h-5 w-20 rounded-full" />
+          <Shimmer className="h-5 w-20" />
           <Shimmer className="h-4 w-14" />
         </div>
         <Shimmer className="h-9 w-3/4" />
         <div className="flex items-center gap-3 pt-1">
-          <Shimmer className="h-5 w-20 rounded-full" />
+          <Shimmer className="h-5 w-20" />
           <Shimmer className="h-4 w-24" />
           <Shimmer className="h-4 w-16" />
         </div>
@@ -100,9 +100,9 @@ export function ListViewSkeleton({
       <span className="sr-only">{label}</span>
       {showChips && (
         <div className="flex flex-wrap gap-2">
-          <Shimmer className="h-6 w-24 rounded-full" />
-          <Shimmer className="h-6 w-20 rounded-full" />
-          <Shimmer className="h-6 w-28 rounded-full" />
+          <Shimmer className="h-6 w-24" />
+          <Shimmer className="h-6 w-20" />
+          <Shimmer className="h-6 w-28" />
         </div>
       )}
       {height === 'canvas' ? (
@@ -112,8 +112,8 @@ export function ListViewSkeleton({
           {Array.from({ length: rows }).map((_, i) => (
             <div
               key={i}
-              className={`rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] ${
-                height === 'row' ? 'px-4 py-3 flex items-center justify-between gap-4' : 'p-5 space-y-3'
+              className={`border-t border-[var(--border-subtle)] ${
+                height === 'row' ? 'py-3 flex items-center justify-between gap-4' : 'py-5 space-y-3'
               }`}
             >
               {height === 'row' ? (
@@ -128,7 +128,7 @@ export function ListViewSkeleton({
                 <>
                   <div className="flex items-center justify-between gap-3">
                     <Shimmer className="h-4 w-1/3" />
-                    <Shimmer className="h-5 w-20 rounded-full" />
+                    <Shimmer className="h-5 w-20" />
                   </div>
                   <Shimmer className="h-3.5 w-11/12" />
                   <Shimmer className="h-3.5 w-2/3" />
@@ -160,17 +160,14 @@ export function EmptyStateCard({
 }) {
   return (
     <div
-      className={`rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-center ${
-        compact ? 'px-5 py-7' : 'px-6 py-10'
+      className={`border-y border-[var(--border-subtle)] ${
+        compact ? 'py-6' : 'py-9'
       }`}
     >
-      <div className="w-10 h-10 mx-auto rounded-lg bg-[var(--bg-subtle)] text-[var(--ink-secondary)] flex items-center justify-center mb-3">
-        {icon}
-      </div>
-      <h3 className="text-sm font-semibold text-[var(--ink-primary)]">{title}</h3>
-      <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-muted)] max-w-md mx-auto">{description}</p>
+      <h3 className="text-base font-semibold text-[var(--ink-primary)]">{title}</h3>
+      <p className="mt-1.5 text-sm leading-relaxed text-[var(--ink-muted)] max-w-[60ch]">{description}</p>
       {(primaryAction || secondaryAction) && (
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+        <div className="mt-4 flex flex-wrap items-center gap-2">
           {primaryAction}
           {secondaryAction}
         </div>
@@ -244,7 +241,7 @@ export function ConfirmDialog({
       aria-labelledby="confirm-dialog-title"
       className="app-dialog w-[min(26rem,calc(100vw-2rem))] overflow-hidden"
     >
-      <div className="px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between gap-2">
+      <div className="dialog-head flex items-center justify-between gap-2">
         <h2 id="confirm-dialog-title" className="text-sm font-semibold text-[var(--ink-primary)]">
           {title}
         </h2>
@@ -273,8 +270,8 @@ export function ConfirmDialog({
             onClick={onConfirm}
             className={`px-3.5 py-1.5 rounded-sm text-xs font-medium cursor-pointer disabled:opacity-50 ${
               tone === 'danger'
-                ? 'bg-[var(--status-red)] text-white hover:opacity-90'
-                : 'bg-[var(--accent)] text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]'
+                ? 'bg-[var(--status-red)] text-[var(--bg-card)] hover:opacity-90'
+                : 'btn-lit'
             }`}
           >
             {confirmLabel}

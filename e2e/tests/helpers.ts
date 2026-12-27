@@ -9,6 +9,9 @@ const SETUP_TOKEN = process.env.E2E_SETUP_TOKEN ?? '';
 /** A per-run suffix so reruns against the same server don't collide. */
 export const RUN = Date.now().toString(36);
 
+/** The sidebar button that opens Members, Trash, Developer mode and Sign out; only a signed-in person sees it. */
+const accountMenu = (page: Page) => page.getByRole('button', { name: /^Account and workspace settings/ }).first();
+
 export async function signInThroughForm(page: Page): Promise<void> {
   if (!ADMIN_PASSWORD) throw new Error('Set E2E_ADMIN_PASSWORD');
   const me = (await (await page.request.get('/api/auth/me')).json()) as { setup_required?: boolean };
@@ -19,14 +22,14 @@ export async function signInThroughForm(page: Page): Promise<void> {
     await page.locator('#setup-password').fill(ADMIN_PASSWORD);
     await page.locator('#setup-confirm-password').fill(ADMIN_PASSWORD);
     await page.getByRole('button', { name: 'Create account' }).click();
-    await expect(page.getByRole('button', { name: 'Sign out' }).first()).toBeVisible();
+    await accountMenu(page).click();
     await page.getByRole('button', { name: 'Sign out' }).first().click();
     await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
   }
   await page.getByLabel('Username').fill(ADMIN_USER);
   await page.getByLabel('Password', { exact: true }).fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByRole('button', { name: 'Sign out' }).first()).toBeVisible();
+  await expect(accountMenu(page)).toBeVisible();
 }
 
 /** Signs the API context in (sharing cookies with the page when it is page.request). */

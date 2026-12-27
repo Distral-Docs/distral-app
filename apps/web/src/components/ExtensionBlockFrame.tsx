@@ -87,7 +87,7 @@ export function ExtensionBlockFrame({
       <figcaption className="flex items-center gap-1.5 px-3 py-1.5 border-t border-[var(--border-subtle)] text-2xs text-[var(--ink-muted)]">
         <Puzzle className="w-3 h-3" aria-hidden="true" />
         <span>
-          {block.title} · {block.extension_name}
+          {block.title}, from {block.extension_name}
         </span>
       </figcaption>
     </figure>

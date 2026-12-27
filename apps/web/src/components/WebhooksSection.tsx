@@ -146,19 +146,19 @@ export function WebhooksSection({ open, onNotify }: { open: boolean; onNotify?: 
                     <div className="text-2xs font-mono text-[var(--ink-muted)] truncate">{h.url_hint}</div>
                     <div className="text-2xs text-[var(--ink-secondary)]">
                       {summarizeEvents(h.events)}
-                      {!h.workspaces.includes('*') && ` · in ${h.workspaces.join(', ')}`}
+                      {!h.workspaces.includes('*') && ` in ${h.workspaces.join(', ')}`}
                     </div>
                     <div
                       className={`text-2xs ${
                         status.tone === 'bad'
                           ? 'text-[var(--status-red)]'
                           : status.tone === 'ok'
-                            ? 'text-[var(--status-green,var(--ink-secondary))]'
+                            ? 'text-[var(--ink-secondary)]'
                             : 'text-[var(--ink-muted)]'
                       }`}
                     >
                       {status.text}
-                      {h.last_delivery_at && ` · ${formatCommentTime(h.last_delivery_at)}`}
+                      {h.last_delivery_at && `, ${formatCommentTime(h.last_delivery_at)}`}
                     </div>
                   </div>
                   <button
@@ -167,13 +167,13 @@ export function WebhooksSection({ open, onNotify }: { open: boolean; onNotify?: 
                     aria-checked={h.enabled}
                     aria-label={`Send to ${h.name}`}
                     onClick={() => toggle(h)}
-                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition cursor-pointer ${
-                      h.enabled ? 'bg-[var(--accent)] border-[var(--accent)]' : 'bg-[var(--bg-subtle)] border-[var(--border-default)]'
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                      h.enabled ? 'bg-[var(--accent)]' : 'bg-[var(--ink-faint)]'
                     }`}
                   >
                     <span
                       aria-hidden="true"
-                      className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${h.enabled ? 'translate-x-4' : 'translate-x-0.5'}`}
+                      className={`inline-block h-3.5 w-3.5 rounded-full bg-[var(--bg-card)] transition-transform ${h.enabled ? 'translate-x-4' : 'translate-x-0.5'}`}
                     />
                   </button>
                 </div>
@@ -214,7 +214,7 @@ export function WebhooksSection({ open, onNotify }: { open: boolean; onNotify?: 
 function SecretNotice({ secret, onDone }: { secret: { name: string; value: string }; onDone: () => void }) {
   const [copied, setCopied] = useState<boolean | null>(null);
   return (
-    <div className="rounded-lg border border-[var(--accent)] bg-[var(--accent-soft)] p-3 space-y-2">
+    <div className="rounded-lg bg-[var(--bg-subtle)] p-4 space-y-2">
       <p className="text-2xs text-[var(--ink-primary)]">
         Signing secret for <span className="font-medium">{secret.name}</span>. Copy it now: it isn't shown again. Your
         endpoint uses it to check the <span className="font-mono">distral-signature</span> header.
@@ -273,7 +273,7 @@ function AddWebhookForm({
 
   return (
     <form onSubmit={submit} className="rounded-lg border border-[var(--border-subtle)] p-3 space-y-3" aria-label="Add a channel or webhook">
-      <div role="radiogroup" aria-label="Kind" className="flex rounded-md border border-[var(--border-subtle)] p-0.5 w-fit">
+      <div role="radiogroup" aria-label="Kind" className="flex rounded-sm border border-[var(--border-subtle)] p-0.5 w-fit">
         {(['slack', 'webhook'] as const).map((k) => (
           <button
             key={k}
@@ -337,7 +337,7 @@ function AddWebhookForm({
         <button
           type="submit"
           disabled={saving || events.length === 0}
-          className="px-3 py-1 text-2xs font-medium rounded-sm bg-[var(--accent)] text-[var(--accent-ink)] cursor-pointer disabled:opacity-50"
+          className="px-3 py-1 text-2xs font-medium rounded-sm btn-lit cursor-pointer disabled:opacity-50"
         >
           {saving ? 'Adding…' : kind === 'slack' ? 'Add channel' : 'Add webhook'}
         </button>
@@ -367,7 +367,7 @@ function DeliveryList({ hook }: { hook: WebhookInfo }) {
       {items.slice(0, 20).map((d) => (
         <li key={d.id} className="flex items-center gap-2 text-2xs">
           <span
-            className={`w-1.5 h-1.5 rounded-full shrink-0 ${d.status === 'sent' ? 'bg-[var(--status-green,#2e7d32)]' : d.status === 'failed' ? 'bg-[var(--status-red)]' : 'bg-[var(--ink-faint)]'}`}
+            className={`w-1.5 h-1.5 rounded-full shrink-0 ${d.status === 'sent' ? 'bg-[var(--status-green)]' : d.status === 'failed' ? 'bg-[var(--status-red)]' : 'bg-[var(--ink-faint)]'}`}
             aria-hidden="true"
           />
           <span className="font-mono text-[var(--ink-secondary)]">{d.event_type}</span>

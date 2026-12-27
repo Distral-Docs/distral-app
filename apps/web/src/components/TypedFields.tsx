@@ -203,11 +203,11 @@ export function TypedFields({
       className={
         compact
           ? 'space-y-4'
-          : 'rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-xs)] p-4 sm:p-5 space-y-4'
+          : 'rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4'
       }
     >
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-subtle)]">
-        <h2 id={`${uid}-heading`} className="text-2xs font-semibold uppercase tracking-[0.06em] text-[var(--ink-muted)]">
+        <h2 id={`${uid}-heading`} className="text-xs font-medium text-[var(--ink-muted)]">
           {humanizeName(pageType)} ontology
         </h2>
         <span aria-live="polite" className="text-2xs text-[var(--ink-muted)]">

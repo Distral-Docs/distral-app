@@ -37,9 +37,8 @@ export function DiffViewer({ diff, flush = false }: { diff: string; flush?: bool
 
   const severalFiles = rows.filter((r) => r.kind === 'file').length > 1;
   return (
-    <div className={`font-mono text-xs leading-relaxed overflow-x-auto bg-[var(--bg-card)] tabular app-scroll ${frame}`}>
-      {/* As wide as the longest line, so row colours don't stop at the edge when scrolling. */}
-      <div className="w-max min-w-full py-1.5">
+    <div className={`font-mono text-xs leading-relaxed tabular ${frame}`}>
+      <div className="py-1.5">
         {rows.map((row, idx) => {
           if (row.kind === 'file') {
             return severalFiles ? (
@@ -61,7 +60,7 @@ export function DiffViewer({ diff, flush = false }: { diff: string; flush?: bool
                 {row.newLine ?? row.oldLine}
               </span>
               <span className={`w-4 shrink-0 py-0.5 font-medium ${sign.tone}`}>{sign.mark}</span>
-              <span className="pr-5 py-0.5 whitespace-pre flex-1">{row.text || ' '}</span>
+              <span className="min-w-0 pr-5 py-0.5 whitespace-pre-wrap [overflow-wrap:anywhere] flex-1">{row.text || ' '}</span>
             </div>
           );
         })}

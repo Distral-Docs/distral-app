@@ -182,7 +182,7 @@ export async function analyzeImportDocuments(deps: {
 
     let bucket: TriageBucket = 'active_canon';
     let suggestedPath = defaultPath;
-    let reason = 'Clean, standalone document ready for Active Canon';
+    let reason = 'Reads as a complete page, and nothing in the wiki covers it yet';
     let overlapTargetPath: string | null = null;
     let overlapTargetTitle: string | null = null;
     let overlapScore = 0;

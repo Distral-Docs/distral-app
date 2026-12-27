@@ -178,7 +178,7 @@ export function useWikilinkMenu({
           }}
           onMouseEnter={() => setActive(i)}
           className={`flex items-start gap-2 px-2.5 py-2 rounded-sm cursor-pointer ${
-            i === active ? 'bg-[var(--accent-soft)]' : ''
+            i === active ? 'bg-[var(--bg-active)]' : ''
           }`}
         >
           <FileText className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[var(--ink-muted)]" aria-hidden="true" />

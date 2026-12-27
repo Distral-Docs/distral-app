@@ -167,7 +167,7 @@ export function PagePicker({
                 onMouseEnter={() => ok && setActive(i)}
                 className={`flex items-start gap-2 px-2.5 py-1.5 rounded-sm ${
                   ok ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'
-                } ${i === active && ok ? 'bg-[var(--accent-soft)]' : ''}`}
+                } ${i === active && ok ? 'bg-[var(--bg-active)]' : ''}`}
               >
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium text-[var(--ink-primary)] truncate">{p.title}</span>

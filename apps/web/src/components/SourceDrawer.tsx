@@ -71,10 +71,10 @@ export function SourceDrawer({
     >
       {source && (
         <>
-          <div className="px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between gap-3">
+          <div className="dialog-head flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               {sectorCode && (
-                <span className="tabular font-mono text-2xs font-semibold px-2 py-0.5 rounded-sm bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
+                <span className="tabular font-mono text-2xs font-semibold px-2 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)] shrink-0">
                   {sectorCode}
                 </span>
               )}
@@ -97,7 +97,7 @@ export function SourceDrawer({
                   href={source.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-xs font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] transition"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-xs font-medium btn-lit transition"
                 >
                   <span>Open source</span>
                   <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />

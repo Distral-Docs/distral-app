@@ -342,8 +342,8 @@ export function SearchModal({
             aria-label="Match case"
             className={`px-2 py-1 text-2xs font-mono rounded-sm border transition cursor-pointer ${
               caseSensitive
-                ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
-                : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-default)]'
+                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] border-transparent'
+                : 'text-[var(--ink-muted)] border-transparent hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
             }`}
           >
             Aa
@@ -357,8 +357,8 @@ export function SearchModal({
             aria-label="Match whole words"
             className={`px-2 py-1 text-2xs font-mono rounded-sm border transition cursor-pointer ${
               wholeWord
-                ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
-                : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-default)]'
+                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] border-transparent'
+                : 'text-[var(--ink-muted)] border-transparent hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
             }`}
           >
             W
@@ -372,8 +372,8 @@ export function SearchModal({
             aria-label="Use regular expression"
             className={`px-2 py-1 text-2xs font-mono rounded-sm border transition cursor-pointer ${
               useRegex
-                ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
-                : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-default)]'
+                ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] border-transparent'
+                : 'text-[var(--ink-muted)] border-transparent hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
             }`}
           >
             .*
@@ -388,8 +388,8 @@ export function SearchModal({
               aria-label="Include raw captures"
               className={`px-2 py-1 text-2xs font-mono rounded-sm border transition cursor-pointer ${
                 includeRaw
-                  ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
-                  : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-default)]'
+                  ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] border-transparent'
+                  : 'text-[var(--ink-muted)] border-transparent hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
               }`}
             >
               /raw/
@@ -483,7 +483,7 @@ export function SearchModal({
                       {entry.kind === 'page' ? (
                         <FileText
                           className={`w-4 h-4 shrink-0 ${
-                            isSelected ? 'text-[var(--accent)]' : 'text-[var(--ink-faint)]'
+                            isSelected ? 'text-[var(--ink-secondary)]' : 'text-[var(--ink-faint)]'
                           }`}
                           aria-hidden="true"
                         />
@@ -512,7 +512,7 @@ export function SearchModal({
                       </span>
                     </div>
 
-                    <span className="text-2xs text-[var(--ink-muted)] px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] shrink-0">
+                    <span className="text-xs text-[var(--ink-muted)] shrink-0">
                       {entry.kind === 'page' ? formatSpaceName(entry.item.workspace) : entry.hint}
                     </span>
                   </button>
@@ -557,8 +557,8 @@ export function SearchModal({
                       {hit.heading_path}
                     </span>
                   </div>
-                  <span className="text-2xs font-medium px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] shrink-0">
-                    {hit.is_raw ? 'Raw capture · read only' : formatSpaceName(hit.workspace)}
+                  <span className="text-xs text-[var(--ink-muted)] shrink-0">
+                    {hit.is_raw ? 'Raw capture, read only' : formatSpaceName(hit.workspace)}
                   </span>
                 </div>
                 <p className="text-xs text-[var(--ink-secondary)] line-clamp-2 pl-6">
@@ -587,7 +587,7 @@ export function SearchModal({
       </div>
 
       {/* Footer Hints */}
-      <div className="px-4 py-2.5 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between text-2xs text-[var(--ink-muted)]">
+      <div className="px-4 py-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between text-2xs text-[var(--ink-muted)]">
         <div className="flex items-center gap-3">
           <span>↑↓ Navigate</span>
           <span className="inline-flex items-center gap-1">

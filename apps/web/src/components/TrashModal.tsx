@@ -79,11 +79,8 @@ export function TrashModal({
       aria-labelledby="trash-dialog-title"
       className="app-dialog w-[min(40rem,calc(100vw-2rem))] overflow-hidden"
     >
-      <div className="px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between">
+      <div className="dialog-head flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-sm bg-[var(--bg-active)] text-[var(--ink-secondary)] flex items-center justify-center">
-            <Trash2 className="w-4 h-4" aria-hidden="true" />
-          </div>
           <div>
             <h2 id="trash-dialog-title" className="font-semibold text-sm text-[var(--ink-primary)]">
               Trash
@@ -122,7 +119,7 @@ export function TrashModal({
                   <div className="min-w-0">
                     <div className="font-medium text-[var(--ink-primary)] truncate">{item.title}</div>
                     <div className="text-2xs text-[var(--ink-muted)] truncate">
-                      {formatSpaceName(item.workspace)} · {item.original_path.replace(/^wiki\//, '')}
+                      {formatSpaceName(item.workspace)}, {item.original_path.replace(/^wiki\//, '')}
                     </div>
                     <div className="text-2xs text-[var(--ink-faint)]">
                       Deleted {when(item.deleted_at)}

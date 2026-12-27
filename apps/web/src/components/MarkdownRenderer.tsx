@@ -31,27 +31,27 @@ async function ensureMermaid(theme: ThemeMode) {
         theme === 'dark'
           ? {
               useGradient: false,
-              background: '#141419',
-              primaryColor: '#1C1C23',
-              primaryTextColor: '#F4F4F6',
-              primaryBorderColor: '#4A4A58',
-              lineColor: '#A2A3AF',
+              background: '#1E1E21',
+              primaryColor: '#27272A',
+              primaryTextColor: '#EDEDEF',
+              primaryBorderColor: '#4A4A50',
+              lineColor: '#A9A9B0',
               secondaryColor: '#221C38',
               secondaryTextColor: '#D9CFFF',
-              tertiaryColor: '#18181F',
-              edgeLabelBackground: '#141419',
+              tertiaryColor: '#232326',
+              edgeLabelBackground: '#1E1E21',
               fontSize: '13px',
             }
           : {
               useGradient: false,
               background: '#FFFFFF',
-              primaryColor: '#F7F7F9',
-              primaryTextColor: '#0F1014',
-              primaryBorderColor: '#D2D2DB',
-              lineColor: '#4A4C57',
+              primaryColor: '#FFFFFF',
+              primaryTextColor: '#1B1B1E',
+              primaryBorderColor: '#C4C4CA',
+              lineColor: '#67676F',
               secondaryColor: '#F1ECFF',
               secondaryTextColor: '#4824B3',
-              tertiaryColor: '#FAFAFB',
+              tertiaryColor: '#F4F4F5',
               edgeLabelBackground: '#FFFFFF',
               fontSize: '13px',
             },
@@ -128,17 +128,17 @@ function CodeBlock({
   }
 
   return (
-    <div className="my-5 rounded-lg border border-[var(--code-border)] bg-[var(--code-bg)] overflow-hidden shadow-[var(--shadow-xs)]">
-      <div className="flex items-center justify-between px-3.5 py-2 bg-[var(--code-header-bg)] border-b border-white/8 text-2xs">
-        <span className="font-mono text-[#9CA3AF]">{language || 'text'}</span>
+    <div className="my-5 rounded-lg border border-[var(--code-border)] bg-[var(--code-bg)] overflow-hidden">
+      <div className="flex items-center justify-between pl-4 pr-2 pt-2 bg-[var(--code-header-bg)] text-2xs">
+        <span className="font-mono text-[var(--ink-muted)]">{language || 'text'}</span>
         <button
           type="button"
           onClick={copyCode}
-          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm text-[#D1D5DB] hover:text-white hover:bg-white/10 transition cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition cursor-pointer"
         >
           {copied ? (
             <>
-              <Check className="w-3 h-3 text-[#34D399]" aria-hidden="true" />
+              <Check className="w-3 h-3 text-[var(--status-green)]" aria-hidden="true" />
               <span>Copied</span>
             </>
           ) : (
@@ -149,7 +149,7 @@ function CodeBlock({
           )}
         </button>
       </div>
-      <pre className="!my-0 !border-0 !rounded-none !bg-transparent px-4 py-3.5 overflow-x-auto text-sm font-mono text-[var(--code-ink)] leading-relaxed app-scroll">
+      <pre className="!my-0 !border-0 !rounded-none !bg-transparent px-4 pt-1.5 pb-4 overflow-x-auto text-sm font-mono text-[var(--code-ink)] leading-relaxed app-scroll">
         <code>{code}</code>
       </pre>
     </div>
@@ -217,7 +217,7 @@ function MermaidBlock({
 
   return (
     <>
-      <figure className="group relative my-6 p-4 sm:p-6 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg shadow-[var(--shadow-xs)] overflow-x-auto">
+      <figure className="group relative my-6 p-4 sm:p-6 bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg overflow-x-auto">
         <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
           <button
             type="button"
@@ -225,7 +225,7 @@ function MermaidBlock({
               if (!await copyText(chart)) return onNotify?.('Could not copy the diagram source. Check clipboard access.', 'error');
               onNotify?.('Mermaid source copied');
             }}
-            className="inline-flex items-center gap-1 px-2 py-1 text-2xs font-medium rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-1 text-2xs font-medium rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border border-[var(--border-subtle)] cursor-pointer"
           >
             <Copy className="w-3 h-3" aria-hidden="true" />
             <span>Copy</span>
@@ -235,7 +235,7 @@ function MermaidBlock({
             onClick={() => setExpanded(true)}
             aria-label="Expand diagram"
             title="Expand diagram"
-            className="p-1.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border border-[var(--border-subtle)] shadow-[var(--shadow-xs)] cursor-pointer"
+            className="p-1.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] border border-[var(--border-subtle)] cursor-pointer"
           >
             <Maximize2 className="w-3 h-3" aria-hidden="true" />
           </button>

@@ -193,11 +193,8 @@ export function VoiceCaptureModal({
       aria-labelledby="voice-capture-title"
       className="app-dialog w-[min(40rem,calc(100vw-1.5rem))] overflow-hidden"
     >
-      <div className="px-5 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] flex items-center justify-between gap-3">
+      <div className="dialog-head flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-7 h-7 rounded-sm bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
-            <Mic className="w-4 h-4" aria-hidden="true" />
-          </div>
           <div className="min-w-0">
             <h2
               id="voice-capture-title"
@@ -269,7 +266,7 @@ export function VoiceCaptureModal({
               value={workspace}
               onChange={(e) => setWorkspace(e.target.value)}
               placeholder="default"
-              className="w-full px-3 py-2 text-sm font-mono bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none"
+              className="w-full px-3 py-2 text-sm bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none"
             />
           </div>
         </div>
@@ -287,10 +284,10 @@ export function VoiceCaptureModal({
                 type="button"
                 onClick={toggleDictation}
                 aria-pressed={listening}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-medium border cursor-pointer transition ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm text-2xs font-medium border cursor-pointer transition ${
                   listening
                     ? 'bg-[var(--status-red-bg)] text-[var(--status-red)] border-[var(--status-red-border)]'
-                    : 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/30 hover:opacity-90'
+                    : 'text-[var(--ink-secondary)] border-[var(--border-default)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]'
                 }`}
               >
                 {listening ? (
@@ -307,7 +304,7 @@ export function VoiceCaptureModal({
               </button>
             ) : (
               <span className="text-2xs text-[var(--ink-muted)]">
-                Browser dictation unavailable — use keyboard mic or type below.
+                This browser can’t take dictation. Use your keyboard’s mic or type below.
               </span>
             )}
           </div>
@@ -329,7 +326,7 @@ export function VoiceCaptureModal({
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-2xs font-semibold text-[var(--ink-secondary)]">
-              Key Decisions ({decisions.length})
+              Key decisions ({decisions.length})
             </span>
             <button
               type="button"
@@ -484,7 +481,7 @@ export function VoiceCaptureModal({
 
         {/* Mode & Submit */}
         <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 text-2xs">
+          <div className="inline-flex rounded-sm bg-[var(--bg-subtle)] p-0.5 text-2xs">
             {(
               [
                 ['auto', 'Auto-route'],
@@ -510,7 +507,7 @@ export function VoiceCaptureModal({
           <button
             type="submit"
             disabled={submitting}
-            className="px-4 py-2 rounded-sm bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] font-medium text-xs shadow-[var(--shadow-xs)] disabled:opacity-50 cursor-pointer"
+            className="px-4 py-2 rounded-sm btn-lit font-medium text-xs disabled:opacity-50 cursor-pointer"
           >
             {submitting ? 'Saving…' : 'Save brainstorm'}
           </button>

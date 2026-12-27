@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { AlertCircle, ArrowRight, KeyRound, Lock } from 'lucide-react';
+import { AlertCircle, ArrowRight } from 'lucide-react';
 import { api, ApiError } from '../api';
 import { BASE_PATH } from '../ui/base-path';
 import { BrandWordmark } from './BrandMark';
@@ -108,8 +108,7 @@ export function LoginScreen({
   if (setupRequired && authMode === 'local') {
     return (
       <div className="min-h-screen auth-backdrop flex items-center justify-center p-6">
-        <div className="w-full max-w-[400px] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg overflow-hidden shadow-[var(--shadow-dialog)]">
-          <div className="h-[3px] w-full bg-[image:var(--signal-glow)]" aria-hidden="true" />
+        <div className="w-full max-w-[400px] bg-[var(--bg-card)] auth-card border border-[var(--border-subtle)] rounded-lg shadow-[var(--shadow-dialog)]">
           <div className="p-7 sm:p-8 space-y-6">
             <div className="space-y-3 text-center">
               <div className="flex justify-center">
@@ -231,8 +230,7 @@ export function LoginScreen({
 
   return (
     <div className="min-h-screen auth-backdrop flex items-center justify-center p-6">
-      <div className="w-full max-w-[400px] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg overflow-hidden shadow-[var(--shadow-dialog)]">
-        <div className="h-[3px] w-full bg-[image:var(--signal-glow)]" aria-hidden="true" />
+      <div className="w-full max-w-[400px] bg-[var(--bg-card)] auth-card border border-[var(--border-subtle)] rounded-lg shadow-[var(--shadow-dialog)]">
         <div className="p-7 sm:p-8 space-y-6">
         <div className="space-y-3 text-center">
           <div className="flex justify-center">
@@ -243,7 +241,7 @@ export function LoginScreen({
               Sign in to Distral
             </h1>
             <p className="mt-1 text-sm text-[var(--ink-muted)]">
-              Canonical project memory for humans and agents
+              Your team’s wiki, shared with your AI assistants
             </p>
           </div>
         </div>
@@ -252,7 +250,7 @@ export function LoginScreen({
           <div
             role="tablist"
             aria-label="Sign-in method"
-            className="grid grid-cols-2 p-1 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)]"
+            className="grid grid-cols-2 p-0.5 rounded-sm bg-[var(--bg-subtle)]"
           >
             <button
               type="button"
@@ -261,11 +259,10 @@ export function LoginScreen({
               onClick={() => setMode('password')}
               className={`flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium rounded-sm transition cursor-pointer ${
                 mode === 'password'
-                  ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
+                  ? 'auth-tab-on text-[var(--ink-primary)]'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
               }`}
             >
-              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Password</span>
             </button>
             <button
@@ -275,12 +272,11 @@ export function LoginScreen({
               onClick={() => setMode('pat')}
               className={`flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium rounded-sm transition cursor-pointer ${
                 mode === 'pat'
-                  ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
+                  ? 'auth-tab-on text-[var(--ink-primary)]'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
               }`}
             >
-              <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Access Token</span>
+              <span>Access token</span>
             </button>
           </div>
         )}

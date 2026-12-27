@@ -1,15 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  Check,
-  CheckCircle2,
-  Clock,
   Eye,
-  GitPullRequestDraft,
   Inbox,
   RefreshCw,
-  ShieldCheck,
-  XCircle,
 } from 'lucide-react';
 import {
   api,
@@ -26,6 +20,7 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import { ProposalReviewPanel } from './ProposalReviewPanel';
 import { useModeCopy } from './DeveloperMode';
 import { EmptyStateCard, ErrorRecoveryBanner } from './UiStates';
+import { Status, ViewHeader, ViewTabs } from './ViewChrome';
 
 const OPERATION_LABEL: Record<string, string> = {
   create: 'New page',
@@ -38,6 +33,19 @@ const CONFLICT_REASON: Record<string, string> = {
   overlapping_section_edit: 'also edited since this was proposed',
   human_lock_violation: 'locked, so an agent can’t change it',
 };
+
+/** "09:41" for today, "Dec 26, 09:41" for anything older. */
+function formatWhen(iso: string): string {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === new Date().toDateString()) return time;
+  return `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`;
+}
+
+function AuditOutcome({ outcome }: { outcome: AuditRecord['outcome'] }) {
+  const { label, tone } = describeAuditOutcome(outcome);
+  return <Status tone={tone === 'green' || tone === 'amber' || tone === 'red' ? tone : 'gray'}>{label}</Status>;
+}
 
 type ActivityFilter = 'all' | 'freshness' | 'pending' | 'resolved' | 'audit' | 'watching';
 
@@ -159,136 +167,53 @@ export function ActivityInbox({
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-6 sm:px-10 py-9 space-y-8">
-      {/* Header */}
-      <header className="pb-5 border-b border-[var(--border-subtle)] flex flex-wrap items-end justify-between gap-4">
-        <div>
-          {copy.mode === 'developer' && (
-            <div className="inline-flex items-center gap-2 mb-1.5">
-              <span className="space-tag">
-                Timetable
-              </span>
-              <span className="text-xs text-[var(--ink-muted)]">Station Control</span>
-            </div>
-          )}
-          <h1
-            id="activity-heading"
-            tabIndex={-1}
-            className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)] focus:outline-none"
-          >
-            Review &amp; Activity
-          </h1>
-          <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            {copy.activitySubtitle}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 text-xs">
-            {(
-              [
-                ['all', 'All'],
-                ['freshness', copy.filterFreshness(attentionPages.length)],
-                ['pending', copy.filterPending(pending.length)],
-                ['resolved', copy.filterResolved(resolved.length)],
-                ['audit', copy.filterAudit(mainAuditEntries.length)],
-                ['watching', 'Watching'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={filter === key}
-                onClick={() => setFilter(key)}
-                className={`px-2.5 py-1 rounded-sm font-medium transition cursor-pointer ${
-                  filter === key
-                    ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
-                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={onRefresh}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-default)] rounded-sm shadow-[var(--shadow-xs)] transition cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Refresh</span>
+    <div className="max-w-[52rem] mx-auto px-6 sm:px-10 pt-10 pb-20 space-y-10">
+      <ViewHeader
+        id="activity-heading"
+        title="Review &amp; Activity"
+        subtitle={copy.activitySubtitle}
+        actions={
+          <button type="button" onClick={onRefresh} aria-label="Refresh" title="Refresh" className="p-2 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer">
+            <RefreshCw className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
-        </div>
-      </header>
+        }
+      >
+        <ViewTabs
+          label="Show"
+          value={filter}
+          onChange={setFilter}
+          tabs={[
+            ['all', 'All'],
+            ['pending', copy.filterPending(pending.length)],
+            ['freshness', copy.filterFreshness(attentionPages.length)],
+            ['resolved', copy.filterResolved(resolved.length)],
+            ['audit', copy.filterAudit(mainAuditEntries.length)],
+            ['watching', 'Watching'],
+          ]}
+        />
+      </ViewHeader>
 
       {error && <ErrorRecoveryBanner message={error} onRetry={onRefresh} />}
 
       {allClear && (
-        <div className="px-4 py-3 rounded-lg border border-[var(--status-green-border)] bg-[var(--status-green-bg)]/55 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 text-[var(--ink-primary)] min-w-0">
-            <CheckCircle2 className="w-4 h-4 text-[var(--status-green)] shrink-0" aria-hidden="true" />
-            <span className="font-medium">All caught up.</span>
-            <span className="text-[var(--ink-secondary)]">
-              No pages are overdue and nothing waits for review.
-            </span>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setFilter('freshness')}
-              className="text-[var(--accent)] font-medium hover:underline cursor-pointer"
-            >
-              {copy.filterFreshness(0)}
-            </button>
-            <span className="text-[var(--ink-faint)]" aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => setFilter('pending')}
-              className="text-[var(--accent)] font-medium hover:underline cursor-pointer"
-            >
-              {copy.filterPending(0)}
-            </button>
-          </div>
-        </div>
+        <p className="text-sm text-[var(--ink-secondary)]">
+          <span className="font-medium text-[var(--ink-primary)]">All caught up.</span> No pages are overdue and
+          nothing waits for review.
+        </p>
       )}
 
       {/* Freshness SLAs */}
       {showFreshness && freshness && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-secondary)]">
-              <ShieldCheck className="w-4 h-4 text-[var(--status-green)]" aria-hidden="true" />
-              <span>{copy.freshnessHeading(freshness.default_review_interval_days)}</span>
+            <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--ink-primary)]">
+              {copy.freshnessHeading(freshness.default_review_interval_days)}
             </h2>
-            <div className="flex flex-wrap items-center gap-1.5 text-2xs tabular">
-              {(() => {
-                const [verifiedChip, activeChip, attentionChip] = copy.freshnessChips(freshness.summary);
-                return (
-                  <>
-                    <span className="px-2 py-0.5 rounded-full bg-[var(--status-green-bg)] text-[var(--status-green)] border border-[var(--status-green-border)]">
-                      {verifiedChip}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border border-[var(--border-subtle)]">
-                      {activeChip}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full border ${
-                        attentionPages.length > 0
-                          ? 'bg-[var(--status-amber-bg)] text-[var(--status-amber)] border-[var(--status-amber-border)]'
-                          : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)]'
-                      }`}
-                    >
-                      {attentionChip}
-                    </span>
-                  </>
-                );
-              })()}
-            </div>
+            <p className="text-xs text-[var(--ink-muted)] tabular">{copy.freshnessChips(freshness.summary).join(', ')}</p>
           </div>
 
           {attentionPages.length === 0 ? (
-            <div className="p-4 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-sm flex flex-wrap items-center justify-between gap-3">
+            <div className="text-sm flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="font-medium text-[var(--ink-primary)]">
                   No stale or expiring verifications.
@@ -302,13 +227,13 @@ export function ActivityInbox({
                 </div>
               </div>
               {filter === 'freshness' && unverifiedActive.length > 0 && (
-                <span className="text-xs text-[var(--ink-muted)] font-mono">
+                <span className="text-xs text-[var(--ink-muted)]">
                   See unverified pages below
                 </span>
               )}
             </div>
           ) : (
-            <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg bg-[var(--bg-card)] shadow-[var(--shadow-xs)] overflow-hidden">
+            <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
               {attentionPages.map((item) => {
                 const isStale = item.freshness.state === 'stale';
                 const rem = item.freshness.days_remaining;
@@ -316,7 +241,7 @@ export function ActivityInbox({
                   ? 'Needs review'
                   : isStale
                   ? rem !== null && rem < 0
-                    ? `Stale · ${Math.abs(rem)}d overdue`
+                    ? `Stale, ${Math.abs(rem)}d overdue`
                     : 'Stale'
                   : rem === 0
                     ? 'Due today'
@@ -324,13 +249,10 @@ export function ActivityInbox({
                 return (
                   <div
                     key={item.page_path}
-                    className="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                    className="py-3 flex flex-wrap items-center justify-between gap-3"
                   >
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="space-tag">
-                          {formatSpaceName(item.workspace)}
-                        </span>
                         <button
                           type="button"
                           onClick={() => onOpenPage(item.page_path)}
@@ -338,20 +260,17 @@ export function ActivityInbox({
                         >
                           {item.title}
                         </button>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-medium bg-[var(--status-amber-bg)] text-[var(--status-amber)] border border-[var(--status-amber-border)]">
-                          <Clock className="w-3 h-3" aria-hidden="true" />
-                          <span>{badgeText}</span>
-                        </span>
+                        <Status tone="amber">{badgeText}</Status>
                       </div>
                       <div className={`text-2xs text-[var(--ink-muted)] ${copy.mode === 'developer' ? 'font-mono' : ''}`}>
-                        {copy.mode === 'developer' && item.page_path}
+                        {copy.mode === 'developer' ? item.page_path : `${formatSpaceName(item.workspace)}. `}
                         {copy.mode === 'simple'
                           ? item.freshness.verified_by
                             ? `Last checked by ${item.freshness.verified_by}`
                             : `Updated ${item.updated_at.slice(0, 10)}`
                           : item.freshness.verified_by
-                          ? ` · last verified by ${item.freshness.verified_by}`
-                          : ` · updated ${item.updated_at.slice(0, 10)}`}
+                          ? `, last verified by ${item.freshness.verified_by}`
+                          : `, updated ${item.updated_at.slice(0, 10)}`}
                       </div>
                     </div>
 
@@ -360,9 +279,8 @@ export function ActivityInbox({
                         type="button"
                         disabled={verifyingPath === item.page_path}
                         onClick={() => void verifyNow(item.page_path, item.revision)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-sm shadow-[var(--shadow-xs)] cursor-pointer shrink-0"
+                        className="px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] border border-[var(--border-default)] hover:bg-[var(--bg-hover)] disabled:opacity-50 rounded-sm transition-colors cursor-pointer shrink-0"
                       >
-                        <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{verifyingPath === item.page_path ? 'Verifying…' : 'Verify now'}</span>
                       </button>
                     )}
@@ -373,14 +291,14 @@ export function ActivityInbox({
           )}
 
           {filter === 'freshness' && unverifiedActive.length > 0 && (
-            <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg bg-[var(--bg-card)] overflow-hidden">
-              <div className="px-4 py-2.5 bg-[var(--bg-subtle)] text-2xs font-medium text-[var(--ink-secondary)]">
+            <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+              <div className="py-2.5 text-xs text-[var(--ink-muted)]">
                 Unverified active pages ({unverifiedActive.length})
               </div>
               {unverifiedActive.map((item) => (
                 <div
                   key={item.page_path}
-                  className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+                  className="py-2.5 flex flex-wrap items-center justify-between gap-3 text-sm"
                 >
                   <div className="min-w-0">
                     <button
@@ -390,8 +308,14 @@ export function ActivityInbox({
                     >
                       {item.title}
                     </button>
-                    <div className="text-2xs font-mono text-[var(--ink-muted)]">
-                      {item.page_path} · SLA {item.freshness.review_interval_days}d
+                    <div className="text-2xs text-[var(--ink-muted)]">
+                      {copy.mode === 'developer' ? (
+                        <>
+                          <span className="font-mono">{item.page_path}</span>, SLA {item.freshness.review_interval_days}d
+                        </>
+                      ) : (
+                        formatSpaceName(item.workspace)
+                      )}
                     </div>
                   </div>
                   {canWrite && onVerifyPage && (
@@ -399,9 +323,8 @@ export function ActivityInbox({
                       type="button"
                       disabled={verifyingPath === item.page_path}
                       onClick={() => void verifyNow(item.page_path, item.revision)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-2xs font-medium rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[var(--ink-primary)] disabled:opacity-50 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-sm border border-[var(--border-default)] hover:bg-[var(--bg-hover)] text-[var(--ink-primary)] disabled:opacity-50 cursor-pointer"
                     >
-                      <ShieldCheck className="w-3 h-3 text-[var(--status-green)]" aria-hidden="true" />
                       <span>{verifyingPath === item.page_path ? 'Verifying…' : 'Verify'}</span>
                     </button>
                   )}
@@ -415,13 +338,10 @@ export function ActivityInbox({
       {/* Pending Proposals Queue */}
       {showPending && (
         <section className="space-y-4">
-          <h2 className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-secondary)]">
-            <GitPullRequestDraft className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
-            <span>{copy.pendingHeading(pending.length)}</span>
-          </h2>
+          <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--ink-primary)]">{copy.pendingHeading(pending.length)}</h2>
 
           {pending.length === 0 ? (
-            <div className="p-5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-sm text-[var(--ink-secondary)] space-y-1">
+            <div className="text-sm text-[var(--ink-secondary)] space-y-1">
               <div className="font-medium text-[var(--ink-primary)]">Nothing waits for your review.</div>
               <div className="text-xs text-[var(--ink-muted)]">
                 When an agent’s edit touches a locked section or clashes with a recent change, it waits here
@@ -435,7 +355,7 @@ export function ActivityInbox({
                 return (
                   <article
                     key={prop.id}
-                    className="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg shadow-[var(--shadow-sm)] overflow-hidden"
+                    className="border border-[var(--border-default)] rounded-lg"
                   >
                     <div className="px-5 py-4 flex items-start justify-between gap-4">
                       <div className="min-w-0 space-y-1">
@@ -443,9 +363,7 @@ export function ActivityInbox({
                           <h3 className="font-semibold text-base text-[var(--ink-primary)]">
                             {prop.proposed_title}
                           </h3>
-                          <span className="px-2 py-0.5 text-2xs font-medium rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
-                            {OPERATION_LABEL[prop.operation] ?? prop.operation}
-                          </span>
+                          <Status tone="accent">{OPERATION_LABEL[prop.operation] ?? prop.operation}</Status>
                         </div>
                         <div className="text-xs text-[var(--ink-muted)]">
                           {copy.mode === 'simple' ? (
@@ -453,7 +371,7 @@ export function ActivityInbox({
                               Suggested by <span className="font-medium text-[var(--ink-secondary)]">{prop.created_by}</span>
                               {prop.operation !== 'create' && (
                                 <>
-                                  {' · '}
+                                  {'. '}
                                   <button
                                     type="button"
                                     onClick={() => onOpenPage(prop.target_path)}
@@ -478,12 +396,12 @@ export function ActivityInbox({
                                   {prop.target_path}
                                 </button>
                               )}{' '}
-                              · {prop.created_by} · {prop.provider_metadata.data_flow_disclosure}
+                              by {prop.created_by}. {prop.provider_metadata.data_flow_disclosure}
                             </>
                           )}
                         </div>
                       </div>
-                      <div className="shrink-0 pt-1 flex items-center gap-2 font-mono text-2xs font-medium tabular">
+                      <div className="shrink-0 pt-1 flex items-center gap-2 text-xs font-medium tabular">
                         {changes.added > 0 && (
                           <span className="text-[var(--status-green)]">
                             +{changes.added}
@@ -500,7 +418,7 @@ export function ActivityInbox({
                     </div>
 
                     {prop.conflicts.length > 0 && (
-                      <div className="px-5 py-3 flex items-start gap-2.5 bg-[var(--status-amber-bg)] border-t border-[var(--status-amber-border)] text-xs">
+                      <div className="px-5 py-3 flex items-start gap-2.5 bg-[var(--status-amber-bg)] text-xs">
                         <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[var(--status-amber)]" aria-hidden="true" />
                         <div className="min-w-0 space-y-0.5">
                           <div className="font-medium text-[var(--ink-primary)]">
@@ -544,7 +462,7 @@ export function ActivityInbox({
                     />
 
                     {canWrite && (
-                      <div className="px-5 py-3 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
+                      <div className="px-5 pb-5 flex flex-wrap items-center justify-end gap-2">
                         <button
                           type="button"
                           disabled={busyId === prop.id}
@@ -559,9 +477,8 @@ export function ActivityInbox({
                           disabled={busyId === prop.id}
                           onClick={() => resolve(prop.id, 'approve')}
                           aria-label={`Approve and merge the proposal for ${prop.target_path}`}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-sm shadow-[var(--shadow-xs)] cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium btn-lit disabled:opacity-50 rounded-sm cursor-pointer"
                         >
-                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>{busyId === prop.id ? 'Merging…' : 'Approve & merge'}</span>
                         </button>
                       </div>
@@ -577,40 +494,36 @@ export function ActivityInbox({
       {/* Resolved Proposals */}
       {showResolved && resolved.length > 0 && (
         <section className="space-y-3">
-          <h2 className="text-xs font-semibold text-[var(--ink-secondary)]">
+          <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--ink-primary)]">
             {copy.resolvedHeading(resolved.length)}
           </h2>
-          <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg bg-[var(--bg-card)] overflow-hidden">
+          <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
             {resolved.slice(0, 10).map((prop) => (
               <div
                 key={prop.id}
-                className={`px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
-                  flashId === prop.id ? 'tactile-merge-flash' : ''
+                className={`py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
+                  flashId === prop.id ? 'bg-[var(--status-green-bg)]' : ''
                 }`}
               >
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
                   {prop.status === 'approved' ? (
-                    <span className="inline-flex items-center gap-1 text-2xs font-medium rounded-full text-[var(--status-green)] bg-[var(--status-green-bg)] px-2 py-0.5 shrink-0">
-                      <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                      Approved
-                    </span>
+                    <Status tone="green">Approved</Status>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-2xs font-medium rounded-full text-[var(--status-red)] bg-[var(--status-red-bg)] px-2 py-0.5 shrink-0">
-                      <XCircle className="w-3 h-3" aria-hidden="true" />
-                      Rejected
-                    </span>
+                    <Status tone="red">Rejected</Status>
                   )}
                   <button
                     type="button"
                     onClick={() => onOpenPage(prop.target_path)}
-                    className="font-mono text-[var(--accent)] hover:underline break-all text-left cursor-pointer"
+                    className={`text-[var(--ink-primary)] hover:text-[var(--accent)] break-words text-left cursor-pointer ${
+                      copy.mode === 'developer' ? 'font-mono break-all' : 'text-sm font-medium'
+                    }`}
                   >
-                    {prop.target_path}
+                    {copy.mode === 'developer' ? prop.target_path : prop.proposed_title}
                   </button>
                   <span className="text-[var(--ink-muted)]">{prop.resolution_note}</span>
                 </div>
-                {prop.committed_revision && (
-                  <span className="font-mono text-2xs px-2 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-muted)] tabular shrink-0">
+                {copy.mode === 'developer' && prop.committed_revision && (
+                  <span className="font-mono text-2xs text-[var(--ink-muted)] tabular shrink-0">
                     {prop.committed_revision.slice(0, 7)}
                   </span>
                 )}
@@ -624,7 +537,7 @@ export function ActivityInbox({
       {showAudit && (
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold text-[var(--ink-secondary)]">
+            <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--ink-primary)]">
               {filter === 'watching'
                 ? `Changes to pages you watch (${auditEntries.length})`
                 : copy.mode === 'simple'
@@ -637,10 +550,10 @@ export function ActivityInbox({
                 role="switch"
                 aria-checked={includeReads}
                 onClick={() => setIncludeReads((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-2xs font-medium border transition cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm text-xs font-medium transition-colors cursor-pointer ${
                   includeReads
-                    ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/25'
-                    : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border-subtle)] hover:text-[var(--ink-primary)]'
+                    ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
                 }`}
               >
                 <Eye className="w-3 h-3" aria-hidden="true" />
@@ -669,68 +582,34 @@ export function ActivityInbox({
               }
             />
           ) : (
-            <div className="overflow-x-auto border border-[var(--border-subtle)] rounded-lg bg-[var(--bg-card)] shadow-[var(--shadow-xs)]">
+            <div className="overflow-x-auto border-b border-[var(--border-subtle)]">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-[var(--bg-subtle)]">
-                  <tr className="border-b border-[var(--border-subtle)] text-2xs font-medium text-[var(--ink-secondary)]">
-                    <th className="py-2.5 px-4 font-medium">Time</th>
-                    <th className="py-2.5 px-3 font-medium">Status</th>
-                    <th className="py-2.5 px-3 font-medium">Event</th>
-                    <th className="py-2.5 px-3 font-medium">Actor</th>
-                    {copy.mode === 'developer' && <th className="py-2.5 px-4 text-right font-medium">Rev</th>}
+                <thead>
+                  <tr className="border-b border-[var(--border-default)] text-xs text-[var(--ink-muted)]">
+                    <th className="py-2 pr-4 font-medium">When</th>
+                                        <th className="py-2 pr-4 font-medium">What happened</th>
+                    <th className="py-2 pr-4 font-medium">Who</th>
+                    <th className="py-2 pr-4 font-medium">Result</th>
+                    {copy.mode === 'developer' && <th className="py-2 text-right font-medium">Rev</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
                   {auditEntries.map((entry) => (
-                    <tr key={entry.id} className="hover:bg-[var(--bg-hover)] transition-colors">
-                      <td className="py-3 px-4 font-mono text-2xs text-[var(--ink-muted)] tabular whitespace-nowrap">
-                        {new Date(entry.timestamp).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
+                    <tr key={entry.id}>
+                      <td className="py-3 pr-4 align-top text-[var(--ink-muted)] tabular whitespace-nowrap">
+                        {formatWhen(entry.timestamp)}
                       </td>
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        {(() => {
-                          const badge = describeAuditOutcome(entry.outcome);
-                          const badgeClass =
-                            badge.tone === 'green'
-                              ? 'bg-[var(--status-green-bg)] text-[var(--status-green)]'
-                              : badge.tone === 'amber'
-                                ? 'bg-[var(--status-amber-bg)] text-[var(--status-amber)]'
-                                : badge.tone === 'red'
-                                  ? 'bg-[var(--status-red-bg)] text-[var(--status-red)]'
-                                  : badge.icon === 'eye'
-                                    ? 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border border-[var(--border-subtle)]'
-                                    : 'bg-[var(--bg-hover)] text-[var(--ink-muted)]';
-                          const Icon =
-                            badge.icon === 'check'
-                              ? CheckCircle2
-                              : badge.icon === 'alert'
-                                ? AlertTriangle
-                                : badge.icon === 'x'
-                                  ? XCircle
-                                  : badge.icon === 'eye'
-                                    ? Eye
-                                    : Clock;
-                          return (
-                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-medium ${badgeClass}`}>
-                              <Icon className="w-3 h-3" aria-hidden="true" />
-                              {badge.label}
-                            </span>
-                          );
-                        })()}
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="font-medium text-[var(--ink-primary)]">{entry.summary}</div>
-                        <div className="text-2xs text-[var(--ink-muted)]">
+                      <td className="py-3 pr-4 align-top">
+                        <div className="text-sm text-[var(--ink-primary)]">{entry.summary}</div>
+                        <div className="mt-0.5 text-[var(--ink-muted)]">
                           {formatSpaceName(entry.workspace)}
                           {entry.pagePaths[0] && (
                             <>
-                              {' · '}
+                              {', '}
                               <button
                                 type="button"
                                 onClick={() => onOpenPage(entry.pagePaths[0]!)}
-                                className={`text-[var(--accent)] hover:underline cursor-pointer ${
+                                className={`hover:text-[var(--ink-primary)] hover:underline cursor-pointer ${
                                   copy.mode === 'developer' ? 'font-mono' : ''
                                 }`}
                               >
@@ -744,21 +623,19 @@ export function ActivityInbox({
                           )}
                         </div>
                       </td>
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
-                          <span className="w-4 h-4 rounded-full bg-[var(--bg-subtle)] text-[var(--ink-primary)] text-2xs font-semibold inline-flex items-center justify-center">
-                            {(entry.user_name ?? entry.actor).charAt(0).toUpperCase()}
-                          </span>
-                          <span className="text-xs text-[var(--ink-primary)]">{entry.user_name ?? entry.actor}</span>
-                          {entry.user_name && entry.user_name !== entry.actor && entry.actor !== entry.subject && (
-                            <span className="font-mono text-2xs text-[var(--ink-muted)]">via {entry.actor}</span>
-                          )}
-                        </span>
+                      <td className="py-3 pr-4 align-top whitespace-nowrap text-[var(--ink-primary)]">
+                        {entry.user_name ?? entry.actor}
+                        {entry.user_name && entry.user_name !== entry.actor && entry.actor !== entry.subject && (
+                          <span className="block text-[var(--ink-muted)]">with {entry.actor}</span>
+                        )}
+                      </td>
+                      <td className="py-3 pr-4 align-top whitespace-nowrap">
+                        <AuditOutcome outcome={entry.outcome} />
                       </td>
                       {copy.mode === 'developer' && (
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <td className="py-3 align-top text-right whitespace-nowrap">
                           {entry.commitSha ? (
-                            <span className="font-mono text-2xs px-1.5 py-0.5 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-muted)] tabular">
+                            <span className="font-mono text-2xs text-[var(--ink-muted)] tabular">
                               {entry.commitSha.slice(0, 7)}
                             </span>
                           ) : (

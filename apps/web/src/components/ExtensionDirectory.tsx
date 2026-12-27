@@ -54,7 +54,7 @@ export function ExtensionDirectory({
                     <p className="text-[var(--ink-primary)]">
                       <span className="font-medium">{entry.name}</span>{' '}
                       <span className="text-[var(--ink-muted)]">
-                        v{entry.version} · {entry.publisher.name}
+                        {entry.version} by {entry.publisher.name}
                       </span>
                     </p>
                     <p className="text-[var(--ink-secondary)]">{entry.description}</p>

@@ -87,7 +87,7 @@ export function MentionTextarea({
           id={listId}
           role="listbox"
           aria-label="People and agents to mention"
-          className="absolute z-30 left-0 right-0 mt-1 max-h-56 overflow-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-md,0_8px_24px_rgba(0,0,0,0.12))] py-1"
+          className="absolute z-30 left-0 right-0 mt-1 max-h-56 overflow-auto rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)] py-1"
         >
           {matches.map((t, i) => (
             <li
@@ -109,7 +109,7 @@ export function MentionTextarea({
                   <Bot className="w-3 h-3" />
                 </span>
               ) : (
-                <span aria-hidden="true" className="w-5 h-5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-2xs font-semibold inline-flex items-center justify-center shrink-0">
+                <span aria-hidden="true" className="w-5 h-5 rounded-full bg-[var(--bg-active)] text-[var(--ink-primary)] text-2xs font-semibold inline-flex items-center justify-center shrink-0">
                   {initials(t.name)}
                 </span>
               )}
