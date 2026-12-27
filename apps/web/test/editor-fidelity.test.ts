@@ -171,13 +171,23 @@ describe('the reader reads fences the same way', () => {
     expect(splitSegments('```js\nlet a;').map((s) => s.kind)).toEqual(['markdown']);
   });
 
-  it('still finds locked sections', () => {
-    const segs = splitSegments('a\n<!-- human:lock -->\nKeep\n<!-- /human:lock -->\nb');
+  it('still finds locked sections (both distral:lock and legacy human:lock)', () => {
+    const segs = splitSegments('a\n<!-- human:lock -->\nKeep\n<!-- /human:lock -->\nb\n<!-- distral:lock -->\nPolicy\n<!-- /distral:lock -->\nc');
     expect(segs).toEqual([
       { kind: 'markdown', text: 'a' },
       { kind: 'human_lock', text: 'Keep' },
       { kind: 'markdown', text: 'b' },
+      { kind: 'human_lock', text: 'Policy' },
+      { kind: 'markdown', text: 'c' },
     ]);
+
+    // Canvas round-trip preserves both distral:lock and human:lock flavors verbatim and defaults new locks to distral:lock.
+    const distralLocked = '<!-- distral:lock -->\nDo not alter.\n<!-- /distral:lock -->\n';
+    expect(rebuilt(parseMarkdownBlocks(distralLocked))).toBe(distralLocked);
+    const legacyLocked = '<!-- human:lock -->\nLegacy protected.\n<!-- /human:lock -->\n';
+    expect(rebuilt(parseMarkdownBlocks(legacyLocked))).toBe(legacyLocked);
+    const freshLock = { ...(createDefaultBlock('human_lock') as Extract<DocBlock, { kind: 'human_lock' }>), text: 'New rule' };
+    expect(serializeMarkdownBlocks([freshLock])).toBe('<!-- distral:lock -->\nNew rule\n<!-- /distral:lock -->\n');
   });
 
   it('leaves headings inside any fence out of the outline', () => {

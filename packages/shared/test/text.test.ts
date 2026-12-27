@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  chunkMarkdownByHeadings,
   findHumanLockBlocks,
   findWikilinks,
+  isPublicRoutableIp,
   matchAtxHeading,
   matchAtxHeadingText,
   matchLeadingH1,
@@ -125,5 +127,51 @@ describe('linear-time text helpers', () => {
     trimCharEnd(`${'/'.repeat(n)}a`, '/');
     // Linear scans take tens of milliseconds here; the old expressions took minutes.
     expect(performance.now() - started).toBeLessThan(5000);
+  });
+
+  it('ignores lock markers inside inline code spans and fenced code blocks', () => {
+    const doc = [
+      'Explain `<!-- distral:lock -->` in prose before a real lock.',
+      '',
+      '```markdown',
+      '<!-- distral:lock -->',
+      'Example lock in fenced code',
+      '<!-- /distral:lock -->',
+      '```',
+      '',
+      '<!-- distral:lock -->',
+      'Real locked policy',
+      '<!-- /distral:lock -->',
+    ].join('\n');
+    const locks = findHumanLockBlocks(doc);
+    expect(locks).toHaveLength(1);
+    expect(locks[0]?.text).toBe('<!-- distral:lock -->\nReal locked policy\n<!-- /distral:lock -->');
+  });
+
+  it('ignores headings inside tilde fences and nested 4-backtick fences when chunking', () => {
+    const doc = [
+      '## Outer Section',
+      '~~~markdown',
+      '## Heading Inside Tilde Fence',
+      '~~~',
+      '````markdown',
+      '```ts',
+      '## Heading Inside Nested Fence',
+      '```',
+      '````',
+      '## Second Section',
+      'Body',
+    ].join('\n');
+    expect(chunkMarkdownByHeadings(doc).map((c) => c.headingPath)).toEqual(['Outer Section', 'Second Section']);
+  });
+
+  it('classifies non-compressed IPv6-embedded private IPv4 and NAT64 addresses as non-public', () => {
+    expect(isPublicRoutableIp('93.184.216.34')).toBe(true);
+    expect(isPublicRoutableIp('2606:2800:220:1:248:1893:25c8:1946')).toBe(true);
+    expect(isPublicRoutableIp('0:0:0:0:0:ffff:127.0.0.1')).toBe(false);
+    expect(isPublicRoutableIp('::ffff:0:7f00:1')).toBe(false);
+    expect(isPublicRoutableIp('0064:ff9b::7f00:1')).toBe(false);
+    expect(isPublicRoutableIp('64:ff9b:1::10.0.0.1')).toBe(false);
+    expect(isPublicRoutableIp('::7f00:1')).toBe(false);
   });
 });

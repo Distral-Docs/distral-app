@@ -150,4 +150,23 @@ describe('signing in to the web app with OIDC', () => {
     expect(await (await app.app.request('/api/auth/logout', { method: 'POST', headers: { cookie: again.cookie } })).json()).toEqual({ ok: true });
     expect((await me(app, again.cookie)).authenticated).toBe(false);
   });
+
+  it('refuses unverified OIDC emails even when OIDC_ALLOW_ANY_USER=true and email matches DISTRAL_OWNER_EMAILS', async () => {
+    const next = {
+      identity: {
+        subject: 'attacker-sub',
+        email: 'owner@example.org',
+        emailVerified: false,
+        name: 'Spoofer',
+      } as Identity,
+    };
+    const app = await boot(next, {
+      OIDC_ALLOW_ANY_USER: 'true',
+      DISTRAL_OWNER_EMAILS: 'owner@example.org',
+    });
+    const attempt = await signIn(app);
+    expect(attempt.cookie).toBe('');
+    expect(decodeURIComponent(attempt.location)).toContain('sign_in_error=');
+    expect(app.authStore.users.findByEmail('owner@example.org')).toBeNull();
+  });
 });

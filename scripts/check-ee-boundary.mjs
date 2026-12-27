@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const roots = ['packages', 'apps', 'scripts', 'e2e'];
+const roots = ['packages', 'apps', 'sdk', 'actions', 'scripts', 'e2e'];
 const skipDirs = new Set(['node_modules', 'dist', 'dev-dist', 'test-results', 'playwright-report']);
 const pattern =
   /(?:from\s+|import\s+|import\s*\(\s*|require\s*\(\s*)['"](@distral\/ee-[^'"]*|(?:\.\.?\/)+(?:[^'"]*\/)?ee\/[^'"]*)['"]/g;
@@ -34,7 +34,14 @@ function walk(dir) {
 }
 roots.forEach(walk);
 
-for (const file of ['packages/shared/package.json', 'packages/core/package.json', 'apps/server/package.json', 'apps/web/package.json']) {
+for (const file of [
+  'packages/shared/package.json',
+  'packages/core/package.json',
+  'apps/server/package.json',
+  'apps/web/package.json',
+  'apps/gateway/package.json',
+  'sdk/extension-sdk/package.json',
+]) {
   const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
   for (const dep of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies, ...pkg.optionalDependencies })) {
     if (dep.startsWith('@distral/ee-')) problems.push(`${file} depends on ${dep}`);

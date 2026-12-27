@@ -156,4 +156,45 @@ describe('revocable web sessions', () => {
     expect(fps[1]).toBe(fps[0]);
     expect(fps[0]).not.toContain('first-password');
   });
+
+  it('blocks cross-origin and same-site subdomain CSRF on cookie mutations while allowing same-origin and Bearer calls', async () => {
+    const app = await boot(await tempDir(), 'first-password');
+    cleanups.push(() => app.close());
+    const session = await login(app, { username: 'admin', password: 'first-password' });
+
+    // Cross-origin / sibling-subdomain browser POST with ambient cookie is rejected.
+    const crossOrigin = await app.app.request('/api/page', {
+      method: 'POST',
+      headers: {
+        cookie: session.cookie,
+        origin: 'http://evil.127.0.0.1.nip.io:3998',
+        'sec-fetch-site': 'same-site',
+        'content-type': 'text/plain',
+      },
+      body: JSON.stringify({ page_path: 'wiki/default/csrf.md', title: 'CSRF', content_markdown: '# No' }),
+    });
+    expect(crossOrigin.status).toBe(403);
+    expect(((await crossOrigin.json()) as { code: string }).code).toBe('CSRF_REJECTED');
+
+    // Login CSRF from external origin is rejected before setting any cookie.
+    const loginCsrf = await app.app.request('/api/auth/login', {
+      method: 'POST',
+      headers: { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site', 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'first-password' }),
+    });
+    expect(loginCsrf.status).toBe(403);
+
+    // Same-origin browser mutation succeeds.
+    const sameOrigin = await app.app.request('/api/page', {
+      method: 'POST',
+      headers: {
+        cookie: session.cookie,
+        origin: 'http://127.0.0.1:3998',
+        'sec-fetch-site': 'same-origin',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ page_path: 'wiki/default/ok.md', title: 'OK', content_markdown: '# Yes' }),
+    });
+    expect(sameOrigin.status).toBe(201);
+  });
 });

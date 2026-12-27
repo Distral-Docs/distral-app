@@ -2,12 +2,10 @@
 // Not covered by the Apache-2.0 license of the rest of the repository.
 
 /**
- * Turns the claims of a license into the feature set a server runs with.
- *
- * This package doesn't verify license keys yet: checking a key's signature
- * and producing these claims is the Phase 3 work tracked in ATR-64. Callers
- * must pass only claims from a key that has been verified.
+ * Verifies offline Ed25519-signed commercial license keys (`dst_lic_v1.<claims>.<sig>`)
+ * and turns verified claims into the FeatureSet a server runs with.
  */
+import { createPrivateKey, createPublicKey, sign as cryptoSign, verify as cryptoVerify } from 'node:crypto';
 import {
   COMMUNITY_FEATURES,
   createFeatureSet,
@@ -17,6 +15,8 @@ import {
   type PaidFeature,
 } from '@distral/shared';
 import { z } from 'zod';
+
+export const LICENSE_KEY_PREFIX = 'dst_lic_v1';
 
 export const licenseClaimsSchema = z.object({
   /** Stable id of the license, for support and audit. */
@@ -62,4 +62,76 @@ export function featuresFromLicense(claims: unknown, now: Date = new Date()): Li
       expiresAt: c.expires_at,
     }),
   };
+}
+
+/**
+ * Signs validated license claims with an Ed25519 private key (PKCS#8 PEM) into
+ * a compact `dst_lic_v1.<claimsB64Url>.<sigB64Url>` offline license key.
+ */
+export function signLicenseKey(claims: LicenseClaims, privateKeyPem: string): string {
+  const validated = licenseClaimsSchema.parse(claims);
+  const privateKey = createPrivateKey(privateKeyPem);
+  if (privateKey.asymmetricKeyType !== 'ed25519') {
+    throw new Error('License signing key must be an Ed25519 private key');
+  }
+  const payloadB64 = Buffer.from(JSON.stringify(validated), 'utf8').toString('base64url');
+  const signingInput = `${LICENSE_KEY_PREFIX}.${payloadB64}`;
+  const sigB64 = cryptoSign(null, Buffer.from(signingInput, 'utf8'), privateKey).toString('base64url');
+  return `${signingInput}.${sigB64}`;
+}
+
+/**
+ * Cryptographically verifies an Ed25519-signed license key (`dst_lic_v1.<claims>.<sig>`)
+ * against `publicKeyPem` (SPKI PEM) and evaluates its validity window. Any signature,
+ * key-type, encoding, or expiry failure degrades gracefully to `COMMUNITY_FEATURES`.
+ */
+export function verifyLicenseKey(
+  licenseKey: string | null | undefined,
+  publicKeyPem: string,
+  now: Date = new Date(),
+): LicenseStatus {
+  if (!licenseKey || typeof licenseKey !== 'string') {
+    return { state: 'invalid', features: COMMUNITY_FEATURES, reason: 'No license key was provided.' };
+  }
+  const parts = licenseKey.trim().split('.');
+  if (parts.length !== 3 || parts[0] !== LICENSE_KEY_PREFIX || !parts[1] || !parts[2]) {
+    return { state: 'invalid', features: COMMUNITY_FEATURES, reason: 'The license key format is invalid.' };
+  }
+  if (!/^[A-Za-z0-9_-]+$/.test(parts[1]) || !/^[A-Za-z0-9_-]+$/.test(parts[2])) {
+    return { state: 'invalid', features: COMMUNITY_FEATURES, reason: 'The license key encoding is invalid.' };
+  }
+
+  let publicKey;
+  try {
+    publicKey = createPublicKey(publicKeyPem);
+  } catch {
+    return { state: 'invalid', features: COMMUNITY_FEATURES, reason: 'The license verification public key is invalid.' };
+  }
+  if (publicKey.asymmetricKeyType !== 'ed25519') {
+    return { state: 'invalid', features: COMMUNITY_FEATURES, reason: 'The license verification key must be Ed25519.' };
+  }
+
+  const signingInput = Buffer.from(`${parts[0]}.${parts[1]}`, 'utf8');
+  const signature = Buffer.from(parts[2], 'base64url');
+  if (signature.length !== 64) {
+    return { state: 'invalid', features: COMMUNITY_FEATURES, reason: 'The license signature length is invalid.' };
+  }
+
+  let verified = false;
+  try {
+    verified = cryptoVerify(null, signingInput, publicKey, signature);
+  } catch {
+    verified = false;
+  }
+  if (!verified) {
+    return { state: 'invalid', features: COMMUNITY_FEATURES, reason: 'The license signature verification failed.' };
+  }
+
+  let claims: unknown;
+  try {
+    claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+  } catch {
+    return { state: 'invalid', features: COMMUNITY_FEATURES, reason: 'The license payload is not valid JSON.' };
+  }
+  return featuresFromLicense(claims, now);
 }

@@ -69,6 +69,7 @@ export function applyUserAccess(principal: AuthPrincipal | null, store: AuthStor
 export interface SignInIdentity {
   subject: string;
   email?: string;
+  emailVerified?: boolean;
   displayName?: string;
   /**
    * The role the identity provider says this person has here (OIDC_ROLE_CLAIM, e.g. Distral
@@ -97,6 +98,9 @@ export function userForSignIn(
   identity: SignInIdentity,
   options: { defaultRole: UserRole; ownerEmails: string[] },
 ): UserRecord {
+  if (identity.emailVerified === false) {
+    throw new SignInRefusedError('Verify your email address with your sign-in provider before signing in to Distral.');
+  }
   const email = identity.email?.toLowerCase() ?? (identity.subject.includes('@') ? identity.subject.toLowerCase() : undefined);
   let user = store.users.findBySubject(identity.subject);
   if (!user && email) {

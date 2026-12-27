@@ -6,6 +6,14 @@ import { VitePWA } from 'vite-plugin-pwa';
 /** Files bigger than this are not precached at install. */
 export const PRECACHE_MAX_BYTES = 1024 * 1024;
 
+/**
+ * Heavy on-demand chunks (Mermaid grammars/renderers, Cytoscape graph engine, KaTeX, and secondary
+ * lazy views) are cached on first actual use by `distral-lazy-chunks` rather than eagerly
+ * downloading ~5 MB during background Service Worker installation.
+ */
+const DEFERRED_LAZY_CHUNK_RE =
+  /^assets\/(?:elk|mermaid|cytoscape|katex|cose-bilkent|dagre|graphlib|d3-scale|swimlanes|grid-|render-|chunk-|diagram-|[a-zA-Z0-9]+Diagram-|[a-zA-Z0-9-]+-definition-|GraphView-|ReconciliationView-|PageEditor-|RichTextField-|ActivityInbox-|ImportTriage-|TokensModal-|UsersModal-|ExtensionsModal-|TrashModal-|VoiceCaptureModal-)/;
+
 export default defineConfig({
   // Relative URLs, so one build serves a server at the root of its host and a Distral Cloud
   // workspace under /w/<name>. The server adds <base href> to index.html (apps/server/src/app.ts).
@@ -51,7 +59,9 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         manifestTransforms: [
           (entries) => ({
-            manifest: entries.filter((entry) => entry.size <= PRECACHE_MAX_BYTES),
+            manifest: entries.filter(
+              (entry) => entry.size <= PRECACHE_MAX_BYTES && !DEFERRED_LAZY_CHUNK_RE.test(entry.url),
+            ),
             warnings: [],
           }),
         ],

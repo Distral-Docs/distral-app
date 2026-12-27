@@ -159,7 +159,7 @@ const DEVELOPER: ModeCopy = {
   revisionTitle: (sha, subject, date) => `${sha.slice(0, 7)} · ${subject} (${date})`,
   revisionHeading: (sha, when) => `${sha.slice(0, 7)} · ${when}`,
   lockLabel: 'Human lock',
-  lockDescription: 'Wraps <!-- human:lock -->; assistant proposals cannot overwrite it',
+  lockDescription: 'Wraps <!-- distral:lock --> (or <!-- human:lock -->); assistant proposals cannot overwrite it',
   lockPill: 'Human-locked · Protected',
   activitySubtitle: 'Approve agent-proposed edits, inspect conflict hunks, and trace canonical commits.',
   filterFreshness: (n) => `Freshness (${n})`,

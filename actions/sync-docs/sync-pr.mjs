@@ -86,6 +86,26 @@ async function apiJson(baseUrl, token, method, route, body) {
 }
 
 const STICKY_MARKER = '<!-- distral-docs-sync -->';
+
+function sanitizeInlineTitle(raw) {
+  // Prevent PR titles from triggering @mention notifications, HTML tags, or Markdown link injection in Distral comments.
+  return String(raw ?? '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/([@[\]<>`])/g, '\\$1')
+    .trim();
+}
+
+async function findStickyIssueComment(apiBase, githubToken, owner, repoName, prNumber) {
+  for (let page = 1; page <= 10; page += 1) {
+    const listRoute = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/issues/${encodeURIComponent(prNumber)}/comments?per_page=100&page=${page}`;
+    const comments = await githubApiJson(apiBase, githubToken, 'GET', listRoute);
+    if (!Array.isArray(comments) || comments.length === 0) return null;
+    const hit = comments.find((c) => String(c?.body ?? '').includes(STICKY_MARKER));
+    if (hit) return hit;
+    if (comments.length < 100) return null;
+  }
+  return null;
+}
 const VALID_MODES = new Set(['auto', 'comment', 'propose', 'pr-comment', 'summary-only']);
 const REPO_PATTERN = /^([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)$/;
 const PR_NUMBER_PATTERN = /^\d+$/;
@@ -275,11 +295,7 @@ export async function runSync(env = process.env) {
   if (mode === 'pr-comment') {
     const [, owner, repoName] = repo.match(REPO_PATTERN);
     const apiBase = String(env.GITHUB_API_URL || 'https://api.github.com').trim().replace(/\/$/, '');
-    const listRoute = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/issues/${encodeURIComponent(prNumber)}/comments?per_page=100`;
-    const comments = await githubApiJson(apiBase, githubToken, 'GET', listRoute);
-    const existing = Array.isArray(comments)
-      ? comments.find((c) => String(c?.body ?? '').includes(STICKY_MARKER))
-      : null;
+    const existing = await findStickyIssueComment(apiBase, githubToken, owner, repoName, prNumber);
 
     if (affected.length === 0 && !existing) {
       const step_summary = buildStepSummary({ refLabel, mode, baseUrl, affectedRes, affected: [], actions: [], skipped: 'no_affected_pages' });
@@ -394,7 +410,9 @@ export async function runSync(env = process.env) {
         ? page.matched_files
         : files.slice(0, 8);
     const fileList = matchedFiles.map((f) => `\`${f}\``).join(', ');
-    const titlePart = prTitle ? ` — ${prTitle}` : '';
+    const safePrTitle = prTitle ? sanitizeInlineTitle(prTitle) : '';
+    const titlePart = safePrTitle ? ` — ${safePrTitle}` : '';
+    const rawTitlePart = prTitle ? ` — ${prTitle.replace(/[\r\n]+/g, ' ').trim()}` : '';
     const linkPart = prUrl ? `[${refLabel}](${prUrl})` : `\`${refLabel}\``;
 
     if (effectiveMode === 'comment') {
@@ -464,7 +482,7 @@ export async function runSync(env = process.env) {
         page_path: page.page_path,
         expected_revision: currentPage.revision,
         content_markdown: updatedBody,
-        change_summary: `Review doc updates for ${refLabel}${titlePart}`,
+        change_summary: `Review doc updates for ${refLabel}${rawTitlePart}`,
         sources,
       });
       actions.push({ page_path: page.page_path, action: 'proposed', proposal_id: res?.id ?? res?.proposal?.id ?? null });

@@ -1,5 +1,6 @@
 import dns from 'node:dns';
 import net from 'node:net';
+import { isPublicRoutableIp } from '@distral/shared';
 import { Agent, fetch as undiciFetch } from 'undici';
 
 /**
@@ -13,66 +14,9 @@ import { Agent, fetch as undiciFetch } from 'undici';
  * Distral Cloud is reached with the plain fetch; it is Distral's own.
  */
 
-const blocked = new net.BlockList();
-for (const [net4, bits] of [
-  ['0.0.0.0', 8], // "this" network
-  ['10.0.0.0', 8], // private
-  ['100.64.0.0', 10], // carrier-grade NAT
-  ['127.0.0.0', 8], // loopback
-  ['169.254.0.0', 16], // link-local, including cloud metadata (169.254.169.254)
-  ['172.16.0.0', 12], // private
-  ['192.0.0.0', 24], // IETF protocol assignments
-  ['192.0.2.0', 24], // documentation
-  ['192.88.99.0', 24], // 6to4 relay
-  ['192.168.0.0', 16], // private
-  ['198.18.0.0', 15], // benchmarking
-  ['198.51.100.0', 24], // documentation
-  ['203.0.113.0', 24], // documentation
-  ['224.0.0.0', 4], // multicast
-  ['240.0.0.0', 4], // reserved, broadcast
-] as const) {
-  blocked.addSubnet(net4, bits, 'ipv4');
-}
-for (const [net6, bits] of [
-  ['::', 128], // unspecified
-  ['::1', 128], // loopback
-  ['100::', 64], // discard
-  ['2001::', 23], // IETF protocol assignments (Teredo, ORCHID, ...)
-  ['2001:db8::', 32], // documentation
-  ['2002::', 16], // 6to4
-  ['fc00::', 7], // unique local
-  ['fe80::', 10], // link-local
-  ['fec0::', 10], // site-local (deprecated)
-  ['ff00::', 8], // multicast
-] as const) {
-  blocked.addSubnet(net6, bits, 'ipv6');
-}
-
-/** IPv4 inside an IPv6 address that carries one (mapped, compatible or NAT64), else null. */
-function embeddedIpv4(ip: string): string | null {
-  const lower = ip.toLowerCase();
-  const m = /^(?:::ffff:(?:0:)?|::|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/.exec(lower);
-  if (m) return m[1]!;
-  // Hex form, e.g. ::ffff:7f00:1 or 64:ff9b::7f00:1
-  const hex = /^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(lower);
-  if (hex) {
-    const hi = parseInt(hex[1]!, 16);
-    const lo = parseInt(hex[2]!, 16);
-    return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
-  }
-  return null;
-}
-
-/** True for globally routable unicast addresses only. */
+/** True for globally routable unicast addresses only (byte-level IPv4 + IPv6 + NAT64 check). */
 export function isPublicAddress(ip: string): boolean {
-  const family = net.isIP(ip);
-  if (family === 4) return !blocked.check(ip, 'ipv4');
-  if (family === 6) {
-    const v4 = embeddedIpv4(ip);
-    if (v4) return isPublicAddress(v4);
-    return !blocked.check(ip, 'ipv6');
-  }
-  return false;
+  return isPublicRoutableIp(ip);
 }
 
 export class EgressError extends Error {}

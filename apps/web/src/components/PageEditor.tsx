@@ -1264,8 +1264,8 @@ export function PageEditor({
                           type="button"
                           onClick={() =>
                             insertSnippet(
-                              '\n<!-- human:lock -->\n',
-                              '\n<!-- /human:lock -->\n',
+                              '\n<!-- distral:lock -->\n',
+                              '\n<!-- /distral:lock -->\n',
                               'Protected policy statement.',
                             )
                           }

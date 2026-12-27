@@ -132,14 +132,16 @@ export class OidcBridge {
       if (payload.nonce !== params.expectedNonce) {
         throw new Error('Upstream OIDC ID token nonce mismatch');
       }
-      const subject = String(payload.email ?? payload.sub ?? '');
+      const emailVerified = typeof payload.email_verified === 'boolean' ? payload.email_verified : undefined;
+      const trustedEmail = typeof payload.email === 'string' && emailVerified !== false ? payload.email : undefined;
+      const subject = String(trustedEmail ?? payload.sub ?? '');
       if (!subject) {
         throw new Error('Upstream OIDC ID token missing sub/email');
       }
       return {
         subject,
         email: typeof payload.email === 'string' ? payload.email : undefined,
-        emailVerified: typeof payload.email_verified === 'boolean' ? payload.email_verified : undefined,
+        emailVerified,
         name: typeof payload.name === 'string' ? payload.name : undefined,
         // Only from the verified ID token: its signature and audience are checked above.
         role: roleFromClaim(payload, this.cfg.roleClaim),
@@ -154,14 +156,16 @@ export class OidcBridge {
         throw new Error(`Upstream OIDC userinfo failed (${uiRes.status})`);
       }
       const ui = (await uiRes.json()) as { sub?: string; email?: string; email_verified?: boolean; name?: string } & Record<string, unknown>;
-      const subject = String(ui.email ?? ui.sub ?? '');
+      const emailVerified = typeof ui.email_verified === 'boolean' ? ui.email_verified : undefined;
+      const trustedEmail = typeof ui.email === 'string' && emailVerified !== false ? ui.email : undefined;
+      const subject = String(trustedEmail ?? ui.sub ?? '');
       if (!subject) {
         throw new Error('Upstream OIDC userinfo missing sub/email');
       }
       return {
         subject,
         email: ui.email,
-        emailVerified: typeof ui.email_verified === 'boolean' ? ui.email_verified : undefined,
+        emailVerified,
         name: typeof ui.name === 'string' ? ui.name : undefined,
         // userinfo came over TLS from the provider's own endpoint with its access token.
         role: roleFromClaim(ui, this.cfg.roleClaim),

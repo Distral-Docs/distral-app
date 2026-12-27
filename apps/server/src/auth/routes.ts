@@ -375,14 +375,27 @@ export function createOAuthRoutes(deps: {
   const userAllowed = (identity: { subject: string; email?: string; emailVerified?: boolean }) => {
     const oidc = config.oidc;
     if (!oidc) return false;
+    // Providers that report email_verified=false let anyone claim any address, even under OIDC_ALLOW_ANY_USER.
+    if (identity.emailVerified === false) return false;
     if (oidc.allowAnyUser) return true;
     const email = (identity.email ?? (identity.subject.includes('@') ? identity.subject : '')).toLowerCase();
     if (!email) return false;
-    // Providers that report email_verified=false let anyone claim any address.
-    if (identity.emailVerified === false) return false;
     if (oidc.allowedEmails.includes(email)) return true;
     const domain = email.slice(email.lastIndexOf('@') + 1);
     return oidc.allowedDomains.includes(domain);
+  };
+
+  const expectedOrigin = new URL(config.baseUrl).origin;
+  const checkBrowserSameOrigin = (c: Context): boolean => {
+    const origin = c.req.header('origin');
+    const site = c.req.header('sec-fetch-site');
+    if (origin) {
+      return origin === 'null' ? site === 'same-origin' : origin === expectedOrigin;
+    }
+    if (site) {
+      return site === 'same-origin' || site === 'none';
+    }
+    return true;
   };
 
   // Sign-in and consent pages must not be framed by another site (clickjacking).
@@ -690,6 +703,9 @@ export function createOAuthRoutes(deps: {
 
   // POST /oauth/authorize (local credentials approval)
   app.post('/oauth/authorize', async (c) => {
+    if (!checkBrowserSameOrigin(c)) {
+      return pageError(c, 403, 'Request refused', 'This approval form must be submitted from this Distral server.');
+    }
     if (config.authMode !== 'local') {
       return c.json({ error: 'invalid_request', error_description: 'Local authorize disabled in OIDC mode' }, 400);
     }
@@ -887,6 +903,9 @@ export function createOAuthRoutes(deps: {
 
   // POST /oauth/consent (OIDC mode: the user's Allow / Deny after upstream sign-in)
   app.post('/oauth/consent', async (c) => {
+    if (!checkBrowserSameOrigin(c)) {
+      return pageError(c, 403, 'Request refused', 'This approval form must be submitted from this Distral server.');
+    }
     const form = await c.req.parseBody();
     const consentId = typeof form.consent_id === 'string' ? form.consent_id : '';
     const rec = takeConsent(consentId);
