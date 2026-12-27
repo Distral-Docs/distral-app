@@ -312,7 +312,13 @@ export function createWebSignInCompleter(deps: { config: ServerConfig; authStore
     try {
       user = userForSignIn(
         authStore,
-        { subject: identity.subject, email: identity.email, displayName: identity.name, role: identity.role },
+        {
+          subject: identity.subject,
+          email: identity.email,
+          emailVerified: identity.emailVerified,
+          displayName: identity.name,
+          role: identity.role,
+        },
         { defaultRole: config.defaultRole, ownerEmails: config.ownerEmails },
       );
     } catch (err) {
@@ -388,6 +394,36 @@ export function createWebApiRoutes(deps: {
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
   const app = new Hono();
   const isSecure = config.baseUrl.startsWith('https://');
+  const expectedOrigin = new URL(config.baseUrl).origin;
+
+  // Guard browser cookie-authenticated mutations and login/setup endpoints against cross-origin
+  // and same-site subdomain CSRF (Bearer API calls and RFC 8058 one-click email unsubscribe are exempt).
+  app.use('*', async (c, next) => {
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.method !== 'OPTIONS') {
+      const relPath = c.req.path.slice(config.basePath.length);
+      const isOneClickUnsubscribe = relPath === '/api/notifications/unsubscribe';
+      const usesBearerOnly =
+        Boolean(c.req.header('authorization')?.startsWith('Bearer ')) && !getCookie(c, SESSION_COOKIE_NAME);
+      if (!isOneClickUnsubscribe && !usesBearerOnly) {
+        const origin = c.req.header('origin');
+        const site = c.req.header('sec-fetch-site');
+        const allowed = origin
+          ? origin === 'null'
+            ? site === 'same-origin'
+            : origin === expectedOrigin
+          : site
+            ? site === 'same-origin' || site === 'none'
+            : true;
+        if (!allowed) {
+          return c.json(
+            { code: 'CSRF_REJECTED', message: 'Cross-origin browser mutation refused.' },
+            403,
+          );
+        }
+      }
+    }
+    await next();
+  });
 
   // Public auth status
   app.get('/auth/me', async (c) => {

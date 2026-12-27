@@ -12,9 +12,13 @@
  */
 export const BLOCK_BRIDGE_SCRIPT = `(() => {
   const listeners = { init: [], theme: [] };
-  const send = (msg) => parent.postMessage(msg, '*');
+  let targetOrigin = '*';
+  const send = (msg) => parent.postMessage(msg, targetOrigin);
   window.addEventListener('message', (e) => {
     if (e.source !== parent || !e.data || typeof e.data.type !== 'string') return;
+    if (typeof e.origin === 'string' && e.origin && e.origin !== 'null') {
+      targetOrigin = e.origin;
+    }
     if (e.data.type === 'distral:block:init') listeners.init.forEach((f) => f(e.data));
     if (e.data.type === 'distral:block:theme') listeners.theme.forEach((f) => f(e.data.theme));
   });
@@ -30,11 +34,13 @@ export const BLOCK_BRIDGE_SCRIPT = `(() => {
 /** Wraps your block's body HTML in a page with the bridge script, ready to serve. */
 export function blockPage(options: { title: string; body: string; style?: string; script?: string }): string {
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  const safeStyle = (options.style ?? '').replace(/<\/style/gi, '<\\/style');
+  const safeScript = options.script ? options.script.replace(/<\/script/gi, '<\\/script') : '';
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>${esc(options.title)}</title>
-<style>${options.style ?? ''}</style></head>
+<style>${safeStyle}</style></head>
 <body>${options.body}
 <script>${BLOCK_BRIDGE_SCRIPT}</script>
-${options.script ? `<script>${options.script}</script>` : ''}
+${safeScript ? `<script>${safeScript}</script>` : ''}
 </body></html>`;
 }

@@ -131,6 +131,8 @@ export type DocBlock =
       id: string;
       kind: 'human_lock';
       text: string;
+      /** Preserves whether the block used `distral:lock` or legacy `human:lock` on round-trip. */
+      lockTag?: 'distral:lock' | 'human:lock';
       rawSource?: string;
       gap?: BlockGap;
       dirty?: boolean;
@@ -227,7 +229,7 @@ export function createDefaultBlock(kind: DocBlockKind): DocBlock {
         dirty: true,
       };
     case 'human_lock':
-      return { id, kind: 'human_lock', text: '', dirty: true };
+      return { id, kind: 'human_lock', text: '', lockTag: 'distral:lock', dirty: true };
     case 'image':
       return { id, kind: 'image', alt: '', src: '', dirty: true };
     case 'divider':
@@ -560,7 +562,7 @@ function serializeListItems(items: ReadonlyArray<ListItem>, ordered: boolean, st
 function startsStructuralBlock(lines: string[], idx: number): boolean {
   const line = lines[idx] ?? '';
   if (!line.trim()) return true;
-  if (/^\s*<!--\s*human:lock\s*-->/.test(line)) return true;
+  if (/^\s*<!--\s*(?:distral:lock|human:lock)\s*-->/.test(line)) return true;
   if (DETAILS_OPEN.test(line)) return true;
   if (matchFenceOpen(line)) return true;
   if (IMAGE_LINE_REGEX.test(line)) return true;
@@ -588,12 +590,15 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
       continue;
     }
 
-    // 1. Human Lock block
-    if (/^\s*<!--\s*human:lock\s*-->/.test(line)) {
+    // 1. Human / Distral Lock block
+    const lockOpen = line.match(/^\s*<!--\s*(distral:lock|human:lock)\s*-->/);
+    if (lockOpen) {
+      const lockTag = lockOpen[1] as 'distral:lock' | 'human:lock';
+      const closeRe = lockTag === 'distral:lock' ? /<!--\s*\/distral:lock\s*-->/ : /<!--\s*\/human:lock\s*-->/;
       const start = i;
       i += 1;
       const inner: string[] = [];
-      while (i < lines.length && !/<!--\s*\/human:lock\s*-->/.test(lines[i]!)) {
+      while (i < lines.length && !closeRe.test(lines[i]!)) {
         inner.push(lines[i]!);
         i += 1;
       }
@@ -602,6 +607,7 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
       blocks.push({
         id: genBlockId(),
         kind: 'human_lock',
+        lockTag,
         text: inner
           .join('\n')
           .replace(/^\n+/, '')
@@ -958,9 +964,11 @@ function serializeBlock(block: DocBlock, onlyBlock: boolean): string {
       const fence = fenceFor(block.chart, block.fence ?? '```');
       return `${fence}mermaid\n${block.chart}\n${fence}`;
     }
-    case 'human_lock':
+    case 'human_lock': {
       if (!block.text.trim()) return '';
-      return `<!-- human:lock -->\n${block.text}\n<!-- /human:lock -->`;
+      const tag = block.lockTag ?? 'distral:lock';
+      return `<!-- ${tag} -->\n${block.text}\n<!-- /${tag} -->`;
+    }
     case 'image':
       return serializeImageMarkdown(block);
     case 'divider':

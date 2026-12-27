@@ -3,6 +3,7 @@ import YAML from 'yaml';
 import { PageFrontmatterSchema, type PageFrontmatter } from './schemas.js';
 import { ValidationError } from './errors.js';
 import {
+  fenceMarker,
   findCodeRanges,
   findHumanLockBlocks,
   findWikilinks,
@@ -380,7 +381,7 @@ export function chunkMarkdownByHeadings(
 
   let currentHeadingPath = fallbackHeading;
   let buffer: string[] = [];
-  let inFence = false;
+  let activeFence: { char: string; length: number } | null = null;
 
   const flush = () => {
     const content = buffer.join('\n').trim();
@@ -396,13 +397,21 @@ export function chunkMarkdownByHeadings(
   };
 
   for (const line of lines) {
-    if (/^\s*```/.test(line)) {
-      inFence = !inFence;
+    const marker = fenceMarker(line);
+    if (activeFence) {
+      if (marker && marker.bare && marker.char === activeFence.char && marker.length >= activeFence.length) {
+        activeFence = null;
+      }
+      buffer.push(line);
+      continue;
+    }
+    if (marker && marker.opens) {
+      activeFence = { char: marker.char, length: marker.length };
       buffer.push(line);
       continue;
     }
 
-    if (!inFence) {
+    if (!activeFence) {
       const headingMatch = matchAtxHeading(line);
       if (headingMatch) {
         flush();

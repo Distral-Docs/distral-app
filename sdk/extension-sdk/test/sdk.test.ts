@@ -132,6 +132,16 @@ describe('createExtensionHandler', () => {
     const man = await h(new Request('https://ext.acme.example/distral/distral-extension.json'));
     expect((await man.json()).id).toBe('acme.sdk-test');
     expect((await h(new Request('https://ext.acme.example/distral/nope'))).status).toBe(404);
+
+    const escaped = blockPage({
+      title: 'Chart',
+      body: '<div>ok</div>',
+      style: 'body::after { content: "</style><script>alert(1)</script>"; }',
+      script: 'const tag = "</script><img onerror=alert(1)>";',
+    });
+    expect(escaped).not.toContain('</style><script>');
+    expect(escaped).not.toContain('</script><img');
+    expect(escaped).toContain('targetOrigin = e.origin');
   });
 
   it('fails at startup on a bad manifest or a missing handler', () => {

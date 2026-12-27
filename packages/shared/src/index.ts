@@ -8,3 +8,4 @@ export * from './features.js';
 export * from './reconciliation.js';
 export * from './extensions.js';
 export * from './code-paths.js';
+export * from './ip-address.js';

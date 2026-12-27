@@ -298,14 +298,19 @@ export function splitSegments(markdown: string): Segment[] {
   let i = 0;
   while (i < lines.length) {
     const line = lines[i]!;
-    if (/^\s*<!--\s*human:lock\s*-->/.test(line)) {
-      const closeAt = lines.findIndex((l, k) => k >= i && /<!--\s*\/human:lock\s*-->/.test(l));
+    const lockOpen = line.match(/^\s*<!--\s*(distral:lock|human:lock)\s*-->/);
+    if (lockOpen) {
+      const tag = lockOpen[1]!;
+      const closeRe = tag === 'distral:lock' ? /<!--\s*\/distral:lock\s*-->/ : /<!--\s*\/human:lock\s*-->/;
+      const openStripRe =
+        tag === 'distral:lock' ? /^\s*<!--\s*distral:lock\s*-->\r?\n?/ : /^\s*<!--\s*human:lock\s*-->\r?\n?/;
+      const closeStripRe =
+        tag === 'distral:lock' ? /\r?\n?<!--\s*\/distral:lock\s*-->[^\n]*$/ : /\r?\n?<!--\s*\/human:lock\s*-->[^\n]*$/;
+      const closeAt = lines.findIndex((l, k) => k >= i && closeRe.test(l));
       if (closeAt !== -1) {
         flushProse();
         const raw = lines.slice(i, closeAt + 1).join('\n');
-        const inner = raw
-          .replace(/^\s*<!--\s*human:lock\s*-->\r?\n?/, '')
-          .replace(/\r?\n?<!--\s*\/human:lock\s*-->[^\n]*$/, '');
+        const inner = raw.replace(openStripRe, '').replace(closeStripRe, '');
         segments.push({ kind: 'human_lock', text: inner });
         i = closeAt + 1;
         continue;

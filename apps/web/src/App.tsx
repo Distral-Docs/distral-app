@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -35,17 +35,12 @@ import {
   type PageTreeNode,
   type SourceRef,
 } from './api';
-import { ActivityInbox } from './components/ActivityInbox';
 import { BrandMark } from './components/BrandMark';
 import { ContextDrawer } from './components/ContextDrawer';
 import { DocumentPanel, useDocumentPanel } from './components/DocumentPanel';
 import { workspaceOfPath } from './ui/extension-blocks';
-import { ImportTriage } from './components/ImportTriage';
-import { GraphView } from './components/GraphView';
-import { ReconciliationView } from './components/ReconciliationView';
 import { LoginScreen } from './components/LoginScreen';
 import { extractHeadings, MarkdownRenderer } from './components/MarkdownRenderer';
-import { PageEditor } from './components/PageEditor';
 import { LivePageStatus } from './live/LivePageStatus';
 import { SearchModal } from './components/SearchModal';
 import { Sidebar } from './components/Sidebar';
@@ -54,6 +49,37 @@ import { WatchButton } from './components/WatchButton';
 import { SourceDrawer } from './components/SourceDrawer';
 import { TimeScrubBar } from './components/TimeScrubBar';
 import { Status } from './components/ViewChrome';
+
+const ActivityInbox = lazy(() =>
+  import('./components/ActivityInbox').then((m) => ({ default: m.ActivityInbox })),
+);
+const ImportTriage = lazy(() =>
+  import('./components/ImportTriage').then((m) => ({ default: m.ImportTriage })),
+);
+const GraphView = lazy(() =>
+  import('./components/GraphView').then((m) => ({ default: m.GraphView })),
+);
+const ReconciliationView = lazy(() =>
+  import('./components/ReconciliationView').then((m) => ({ default: m.ReconciliationView })),
+);
+const PageEditor = lazy(() =>
+  import('./components/PageEditor').then((m) => ({ default: m.PageEditor })),
+);
+const TokensModal = lazy(() =>
+  import('./components/TokensModal').then((m) => ({ default: m.TokensModal })),
+);
+const VoiceCaptureModal = lazy(() =>
+  import('./components/VoiceCaptureModal').then((m) => ({ default: m.VoiceCaptureModal })),
+);
+const UsersModal = lazy(() =>
+  import('./components/UsersModal').then((m) => ({ default: m.UsersModal })),
+);
+const ExtensionsModal = lazy(() =>
+  import('./components/ExtensionsModal').then((m) => ({ default: m.ExtensionsModal })),
+);
+const TrashModal = lazy(() =>
+  import('./components/TrashModal').then((m) => ({ default: m.TrashModal })),
+);
 import {
   EmptyWikiPanel,
   InlineBanner,
@@ -65,13 +91,8 @@ import {
 import { AppShellSkeleton, ConfirmDialog, DocumentSkeleton } from './components/UiStates';
 import { Toast, type Notice, type NoticeAction, type Notify } from './components/Toast';
 import { extractSpaces, SAMPLE_STARTER_PAGES } from './ui/page-templates';
-import { TokensModal } from './components/TokensModal';
-import { VoiceCaptureModal } from './components/VoiceCaptureModal';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { ShareDialog } from './components/ShareDialog';
-import { UsersModal } from './components/UsersModal';
-import { ExtensionsModal } from './components/ExtensionsModal';
-import { TrashModal } from './components/TrashModal';
 import { PageActionsDialog, type PageAction } from './components/PageActionsDialog';
 import {
   copyText,
@@ -937,45 +958,53 @@ export function App() {
           </div>
         )}
         {view === 'editor' ? (
-          <PageEditor
-            key={`${editorMode}:${createPrefix ?? ''}:${createTemplateId ?? ''}:${activePath ?? ''}`}
-            mode={editorMode}
-            theme={theme}
-            docWidth={docWidth}
-            onToggleDocWidth={toggleDocWidth}
-            initialPathPrefix={createPrefix}
-            initialPage={editorMode === 'edit' && page ? page : undefined}
-            initialTemplateId={editorMode === 'create' ? createTemplateId : undefined}
-            initialContent={editorMode === 'create' ? createInitialContent : undefined}
-            spaces={spaces}
-            pages={flatPages}
-            onOpenMobileNav={() => setMobileNavOpen(true)}
-            onDirtyChange={handleDirtyChange}
-            onSaved={async (savedPath) => {
-              handleDirtyChange(false);
-              setCreateTemplateId(undefined);
-              setCreateInitialContent(undefined);
-              await refreshLists();
-              // Replace the editor's address so Back doesn't reopen an empty editor.
-              navigate({ kind: 'page', path: savedPath }, { replace: true, force: true });
-              notify(developerMode ? 'Document committed' : 'Page saved');
-            }}
-            onCancel={() => {
-              const cancel = () => {
+          <Suspense
+            fallback={
+              <div className="max-w-[880px] mx-auto px-6 sm:px-10 lg:px-12 pt-10 pb-20 w-full">
+                <DocumentSkeleton />
+              </div>
+            }
+          >
+            <PageEditor
+              key={`${editorMode}:${createPrefix ?? ''}:${createTemplateId ?? ''}:${activePath ?? ''}`}
+              mode={editorMode}
+              theme={theme}
+              docWidth={docWidth}
+              onToggleDocWidth={toggleDocWidth}
+              initialPathPrefix={createPrefix}
+              initialPage={editorMode === 'edit' && page ? page : undefined}
+              initialTemplateId={editorMode === 'create' ? createTemplateId : undefined}
+              initialContent={editorMode === 'create' ? createInitialContent : undefined}
+              spaces={spaces}
+              pages={flatPages}
+              onOpenMobileNav={() => setMobileNavOpen(true)}
+              onDirtyChange={handleDirtyChange}
+              onSaved={async (savedPath) => {
+                handleDirtyChange(false);
                 setCreateTemplateId(undefined);
                 setCreateInitialContent(undefined);
-                if (editorMode === 'edit' && page) {
-                  runViewTransition(() => setView('reader'), 'doc-heading', beginNavigation());
-                } else if (activePath && page) {
-                  navigate({ kind: 'page', path: activePath }, { replace: true, force: true });
-                } else {
-                  navigate({ kind: 'home' }, { replace: true, force: true });
-                }
-              };
-              if (!confirmLeave(cancel)) return;
-              cancel();
-            }}
-          />
+                await refreshLists();
+                // Replace the editor's address so Back doesn't reopen an empty editor.
+                navigate({ kind: 'page', path: savedPath }, { replace: true, force: true });
+                notify(developerMode ? 'Document committed' : 'Page saved');
+              }}
+              onCancel={() => {
+                const cancel = () => {
+                  setCreateTemplateId(undefined);
+                  setCreateInitialContent(undefined);
+                  if (editorMode === 'edit' && page) {
+                    runViewTransition(() => setView('reader'), 'doc-heading', beginNavigation());
+                  } else if (activePath && page) {
+                    navigate({ kind: 'page', path: activePath }, { replace: true, force: true });
+                  } else {
+                    navigate({ kind: 'home' }, { replace: true, force: true });
+                  }
+                };
+                if (!confirmLeave(cancel)) return;
+                cancel();
+              }}
+            />
+          </Suspense>
         ) : (
           <>
             {/* Wayfinding. On a wide screen the sidebar and the view's own title already say where you are. */}
@@ -1317,57 +1346,67 @@ export function App() {
                 {listsError}
               </InlineBanner>
             )}
-            {view === 'activity' && (
-              <ActivityInbox
-                proposals={proposals}
-                activity={activity}
-                freshness={freshnessReport}
-                theme={theme}
-                canWrite={canWrite}
-                onOpenPage={selectPage}
-                onVerifyPage={(pagePath, revision) => handleVerifyPage(pagePath, revision)}
-                onRefresh={() => refreshLists()}
-              />
-            )}
+            {view !== 'reader' && (
+              <Suspense
+                fallback={
+                  <div className="max-w-[880px] mx-auto px-6 sm:px-10 lg:px-12 pt-10 pb-20">
+                    <DocumentSkeleton />
+                  </div>
+                }
+              >
+                {view === 'activity' && (
+                  <ActivityInbox
+                    proposals={proposals}
+                    activity={activity}
+                    freshness={freshnessReport}
+                    theme={theme}
+                    canWrite={canWrite}
+                    onOpenPage={selectPage}
+                    onVerifyPage={(pagePath, revision) => handleVerifyPage(pagePath, revision)}
+                    onRefresh={() => refreshLists()}
+                  />
+                )}
 
-            {view === 'reconciliation' && (
-              <ReconciliationView
-                canWrite={canWrite}
-                initialClaimId={reconciliationRoute.claimId}
-                initialEntityId={reconciliationRoute.entityId}
-                onOpenPage={selectPage}
-                onConflictsChanged={(count) => setConflictCount(count)}
-                onNotify={notify}
-              />
-            )}
+                {view === 'reconciliation' && (
+                  <ReconciliationView
+                    canWrite={canWrite}
+                    initialClaimId={reconciliationRoute.claimId}
+                    initialEntityId={reconciliationRoute.entityId}
+                    onOpenPage={selectPage}
+                    onConflictsChanged={(count) => setConflictCount(count)}
+                    onNotify={notify}
+                  />
+                )}
 
-            {view === 'graph' && (
-              <GraphView
-                initialFocus={graphFocus}
-                onOpenPage={selectPage}
-                onFocusChange={(path) => {
-                  const url = routeHref({ kind: 'graph', focus: path ?? undefined });
-                  window.history.replaceState(null, '', url);
-                  appliedUrlRef.current = currentLocation();
-                }}
-              />
-            )}
+                {view === 'graph' && (
+                  <GraphView
+                    initialFocus={graphFocus}
+                    onOpenPage={selectPage}
+                    onFocusChange={(path) => {
+                      const url = routeHref({ kind: 'graph', focus: path ?? undefined });
+                      window.history.replaceState(null, '', url);
+                      appliedUrlRef.current = currentLocation();
+                    }}
+                  />
+                )}
 
-            {view === 'import' && (
-              <ImportTriage
-                defaultWorkspace={page?.frontmatter.workspace ?? 'default'}
-                spaces={spaces}
-                theme={theme}
-                onExecuted={() => {
-                  void refreshLists();
-                }}
-                onOpenPage={selectPage}
-                onOpenActivity={() => {
-                  navigate({ kind: 'activity' });
-                  void refreshLists();
-                }}
-                onNotify={notify}
-              />
+                {view === 'import' && (
+                  <ImportTriage
+                    defaultWorkspace={page?.frontmatter.workspace ?? 'default'}
+                    spaces={spaces}
+                    theme={theme}
+                    onExecuted={() => {
+                      void refreshLists();
+                    }}
+                    onOpenPage={selectPage}
+                    onOpenActivity={() => {
+                      navigate({ kind: 'activity' });
+                      void refreshLists();
+                    }}
+                    onNotify={notify}
+                  />
+                )}
+              </Suspense>
             )}
 
             {view === 'reader' && (
@@ -1698,21 +1737,51 @@ export function App() {
         theme={theme}
         onClose={() => setActiveSource(null)}
       />
-      <TokensModal open={tokensOpen} readOnlyDemo={isDemo} onClose={() => setTokensOpen(false)} onNotify={notify} />
-      <VoiceCaptureModal
-        open={voiceCaptureOpen}
-        defaultWorkspace={page?.frontmatter.workspace ?? 'default'}
-        onClose={() => setVoiceCaptureOpen(false)}
-        onCaptured={async (res) => {
-          notify(res.voice_confirmation);
-          await refreshLists();
-          if (res.action_taken === 'proposed') {
-            navigate({ kind: 'activity' });
-          } else {
-            navigate({ kind: 'page', path: res.page_path });
-          }
-        }}
-      />
+      <Suspense fallback={null}>
+        {tokensOpen && (
+          <TokensModal open={tokensOpen} readOnlyDemo={isDemo} onClose={() => setTokensOpen(false)} onNotify={notify} />
+        )}
+        {voiceCaptureOpen && (
+          <VoiceCaptureModal
+            open={voiceCaptureOpen}
+            defaultWorkspace={page?.frontmatter.workspace ?? 'default'}
+            onClose={() => setVoiceCaptureOpen(false)}
+            onCaptured={async (res) => {
+              notify(res.voice_confirmation);
+              await refreshLists();
+              if (res.action_taken === 'proposed') {
+                navigate({ kind: 'activity' });
+              } else {
+                navigate({ kind: 'page', path: res.page_path });
+              }
+            }}
+          />
+        )}
+        {membersOpen && (
+          <UsersModal
+            open={membersOpen}
+            onClose={() => setMembersOpen(false)}
+            currentUserId={auth.principal.userId}
+            currentRole={auth.principal.role}
+            onNotify={notify}
+          />
+        )}
+        {extensionsOpen && (
+          <ExtensionsModal open={extensionsOpen} onClose={() => setExtensionsOpen(false)} onNotify={notify} />
+        )}
+        {trashOpen && (
+          <TrashModal
+            open={trashOpen}
+            onClose={() => setTrashOpen(false)}
+            onRestored={async (pagePath) => {
+              await refreshLists();
+              notify('Page restored');
+              setTrashOpen(false);
+              navigate({ kind: 'page', path: pagePath });
+            }}
+          />
+        )}
+      </Suspense>
       <ChangePasswordModal
         open={passwordModalOpen}
         onClose={() => setPasswordModalOpen(false)}
@@ -1729,24 +1798,6 @@ export function App() {
           onNotify={notify}
         />
       )}
-      <UsersModal
-        open={membersOpen}
-        onClose={() => setMembersOpen(false)}
-        currentUserId={auth.principal.userId}
-        currentRole={auth.principal.role}
-        onNotify={notify}
-      />
-      <ExtensionsModal open={extensionsOpen} onClose={() => setExtensionsOpen(false)} onNotify={notify} />
-      <TrashModal
-        open={trashOpen}
-        onClose={() => setTrashOpen(false)}
-        onRestored={async (pagePath) => {
-          await refreshLists();
-          notify('Page restored');
-          setTrashOpen(false);
-          navigate({ kind: 'page', path: pagePath });
-        }}
-      />
       <PageActionsDialog
         action={pageAction}
         page={page}

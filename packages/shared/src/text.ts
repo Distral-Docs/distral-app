@@ -178,13 +178,30 @@ const LOCK_OPEN = /<!--\s*(distral:lock|human:lock)\s*-->/g;
 const LOCK_CLOSE_DISTRAL = /<!--\s*\/distral:lock\s*-->/g;
 const LOCK_CLOSE_HUMAN = /<!--\s*\/human:lock\s*-->/g;
 
+function offsetInRanges(ranges: ReadonlyArray< readonly [number, number] >, offset: number): boolean {
+  let lo = 0;
+  let hi = ranges.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const [start, end] = ranges[mid]!;
+    if (offset < start) hi = mid - 1;
+    else if (offset >= end) lo = mid + 1;
+    else return true;
+  }
+  return false;
+}
+
 /**
- * Every `distral:lock` or legacy `human:lock` block, markers included.
+ * Every `distral:lock` or legacy `human:lock` block, markers included, ignoring
+ * markers shown inside inline code spans or fenced code blocks.
  * Strict tag-name matching ensures `distral:lock` only closes with `/distral:lock`
  * and `human:lock` only closes with `/human:lock` in linear time.
  */
 export function findHumanLockBlocks(markdown: string): Array<{ index: number; end: number; text: string }> {
   const out: Array<{ index: number; end: number; text: string }> = [];
+  if (!markdown.includes('distral:lock') && !markdown.includes('human:lock')) return out;
+  const codeRanges =
+    markdown.includes('`') || markdown.includes('~') ? findCodeRanges(markdown) : [];
   let pos = 0;
   let noCloseDistral = false;
   let noCloseHuman = false;
@@ -193,16 +210,31 @@ export function findHumanLockBlocks(markdown: string): Array<{ index: number; en
     LOCK_OPEN.lastIndex = pos;
     const open = LOCK_OPEN.exec(markdown);
     if (!open) return out;
+    if (codeRanges.length > 0 && offsetInRanges(codeRanges, open.index)) {
+      pos = open.index + open[0].length;
+      continue;
+    }
     const isDistral = open[1] === 'distral:lock';
     if ((isDistral && noCloseDistral) || (!isDistral && noCloseHuman)) {
       pos = open.index + open[0].length;
       continue;
     }
     const closeRe = isDistral ? LOCK_CLOSE_DISTRAL : LOCK_CLOSE_HUMAN;
-    closeRe.lastIndex = open.index + open[0].length;
-    const close = closeRe.exec(markdown);
+    let searchCloseFrom = open.index + open[0].length;
+    let close: RegExpExecArray | null = null;
+    for (;;) {
+      closeRe.lastIndex = searchCloseFrom;
+      const candidate = closeRe.exec(markdown);
+      if (!candidate) break;
+      if (codeRanges.length > 0 && offsetInRanges(codeRanges, candidate.index)) {
+        searchCloseFrom = candidate.index + candidate[0].length;
+        continue;
+      }
+      close = candidate;
+      break;
+    }
     if (!close) {
-      // No closing marker after this position means none after any later opener of the same tag either.
+      // No closing marker outside code after this position means none after any later opener of the same tag either.
       if (isDistral) noCloseDistral = true;
       else noCloseHuman = true;
       pos = open.index + open[0].length;
@@ -251,7 +283,7 @@ export function findCodeRanges(markdown: string): Array<[number, number]> {
 }
 
 /** The ``` or ~~~ run that starts a line, after any quote or list markers. */
-function fenceMarker(line: string): { char: string; length: number; bare: boolean; opens: boolean } | null {
+export function fenceMarker(line: string): { char: string; length: number; bare: boolean; opens: boolean } | null {
   let i = 0;
   for (;;) {
     while (i < line.length && (isSpace(line[i]!) || line[i] === '>')) i += 1;

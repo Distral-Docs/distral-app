@@ -129,7 +129,7 @@ const SLASH_OPTIONS: SlashOption[] = [
   { kind: 'code', label: 'Code Block', description: 'Syntax container with language', keywords: 'code snippet pre fence' },
   { kind: 'mermaid', label: 'Mermaid diagram', description: 'Live architecture flowchart', keywords: 'mermaid diagram chart flow' },
   { kind: 'image', label: 'Image Upload', description: 'PNG, JPEG, WebP or GIF committed to Git', keywords: 'image img photo screenshot diagram upload' },
-  { kind: 'human_lock', label: 'Lock section', description: "AI assistants can't change it (human:lock)", keywords: 'lock protected human' },
+  { kind: 'human_lock', label: 'Lock section', description: "AI assistants can't change it (distral:lock)", keywords: 'lock protected human distral' },
   { kind: 'divider', label: 'Divider', description: 'Subtle horizontal section rule', keywords: 'hr rule divider separator' },
 ];
 

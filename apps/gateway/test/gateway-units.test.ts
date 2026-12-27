@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { isPublicRoutableIp as sharedIsPublicRoutableIp } from '@distral/shared';
 import { describe, expect, it } from 'vitest';
 import { loadGatewayConfig } from '../src/config.js';
 import { LocalKeyWrapper, SecretBox } from '../src/crypto.js';
@@ -88,13 +89,20 @@ describe('trailing slashes', () => {
 
 describe('egress fence for self-hosted servers', () => {
   it('treats only globally routable addresses as public', () => {
-    for (const ip of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111', '::ffff:8.8.8.8']) expect(isPublicAddress(ip), ip).toBe(true);
-    for (const ip of [
+    const publicSamples = ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111', '::ffff:8.8.8.8'];
+    for (const ip of publicSamples) {
+      expect(isPublicAddress(ip), ip).toBe(true);
+      expect(sharedIsPublicRoutableIp(ip), ip).toBe(true);
+    }
+    const privateSamples = [
       '127.0.0.1', '10.1.2.3', '172.16.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '224.0.0.1', '255.255.255.255',
       '::1', '::', 'fe80::1', 'fd00::1', 'fc00::1', 'ff02::1', '2001:db8::1',
-      '::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:169.254.169.254', '64:ff9b::10.0.0.1', '::127.0.0.1', 'not-an-ip',
-    ]) {
+      '::ffff:127.0.0.1', '::ffff:7f00:1', '0:0:0:0:0:ffff:7f00:1', '0000:0000:0000:0000:0000:ffff:a9fe:a9fe',
+      '::ffff:169.254.169.254', '64:ff9b::10.0.0.1', '64:ff9b:1::8.8.8.8', '::127.0.0.1', 'not-an-ip',
+    ];
+    for (const ip of privateSamples) {
       expect(isPublicAddress(ip), ip).toBe(false);
+      expect(sharedIsPublicRoutableIp(ip), ip).toBe(false);
     }
   });
 

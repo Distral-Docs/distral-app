@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import net from 'node:net';
 import { Hono, type Context } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { SignJWT, jwtVerify } from 'jose';
@@ -17,7 +18,23 @@ const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const AUTH_REQUEST_TTL_MS = 15 * 60 * 1000;
 const CODE_TTL_MS = 60 * 1000;
 const MAX_REGISTRATIONS_PER_IP_PER_HOUR = 30;
+const MAX_REGISTRATION_TRACKED_IPS = 10_000;
 export const SCOPES = ['knowledge:read', 'knowledge:write'];
+
+function registrationClientIp(c: Context): string {
+  const xff = c.req.header('x-forwarded-for');
+  if (xff) {
+    const valid = xff
+      .split(',')
+      .map((p) => p.trim())
+      .filter((p) => net.isIP(p) !== 0);
+    // Cloud Run appends the connecting peer IP at the end of X-Forwarded-For.
+    if (valid.length > 0) return valid.at(-1)!;
+  }
+  const cfIp = c.req.header('cf-connecting-ip')?.trim();
+  if (cfIp && net.isIP(cfIp) !== 0) return cfIp;
+  return 'unknown';
+}
 
 export interface GatewayPrincipal {
   linkId: string;
@@ -151,7 +168,7 @@ export function createOAuthRoutes(deps: {
 
   // ---- dynamic client registration (RFC 7591) ----
   app.post('/oauth/register', async (c) => {
-    const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+    const ip = registrationClientIp(c);
     const hourAgo = Date.now() - 60 * 60 * 1000;
     const recent = (registrations.get(ip) ?? []).filter((t) => t > hourAgo);
     if (recent.length >= MAX_REGISTRATIONS_PER_IP_PER_HOUR) {
@@ -168,6 +185,18 @@ export function createOAuthRoutes(deps: {
     const bad = parsed.data.redirect_uris.find((u) => !allowedRedirect(u));
     if (bad) return c.json({ error: 'invalid_redirect_uri', error_description: `Disallowed redirect_uri: ${bad}` }, 400);
     recent.push(Date.now());
+    if (!registrations.has(ip) && registrations.size >= MAX_REGISTRATION_TRACKED_IPS) {
+      // Prune expired buckets first; evict oldest key if still at capacity so memory stays bounded.
+      for (const [k, ts] of registrations) {
+        const kept = ts.filter((t) => t > hourAgo);
+        if (kept.length === 0) registrations.delete(k);
+        else registrations.set(k, kept);
+      }
+      if (registrations.size >= MAX_REGISTRATION_TRACKED_IPS) {
+        const oldestKey = registrations.keys().next().value;
+        if (oldestKey !== undefined) registrations.delete(oldestKey);
+      }
+    }
     registrations.set(ip, recent);
 
     const clientId = `dgw_${randomUUID().replace(/-/g, '')}`;
