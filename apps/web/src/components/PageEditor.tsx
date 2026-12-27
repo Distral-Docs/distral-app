@@ -22,6 +22,7 @@ import {
   PencilLine,
   Plus,
   Table2,
+  Trash2,
   X,
 } from 'lucide-react';
 import { api, ApiError, type OntologyIssue, type PageReadResponse, type SchemaResponse } from '../api';
@@ -49,6 +50,7 @@ import {
   loadDraft,
   parseCodePaths,
   parseTags,
+  detailsChanged,
   sameFields,
   saveDraft,
   splitTitleHeading,
@@ -59,6 +61,7 @@ import {
   type DraftFields,
   type LinkablePage,
   type StoredDraft,
+  type UnsavedEdits,
 } from '../ui/editor-logic';
 import { PresenceAvatars } from '../live/PresenceAvatars';
 import { changeAffectsEditor, describePageChange } from '../live/presence-logic';
@@ -96,6 +99,22 @@ function formatDraftTime(iso: string): string {
     : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
+/** Puts the caret at the start of the visual editor's first block, ready to type. */
+function focusFirstBlock(canvas: HTMLElement | null): void {
+  const first = canvas?.querySelector<HTMLElement>('[data-block-id]');
+  // The block may be showing its rendered preview; focusing that edits it.
+  const field = first?.querySelector<RichFocusTarget>(
+    '[data-field], [data-rich-field], [data-primary-field], textarea, input[type="text"], .live-preview',
+  );
+  if (!field) return;
+  if (field.__richFocus) {
+    field.__richFocus(0);
+    return;
+  }
+  field.focus();
+  if (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) field.setSelectionRange(0, 0);
+}
+
 export function PageEditor({
   mode,
   theme = 'light',
@@ -130,7 +149,7 @@ export function PageEditor({
   onSaved: (pagePath: string) => void;
   onCancel: () => void;
   /** Reports whether the form differs from what was loaded, so leaving can warn first. */
-  onDirtyChange?: (dirty: boolean) => void;
+  onDirtyChange?: (unsaved: UnsavedEdits) => void;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   // Simple mode keeps the editor to the title, the Visual canvas, tags and Save; Developer
@@ -313,11 +332,14 @@ export function PageEditor({
   );
 
   // Live edits are a shared draft kept on the server (as in Confluence): leaving loses nothing, so
-  // there's nothing to warn about. Only Save writes to Git; Discard draft throws the draft away.
+  // there's nothing to warn about, except for the details the shared draft doesn't carry.
+  // Only Save writes to Git; Discard draft throws the draft away.
   const liveDraft = mode === 'edit' && liveEditor.active && liveEditor.canEdit;
+  const detailsUnsaved = liveDraft && detailsChanged(fields, initialFields);
+  const losesOnLeave: UnsavedEdits = !dirty ? false : !liveDraft ? 'all' : detailsUnsaved ? 'details' : false;
   useEffect(() => {
-    onDirtyChange?.(dirty && !liveDraft);
-  }, [dirty, liveDraft, onDirtyChange]);
+    onDirtyChange?.(losesOnLeave);
+  }, [losesOnLeave, onDirtyChange]);
   const editingWithOthers = liveEditor.active && live.others.some((m) => m.state === 'editing');
   const [discarding, setDiscarding] = useState(false);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
@@ -339,7 +361,15 @@ export function PageEditor({
     try {
       const res = await live.connection.action('discard');
       if (res.status !== 204) setError(res.body?.message ?? 'The draft couldn’t be discarded. Try again in a moment.');
-      else clearDraft(key);
+      else {
+        clearDraft(key);
+        // The shared draft goes back to the saved page by itself; the details only live here.
+        setProperties(initialFields.properties);
+        setRelations(initialFields.relations);
+        setReviewIntervalDays(initialFields.reviewIntervalDays ?? '');
+        setCodePathsText(initialFields.codePathsText ?? '');
+        setChangeSummary(initialFields.changeSummary);
+      }
     } finally {
       setDiscarding(false);
     }
@@ -700,7 +730,9 @@ export function PageEditor({
   const saveState = saving
     ? 'Saving…'
     : liveDraft && dirty
-      ? 'Shared draft'
+      ? detailsUnsaved
+        ? 'Details not saved yet'
+        : 'Shared draft'
       : dirty
       ? draftSavedAt
         ? 'Unsaved · kept on this device'
@@ -801,7 +833,9 @@ export function PageEditor({
           <PresenceAvatars members={live.others} className="mr-1" />
           <span
             title={
-              liveDraft && dirty
+              detailsUnsaved
+                ? 'Properties, relations, tracked code, the review interval and the change note are kept only when you save.'
+                : liveDraft && dirty
                 ? 'Everyone editing sees these changes, and they’re kept if you leave. They reach the page’s history, and agents, when someone saves.'
                 : undefined
             }
@@ -822,9 +856,11 @@ export function PageEditor({
               onClick={() => void discardLiveDraft()}
               disabled={discarding}
               title={editingWithOthers ? 'Throw away the shared draft for everyone' : 'Throw away the unsaved changes'}
-              className="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] rounded-sm transition cursor-pointer disabled:opacity-50"
+              aria-label={discarding ? 'Discarding…' : 'Discard draft'}
+              className="inline-flex items-center justify-center gap-1 size-10 sm:size-auto sm:px-2.5 sm:py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] rounded-sm transition cursor-pointer disabled:opacity-50"
             >
-              {discarding ? 'Discarding…' : 'Discard draft'}
+              <Trash2 className="w-3.5 h-3.5 md:hidden" aria-hidden="true" />
+              <span className="hidden md:inline">{discarding ? 'Discarding…' : 'Discard draft'}</span>
             </button>
           )}
           <button
@@ -1156,11 +1192,7 @@ export function PageEditor({
                   if (e.key === 'Enter') {
                     e.preventDefault();
                     if (editorView === 'canvas') {
-                      // The first block may be showing its rendered preview; focusing that edits it.
-                      const firstField = document.querySelector<HTMLElement>(
-                        '[data-block-id] textarea, [data-block-id] input[type="text"], [data-block-id] .live-preview',
-                      );
-                      firstField?.focus();
+                      focusFirstBlock(canvasWrapRef.current);
                     } else {
                       textareaRef.current?.focus();
                     }

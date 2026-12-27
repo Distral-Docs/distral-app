@@ -38,6 +38,7 @@ import {
 import { BrandMark } from './components/BrandMark';
 import { ContextDrawer } from './components/ContextDrawer';
 import { DocumentPanel, useDocumentPanel } from './components/DocumentPanel';
+import type { UnsavedEdits } from './ui/editor-logic';
 import { workspaceOfPath } from './ui/extension-blocks';
 import { LoginScreen } from './components/LoginScreen';
 import { extractHeadings, MarkdownRenderer } from './components/MarkdownRenderer';
@@ -248,9 +249,13 @@ export function App() {
   /** True while the editor holds changes that aren't saved yet. */
   const editorDirtyRef = useRef(false);
   const [editorDirty, setEditorDirty] = useState(false);
-  const handleDirtyChange = useCallback((dirty: boolean) => {
-    editorDirtyRef.current = dirty;
-    setEditorDirty(dirty);
+  /** True when only the details would be lost: the page's text is kept in the shared draft. */
+  const [onlyDetailsUnsaved, setOnlyDetailsUnsaved] = useState(false);
+  const handleDirtyChange = useCallback((unsaved: UnsavedEdits) => {
+    editorDirtyRef.current = unsaved !== false;
+    setEditorDirty(unsaved !== false);
+    // Kept while the dialog closes, so its words don't change under the reader.
+    if (unsaved) setOnlyDetailsUnsaved(unsaved === 'details');
   }, []);
   /** Asks before throwing away unsaved edits using an accessible in-app dialog. */
   const confirmLeave = useCallback((onProceed?: () => void) => {
@@ -1820,7 +1825,11 @@ export function App() {
       <ConfirmDialog
         open={pendingLeaveAction !== null}
         title="Leave without saving?"
-        message="You have unsaved edits on this page. Leaving now will discard them."
+        message={
+          onlyDetailsUnsaved
+            ? 'Your changes to this page’s details (properties, relations, tracked code, review interval or change note) aren’t saved. Leaving now will discard them. The text stays in the shared draft.'
+            : 'You have unsaved edits on this page. Leaving now will discard them.'
+        }
         confirmLabel="Discard and leave"
         cancelLabel="Keep editing"
         tone="danger"

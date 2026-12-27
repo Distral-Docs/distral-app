@@ -13,10 +13,13 @@ import {
   MoreHorizontal,
   Info,
   ListCollapse,
+  ListOrdered,
   Code2,
   GitBranch,
   GripVertical,
+  Heading1,
   Heading2,
+  Heading3,
   ImagePlus,
   List,
   Lock,
@@ -107,42 +110,21 @@ import { domToPasteTree, htmlHasStructure, parseTsv, pastedUrl, pasteTreeToBlock
 import { isCaretOnFirstLine, isCaretOnLastLine, LinkableTextarea } from './WikilinkMenu';
 import type { LinkablePage } from '../ui/editor-logic';
 import { reconcileBlocks } from '../live/block-reconcile';
+import { filterSlashOptions } from '../ui/slash-filter';
+import { SLASH_OPTIONS, type SlashOption } from '../ui/slash-options';
 
-interface SlashOption {
-  kind: DocBlockKind;
-  label: string;
-  description: string;
-  keywords: string;
-  /** For an extension's block: a code block preset to its `ext:` fence and starting source. */
-  preset?: { id: string; language: string; code: string };
-}
-
-const SLASH_OPTIONS: SlashOption[] = [
-  { kind: 'paragraph', label: 'Paragraph', description: 'Plain editorial prose block', keywords: 'text prose p' },
-  { kind: 'heading', label: 'Heading 2', description: 'Section header in outline', keywords: 'h2 h3 title section' },
-  { kind: 'checklist', label: 'Checklist', description: 'Interactive task items', keywords: 'todo task checkbox check' },
-  { kind: 'table', label: 'Decision Table', description: 'Structured comparison grid', keywords: 'table decision matrix grid' },
-  { kind: 'list', label: 'Bullet / Numbered List', description: 'Structured list items', keywords: 'ul ol list bullets' },
-  { kind: 'blockquote', label: 'Quote', description: 'Quoted text with a bar beside it', keywords: 'quote blockquote cite' },
-  { kind: 'callout', label: 'Callout', description: 'Note, tip, warning or caution box', keywords: 'callout note tip info warning caution important alert admonition' },
-  { kind: 'toggle', label: 'Toggle', description: 'Title that opens to show more', keywords: 'toggle collapse expand details accordion fold' },
-  { kind: 'code', label: 'Code Block', description: 'Syntax container with language', keywords: 'code snippet pre fence' },
-  { kind: 'mermaid', label: 'Mermaid diagram', description: 'Live architecture flowchart', keywords: 'mermaid diagram chart flow' },
-  { kind: 'image', label: 'Image Upload', description: 'PNG, JPEG, WebP or GIF committed to Git', keywords: 'image img photo screenshot diagram upload' },
-  { kind: 'human_lock', label: 'Lock section', description: "AI assistants can't change it (distral:lock)", keywords: 'lock protected human distral' },
-  { kind: 'divider', label: 'Divider', description: 'Subtle horizontal section rule', keywords: 'hr rule divider separator' },
-];
-
-function SlashIcon({ kind }: { kind: DocBlockKind }) {
-  switch (kind) {
+function SlashIcon({ option }: { option: SlashOption }) {
+  switch (option.kind) {
     case 'heading':
+      if (option.level === 1) return <Heading1 className="w-4 h-4" aria-hidden="true" />;
+      if (option.level === 3) return <Heading3 className="w-4 h-4" aria-hidden="true" />;
       return <Heading2 className="w-4 h-4" aria-hidden="true" />;
     case 'checklist':
       return <CheckSquare className="w-4 h-4" aria-hidden="true" />;
     case 'table':
       return <Table2 className="w-4 h-4" aria-hidden="true" />;
     case 'list':
-      return <List className="w-4 h-4" aria-hidden="true" />;
+      return option.ordered ? <ListOrdered className="w-4 h-4" aria-hidden="true" /> : <List className="w-4 h-4" aria-hidden="true" />;
     case 'blockquote':
       return <Quote className="w-4 h-4" aria-hidden="true" />;
     case 'code':
@@ -476,11 +458,12 @@ export function LivingCanvas({
       (extensionBlocks ?? [])
         .filter((b) => !workspace || b.workspaces.includes('*') || b.workspaces.includes(workspace))
         .map((b) => ({
+          id: b.info,
           kind: 'code' as const,
           label: b.title,
           description: b.description ?? `Block from ${b.extension_name}`,
           keywords: `extension block ${b.extension_name} ${b.name}`.toLowerCase(),
-          preset: { id: b.info, language: b.info, code: b.initial_source },
+          preset: { language: b.info, code: b.initial_source },
         })),
     [extensionBlocks, workspace],
   );
@@ -845,23 +828,37 @@ export function LivingCanvas({
     anchorId: string,
     kind: DocBlockKind,
     mode: 'replace' | 'insert_after',
-    preset?: SlashOption['preset'],
+    option?: Pick<SlashOption, 'preset' | 'level' | 'ordered'>,
   ) => {
-    const base = createDefaultBlock(kind);
-    const created: DocBlock = preset && base.kind === 'code' ? { ...base, language: preset.language, code: preset.code } : base;
+    let created = createDefaultBlock(kind);
+    if (created.kind === 'code' && option?.preset) {
+      created = { ...created, language: option.preset.language, code: option.preset.code };
+    } else if (created.kind === 'heading' && option?.level) {
+      created = { ...created, level: option.level };
+    } else if (created.kind === 'list' && option?.ordered) {
+      created = { ...created, ordered: true };
+    }
     const next = [...blocks];
     const idx = next.findIndex((b) => b.id === anchorId);
-    if (idx === -1) {
-      next.push(created);
-    } else if (mode === 'replace') {
-      next.splice(idx, 1, created);
-    } else {
-      next.splice(idx + 1, 0, created);
+    const at = idx === -1 ? next.length : mode === 'replace' ? idx : idx + 1;
+    next.splice(at, idx !== -1 && mode === 'replace' ? 1 : 0, created);
+    let caretBlock = created;
+    if (created.kind === 'divider') {
+      // A divider takes no text, so the caret goes on to the paragraph after it.
+      const after = next[at + 1];
+      if (after?.kind === 'paragraph') {
+        caretBlock = after;
+      } else {
+        caretBlock = createDefaultBlock('paragraph');
+        next.splice(at + 1, 0, caretBlock);
+      }
     }
     setSlashTarget(null);
     setSlashIndex(0);
     if (created.kind === 'mermaid') setEditingMermaidId(created.id);
-    commitBlocks(next, { focus: focusForNewBlock(created) });
+    commitBlocks(next, {
+      focus: created.kind === 'divider' ? { blockId: caretBlock.id, offset: 0 } : focusForNewBlock(created),
+    });
   };
 
   /**
@@ -996,16 +993,18 @@ export function LivingCanvas({
 
   const filteredSlashOptions = useMemo(() => {
     if (!slashTarget) return [];
-    const q = slashTarget.filter.trim().toLowerCase();
-    const all = [...SLASH_OPTIONS, ...extensionSlashOptions];
-    if (!q) return all;
-    return all.filter(
-      (opt) =>
-        opt.label.toLowerCase().includes(q) ||
-        opt.description.toLowerCase().includes(q) ||
-        opt.keywords.toLowerCase().includes(q),
-    );
+    return filterSlashOptions([...SLASH_OPTIONS, ...extensionSlashOptions], slashTarget.filter);
   }, [slashTarget, extensionSlashOptions]);
+
+  /** The menu option's element id, which the text field points at while the option is highlighted. */
+  const slashOptionId = (blockId: string, opt: SlashOption) => `slash-${blockId}-${opt.id.replace(/[^a-z0-9-]/gi, '-')}`;
+
+  // Arrow keys can move past the visible part of the menu; keep the highlighted option in view.
+  const slashSelected = slashTarget && filteredSlashOptions[slashIndex];
+  const slashSelectedId = slashSelected ? slashOptionId(slashTarget.blockId, slashSelected) : null;
+  useEffect(() => {
+    if (slashSelectedId) document.getElementById(slashSelectedId)?.scrollIntoView({ block: 'nearest' });
+  }, [slashSelectedId]);
 
   const renderSlashMenu = (blockId: string) => {
     if (!slashTarget || slashTarget.blockId !== blockId) return null;
@@ -1030,21 +1029,21 @@ export function LivingCanvas({
               const selected = idx === slashIndex;
               return (
                 <button
-                  key={opt.preset?.id ?? opt.kind}
-                  id={`slash-${blockId}-${opt.preset ? opt.preset.id.replace(/[^a-z0-9-]/gi, '-') : opt.kind}`}
+                  key={opt.id}
+                  id={slashOptionId(blockId, opt)}
                   type="button"
                   role="option"
                   aria-selected={selected}
                   tabIndex={-1}
                   onMouseDown={(e) => e.preventDefault()}
                   onMouseEnter={() => setSlashIndex(idx)}
-                  onClick={() => insertBlockAt(blockId, opt.kind, slashTarget.mode, opt.preset)}
+                  onClick={() => insertBlockAt(blockId, opt.kind, slashTarget.mode, opt)}
                   className={`w-full text-left px-2.5 py-1.5 rounded-sm flex items-center gap-2.5 transition-colors cursor-pointer ${
                     selected ? 'bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]'
                   }`}
                 >
                   <span className="w-7 h-7 rounded-sm bg-[var(--bg-subtle)] text-[var(--ink-secondary)] flex items-center justify-center shrink-0">
-                    {opt.preset ? <Puzzle className="w-4 h-4" aria-hidden="true" /> : <SlashIcon kind={opt.kind} />}
+                    {opt.preset ? <Puzzle className="w-4 h-4" aria-hidden="true" /> : <SlashIcon option={opt} />}
                   </span>
                   <div className="min-w-0">
                     <div className="text-xs font-medium text-[var(--ink-primary)] truncate">
@@ -1804,7 +1803,7 @@ export function LivingCanvas({
                         'aria-expanded': 'true',
                         'aria-controls': `slash-menu-${block.id}`,
                         'aria-activedescendant': filteredSlashOptions[slashIndex]
-                          ? `slash-${block.id}-${filteredSlashOptions[slashIndex]!.kind}`
+                          ? slashOptionId(block.id, filteredSlashOptions[slashIndex]!)
                           : '',
                       }
                     : {}
@@ -1831,7 +1830,7 @@ export function LivingCanvas({
                     }
                     if (e.key === 'Enter') {
                       const chosen = filteredSlashOptions[slashIndex];
-                      if (chosen) insertBlockAt(block.id, chosen.kind, slashTarget.mode, chosen.preset);
+                      if (chosen) insertBlockAt(block.id, chosen.kind, slashTarget.mode, chosen);
                       return true;
                     }
                     if (e.key === 'Escape') {
@@ -1867,7 +1866,7 @@ export function LivingCanvas({
                     open: slashTarget?.blockId === block.id && filteredSlashOptions.length > 0,
                     listId: `slash-menu-${block.id}`,
                     activeId: filteredSlashOptions[slashIndex]
-                      ? `slash-${block.id}-${filteredSlashOptions[slashIndex]!.kind}`
+                      ? slashOptionId(block.id, filteredSlashOptions[slashIndex]!)
                       : undefined,
                   }}
                   data-paste="rich"
@@ -1909,7 +1908,7 @@ export function LivingCanvas({
                       if (e.key === 'Enter') {
                         e.preventDefault();
                         const chosen = filteredSlashOptions[slashIndex];
-                        if (chosen) insertBlockAt(block.id, chosen.kind, slashTarget.mode, chosen.preset);
+                        if (chosen) insertBlockAt(block.id, chosen.kind, slashTarget.mode, chosen);
                         return;
                       }
                       if (e.key === 'Escape') {

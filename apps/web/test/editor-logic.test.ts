@@ -5,6 +5,7 @@ import {
   applyWikilink,
   checkPagePath,
   clearDraft,
+  detailsChanged,
   draftKey,
   findWikilinkQuery,
   loadDraft,
@@ -134,6 +135,21 @@ describe('on-device drafts', () => {
   });
   it('keeps new-page and per-page drafts apart', () => {
     expect(draftKey('create', 'wiki/a.md')).not.toBe(draftKey('edit', 'wiki/a.md'));
+  });
+});
+
+describe('what a shared live draft keeps', () => {
+  it('covers the text, title, type, status and tags', () => {
+    expect(
+      detailsChanged(fields, { ...fields, content: 'New', title: 'New', pageType: 'guide', status: 'active', tagsText: 'a, b' }),
+    ).toBe(false);
+  });
+  it('does not cover the details, so leaving has to warn about them', () => {
+    expect(detailsChanged(fields, { ...fields, codePathsText: 'src/**' })).toBe(true);
+    expect(detailsChanged(fields, { ...fields, properties: { spec_status: 'approved' } })).toBe(true);
+    expect(detailsChanged(fields, { ...fields, relations: [] })).toBe(true);
+    expect(detailsChanged(fields, { ...fields, reviewIntervalDays: '30' })).toBe(true);
+    expect(detailsChanged(fields, { ...fields, changeSummary: 'why' })).toBe(true);
   });
 });
 
