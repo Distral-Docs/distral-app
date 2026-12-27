@@ -28,8 +28,21 @@ import { useModeCopy } from './DeveloperMode';
 function cleanSnippetText(snippet: string): string {
   return snippet
     .replace(/^\s*#{1,6}\s+/, '')
+    // Diagram and code fences are markup, not words from the page.
+    .replace(/(```|~~~)[\w-]*/g, ' ')
     .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
     .replace(/\[\[([^\]]+)\]\]/g, (_m, target: string) => formatSpaceName(formatPageSlug(target)));
+}
+
+/** The snippet without the page's title or heading in front, which the result already shows above it. */
+export function snippetBody(hit: Pick<SearchHit, 'title' | 'heading_path' | 'snippet'>): string {
+  let text = cleanSnippetText(hit.snippet).trim();
+  const heading = hit.heading_path.split(' > ').pop() ?? '';
+  for (const lead of [hit.title, heading]) {
+    const rest = text.slice(lead.length);
+    if (lead && text.startsWith(lead) && /^\s+\S/.test(rest)) text = rest.trim();
+  }
+  return text;
 }
 
 type EmptyCommandEntry =
@@ -85,6 +98,10 @@ export function SearchModal({
   const [includeRaw, setIncludeRaw] = useState(false);
   const [rawHits, setRawHits] = useState<SearchHit[]>([]);
   const [loading, setLoading] = useState(false);
+  /** The search the results on screen answer, so Enter never opens a page from an earlier one. */
+  const [settled, setSettled] = useState<string | null>(null);
+  /** The search Enter was pressed for while it was still running. */
+  const enterFor = useRef<string | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -94,10 +111,16 @@ export function SearchModal({
   useEffect(() => {
     if (open) {
       setActiveIndex(0);
-      requestAnimationFrame(() => inputRef.current?.focus());
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+        // The last search is still there to go back to; typing replaces it.
+        inputRef.current?.select();
+      });
     }
+    enterFor.current = null;
   }, [open]);
 
+  const searchKey = `${includeRaw ? 'raw' : 'pages'}:${query}`;
   useEffect(() => {
     if (!open) return;
     if (!query.trim()) {
@@ -124,7 +147,10 @@ export function SearchModal({
             : 'Search failed on the server. Try again in a moment.',
         );
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setSettled(searchKey);
+        }
       }
     }, 120);
     return () => {
@@ -167,7 +193,7 @@ export function SearchModal({
               kind: 'action' as const,
               id: 'print-pdf',
               label: 'Print / Save page as PDF',
-              hint: 'Swiss print',
+              hint: 'Document',
               icon: 'print' as const,
               run: () => {
                 onClose();
@@ -223,7 +249,7 @@ export function SearchModal({
               kind: 'action' as const,
               id: 'import-triage',
               label: 'Import & Triage documents',
-              hint: 'Escape flow',
+              hint: 'Add pages',
               icon: 'import' as const,
               run: () => {
                 onClose();
@@ -284,6 +310,14 @@ export function SearchModal({
     }
   };
 
+  // Enter pressed before the results arrived opens the best one when they do.
+  useEffect(() => {
+    if (!open || settled !== searchKey || enterFor.current !== searchKey) return;
+    enterFor.current = null;
+    if (entries[0]?.kind === 'hit') runEntry(entries[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, settled, searchKey, entries]);
+
   return (
     <dialog
       ref={dialogRef}
@@ -296,7 +330,7 @@ export function SearchModal({
       </h2>
 
       {/* Input Row */}
-      <div className="flex items-center gap-2.5 px-4 py-3.5 border-b border-[var(--border-subtle)] bg-[var(--bg-card)]">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 px-4 py-3.5 border-b border-[var(--border-subtle)] bg-[var(--bg-card)]">
         <Search className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
         <input
           ref={inputRef}
@@ -324,16 +358,20 @@ export function SearchModal({
             } else if (e.key === 'End' && entries.length > 0 && !query) {
               e.preventDefault();
               setActiveIndex(entries.length - 1);
+            } else if (e.key === 'Enter' && query.trim() && settled !== searchKey) {
+              e.preventDefault();
+              enterFor.current = searchKey;
             } else if (e.key === 'Enter' && entries[activeIndex]) {
               e.preventDefault();
               runEntry(entries[activeIndex]!);
             }
           }}
           placeholder="Search docs, headings, or run an action…"
-          className="flex-1 text-base bg-transparent focus:outline-none text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)]"
+          className="flex-1 min-w-0 text-base bg-transparent focus:outline-none text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)]"
         />
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* On a phone the filters get their own row, so typing keeps the width. */}
+        <div className="order-last basis-full sm:order-none sm:basis-auto pl-5 sm:pl-0 flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             aria-pressed={caseSensitive}
@@ -395,16 +433,16 @@ export function SearchModal({
               /raw/
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close command palette"
-            className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
         </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close command palette"
+          className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+        >
+          <X className="w-4 h-4" />
+        </button>
       </div>
 
       {/* Results & Quick Actions */}
@@ -526,7 +564,7 @@ export function SearchModal({
           query.trim() &&
           hits.map((hit, idx) => {
             const isSelected = idx === activeIndex;
-            const snippetParts = highlightParts(cleanSnippetText(hit.snippet), query, toggles);
+            const snippetParts = highlightParts(snippetBody(hit), query, toggles);
             return (
               <button
                 key={`${hit.page_path}:${hit.heading_path}`}
@@ -553,9 +591,9 @@ export function SearchModal({
                     <span className="text-sm font-semibold text-[var(--ink-primary)] truncate">
                       {hit.title}
                     </span>
-                    <span className="text-2xs text-[var(--ink-muted)] truncate">
-                      {hit.heading_path}
-                    </span>
+                    {hit.heading_path !== hit.title && (
+                      <span className="text-2xs text-[var(--ink-muted)] truncate">{hit.heading_path}</span>
+                    )}
                   </div>
                   <span className="text-xs text-[var(--ink-muted)] shrink-0">
                     {hit.is_raw ? 'Raw capture, read only' : formatSpaceName(hit.workspace)}

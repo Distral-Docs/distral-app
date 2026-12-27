@@ -732,6 +732,12 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   text-wrap: pretty;
 }
 
+/* A task's checkbox stands in for the bullet. */
+.doc-prose li:has(> input[type='checkbox']:first-child),
+.doc-prose li:has(> p:first-child > input[type='checkbox']:first-child) {
+  list-style-type: none;
+}
+
 .doc-prose li::marker {
   color: var(--ink-faint);
 }

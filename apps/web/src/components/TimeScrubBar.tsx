@@ -7,11 +7,14 @@ import { useModeCopy } from './DeveloperMode';
 
 export function TimeScrubBar({
   revisions,
+  truncated = false,
   currentRevision,
   initialSelectedSha,
   onClose,
 }: {
   revisions: RevisionSummary[];
+  /** The page has older versions than these, so they can't be numbered from the first. */
+  truncated?: boolean;
   currentRevision: string;
   initialSelectedSha?: string | null;
   onClose: () => void;
@@ -72,7 +75,8 @@ export function TimeScrubBar({
         <div className="flex items-center gap-2 text-xs font-medium text-[var(--ink-secondary)]">
           <GitCommitHorizontal className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
           <span>
-            {copy.historyButton}, {chronological.length} {chronological.length === 1 ? 'version' : 'versions'}
+            {copy.historyButton}, {truncated ? `latest ${chronological.length}` : chronological.length}{' '}
+            {chronological.length === 1 ? 'version' : 'versions'}
           </span>
         </div>
         <button
@@ -120,7 +124,7 @@ export function TimeScrubBar({
                         : 'bg-[var(--bg-canvas)] border-[var(--ink-muted)] group-hover:border-[var(--ink-primary)]'
                   }`}
                 />
-                <span>{isHead ? 'Current' : `Version ${idx + 1}`}</span>
+                <span>{isHead ? 'Current' : truncated ? formatShortDate(rev.committedAt) : `Version ${idx + 1}`}</span>
                 <span className="text-[var(--ink-muted)]">· {actor}</span>
                 {loadingSha === rev.commitSha && (
                   <span className="font-mono" aria-label="loading">

@@ -83,6 +83,9 @@ const DEMO_WEB_PRINCIPAL: AuthPrincipal = {
   role: 'viewer',
 };
 
+/** Versions sent with a page for its history panel. */
+const PAGE_HISTORY_LIMIT = 50;
+
 const READ_ONLY_DEMO_BODY = {
   code: 'READ_ONLY_DEMO',
   message: 'This is a read-only demo instance. Self-host Distral Docs or start a Distral Cloud workspace to make changes.',
@@ -880,10 +883,13 @@ export function createWebApiRoutes(deps: {
         page_id,
         include_backlinks: true,
         include_recent_revisions: true,
+        recent_revisions_limit: PAGE_HISTORY_LIMIT,
       });
       const pendingCount = proposals.getPendingProposalCountsByPath([result.page_path]).get(result.page_path) ?? 0;
       return c.json({
         ...result,
+        // The list may stop short of the page's first version, so the reader can say so.
+        recent_revisions_truncated: (result.recent_revisions?.length ?? 0) >= PAGE_HISTORY_LIMIT,
         verification_status: deriveVerificationStatus(result.freshness, pendingCount > 0),
         ...(pendingCount > 0 ? { pending_proposal_count: pendingCount } : {}),
       });

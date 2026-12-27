@@ -103,6 +103,7 @@ import {
   formatSpaceName,
   reducedMotion,
   runViewTransition,
+  shortcutLabel,
   useDocWidth,
   useTheme,
 } from './ui/platform';
@@ -166,6 +167,10 @@ export function App() {
   const [auth, setAuth] = useState<AuthMeResponse | null>(null);
   // Simple mode by default in Cloud workspaces and read-only demos; each person can switch in the sidebar.
   const isDemo = Boolean(auth?.read_only_demo);
+  /** Whether this person may add and change pages; read-only people aren't offered it. */
+  const canWriteNow = Boolean(
+    !isDemo && auth?.principal && auth.principal.role !== 'viewer' && auth.principal.scopes.includes('knowledge:write'),
+  );
   const [developerMode, setDeveloperMode] = useState(() => defaultDeveloperMode());
   const authSubject = auth?.principal?.subject ?? null;
   const modeSubject = authSubject ?? 'guest';
@@ -478,7 +483,7 @@ export function App() {
   /** Moves to a route and records it in browser history, so links, refresh and Back work. */
   const navigate = useCallback(
     (route: Route, opts: { replace?: boolean; force?: boolean; heading?: string; openMargin?: boolean; threadId?: string } = {}) => {
-      if (isDemo && (route.kind === 'new' || route.kind === 'import')) {
+      if (!canWriteNow && (route.kind === 'new' || route.kind === 'import')) {
         return;
       }
       const go = () => {
@@ -501,13 +506,21 @@ export function App() {
       if (!opts.force && !confirmLeave(go)) return;
       go();
     },
-    [applyRoute, confirmLeave, isDemo],
+    [applyRoute, confirmLeave, canWriteNow],
   );
 
   const selectPage = useCallback(
     (pagePath: string, heading?: string) => navigate({ kind: 'page', path: pagePath }, { heading }),
     [navigate],
   );
+
+  // The address bar can still ask for a page that only writers get (a shared link to /new).
+  useEffect(() => {
+    if (!auth?.authenticated || canWriteNow) return;
+    if (view !== 'import' && !(view === 'editor' && editorMode === 'create')) return;
+    navigate({ kind: 'home' }, { replace: true, force: true });
+    if (!isDemo) notify('Your access here is read-only. Ask an admin if you need to add pages.', 'info');
+  }, [auth?.authenticated, canWriteNow, isDemo, view, editorMode, navigate, notify]);
 
   const checkAuthAndLoad = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setBootError(null);
@@ -586,9 +599,6 @@ export function App() {
     document.title = title;
   }, [view, editorMode, page, pageProblem]);
 
-  const canWriteNow = Boolean(
-    !isDemo && auth?.principal && auth.principal.role !== 'viewer' && auth.principal.scopes.includes('knowledge:write'),
-  );
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -852,7 +862,7 @@ export function App() {
   const freshness = page
     ? describeFreshness(page.frontmatter, page.freshness, new Date(), developerMode ? 'developer' : 'simple')
     : null;
-  const canWrite = !isDemo && auth.principal.role !== 'viewer' && auth.principal.scopes.includes('knowledge:write');
+  const canWrite = canWriteNow;
   const demoMcpOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://demo.distral.app';
 
   return (
@@ -891,12 +901,12 @@ export function App() {
         onOpenReconciliation={() => {
           navigate({ kind: 'reconciliation' });
         }}
-        onOpenImport={isDemo ? undefined : () => navigate({ kind: 'import' })}
+        onOpenImport={!canWrite ? undefined : () => navigate({ kind: 'import' })}
         onOpenGraph={() => navigate({ kind: 'graph' })}
-        onOpenNewPage={isDemo ? undefined : () => navigate({ kind: 'new' })}
+        onOpenNewPage={!canWrite ? undefined : () => navigate({ kind: 'new' })}
         onOpenVoiceCapture={canWrite ? () => setVoiceCaptureOpen(true) : undefined}
         onOpenNewPageInSpace={
-          isDemo
+          !canWrite
             ? undefined
             : (dirPath) => {
                 const cleanDir = dirPath.endsWith('/') ? dirPath : `${dirPath}/`;
@@ -1286,7 +1296,7 @@ export function App() {
                     ? 'bg-[var(--bg-active)] text-[var(--ink-primary)]'
                     : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
                 }`}
-                title="Toggle document margin (⌘.)"
+                title={`Toggle document margin (${shortcutLabel('.')})`}
                 aria-label="Toggle document margin"
               >
                 <PanelRight className="w-4 h-4" aria-hidden="true" />
@@ -1425,12 +1435,8 @@ export function App() {
                     }}
                     onSearch={() => setSearchOpen(true)}
                     onCreateHere={
-                      pageProblem.kind === 'not_found' && pageProblem.target.startsWith('wiki/')
-                        ? () =>
-                            navigate({
-                              kind: 'new',
-                              prefix: pageProblem.target.slice(0, pageProblem.target.lastIndexOf('/') + 1),
-                            })
+                      canWrite && pageProblem.kind === 'not_found' && pageProblem.target.startsWith('wiki/')
+                        ? () => navigate({ kind: 'new', prefix: pageProblem.target })
                         : undefined
                     }
                     onGoHome={() => navigate({ kind: 'home' })}
@@ -1509,6 +1515,7 @@ export function App() {
                       {historyOpen && (
                         <TimeScrubBar
                           revisions={page.recent_revisions ?? []}
+                          truncated={page.recent_revisions_truncated}
                           currentRevision={page.revision}
                           initialSelectedSha={selectedRevSha}
                           onClose={() => {
@@ -1665,6 +1672,7 @@ export function App() {
                   </article>
                 ) : listsLoaded && tree.length === 0 && !listsError ? (
                   <EmptyWikiPanel
+                    readOnly={!canWrite}
                     onCreateWithTemplate={(templateId) => {
                       setCreateTemplateId(templateId);
                       setCreateInitialContent(undefined);
@@ -1676,7 +1684,7 @@ export function App() {
                   />
                 ) : (
                   <div className="text-sm text-[var(--ink-muted)]">
-                    Pick a page from the sidebar, or press ⌘K to search.
+                    Pick a page from the sidebar, or press {shortcutLabel('K')} to search.
                   </div>
                 )}
               </div>
@@ -1714,12 +1722,12 @@ export function App() {
         theme={theme}
         onClose={() => setSearchOpen(false)}
         onSelectPage={selectPage}
-        onOpenNewPage={isDemo ? undefined : () => navigate({ kind: 'new' })}
+        onOpenNewPage={!canWrite ? undefined : () => navigate({ kind: 'new' })}
         onOpenActivity={() => {
           navigate({ kind: 'activity' });
           void refreshLists();
         }}
-        onOpenImport={isDemo ? undefined : () => navigate({ kind: 'import' })}
+        onOpenImport={!canWrite ? undefined : () => navigate({ kind: 'import' })}
         onOpenTokens={() => setTokensOpen(true)}
         onToggleTheme={toggleTheme}
         onCopyMarkdown={view === 'reader' && page ? handleCopyMarkdown : undefined}
