@@ -369,7 +369,7 @@ export function TokensModal({
                       : 'PRs matching a page’s code_paths trigger comments, proposals, or sticky previews.'}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2">
                   {!readOnlyDemo && autoSyncMode && !tokenError && (
                     <select
                       aria-label="CI auto-sync mode"

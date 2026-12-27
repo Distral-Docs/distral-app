@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AuditRecord } from '../src/api';
-import { describeAuditOutcome, filterActivityEntries } from '../src/ui/activity-outcome';
+import { describeAuditOutcome, describeModelUse, filterActivityEntries, writtenBy } from '../src/ui/activity-outcome';
 
 function makeEntry(id: string, outcome: AuditRecord['outcome']): AuditRecord {
   return {
@@ -69,5 +69,17 @@ describe('activity outcome helpers', () => {
       '4',
       '5',
     ]);
+  });
+});
+
+describe('which model touched a proposal', () => {
+  it('says it in words', () => {
+    const elsewhere = { mode: 'llm_assisted', provider: 'anthropic', model: 'm', data_flow_disclosure: 'client:drafted_with:anthropic/m' } as const;
+    expect(writtenBy(elsewhere)).toBe('anthropic/m');
+    expect(describeModelUse(elsewhere)).toBe('Written by anthropic/m.');
+    const none = { mode: 'deterministic', provider: 'none', data_flow_disclosure: 'local:deterministic_no_llm' } as const;
+    expect(writtenBy(none)).toBeNull();
+    expect(describeModelUse(none)).toBe('Distral used no AI model.');
+    expect(describeModelUse({ mode: 'llm_assisted', provider: 'ollama', model: 'm', data_flow_disclosure: 'local:ollama@http://127.0.0.1:11434 (m)' })).toBe('Merged with help from ollama/m.');
   });
 });
