@@ -17,6 +17,7 @@ import {
   type PropertyField,
   type TypedRelationDraft,
 } from '../ui/ontology-logic';
+import { useDeveloperMode } from './DeveloperMode';
 import { PagePicker, type PickablePage } from './PagePicker';
 
 function FieldMessage({ id, messages, tone = 'red' }: { id: string; messages: string[]; tone?: 'red' | 'muted' }) {
@@ -155,6 +156,7 @@ export function TypedFields({
   onAddSections: (missing: string[]) => void;
   compact?: boolean;
 }) {
+  const developerMode = useDeveloperMode();
   const uid = useId();
   if (!ontology) {
     return (
@@ -166,6 +168,8 @@ export function TypedFields({
   }
 
   const fields = propertyFieldsFor(ontology, pageType);
+  // Simple mode shows what there is to fill in, without the words for how it is checked.
+  const showRelations = developerMode || relations.length > 0;
   const extra = undeclaredProperties(ontology, pageType, properties);
   const closed = ontology.types[pageType]?.additional_properties === false;
   const relOptions = relationsFrom(ontology, pageType);
@@ -208,7 +212,7 @@ export function TypedFields({
     >
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-subtle)]">
         <h2 id={`${uid}-heading`} className="text-xs font-medium text-[var(--ink-muted)]">
-          {humanizeName(pageType)} ontology
+          {humanizeName(pageType)} {developerMode ? 'ontology' : 'details'}
         </h2>
         <span aria-live="polite" className="text-2xs text-[var(--ink-muted)]">
           {checking ? (
@@ -222,7 +226,7 @@ export function TypedFields({
           ) : (
             <span className="inline-flex items-center gap-1 text-[var(--status-green)]">
               <Check className="w-3.5 h-3.5" aria-hidden="true" />
-              Fits the ontology
+              {developerMode ? 'Fits the ontology' : 'Complete'}
             </span>
           )}
         </span>
@@ -231,9 +235,11 @@ export function TypedFields({
 
       {/* Properties */}
       {fields.length === 0 && extra.length === 0 ? (
-        <p className="text-xs text-[var(--ink-muted)]">
-          {humanizeName(pageType)} pages have no typed properties.
-        </p>
+        developerMode && (
+          <p className="text-xs text-[var(--ink-muted)]">
+            {humanizeName(pageType)} pages have no typed properties.
+          </p>
+        )
       ) : (
         <dl
           className={
@@ -330,106 +336,108 @@ export function TypedFields({
       )}
 
       {/* Relations */}
-      <div className="space-y-2">
-        <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-secondary)]">
-          <Waypoints className="w-3.5 h-3.5" aria-hidden="true" />
-          Relations
-        </h3>
-        {relations.length === 0 && (
-          <p className="text-xs text-[var(--ink-muted)]">
-            {relOptions.length
-              ? 'Connect this page to others with a named relation, like implements or depends on.'
-              : `The ontology has no relations that start from ${humanizeName(pageType)} pages.`}
-          </p>
-        )}
-        <ul className="space-y-2">
-          {relations.map((row, i) => {
-            const rowIssues = relationIssues(byField, i).map((x) => x.message);
-            const msgId = `${uid}-r${i}-msg`;
-            const def = ontology.relations[row.rel];
-            const known = relOptions.some((o) => o.name === row.rel);
-            const targetType = pageTypeOf.get(row.to);
-            const quick: string[] = [];
-            if (row.rel && row.to && targetType && !targetAllowed(ontology, row.rel, targetType)) {
-              quick.push(`${humanizeName(row.rel)} can't point to a ${targetType} page.`);
-            }
-            if (row.to && row.to === pagePath) quick.push('A page can’t relate to itself.');
-            if (overMax.includes(row.rel) && def?.max !== undefined) {
-              quick.push(`At most ${def.max} ${humanizeName(row.rel)} per page.`);
-            }
-            const messages = rowIssues.length ? rowIssues : quick;
-            return (
-              <li key={i} className="flex flex-col gap-1.5">
-                <div className={compact ? 'flex flex-col gap-1.5' : 'flex flex-wrap sm:flex-nowrap items-center gap-2'}>
-                  <div className={compact ? 'flex items-center gap-1.5' : 'contents'}>
-                    <select
-                      aria-label={`Relation ${i + 1} type`}
-                      value={row.rel}
-                      onChange={(e) => setRow(i, { rel: e.target.value })}
-                      aria-invalid={messages.length > 0 || undefined}
-                      aria-describedby={messages.length ? msgId : undefined}
-                      className={`${compact ? 'flex-1 min-w-0' : ''} rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 text-xs text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)] cursor-pointer`}
-                    >
-                      <option value="">Choose relation…</option>
-                      {!known && row.rel && <option value={row.rel}>{humanizeName(row.rel)} (not allowed)</option>}
-                      {relOptions.map((o) => (
-                        <option key={o.name} value={o.name} title={o.def.description}>
-                          {humanizeName(o.name)}
-                        </option>
-                      ))}
-                    </select>
-                    {compact && (
+      {showRelations && (
+        <div className="space-y-2">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-secondary)]">
+            <Waypoints className="w-3.5 h-3.5" aria-hidden="true" />
+            {developerMode ? 'Relations' : 'Links to other pages'}
+          </h3>
+          {relations.length === 0 && (
+            <p className="text-xs text-[var(--ink-muted)]">
+              {relOptions.length
+                ? 'Connect this page to others with a named relation, like implements or depends on.'
+                : `The ontology has no relations that start from ${humanizeName(pageType)} pages.`}
+            </p>
+          )}
+          <ul className="space-y-2">
+            {relations.map((row, i) => {
+              const rowIssues = relationIssues(byField, i).map((x) => x.message);
+              const msgId = `${uid}-r${i}-msg`;
+              const def = ontology.relations[row.rel];
+              const known = relOptions.some((o) => o.name === row.rel);
+              const targetType = pageTypeOf.get(row.to);
+              const quick: string[] = [];
+              if (row.rel && row.to && targetType && !targetAllowed(ontology, row.rel, targetType)) {
+                quick.push(`${humanizeName(row.rel)} can't point to a ${targetType} page.`);
+              }
+              if (row.to && row.to === pagePath) quick.push('A page can’t relate to itself.');
+              if (overMax.includes(row.rel) && def?.max !== undefined) {
+                quick.push(`At most ${def.max} ${humanizeName(row.rel)} per page.`);
+              }
+              const messages = rowIssues.length ? rowIssues : quick;
+              return (
+                <li key={i} className="flex flex-col gap-1.5">
+                  <div className={compact ? 'flex flex-col gap-1.5' : 'flex flex-wrap sm:flex-nowrap items-center gap-2'}>
+                    <div className={compact ? 'flex items-center gap-1.5' : 'contents'}>
+                      <select
+                        aria-label={`Relation ${i + 1} type`}
+                        value={row.rel}
+                        onChange={(e) => setRow(i, { rel: e.target.value })}
+                        aria-invalid={messages.length > 0 || undefined}
+                        aria-describedby={messages.length ? msgId : undefined}
+                        className={`${compact ? 'flex-1 min-w-0' : ''} rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 text-xs text-[var(--ink-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)] cursor-pointer`}
+                      >
+                        <option value="">Choose relation…</option>
+                        {!known && row.rel && <option value={row.rel}>{humanizeName(row.rel)} (not allowed)</option>}
+                        {relOptions.map((o) => (
+                          <option key={o.name} value={o.name} title={o.def.description}>
+                            {humanizeName(o.name)}
+                          </option>
+                        ))}
+                      </select>
+                      {compact && (
+                        <button
+                          type="button"
+                          onClick={() => onRelationsChange(relations.filter((_, idx) => idx !== i))}
+                          aria-label={`Remove relation ${i + 1}`}
+                          className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                    <PagePicker
+                      label={`Relation ${i + 1} target page`}
+                      value={row.to}
+                      onChange={(path) => setRow(i, { to: path })}
+                      pages={otherPages}
+                      isAllowed={row.rel ? (p) => !p.page_type || targetAllowed(ontology, row.rel, p.page_type) : undefined}
+                      disallowedNote={row.rel ? `not a ${humanizeName(row.rel)} target` : undefined}
+                      invalid={messages.length > 0}
+                      describedBy={messages.length ? msgId : undefined}
+                    />
+                    {!compact && (
                       <button
                         type="button"
                         onClick={() => onRelationsChange(relations.filter((_, idx) => idx !== i))}
                         aria-label={`Remove relation ${i + 1}`}
-                        className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+                        className="p-1.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     )}
                   </div>
-                  <PagePicker
-                    label={`Relation ${i + 1} target page`}
-                    value={row.to}
-                    onChange={(path) => setRow(i, { to: path })}
-                    pages={otherPages}
-                    isAllowed={row.rel ? (p) => !p.page_type || targetAllowed(ontology, row.rel, p.page_type) : undefined}
-                    disallowedNote={row.rel ? `not a ${humanizeName(row.rel)} target` : undefined}
-                    invalid={messages.length > 0}
-                    describedBy={messages.length ? msgId : undefined}
-                  />
-                  {!compact && (
-                    <button
-                      type="button"
-                      onClick={() => onRelationsChange(relations.filter((_, idx) => idx !== i))}
-                      aria-label={`Remove relation ${i + 1}`}
-                      className="p-1.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--status-red)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-                {messages.length > 0 ? (
-                  <FieldMessage id={msgId} messages={messages} />
-                ) : def?.description ? (
-                  <p className="text-2xs text-[var(--ink-muted)]">{def.description}</p>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-        {relOptions.length > 0 && (
-          <button
-            type="button"
-            onClick={() => onRelationsChange([...relations, { rel: relOptions.length === 1 ? relOptions[0]!.name : '', to: '' }])}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)] cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-            Add relation
-          </button>
-        )}
-      </div>
+                  {messages.length > 0 ? (
+                    <FieldMessage id={msgId} messages={messages} />
+                  ) : def?.description ? (
+                    <p className="text-2xs text-[var(--ink-muted)]">{def.description}</p>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+          {relOptions.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onRelationsChange([...relations, { rel: relOptions.length === 1 ? relOptions[0]!.name : '', to: '' }])}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-sm text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)] cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              Add relation
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Required sections */}
       {sections.length > 0 && (

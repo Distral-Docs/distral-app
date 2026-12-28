@@ -455,15 +455,16 @@ export class KnowledgeService {
   async searchKnowledge(
     principal: AuthPrincipal,
     input: SearchKnowledgeInput,
-  ): Promise<{ hits: SearchHit[]; total: number }> {
+  ): Promise<{ hits: SearchHit[]; total: number; corrected_query?: string }> {
     this.policy.assertScope(principal, 'knowledge:read');
     if (input.workspace) {
       this.policy.assertWorkspaceAccess(principal, input.workspace);
     }
 
     const policy = await this.policy.loadWorkspacePolicy();
+    const corrected = this.index.correctQuery(input.query, principal.workspaces, input.workspace);
     const hits = await this.index.search({
-      query: input.query,
+      query: corrected ?? input.query,
       limit: input.limit,
       allowedWorkspaces: principal.workspaces,
       workspace: input.workspace,
@@ -476,6 +477,8 @@ export class KnowledgeService {
     return {
       hits,
       total: hits.length,
+      // Said out loud, so nobody takes these for matches of what was typed.
+      ...(corrected && hits.length > 0 ? { corrected_query: corrected } : {}),
     };
   }
 
@@ -2273,10 +2276,7 @@ export class KnowledgeService {
         verified_by: input.actor,
         review_interval_days:
           input.review_interval_days ?? current.frontmatter.review_interval_days,
-        last_modified_by: {
-          actor: input.actor,
-          client: input.client,
-        },
+        // Checking a page doesn't change its text, so it keeps the name of whoever wrote it.
       };
 
       const raw = serializeCanonicalMarkdown(nextFrontmatter, current.body);

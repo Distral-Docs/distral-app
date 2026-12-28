@@ -191,7 +191,7 @@ export function ImportTriage({
     <div className="max-w-[52rem] mx-auto px-6 sm:px-10 pt-10 pb-20 space-y-10">
       <ViewHeader
         id="import-heading"
-        title="Import"
+        title="Import &amp; Triage"
         subtitle="Bring over a whole wiki from another tool, or add a few documents. You see every change before it is made."
         actions={
         <div className="inline-flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-sm border border-[var(--border-default)] text-sm">

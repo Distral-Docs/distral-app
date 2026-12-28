@@ -63,28 +63,41 @@ export function splitMentions(body: string, handles: ReadonlySet<string>): Array
   return parts;
 }
 
-/** One line saying what happened, e.g. "Bob Ito mentioned you". */
-export function describeNotification(n: Pick<AppNotification, 'kind' | 'actor_name' | 'actor_type' | 'actor_client_name'>): string {
+/** What happened to a watched page, and the note the person wrote about it, if they wrote one. */
+export function parsePageUpdate(excerpt: string): { verb: string; note: string } {
+  const m = /^(created|edited|moved|deleted|restored)(?:: ([\s\S]*))?$/.exec(excerpt);
+  if (!m) return { verb: 'changed', note: excerpt };
+  const note = m[2] ?? '';
+  // Without a note, saves are recorded under a line of their own ("Update wiki/eng/auth.md").
+  return { verb: m[1]!, note: /^(Create|Update|Move|Delete|Restore|Rename) wiki\/\S/.test(note) ? '' : note };
+}
+
+/** One line saying what happened and where, e.g. "Bob Ito mentioned you on Refund limits". */
+export function describeNotification(
+  n: Pick<AppNotification, 'kind' | 'actor_name' | 'actor_type' | 'actor_client_name' | 'excerpt'>,
+  title?: string | null,
+): string {
+  const on = title ? ` on ${title}` : '';
   const who = n.actor_type === 'agent' ? (n.actor_client_name ?? 'An agent') : n.actor_name;
   switch (n.kind) {
     case 'mention':
-      return `${who} mentioned you`;
+      return `${who} mentioned you${on}`;
     case 'reply':
-      return `${who} replied in a thread you're in`;
+      return `${who} replied in a thread you're in${on}`;
     case 'thread_resolved':
-      return `${who} resolved your thread`;
+      return `${who} resolved your thread${on}`;
     case 'page_comment':
-      return `${who} commented on a page you watch`;
+      return `${who} commented on ${title ?? 'a page you watch'}`;
     case 'page_updated':
-      return `${who} changed a page you watch`;
+      return `${who} ${parsePageUpdate(n.excerpt).verb} ${title ?? 'a page you watch'}`;
     case 'review_requested':
-      return `${who} asked you to review a change`;
+      return `${who} asked you to review a change${title ? ` to ${title}` : ''}`;
     case 'proposal_created':
-      return `${who} proposed a change to review`;
+      return `${who} suggested a change${title ? ` to ${title}` : ' to review'}`;
     case 'proposal_resolved':
-      return `${who} finished reviewing a change`;
+      return `${who} reviewed a change${title ? ` to ${title}` : ''}`;
     case 'proposal_comment':
-      return `${who} commented on a proposed change`;
+      return `${who} commented on a suggested change${title ? ` to ${title}` : ''}`;
     default:
       return who;
   }

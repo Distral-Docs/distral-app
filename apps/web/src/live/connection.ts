@@ -26,6 +26,8 @@ export interface LiveEvents {
   hello: { conn_id: string; you: PresenceMember; draft?: DraftInfo | null };
   presence: { members: PresenceMember[] };
   page_changed: PageChangedMessage;
+  /** Someone wrote, edited, resolved or deleted a comment on the page. */
+  comments_changed: { page_id: string; thread_id: string; at: string };
   doc_init: DocInit;
   sync: string;
   awareness: string;
@@ -51,7 +53,7 @@ export interface LiveTransport {
 export const browserTransport: LiveTransport = {
   open(url, onEvent, onError) {
     const source = new EventSource(withBase(url), { withCredentials: true });
-    for (const name of ['hello', 'presence', 'page_changed', 'doc_init', 'sync', 'awareness', 'doc_closed', 'doc_base', 'doc_conflict']) {
+    for (const name of ['hello', 'presence', 'page_changed', 'comments_changed', 'doc_init', 'sync', 'awareness', 'doc_closed', 'doc_base', 'doc_conflict']) {
       source.addEventListener(name, (e) => onEvent(name, (e as MessageEvent).data as string));
     }
     source.onerror = onError;

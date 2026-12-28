@@ -17,6 +17,8 @@ describe('formatted fields keep Markdown byte for byte', () => {
     'Escapes \\* \\_ \\# \\[ kept',
     '2 * 3 = 6 and snake_case_name stay as written',
     'Inline <kbd>Ctrl</kbd> HTML and an image ![alt](pic.png)',
+    'see [[eng/auth]] and [[eng/auth|eng/auth]] and *[[a#b]]*',
+    'a ==highlight with **bold**== and **==both==** and x==y==z',
     'Hard break  \nand backslash\\\nand soft\nline',
     '&amp; and &lt; entities',
     '',
@@ -47,7 +49,22 @@ describe('reading Markdown into formatting', () => {
     const para = parseInline('see [[eng/auth|Auth flow]]').firstChild!;
     expect(para.textContent).toBe('see Auth flow');
     const link = para.lastChild!.marks[0]!;
-    expect(link.attrs).toMatchObject({ href: 'eng/auth', form: 'wiki', labelled: true });
+    expect(link.attrs).toMatchObject({ href: 'eng/auth', form: 'wiki' });
+  });
+
+  it('holds a page link without a label as one piece that knows its target', () => {
+    const para = parseInline('see **[[eng/auth#rollout]]** now').firstChild!;
+    const link = para.child(1);
+    expect(link.type.name).toBe('wikilink');
+    expect(link.attrs.target).toBe('eng/auth#rollout');
+    expect(link.marks.map((m) => m.type.name)).toEqual(['strong']);
+  });
+
+  it('reads ==highlights== but not comparisons', () => {
+    const para = parseInline('keep ==this **one**== here').firstChild!;
+    expect(para.child(1).marks.map((m) => m.type.name)).toEqual(['highlight']);
+    expect(parseInline('if a == b and c == d').firstChild!.childCount).toBe(1);
+    expect(parseInline('x==y==z').firstChild!.childCount).toBe(1);
   });
 });
 
@@ -85,9 +102,8 @@ describe('writing formatting back as Markdown', () => {
   });
 
   it('writes a page link with a new label as [[path|label]]', () => {
-    const link = S.marks.link!.create({ href: 'eng/auth', form: 'wiki', labelled: false });
+    const link = S.marks.link!.create({ href: 'eng/auth', form: 'wiki' });
     expect(serializeInline(doc([S.text('Auth', [link])]))).toBe('[[eng/auth|Auth]]');
-    expect(serializeInline(doc([S.text('eng/auth', [link])]))).toBe('[[eng/auth]]');
   });
 
   it('wraps code with enough backticks', () => {

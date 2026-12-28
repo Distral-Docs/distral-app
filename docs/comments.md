@@ -8,6 +8,13 @@ drawer.
 - A thread starts on the whole page or on one section, and can carry **suggested text**:
   Markdown that a person merges into that section with one click (**Merge into Doc**). Without
   suggested text, merging adds the comment itself.
+- To comment on particular words, select them on the page and choose **Comment** (or press
+  Ctrl+Alt+M, ⌘⌥M on a Mac). The thread quotes them. Words with an open thread are underlined on
+  the page: click them to open the thread, or click the quote in the thread to see them on the
+  page. A quote is found again after edits elsewhere on the page. Once the words themselves
+  change, the thread keeps the quote and only the underline goes.
+- New comments, replies and resolved threads appear for everyone who has the page open, with no
+  reload.
 - Anyone who can edit the page can **reply**. A reply to a reply joins the same thread, so
   threads stay one level deep. Replying to a resolved thread opens it again; a merged thread
   stays merged.
@@ -111,6 +118,9 @@ When an agent (or a person) proposes a change instead of editing a page, it wait
 - **Discussion**: comment threads on the proposal itself, separate from the page's own threads.
   The proposer and reviewers hear about new threads; replies work like any thread.
 - **Note for the proposer**: sent with **Approve & merge** or **Keep current**.
+- **Clashes**: if the page changed after the edit was suggested and both touch the same text, approving
+  shows the page's text beside the suggested text for each place. Keep one, use the other or write your
+  own, then **Save to the page**. Everything that doesn't clash is merged for you.
 
 Who hears about a new proposal: the reviewers it names; with none, the page's watchers; with no
 watchers either, the workspace's owners and admins, so a proposal never waits unseen. When it is

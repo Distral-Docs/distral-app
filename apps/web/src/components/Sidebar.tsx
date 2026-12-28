@@ -28,6 +28,7 @@ import type { PageTreeNode } from '../api';
 import { formatPageSlug, formatSpaceName, shortcutLabel, useNativeDialog, type ThemeMode } from '../ui/platform';
 import { modeCopy } from '../ui/mode-copy';
 import { BrandWordmark } from './BrandMark';
+import { usePersonNames } from '../ui/person-names';
 
 export const navRow =
   'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-sm rounded-sm transition-colors cursor-pointer text-left';
@@ -280,7 +281,8 @@ function AccountMenu({
   onOpenChangePassword?: () => void;
   onLogout?: () => void;
 }) {
-  const initial = subject.trim().charAt(0).toUpperCase() || 'A';
+  const name = usePersonNames()(subject);
+  const initial = name.trim().charAt(0).toUpperCase() || 'A';
   const menuId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -391,7 +393,7 @@ function AccountMenu({
           type="button"
           aria-expanded={menuOpen}
           aria-controls={menuId}
-          aria-label={`Account and workspace settings, signed in as ${subject}`}
+          aria-label={`Account and workspace settings, signed in as ${name}`}
           onClick={() => setMenuOpen((open) => !open)}
           className={`flex-1 min-w-0 flex items-center gap-2.5 px-2 py-1.5 rounded-sm text-sm transition-colors cursor-pointer ${
             menuOpen ? navRowActive : `${navRowIdle} text-[var(--ink-primary)]`
@@ -403,7 +405,7 @@ function AccountMenu({
           >
             {initial}
           </span>
-          <span className="truncate font-medium">{subject}</span>
+          <span className="truncate font-medium" title={subject}>{name}</span>
           <ChevronsUpDown className="w-3.5 h-3.5 ml-auto shrink-0 text-[var(--ink-muted)]" aria-hidden="true" />
         </button>
         <button

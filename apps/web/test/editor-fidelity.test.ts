@@ -255,9 +255,10 @@ describe('editing one block leaves the rest of the page as written', () => {
 
   it('keeps a numbered list nested inside a bullet list when the numbered list is edited', () => {
     const md = '- Setup\n  1. Clone\n  2. Build\n- Ship\n';
-    const blocks = parseMarkdownBlocks(md);
-    expect(blocks.map((b) => b.kind)).toEqual(['list', 'list', 'list']);
-    const out = edit(md, 1, (b) => ({ ...b, items: [{ text: 'Clone it', indent: 0 }, { text: 'Build', indent: 0 }] }) as DocBlock);
+    expect(parseMarkdownBlocks(md).map((b) => b.kind)).toEqual(['list']);
+    const out = edit(md, 0, (b) =>
+      b.kind === 'list' ? { ...b, items: b.items.map((it) => (it.text === 'Clone' ? { ...it, text: 'Clone it' } : it)) } : b,
+    );
     expect(out).toBe('- Setup\n  1. Clone it\n  2. Build\n- Ship\n');
   });
 

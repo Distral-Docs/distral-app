@@ -23,6 +23,13 @@ export interface PageChangeEvent {
   at: string;
 }
 
+/** Something happened in a comment thread on a page. Readers fetch the threads again; no text is sent. */
+export interface PageCommentEvent {
+  page_id: string;
+  thread_id: string;
+  at: string;
+}
+
 export type PageChangeListener = (event: PageChangeEvent) => void;
 
 /**
@@ -31,6 +38,7 @@ export type PageChangeListener = (event: PageChangeEvent) => void;
  */
 export class PageEventBus {
   private readonly listeners = new Set<PageChangeListener>();
+  private readonly commentListeners = new Set<(event: PageCommentEvent) => void>();
 
   subscribe(listener: PageChangeListener): () => void {
     this.listeners.add(listener);
@@ -45,6 +53,23 @@ export class PageEventBus {
         listener(event);
       } catch (err) {
         logger.warn('page change listener failed', { err, operation: event.operation });
+      }
+    }
+  }
+
+  subscribeComments(listener: (event: PageCommentEvent) => void): () => void {
+    this.commentListeners.add(listener);
+    return () => {
+      this.commentListeners.delete(listener);
+    };
+  }
+
+  emitComment(event: PageCommentEvent): void {
+    for (const listener of [...this.commentListeners]) {
+      try {
+        listener(event);
+      } catch (err) {
+        logger.warn('comment listener failed', { err, thread_id: event.thread_id });
       }
     }
   }

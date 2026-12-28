@@ -92,6 +92,21 @@ describe('who may verify', () => {
 });
 
 describe('verification and edits', () => {
+  it('keeps the name of whoever wrote the page when someone else checks it', async () => {
+    const { knowledge, verified } = await setup();
+    const edited = await update(knowledge, verified.revision, { content_markdown: '# Lantern runbook\n\nBob rewrote this.\n' });
+    await knowledge.verifyPage(human, {
+      page_path: 'wiki/lantern/runbook.md',
+      expected_revision: edited.revision,
+      actor: 'alice@local',
+      client: 'test',
+      authorization_basis: basis,
+    });
+    const { frontmatter } = await knowledge.readPage(human, { page_path: 'wiki/lantern/runbook.md' });
+    expect(frontmatter.last_modified_by?.actor).toBe('bob@local');
+    expect(frontmatter.verified_by).toBe('alice@local');
+  });
+
   it('clears the verified stamp when the text changes', async () => {
     const { knowledge, verified } = await setup();
     await update(knowledge, verified.revision, {

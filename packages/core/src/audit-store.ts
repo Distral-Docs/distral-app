@@ -371,6 +371,8 @@ export class AuditStore {
   query(options?: {
     commitSha?: string;
     workspace?: string;
+    /** Only records in these workspaces. An empty list matches nothing. */
+    workspaces?: string[];
     /** Only records that touched one of these pages. An empty list matches nothing. */
     pagePaths?: string[];
     /** Only records with this outcome, e.g. 'committed' to leave out reads. */
@@ -378,6 +380,8 @@ export class AuditStore {
     /** Exclude records with this outcome, e.g. 'read' to keep read receipts from crowding out edits. */
     excludeOutcome?: AuditRecord['outcome'];
     limit?: number;
+    /** How many of the newest matching records to pass over, to page back in time. */
+    offset?: number;
   }): AuditRecord[] {
     const limit = Math.min(Math.max(options?.limit ?? 25, 1), 100);
     const clauses: string[] = [];
@@ -390,6 +394,11 @@ export class AuditStore {
     if (options?.workspace) {
       clauses.push('workspace = ?');
       params.push(options.workspace);
+    }
+    if (options?.workspaces) {
+      if (options.workspaces.length === 0) return [];
+      clauses.push(`workspace IN (${options.workspaces.map(() => '?').join(', ')})`);
+      params.push(...options.workspaces);
     }
     if (options?.pagePaths) {
       if (options.pagePaths.length === 0) return [];
@@ -407,8 +416,8 @@ export class AuditStore {
 
     const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
     const rows = this.db
-      .prepare(`SELECT * FROM audit_log ${whereSql} ORDER BY seq DESC, timestamp DESC LIMIT ?`)
-      .all(...params, limit) as Array<Record<string, unknown>>;
+      .prepare(`SELECT * FROM audit_log ${whereSql} ORDER BY seq DESC, timestamp DESC LIMIT ? OFFSET ?`)
+      .all(...params, limit, Math.max(options?.offset ?? 0, 0)) as Array<Record<string, unknown>>;
 
     return rows.map((r) => ({
       id: String(r.id),

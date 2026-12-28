@@ -186,6 +186,39 @@ describe('live presence over SSE', () => {
     expect(forAda.data.by_you).toBe(true);
   });
 
+  it('says when a comment thread on the page changes, without sending what it says', async () => {
+    const app = await boot();
+    const owner = await ownerHeaders(app);
+    const page = await createPage(app, owner);
+    const other = await createPage(app, owner, 'wiki/eng/other.md');
+    const ada = personHeaders(app, 'ada@example.com', { displayName: 'Ada Lovelace' });
+    const a = await open(app, ada, page.page_id);
+    const elsewhere = await open(app, ada, other.page_id);
+    const told = () => a.sse.next((f) => f.event === 'comments_changed');
+    const call = async (method: string, url: string, body?: unknown) => {
+      const res = await app.app.request(url, { method, headers: owner, ...(body ? { body: JSON.stringify(body) } : {}) });
+      expect(res.status).toBeLessThan(300);
+      return res.json() as Promise<any>;
+    };
+
+    const { comment } = await call('POST', '/api/comments', {
+      page_path: page.page_path, body: 'Is this still right?', quote_text: 'Body', section_heading: 'Auth',
+    });
+    expect(comment.quote_text).toBe('Body');
+    const first = await told();
+    expect(first.data).toMatchObject({ page_id: page.page_id, thread_id: comment.id });
+    expect(JSON.stringify(first.data)).not.toContain('still right');
+
+    const reply = await call('POST', '/api/comments', { parent_id: comment.id, body: 'Yes' });
+    expect((await told()).data.thread_id).toBe(comment.id);
+    await call('POST', `/api/comments/${comment.id}/resolve`, { action: 'resolve' });
+    await told();
+    await call('DELETE', `/api/comments/${reply.comment.id}`);
+    await told();
+    await elsewhere.sse.waitForComment();
+    expect(elsewhere.sse.frames.some((f) => f.event === 'comments_changed')).toBe(false);
+  });
+
   it('names agents and the client they wrote through', async () => {
     const app = await boot();
     const owner = await ownerHeaders(app);

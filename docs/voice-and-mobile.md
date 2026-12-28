@@ -23,7 +23,7 @@ Signed-in writers see a **Voice Capture** action in the sidebar and a compact **
 
 - Uses the browser's **Web Speech API** (`SpeechRecognition` / `webkitSpeechRecognition`) when available to append dictated speech straight into the summary field, with a graceful fallback notice if unsupported.
 - Structured inputs let you add **Key Decisions** and **Follow-up Tickets** (priority, tracker, owner) before saving via `POST /api/brainstorm/capture`.
-- When viewing any saved page, the right-hand **Context Drawer** calls `GET /api/page/actions` and lists extracted **Follow-up Tickets** with a 1-click **Copy** button formatted as Markdown checklist items for Linear or GitHub.
+- When viewing any saved page, the right-hand **Context Drawer** calls `GET /api/page/actions` and lists what is still to do under **Open tasks**, with a 1-click **Copy** button formatted as Markdown checklist items for Linear or GitHub. Priority, owner and tracker show only when the page's tickets table names them.
 
 ## 1-tap handoff standing instruction
 
