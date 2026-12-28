@@ -133,7 +133,7 @@ export function ServerUnreachable({
     kind === 'offline'
       ? 'Can’t reach your Distral server'
       : cloudWorkspace
-        ? 'We couldn’t open your workspace'
+        ? 'We couldn’t open this workspace'
         : 'Your Distral server returned an error';
 
   const body =

@@ -96,7 +96,7 @@ describe('state panels', () => {
     const cloudHtml = renderToStaticMarkup(
       createElement(ServerUnreachable, { kind: 'failed', cloudWorkspace: true, onRetry: noop }),
     );
-    expect(cloudHtml).toContain('We couldn’t open your workspace');
+    expect(cloudHtml).toContain('We couldn’t open this workspace');
     expect(cloudHtml).not.toContain('Its logs say why');
 
     const selfHostedHtml = renderToStaticMarkup(
