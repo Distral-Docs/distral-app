@@ -25,7 +25,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { PageTreeNode } from '../api';
-import { formatPageSlug, formatSpaceName, useNativeDialog, type ThemeMode } from '../ui/platform';
+import { formatPageSlug, formatSpaceName, shortcutLabel, useNativeDialog, type ThemeMode } from '../ui/platform';
 import { modeCopy } from '../ui/mode-copy';
 import { BrandWordmark } from './BrandMark';
 
@@ -226,6 +226,37 @@ const menuIcon = 'w-4 h-4 shrink-0 text-[var(--ink-muted)]';
  * The person's row at the foot of the sidebar. Things set up once (members, extensions,
  * password) open from their name, which leaves the sidebar's height to the pages.
  */
+/** The scrolling page list. Opening a page from a link or search brings its row into view. */
+function PageTreeScroller({
+  activePath,
+  shown,
+  count,
+  children,
+}: {
+  activePath: string | null;
+  /** Changes when the phone drawer opens, which is when its copy of the list gets a size. */
+  shown: boolean;
+  /** Changes when the list has loaded. */
+  count: number;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = ref.current;
+    const row = box?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!box || !row || box.clientHeight === 0) return;
+    const top = row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    if (top >= 0 && top + row.offsetHeight <= box.clientHeight) return;
+    // Scroll the list only: scrollIntoView could move the page behind it too.
+    box.scrollTop += top - box.clientHeight / 3;
+  }, [activePath, shown, count]);
+  return (
+    <div ref={ref} className="flex-1 min-h-0 overflow-y-auto px-2.5 pb-4 app-scroll">
+      {children}
+    </div>
+  );
+}
+
 function AccountMenu({
   subject,
   theme,
@@ -275,6 +306,9 @@ function AccountMenu({
   }, [menuOpen]);
   const fromMenu = (action: () => void) => () => {
     setMenuOpen(false);
+    // The row is about to hide. A dialog it opens gives focus back to where it was, so leave it
+    // on the button that opened the menu.
+    menuButtonRef.current?.focus();
     action();
   };
 
@@ -517,7 +551,7 @@ export function Sidebar({
             <Search className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
             <span>Search docs…</span>
           </span>
-          <kbd className="font-sans text-2xs text-[var(--ink-muted)]">⌘K</kbd>
+          <kbd className="font-sans text-2xs text-[var(--ink-muted)]">{shortcutLabel('K')}</kbd>
         </button>
 
         {onOpenNewPage && (
@@ -569,7 +603,7 @@ export function Sidebar({
       </div>
 
       {/* Spaces Tree */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-2.5 pb-4 app-scroll">
+      <PageTreeScroller activePath={activePath} shown={openMobile} count={spaces.length}>
         <div className="pl-2.5 pr-1 mb-1 flex items-center justify-between gap-2">
           <span className="text-xs text-[var(--ink-muted)]">Spaces</span>
           {onOpenNewPage && (
@@ -600,7 +634,7 @@ export function Sidebar({
             onMovePage={onMovePage}
           />
         )}
-      </div>
+      </PageTreeScroller>
 
       <div className="px-2.5 py-2.5 shrink-0 space-y-px">
         <NavItem icon={KeyRound} label={modeCopy(developerMode).connectAiLabel} onClick={onOpenTokens} />

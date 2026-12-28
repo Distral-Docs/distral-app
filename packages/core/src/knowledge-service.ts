@@ -149,6 +149,8 @@ export interface ReadPageInput {
   page_id?: string;
   include_backlinks?: boolean;
   include_recent_revisions?: boolean;
+  /** How many versions `include_recent_revisions` returns at most (default 10, up to 50). */
+  recent_revisions_limit?: number;
 }
 
 export interface ListPagesInput {
@@ -527,7 +529,7 @@ export class KnowledgeService {
 
     const outgoing_links = this.index.getOutgoingLinks(page.pagePath);
     const recent_revisions = input.include_recent_revisions
-      ? await this.store.listRevisions({ pagePath: page.pagePath, limit: 10 })
+      ? await this.store.listRevisions({ pagePath: page.pagePath, limit: input.recent_revisions_limit ?? 10 })
       : undefined;
     const policy = await this.policy.loadWorkspacePolicy();
     const freshness = evaluatePageFreshness(page.frontmatter, policy.default_review_interval_days);

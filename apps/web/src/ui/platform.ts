@@ -261,6 +261,19 @@ export function formatSpaceName(slug: string): string {
     .replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
+const IS_APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
+
+/** How this device writes a shortcut: ⌘K on Apple devices, Ctrl+K elsewhere. */
+export function shortcutLabel(key: string, apple: boolean = IS_APPLE): string {
+  return apple ? `⌘${key}` : `Ctrl+${key}`;
+}
+
+/** A readable title for a page that doesn't exist yet, from its address: `refund-policy` is "Refund policy". */
+export function titleFromPath(pagePath: string): string {
+  const name = formatPageSlug(pagePath).replace(/[-_]+/g, ' ').trim();
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 export function formatPageSlug(pagePath: string): string {
   const file = pagePath.split('/').pop() ?? pagePath;
   return file.replace(/\.md$/i, '');

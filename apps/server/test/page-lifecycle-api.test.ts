@@ -109,3 +109,29 @@ describe('page move, delete and restore over the web API', () => {
     expect(ops).toEqual(expect.arrayContaining(['move', 'delete', 'restore']));
   });
 });
+
+describe('page history sent with a page', () => {
+  it('lists every version of a page with more than ten, and says when it stops short', async () => {
+    const app = await boot();
+    const h = await owner(app);
+    let revision = (
+      (await (
+        await app.app.request('/api/page', json(h, { page_path: 'wiki/eng/log.md', title: 'Log', content_markdown: 'Edit 0' }))
+      ).json()) as { revision: string }
+    ).revision;
+    for (let i = 1; i < 13; i += 1) {
+      const res = await app.app.request('/api/page', {
+        ...json(h, { page_path: 'wiki/eng/log.md', content_markdown: `Edit ${i}`, expected_revision: revision }),
+        method: 'PUT',
+      });
+      expect(res.status).toBe(200);
+      revision = ((await res.json()) as { revision: string }).revision;
+    }
+    const page = (await (await app.app.request('/api/page?path=wiki/eng/log.md', { headers: h })).json()) as {
+      recent_revisions: unknown[];
+      recent_revisions_truncated: boolean;
+    };
+    expect(page.recent_revisions).toHaveLength(13);
+    expect(page.recent_revisions_truncated).toBe(false);
+  });
+});

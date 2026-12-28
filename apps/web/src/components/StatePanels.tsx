@@ -278,7 +278,10 @@ export function EmptyWikiPanel({
   onLoadSample,
   onImport,
   onConnect,
+  readOnly = false,
 }: {
+  /** People who can only read have nothing to start here yet. */
+  readOnly?: boolean;
   onCreate?: () => void;
   onCreateWithTemplate?: (templateId?: string) => void;
   onLoadSample?: () => Promise<void>;
@@ -292,6 +295,23 @@ export function EmptyWikiPanel({
   };
 
   const featuredTemplates = PAGE_TEMPLATES.slice(0, 3);
+
+  if (readOnly) {
+    return (
+      <section aria-labelledby="empty-heading" className="py-6">
+        <h1
+          id="empty-heading"
+          tabIndex={-1}
+          className="doc-headline text-xl font-semibold tracking-[-0.025em] text-[var(--ink-primary)] focus:outline-none"
+        >
+          Nothing to read yet
+        </h1>
+        <p className="mt-2 text-sm text-[var(--ink-secondary)] max-w-[540px] leading-relaxed">
+          Pages show up here once someone with write access adds them. Your access is read-only.
+        </p>
+      </section>
+    );
+  }
 
   return (
     <section aria-labelledby="empty-heading" className="py-6 space-y-7">

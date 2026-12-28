@@ -29,7 +29,7 @@ import { api, ApiError, type OntologyIssue, type PageReadResponse, type SchemaRe
 import { addMissingSections, cleanRelations } from '../ui/ontology-logic';
 import { TypedFields } from './TypedFields';
 import type { DocWidthMode, ThemeMode } from '../ui/platform';
-import { formatSpaceName } from '../ui/platform';
+import { formatSpaceName, titleFromPath } from '../ui/platform';
 import {
   findPageTemplate,
   PAGE_TEMPLATES,
@@ -135,6 +135,7 @@ export function PageEditor({
   theme?: ThemeMode;
   docWidth?: DocWidthMode;
   onToggleDocWidth?: () => void;
+  /** Folder a new page starts in, or the whole path it should be saved at. */
   initialPathPrefix?: string;
   initialPage?: PageReadResponse;
   /** Optional starter template id to pre-fill when creating a page. */
@@ -160,9 +161,11 @@ export function PageEditor({
   // matches the reader; saving writes the H1 back from the title.
   const loadedBody = useRef(splitTitleHeading(initialPage?.content_markdown ?? '')).current;
   const keepTitleHeading = mode === 'create' || loadedBody.hasHeading;
+  // A whole path (from a link to a page that isn't there yet) also names the page.
+  const newPagePath = mode === 'create' && initialPathPrefix?.endsWith('.md') ? initialPathPrefix : null;
   const initialFields = useRef<DraftFields>({
     pagePath: initialPage?.page_path ?? initialPathPrefix ?? 'wiki/default/',
-    title: initialPage?.frontmatter.title ?? '',
+    title: initialPage?.frontmatter.title ?? (newPagePath ? titleFromPath(newPagePath) : ''),
     pageType: initialPage?.frontmatter.page_type ?? initialTemplate?.pageType ?? 'note',
     status: initialPage?.frontmatter.status ?? 'active',
     tagsText: (initialPage?.frontmatter.tags ?? []).join(', '),
@@ -177,7 +180,7 @@ export function PageEditor({
     codePathsText: (initialPage?.frontmatter.code_paths ?? []).join('\n'),
   }).current;
   const [pagePath, setPagePath] = useState(initialFields.pagePath);
-  const [pathTouched, setPathTouched] = useState(mode === 'edit');
+  const [pathTouched, setPathTouched] = useState(mode === 'edit' || newPagePath !== null);
   const [title, setTitle] = useState(initialFields.title);
   const [pageType, setPageType] = useState(initialFields.pageType);
   const [status, setStatus] = useState(initialFields.status);

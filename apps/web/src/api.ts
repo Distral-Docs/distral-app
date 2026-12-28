@@ -142,6 +142,8 @@ export interface PageReadResponse {
   backlinks: LinkRecord[];
   outgoing_links: LinkRecord[];
   recent_revisions?: RevisionSummary[];
+  /** True when the page has more versions than `recent_revisions` lists. */
+  recent_revisions_truncated?: boolean;
   /** Server-computed with the workspace policy's default interval. Missing on older servers. */
   freshness?: FreshnessEvaluation;
 }
