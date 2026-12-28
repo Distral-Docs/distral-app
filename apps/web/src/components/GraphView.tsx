@@ -17,13 +17,17 @@ import {
   ForceLayout,
   NO_FILTERS,
   buildGraphModel,
+  drawnRadius,
   edgeKey,
   edgeKeyLabel,
+  edgeStyles,
   fitTransform,
   graphFacets,
   linksOf,
   matchNodes,
-  nodeRadius,
+  placeLabels,
+  shortTitle,
+  textWidth,
   typeColor,
   type GraphFilters,
 } from '../ui/graph-logic';
@@ -31,19 +35,6 @@ import { useDeveloperMode } from './DeveloperMode';
 import { EmptyStateCard, ErrorRecoveryBanner, ListViewSkeleton } from './UiStates';
 
 type Transform = { x: number; y: number; k: number };
-
-function edgeStyle(edge: GraphEdge): { stroke: string; dash?: string; width: number } {
-  switch (edge.kind) {
-    case 'relation':
-      return { stroke: 'var(--accent)', width: 1.6 };
-    case 'supersedes':
-      return { stroke: 'var(--status-amber)', width: 1.4, dash: '6 3' };
-    case 'related':
-      return { stroke: 'var(--ink-muted)', width: 1.1, dash: '2 3' };
-    default:
-      return { stroke: 'var(--ink-faint)', width: 1 };
-  }
-}
 
 function describeEdge(edge: GraphEdge): string {
   if (edge.kind === 'relation') return (edge.rel ?? '').replace(/_/g, ' ');
@@ -118,6 +109,8 @@ export function GraphView({
 
   const model = useMemo(() => (data ? buildGraphModel(data, filters) : null), [data, filters]);
   const facets = useMemo(() => (data ? graphFacets(data) : null), [data]);
+  // From every link in the wiki, not only the ones shown, so filtering never recolours a relation.
+  const lineStyles = useMemo(() => edgeStyles((facets?.edgeKeys ?? []).map((k) => k.key)), [facets]);
   const byPath = useMemo(() => new Map((data?.nodes ?? []).map((n) => [n.path, n])), [data]);
   const matches = useMemo(() => matchNodes(model?.nodes ?? [], query), [model, query]);
   // The canvas only exists once there is something to draw; effects that attach to it wait for this.
@@ -368,6 +361,32 @@ export function GraphView({
   }
   const dimOthers = Boolean(activeId) || matches.size > 0;
   const points = layoutRef.current?.points;
+  // Names go on last, in screen space, the most linked pages first, and never over one another.
+  const names = points
+    ? placeLabels(
+        model.nodes.flatMap((n) => {
+          const p = points.get(n.path);
+          if (!p) return [];
+          const degree = model.degree.get(n.path) ?? 0;
+          const near = neighbors.has(n.path);
+          const match = matches.has(n.path);
+          return [
+            {
+              id: n.path,
+              text: shortTitle(n.title),
+              x: p.x * transform.k + transform.x,
+              y: p.y * transform.k + transform.y,
+              r: drawnRadius(degree, transform.k) * transform.k,
+              fontSize: n.path === selected ? 12.5 : 11,
+              priority: degree + (near || match ? 10_000 : 0),
+              always: n.path === selected || n.path === hovered,
+            },
+          ];
+        }),
+        size.width,
+        size.height,
+      )
+    : [];
   const orphanCount = data.nodes.filter(
     (n) => !data.edges.some((e) => e.source === n.path || e.target === n.path),
   ).length;
@@ -586,8 +605,8 @@ export function GraphView({
                       x2="18"
                       y2="3"
                       strokeWidth="2"
-                      stroke={edgeStyle({ source: '', target: '', kind: key.startsWith('rel:') ? 'relation' : (key as GraphEdge['kind']) }).stroke}
-                      strokeDasharray={edgeStyle({ source: '', target: '', kind: key.startsWith('rel:') ? 'relation' : (key as GraphEdge['kind']) }).dash}
+                      stroke={lineStyles.get(key)?.stroke}
+                      strokeDasharray={lineStyles.get(key)?.dash}
                     />
                   </svg>
                   {edgeKeyLabel(key)} <span className="text-[var(--ink-muted)]">{count}</span>
@@ -757,16 +776,20 @@ export function GraphView({
                     const a = points.get(e.source);
                     const b = points.get(e.target);
                     if (!a || !b) return null;
-                    const style = edgeStyle(e);
+                    const style = lineStyles.get(edgeKey(e))!;
                     const touches = activeId && (e.source === activeId || e.target === activeId);
                     const faded = dimOthers && !touches && !(matches.has(e.source) && matches.has(e.target));
-                    const rb = nodeRadius(model.degree.get(e.target) ?? 0);
+                    const rb = drawnRadius(model.degree.get(e.target) ?? 0, transform.k);
                     const dx = b.x - a.x;
                     const dy = b.y - a.y;
                     const d = Math.hypot(dx, dy) || 1;
                     const x2 = b.x - (dx / d) * (rb + 2);
                     const y2 = b.y - (dy / d) * (rb + 2);
-                    const showLabel = e.kind === 'relation' && (touches || transform.k > 1.6);
+                    // The relation's name needs a line long enough to sit on; the side panel lists it either way.
+                    const showLabel =
+                      e.kind === 'relation' &&
+                      (touches || transform.k > 1.6) &&
+                      d * transform.k > textWidth(describeEdge(e), 10) + 28;
                     return (
                       <g key={`${e.source}|${e.target}|${edgeKey(e)}|${i}`} opacity={faded ? 0.12 : touches ? 1 : 0.7}>
                         <line
@@ -785,7 +808,7 @@ export function GraphView({
                             y={(a.y + y2) / 2 - 3}
                             textAnchor="middle"
                             fontSize={10 / transform.k}
-                            fill="var(--accent)"
+                            fill={style.stroke}
                             stroke="var(--bg-card)"
                             strokeWidth={3 / transform.k}
                             paintOrder="stroke"
@@ -800,12 +823,11 @@ export function GraphView({
                   model.nodes.map((n: GraphNode) => {
                     const p = points.get(n.path);
                     if (!p) return null;
-                    const r = nodeRadius(model.degree.get(n.path) ?? 0);
+                    const r = drawnRadius(model.degree.get(n.path) ?? 0, transform.k);
                     const isSel = n.path === selected;
                     const isNear = neighbors.has(n.path);
                     const isMatch = matches.has(n.path);
                     const faded = dimOthers && !isSel && !isNear && n.path !== activeId && !isMatch;
-                    const showLabel = isSel || isNear || isMatch || n.path === hovered || transform.k > 0.95 || model.nodes.length <= 30;
                     return (
                       <g
                         key={n.path}
@@ -821,32 +843,38 @@ export function GraphView({
                         onPointerLeave={() => setHovered((h) => (h === n.path ? null : h))}
                       >
                         {(isSel || isMatch) && (
-                          <circle r={r + 4} fill="none" stroke={isSel ? 'var(--ink-primary)' : 'var(--status-amber)'} strokeWidth={2 / transform.k} />
+                          <circle r={r + 4 / transform.k} fill="none" stroke={isSel ? 'var(--ink-primary)' : 'var(--status-amber)'} strokeWidth={2 / transform.k} />
                         )}
                         <circle
                           r={r}
                           fill={typeColor(n.page_type)}
                           stroke="var(--bg-card)"
-                          strokeWidth={1.5}
+                          strokeWidth={1.5 / Math.max(1, transform.k)}
                           opacity={n.status === 'archived' || n.status === 'superseded' ? 0.55 : 1}
                         />
-                        {showLabel && (
-                          <text
-                            y={r + 12 / transform.k}
-                            textAnchor="middle"
-                            fontSize={(isSel ? 12.5 : 11) / transform.k}
-                            fontWeight={isSel ? 600 : 400}
-                            fill="var(--ink-primary)"
-                            stroke="var(--bg-card)"
-                            strokeWidth={3 / transform.k}
-                            paintOrder="stroke"
-                          >
-                            {n.title.length > 36 ? `${n.title.slice(0, 34)}…` : n.title}
-                          </text>
-                        )}
                       </g>
                     );
                   })}
+              </g>
+              <g className="pointer-events-none">
+                {names.map((l) => (
+                  <text
+                    key={l.id}
+                    x={l.x}
+                    y={l.y}
+                    dy="0.35em"
+                    textAnchor="middle"
+                    fontSize={l.fontSize}
+                    fontWeight={l.id === selected ? 600 : 400}
+                    fill="var(--ink-primary)"
+                    stroke="var(--bg-graph)"
+                    strokeWidth={3}
+                    paintOrder="stroke"
+                    opacity={dimOthers && l.id !== activeId && !neighbors.has(l.id) && !matches.has(l.id) ? 0.35 : 1}
+                  >
+                    {l.text}
+                  </text>
+                ))}
               </g>
             </svg>
 

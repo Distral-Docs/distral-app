@@ -37,6 +37,106 @@ export function edgeKeyLabel(key: string): string {
   return key;
 }
 
+/** One colour per relation, spaced so neighbours in the legend are easy to tell apart on both themes. */
+export const RELATION_COLORS = ['#7C5CFC', '#D9730D', '#0B8F86', '#D6409F', '#2F7FE0', '#4E9A2E', '#C2410C', '#8F7A1B'];
+const RELATION_DASHES = [undefined, '7 3', '2 3'];
+
+export interface EdgeStyle {
+  stroke: string;
+  dash?: string;
+  width: number;
+}
+
+/**
+ * How each kind of link is drawn. Relations take colours in name order, then the
+ * same colours dashed, so no two relations in a wiki look the same.
+ */
+export function edgeStyles(keys: string[]): Map<string, EdgeStyle> {
+  const styles = new Map<string, EdgeStyle>([
+    ['wikilink', { stroke: 'var(--ink-faint)', width: 1 }],
+    ['related', { stroke: 'var(--ink-muted)', width: 1.1, dash: '2 3' }],
+    ['supersedes', { stroke: 'var(--status-amber)', width: 1.4, dash: '6 3' }],
+  ]);
+  const relations = [...new Set(keys.filter((k) => k.startsWith('rel:')))].sort();
+  relations.forEach((key, i) => {
+    const dash = RELATION_DASHES[Math.floor(i / RELATION_COLORS.length) % RELATION_DASHES.length];
+    styles.set(key, { stroke: RELATION_COLORS[i % RELATION_COLORS.length]!, width: 1.6, ...(dash ? { dash } : {}) });
+  });
+  return styles;
+}
+
+export interface LabelRequest {
+  id: string;
+  text: string;
+  /** Centre of the page's dot on screen, and its radius there. */
+  x: number;
+  y: number;
+  r: number;
+  fontSize: number;
+  /** Higher goes first. */
+  priority: number;
+  /** Shown even when it has to cover something. */
+  always?: boolean;
+}
+
+export interface PlacedLabel {
+  id: string;
+  text: string;
+  /** Middle of the text on screen. */
+  x: number;
+  y: number;
+  fontSize: number;
+}
+
+/** Roughly how wide a line of text is: wide scripts take a full em, Latin a little over half. */
+export function textWidth(text: string, fontSize: number): number {
+  let em = 0;
+  for (const ch of text) em += (ch.codePointAt(0) ?? 0) >= 0x1100 ? 1 : /[A-Z]/.test(ch) ? 0.66 : 0.53;
+  return em * fontSize;
+}
+
+/** Shortens a page title for the canvas without splitting an emoji or accent. */
+export function shortTitle(title: string, max = 32): string {
+  const chars = [...title];
+  return chars.length > max ? `${chars.slice(0, max - 1).join('').trimEnd()}…` : title;
+}
+
+/**
+ * Picks which names to show so that none covers another: the most important
+ * first, each tried below its dot, then above, right and left. A name with no
+ * free place waits until there is room, for example after zooming in.
+ */
+export function placeLabels(requests: LabelRequest[], width: number, height: number): PlacedLabel[] {
+  type Box = { x1: number; y1: number; x2: number; y2: number };
+  const boxes: Box[] = [];
+  const placed: PlacedLabel[] = [];
+  const hits = (b: Box, others: Box[]) => others.some((o) => b.x1 < o.x2 && b.x2 > o.x1 && b.y1 < o.y2 && b.y2 > o.y1);
+  const dots = requests.map((q) => ({ id: q.id, x1: q.x - q.r, y1: q.y - q.r, x2: q.x + q.r, y2: q.y + q.r }));
+  const order = [...requests].sort(
+    (a, b) => Number(b.always ?? false) - Number(a.always ?? false) || b.priority - a.priority || (a.id < b.id ? -1 : 1),
+  );
+  for (const q of order) {
+    if (q.x < 0 || q.y < 0 || q.x > width || q.y > height) continue;
+    const w = textWidth(q.text, q.fontSize);
+    const h = q.fontSize * 1.25;
+    const spots = [
+      { x: q.x, y: q.y + q.r + 3 + h / 2 },
+      { x: q.x, y: q.y - q.r - 3 - h / 2 },
+      { x: q.x + q.r + 5 + w / 2, y: q.y },
+      { x: q.x - q.r - 5 - w / 2, y: q.y },
+    ];
+    const boxAt = (s: { x: number; y: number }): Box => ({ x1: s.x - w / 2 - 2, y1: s.y - h / 2, x2: s.x + w / 2 + 2, y2: s.y + h / 2 });
+    const inView = (b: Box) => b.x1 >= 0 && b.x2 <= width && b.y1 >= 0 && b.y2 <= height;
+    const others = dots.filter((d) => d.id !== q.id);
+    let spot = spots.find((s) => inView(boxAt(s)) && !hits(boxAt(s), boxes) && !hits(boxAt(s), others));
+    if (!spot && q.always) spot = spots.find((s) => inView(boxAt(s)) && !hits(boxAt(s), boxes)) ?? spots[0];
+    if (!spot) continue;
+    boxes.push(boxAt(spot));
+    placed.push({ id: q.id, text: q.text, x: spot.x, y: spot.y, fontSize: q.fontSize });
+  }
+  return placed;
+}
+
 export interface GraphFilters {
   /** Page types to hide. */
   hiddenTypes: Set<string>;
@@ -150,6 +250,11 @@ export function linksOf(
 /** Node radius grows gently with the number of links. */
 export function nodeRadius(degree: number): number {
   return 5 + Math.min(11, Math.sqrt(degree) * 2.6);
+}
+
+/** The same radius in graph units, but never so small on screen that a zoomed-out page is a speck. */
+export function drawnRadius(degree: number, zoom: number): number {
+  return (nodeRadius(degree) * Math.max(zoom, 0.6)) / zoom;
 }
 
 export interface Point {
