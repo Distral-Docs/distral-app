@@ -34,6 +34,22 @@ export function propertyFieldsFor(ontology: Ontology | null, pageType: string): 
     .sort((a, b) => Number(b.required) - Number(a.required) || a.name.localeCompare(b.name));
 }
 
+/** Whether a page has anything to fill in or fix here. Simple mode leaves the whole part out otherwise. */
+export function usesTypedFields(
+  ontology: Ontology | null,
+  pageType: string,
+  page: { properties: Record<string, PropertyValue>; relations: readonly unknown[]; issues: readonly unknown[] },
+): boolean {
+  if (!ontology) return false;
+  return (
+    propertyFieldsFor(ontology, pageType).length > 0 ||
+    (ontology.types[pageType]?.required_sections ?? []).length > 0 ||
+    Object.keys(page.properties).length > 0 ||
+    page.relations.length > 0 ||
+    page.issues.length > 0
+  );
+}
+
 /** Properties on the page that the type doesn't declare. */
 export function undeclaredProperties(
   ontology: Ontology | null,

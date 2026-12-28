@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   activeMentionQuery,
   describeNotification,
+  parsePageUpdate,
   filterMentionTargets,
   insertMention,
   splitMentions,
@@ -45,8 +46,20 @@ describe('showing mentions', () => {
       { text: '.', mention: false },
     ]);
   });
-  it('words each kind of notification', () => {
+  it('says who, what and where in one line, and keeps only a note someone wrote', () => {
     const base = { actor_name: 'Bob Ito', actor_type: 'human' as const, actor_client_name: null };
+    const update = (excerpt: string) => describeNotification({ ...base, kind: 'page_updated', excerpt }, 'Harbour map');
+    expect(update('edited: Update wiki/log/a/harbour-map.md')).toBe('Bob Ito edited Harbour map');
+    expect(update('moved: Move wiki/a.md -> wiki/b.md')).toBe('Bob Ito moved Harbour map');
+    expect(describeNotification({ ...base, kind: 'mention', excerpt: '@maya look' }, 'Harbour map')).toBe('Bob Ito mentioned you on Harbour map');
+    expect(describeNotification({ ...base, kind: 'proposal_created', excerpt: '' }, 'Harbour map')).toBe('Bob Ito suggested a change to Harbour map');
+    expect(parsePageUpdate('edited: Update wiki/log/a/harbour-map.md').note).toBe('');
+    expect(parsePageUpdate('edited: Update the pier numbers')).toEqual({ verb: 'edited', note: 'Update the pier numbers' });
+    expect(parsePageUpdate('edited')).toEqual({ verb: 'edited', note: '' });
+  });
+
+  it('words each kind of notification', () => {
+    const base = { actor_name: 'Bob Ito', actor_type: 'human' as const, actor_client_name: null, excerpt: '' };
     expect(describeNotification({ ...base, kind: 'mention' })).toBe('Bob Ito mentioned you');
     expect(describeNotification({ ...base, kind: 'reply', actor_type: 'agent', actor_client_name: 'Claude Code' })).toBe(
       "Claude Code replied in a thread you're in",
@@ -55,6 +68,6 @@ describe('showing mentions', () => {
     expect(describeNotification({ ...base, kind: 'page_updated' })).toBe('Bob Ito changed a page you watch');
     expect(describeNotification({ ...base, kind: 'page_comment' })).toBe('Bob Ito commented on a page you watch');
     expect(describeNotification({ ...base, kind: 'review_requested' })).toBe('Bob Ito asked you to review a change');
-    expect(describeNotification({ ...base, kind: 'proposal_resolved' })).toBe('Bob Ito finished reviewing a change');
+    expect(describeNotification({ ...base, kind: 'proposal_resolved' })).toBe('Bob Ito reviewed a change');
   });
 });

@@ -1,4 +1,5 @@
 import type { AuditRecord, ChangeProposal } from '../api';
+import { formatPageSlug, formatSpaceName } from './platform';
 
 export type ActivityOutcomeTone = 'green' | 'neutral' | 'amber' | 'red';
 export type ActivityOutcomeIcon = 'check' | 'clock' | 'alert' | 'x' | 'eye';
@@ -9,10 +10,10 @@ export interface ActivityOutcomeBadge {
   icon: ActivityOutcomeIcon;
 }
 
-export function describeAuditOutcome(outcome: AuditRecord['outcome']): ActivityOutcomeBadge {
+export function describeAuditOutcome(outcome: AuditRecord['outcome'], simple = false): ActivityOutcomeBadge {
   switch (outcome) {
     case 'committed':
-      return { label: 'Committed', tone: 'green', icon: 'check' };
+      return { label: simple ? 'Saved' : 'Committed', tone: 'green', icon: 'check' };
     case 'staged':
       return { label: 'Waiting for save', tone: 'neutral', icon: 'clock' };
     case 'conflict':
@@ -47,4 +48,22 @@ export function describeModelUse(meta: ChangeProposal['provider_metadata']): str
   if (writer) return `Written by ${writer}.`;
   if (meta.mode === 'deterministic') return 'Distral used no AI model.';
   return `Merged with help from ${[meta.provider, meta.model].filter(Boolean).join('/') || 'an AI model'}.`;
+}
+
+const PAST: Record<string, string> = {
+  Create: 'Created',
+  Update: 'Edited',
+  Move: 'Moved',
+  Delete: 'Deleted',
+  Restore: 'Restored',
+};
+
+/** What happened in plain words: "Created Boarding steps" for a change nobody left a note on, else the note. */
+export function plainSummary(summary: string): string {
+  const renamed = /^(?:Move wiki\/\S+ to wiki\/\S+ and rename|Rename wiki\/\S+) to "(.+)"$/.exec(summary);
+  if (renamed) return `Renamed a page to ${renamed[1]}`;
+  const m = /^(Create|Update|Move|Delete|Restore) (wiki\/\S+\.md)(?: to (wiki\/\S+\.md))?(?: \((.+)\)| from the trash)?$/.exec(summary);
+  if (!m) return summary;
+  const title = m[1] === 'Create' && m[4] ? m[4] : formatSpaceName(formatPageSlug(m[3] ?? m[2]!));
+  return `${PAST[m[1]!]} ${title}`;
 }

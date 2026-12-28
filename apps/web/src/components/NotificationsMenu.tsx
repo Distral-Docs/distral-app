@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { api, type AppNotification } from '../api';
 import { formatCommentTime } from '../ui/comment-logic';
-import { describeNotification } from '../ui/mentions';
+import { describeNotification, parsePageUpdate } from '../ui/mentions';
 import { formatPageSlug, formatSpaceName } from '../ui/platform';
 import { EmailSettingsPanel } from './EmailSettingsPanel';
 import { navRow, navRowActive, navRowIdle } from './Sidebar';
@@ -198,6 +198,9 @@ export function NotificationsMenu({
                   <ul>
                     {items.map((n) => {
                       const Icon = KIND_ICON[n.kind] ?? Bell;
+                      const title = n.page_path ? titleFor(n.page_path) : null;
+                      const excerpt = n.kind === 'page_updated' ? parsePageUpdate(n.excerpt).note : n.excerpt;
+                      const note = excerpt === title ? '' : excerpt;
                       return (
                         <li key={n.id}>
                           <button
@@ -213,19 +216,14 @@ export function NotificationsMenu({
                             />
                             <span className="min-w-0 flex-1 space-y-0.5">
                               <span className="flex items-baseline gap-2">
-                                <span className={`text-xs truncate ${n.read_at ? 'text-[var(--ink-secondary)]' : 'font-medium text-[var(--ink-primary)]'}`}>
-                                  {describeNotification(n)}
+                                <span className={`text-xs line-clamp-2 ${n.read_at ? 'text-[var(--ink-secondary)]' : 'font-medium text-[var(--ink-primary)]'}`}>
+                                  {describeNotification(n, title)}
                                 </span>
                                 <span className="ml-auto shrink-0 text-2xs text-[var(--ink-muted)] tabular">
                                   {formatCommentTime(n.created_at)}
                                 </span>
                               </span>
-                              {n.page_path && (
-                                <span className="block text-2xs text-[var(--ink-muted)] truncate">on {titleFor(n.page_path)}</span>
-                              )}
-                              {n.excerpt && (
-                                <span className="block text-2xs text-[var(--ink-secondary)] line-clamp-2">{n.excerpt}</span>
-                              )}
+                              {note && <span className="block text-2xs text-[var(--ink-secondary)] line-clamp-2">{note}</span>}
                             </span>
                             {!n.read_at && <span className="sr-only">Unread</span>}
                           </button>

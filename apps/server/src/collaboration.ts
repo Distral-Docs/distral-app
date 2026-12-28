@@ -234,6 +234,9 @@ export function wireCommentNotifications(deps: {
   });
 }
 
+/** The line a change is recorded under when nobody wrote one. It only repeats the page's address. */
+const GENERATED_SUMMARY = /^(Create|Update|Move|Delete|Restore|Rename) wiki\/\S/;
+
 /** Page operations in the audit log that watchers hear about, with how to say them. */
 const WATCHED_OPERATIONS: Record<string, string> = {
   create: 'created',
@@ -279,7 +282,7 @@ export function wirePageWatching(deps: {
           actor_client: byWebUi ? null : record.client,
           workspace: record.workspace,
           page_path: page,
-          excerpt: record.summary ? `${verb}: ${record.summary}` : verb,
+          excerpt: record.summary && !GENERATED_SUMMARY.test(record.summary) ? `${verb}: ${record.summary}` : verb,
         });
       }
     }
