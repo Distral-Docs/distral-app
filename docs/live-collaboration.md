@@ -55,7 +55,9 @@ Live editing works the way Confluence's collaborative editing does:
 - **A shared draft.** Live edits are a draft that everyone editing the page shares. It's kept on
   the server (under `DATA_DIR/live/docs/`), so it survives everyone leaving and server restarts,
   but it isn't a version: it isn't in Git and the page's history doesn't show it. Leaving the
-  editor (Cancel, closing the tab) keeps it and asks nothing. Readers see **Unsaved draft** in the
+  editor (Cancel, closing the tab) keeps it and asks nothing. The draft holds the title, text,
+  type, status and tags; the other details (properties, relations, tracked code, review interval
+  and change note) are kept only on Save, so leaving with changes to those asks first. Readers see **Unsaved draft** in the
   page header, with who typed, and can open the editor to pick it up.
 - **Save makes a version.** Save asks the server to commit the shared text as it stands at that
   moment (`POST /api/live/pages/<page id>/save`), everyone's typing included. Anything typed while

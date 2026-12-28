@@ -275,6 +275,18 @@ export function sameFields(a: DraftFields, b: DraftFields): boolean {
   );
 }
 
+/** What leaving the editor would lose: nothing, everything typed, or only the page's details. */
+export type UnsavedEdits = false | 'all' | 'details';
+
+/**
+ * Fields the shared live draft doesn't carry (it holds the title, text, type, status and tags).
+ * Leaving the editor loses changes to these unless the page was saved.
+ */
+export function detailsChanged(a: DraftFields, b: DraftFields): boolean {
+  const live = { title: '', content: '', pageType: '', status: '', tagsText: '' };
+  return !sameFields({ ...a, ...live }, { ...b, ...live });
+}
+
 /** Splits the comma-separated tag field into clean, de-duplicated tags. */
 export function parseTags(tagsText: string): string[] {
   const seen = new Set<string>();
