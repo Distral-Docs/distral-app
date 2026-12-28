@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { FileQuestion, Plus, RefreshCw, Search, ShieldAlert, WifiOff } from 'lucide-react';
-import { BrandMark } from './BrandMark';
+import { BrandKnotWaiting, BrandMark } from './BrandMark';
 import { PAGE_TEMPLATES } from '../ui/page-templates';
 
 export type ProblemKind = 'not_found' | 'forbidden' | 'offline' | 'failed' | 'bad_url';
@@ -87,17 +87,56 @@ export function ServerUnreachable({
     return () => window.clearTimeout(timer);
   }, [waking, retryAfterSeconds, onRetry]);
 
-  const title = waking
-    ? 'Waking your workspace…'
-    : kind === 'offline'
+  const retry = async () => {
+    setBusy(true);
+    try {
+      await onRetry();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (waking) {
+    return (
+      <div className="min-h-screen auth-backdrop flex items-center justify-center p-6">
+        <div className="auth-card w-full max-w-[420px] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg p-7 sm:p-8 shadow-[var(--shadow-dialog)] text-center">
+          <BrandKnotWaiting className="w-24 h-24 mx-auto mt-1.5 mb-6" />
+          <div role="status">
+            <h1 className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">
+              Opening your workspace
+            </h1>
+            <p className="mt-1.5 text-sm leading-relaxed text-balance text-[var(--ink-muted)]">
+              It went to sleep while it wasn’t in use.
+              <br />
+              It’s waking up and will open by itself.
+            </p>
+          </div>
+          <p className="shown-later mt-5 text-xs text-[var(--ink-muted)]">
+            Taking too long?{' '}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void retry()}
+              className="text-[var(--accent)] underline underline-offset-2 cursor-pointer"
+            >
+              Check now
+            </button>{' '}
+            or contact support@distral.app.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const title =
+    kind === 'offline'
       ? 'Can’t reach your Distral server'
       : cloudWorkspace
         ? 'Your workspace isn’t ready yet'
         : 'Your Distral server returned an error';
 
-  const body = waking
-    ? 'Your workspace was paused while idle and is starting back up. This page checks automatically every few seconds.'
-    : kind === 'offline'
+  const body =
+    kind === 'offline'
       ? 'Check your connection, or check that the server is running. Your wiki is safe in its Git folder either way.'
       : cloudWorkspace
         ? 'It didn’t answer right away. It may still be starting or updating. Try again in a moment.'
@@ -106,7 +145,7 @@ export function ServerUnreachable({
   return (
     <div className="min-h-screen auth-backdrop flex items-center justify-center p-6">
       <div
-        role={waking ? 'status' : 'alert'}
+        role="alert"
         className="auth-card w-full max-w-[420px] bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-lg p-7 sm:p-8 shadow-[var(--shadow-dialog)] space-y-4"
       >
         <BrandMark className="w-8 h-8" />
@@ -119,18 +158,11 @@ export function ServerUnreachable({
         <button
           type="button"
           disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              await onRetry();
-            } finally {
-              setBusy(false);
-            }
-          }}
+          onClick={() => void retry()}
           className={`${primaryButton} disabled:opacity-60`}
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${busy || waking ? 'animate-spin' : ''}`} aria-hidden="true" />
-          {waking ? (busy ? 'Checking…' : 'Check now') : busy ? 'Trying again…' : 'Try again'}
+          <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} aria-hidden="true" />
+          {busy ? 'Trying again…' : 'Try again'}
         </button>
       </div>
     </div>

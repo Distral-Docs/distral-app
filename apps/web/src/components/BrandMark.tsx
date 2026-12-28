@@ -13,6 +13,20 @@ export function BrandMark({ className = 'w-6 h-6' }: { className?: string }) {
 }
 
 /**
+ * The mark as a waiting sign: its lit edge goes dark and a light runs around it. Distral Cloud shows
+ * the same knot while a workspace wakes (distral-cloud, apps/control-plane/src/wait-page.ts).
+ */
+export function BrandKnotWaiting({ className = 'w-24 h-24' }: { className?: string }) {
+  return (
+    <span className={`knot ${className}`} aria-hidden="true">
+      <BrandMark className="knot-unlit" />
+      <BrandMark className="knot-run" />
+      <BrandMark className="knot-glow" />
+    </span>
+  );
+}
+
+/**
  * The mark plus "Distral Docs" set in the app's own font. Live text rather than
  * an image, so it follows the theme, scales cleanly and stays selectable.
  * `markClassName` sizes the mark; `textClassName` sizes the name.

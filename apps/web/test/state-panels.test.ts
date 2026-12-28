@@ -79,11 +79,13 @@ describe('state panels', () => {
     expect(html).toContain('aria-live="polite"');
   });
 
-  it('renders a calm auto-retrying card when a Cloud workspace is waking', () => {
+  it('shows the knot and says it opens by itself when a Cloud workspace is waking', () => {
     const html = renderToStaticMarkup(
       createElement(ServerUnreachable, { kind: 'waking', retryAfterSeconds: 3, cloudWorkspace: true, onRetry: noop }),
     );
-    expect(html).toContain('Waking your workspace…');
+    expect(html).toContain('Opening your workspace');
+    expect(html).toContain('will open by itself');
+    expect(html).toContain('class="knot ');
     expect(html).toContain('role="status"');
     expect(html).toContain('Check now');
     expect(html).not.toContain('restarting it usually clears this');

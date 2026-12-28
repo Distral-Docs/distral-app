@@ -456,6 +456,23 @@
 }
 [data-theme="dark"] .auth-tab-on { background-color: var(--ribbon-top); }
 
+/* The knot while a Cloud workspace wakes: a light runs around its lit edge (BrandKnotWaiting). */
+@property --turn { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+.knot { position: relative; display: block; animation: knot-turn 2.2s linear infinite; }
+.knot > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+.knot-unlit { filter: grayscale(1) brightness(0.92); }
+.knot-run, .knot-glow { mask-image: conic-gradient(from var(--turn), transparent 12%, #000 92%, transparent 100%); }
+.knot > .knot-glow { inset: -16px; width: auto; height: auto; padding: 16px; mix-blend-mode: screen; }
+.auth-backdrop .knot-glow img { filter: brightness(0.7) contrast(2.6) blur(5px) saturate(1.4); }
+@keyframes knot-turn { to { --turn: 360deg; } }
+.shown-later { visibility: hidden; animation: shown-later 0s 25s forwards; }
+@keyframes shown-later { to { visibility: visible; } }
+@media (prefers-reduced-motion: reduce) {
+  .knot { animation: none; }
+  .knot-unlit, .knot-glow { display: none; }
+  .knot-run { mask-image: none; }
+}
+
 /* Native <dialog> top-layer entry & exit animations */
 dialog.app-dialog {
   margin: auto;

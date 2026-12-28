@@ -169,4 +169,21 @@ describe('signing in to the web app with OIDC', () => {
     expect(decodeURIComponent(attempt.location)).toContain('sign_in_error=');
     expect(app.authStore.users.findByEmail('owner@example.org')).toBeNull();
   });
+
+  it('goes back to the sign-in page with a message when the provider can’t be reached', async () => {
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'distral-web-oidc-'));
+    cleanups.push(() => fs.rm(dataDir, { recursive: true, force: true }));
+    const app = await createDistralApp(
+      loadServerConfig({
+        PORT: '0', HOST: '127.0.0.1', BASE_URL: 'http://127.0.0.1:3994/w/acme', DATA_DIR: dataDir,
+        JWT_SECRET: 'web-oidc-test-jwt-secret-0123456789', AUTH_MODE: 'oidc', OIDC_ISSUER_URL: 'https://idp.example',
+        OIDC_CLIENT_ID: 'distral', OIDC_ALLOWED_DOMAINS: 'example.org', OIDC_PROVIDER_NAME: 'Distral Cloud',
+      }),
+      { oidcBridge: { buildAuthorizationUrl: async () => { throw new Error('fetch failed'); } } as unknown as OidcBridge },
+    );
+    cleanups.push(() => app.close());
+    const res = await app.app.request('/w/acme/oauth/web/start?return_to=%2Fw%2Facme%2F');
+    expect(res.status).toBe(302);
+    expect(decodeURIComponent(res.headers.get('location')!)).toBe('/w/acme/?sign_in_error=Distral Cloud didn’t answer. Try again.');
+  });
 });

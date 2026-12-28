@@ -796,7 +796,12 @@ export function createOAuthRoutes(deps: {
       resource: '',
       expires_at: Date.now() + WEB_SIGN_IN_TTL_MS,
     });
-    return c.redirect(await oidcBridge.buildAuthorizationUrl({ state, nonce, codeVerifier: verifier }), 302);
+    try {
+      return c.redirect(await oidcBridge.buildAuthorizationUrl({ state, nonce, codeVerifier: verifier }), 302);
+    } catch (err) {
+      console.error('[distral] could not reach the OIDC provider to start a web sign-in:', err);
+      return redirectWithSignInError(c, `${config.oidc?.providerName ?? 'Your sign-in provider'} didn’t answer. Try again.`, config.basePath);
+    }
   });
 
   app.get('/oauth/callback', async (c) => {
