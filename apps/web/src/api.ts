@@ -1038,7 +1038,7 @@ export const api = {
     const params = new URLSearchParams({ q });
     if (opts?.workspace) params.set('workspace', opts.workspace);
     if (opts?.include_raw) params.set('include_raw', 'true');
-    return apiFetch<{ hits: SearchHit[]; total: number }>(`/api/search?${params.toString()}`);
+    return apiFetch<{ hits: SearchHit[]; total: number; corrected_query?: string }>(`/api/search?${params.toString()}`);
   },
   listShares: (pagePath: string) =>
     apiFetch<{ shares: PageShare[] }>(`/api/shares?path=${encodeURIComponent(pagePath)}`),

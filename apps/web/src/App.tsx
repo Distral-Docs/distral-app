@@ -19,6 +19,7 @@ import {
   PanelRight,
   Pencil,
   Printer,
+  Search,
   Share2,
   ShieldCheck,
   Trash2,
@@ -162,6 +163,20 @@ function findFirstFilePath(nodes: PageTreeNode[]): string | null {
     }
   }
   return null;
+}
+
+/** Search in the header on small screens, where the sidebar's search box is folded away. */
+function PhoneSearchButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="Search docs"
+      className="lg:hidden shrink-0 p-2 rounded-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+    >
+      <Search className="w-3.5 h-3.5" aria-hidden="true" />
+    </button>
+  );
 }
 
 export function App() {
@@ -1064,7 +1079,8 @@ export function App() {
                     className="hidden sm:block w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0"
                     aria-hidden="true"
                   />
-                  <span className="text-[var(--ink-primary)] font-medium truncate">
+                  {/* On a phone the title is right below, so the room goes to the buttons. */}
+                  <span className="hidden sm:inline text-[var(--ink-primary)] font-medium truncate">
                     {page.frontmatter.title || formatSpaceName(formatPageSlug(page.page_path))}
                   </span>
                 </>
@@ -1074,9 +1090,12 @@ export function App() {
             </nav>
           </div>
 
+          {!(view === 'reader' && page) && <PhoneSearchButton onClick={() => setSearchOpen(true)} />}
+
           {/* Focused, high-hierarchy reader header (5–6 primary controls; secondary utilities live in More) */}
           {view === 'reader' && page && (
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <PhoneSearchButton onClick={() => setSearchOpen(true)} />
               {!isDemo && (
                 <LivePageStatus
                   pageId={page.page_id}
