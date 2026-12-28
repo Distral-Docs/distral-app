@@ -109,6 +109,7 @@ import type { RichFocusTarget, RichKeyInfo, RichPasteInfo, RichTextField as Rich
 import { domToPasteTree, htmlHasStructure, parseTsv, pastedUrl, pasteTreeToBlocks } from '../ui/paste-html';
 import { isCaretOnFirstLine, isCaretOnLastLine, LinkableTextarea } from './WikilinkMenu';
 import type { LinkablePage } from '../ui/editor-logic';
+import { useKeyboardHeight } from '../ui/keyboard-height';
 import { reconcileBlocks } from '../live/block-reconcile';
 import { filterSlashOptions } from '../ui/slash-filter';
 import { SLASH_OPTIONS, type SlashOption } from '../ui/slash-options';
@@ -435,6 +436,7 @@ export function LivingCanvas({
   onUploadImage?: (file: File) => Promise<{ url: string; alt: string } | null>;
 }) {
   const lockCopy = useModeCopy();
+  useKeyboardHeight();
   // The formatted-text editor (ProseMirror) loads in its own chunk when the canvas opens; until it
   // arrives, a moment at most, fields show their Markdown as before.
   const [rich, setRich] = useState<{
@@ -1641,7 +1643,13 @@ export function LivingCanvas({
 
           <div className="flex-1 min-w-0">
             {/* Hover/focus controls sit above the block's top edge so they take no room in the flow */}
-            <div className="block-bar absolute -top-3.5 right-2 z-10 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity">
+            <div
+              onMouseDown={(e) => {
+                // On a phone a press here would close the keyboard, and with it this bar.
+                const onSelect = (e.target as HTMLElement).tagName === 'SELECT';
+                if (!onSelect && window.matchMedia('(pointer: coarse)').matches) e.preventDefault();
+              }}
+              className="block-bar absolute -top-3.5 right-2 z-10 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity">
               {block.kind === 'heading' ? (
                 <div role="group" aria-label="Heading level" className="inline-flex items-center gap-0.5 mr-0.5">
                   {(block.level > 4 ? ([1, 2, 3, 4, block.level] as const) : ([1, 2, 3, 4] as const)).map((lvl) => (
@@ -1663,6 +1671,26 @@ export function LivingCanvas({
                       }`}
                     >
                       H{lvl}
+                    </button>
+                  ))}
+                </div>
+              ) : block.kind === 'list' ? (
+                <div role="group" aria-label="List style" className="inline-flex items-center gap-0.5 mr-0.5">
+                  {([[false, 'Bulleted list', List], [true, 'Numbered list', ListOrdered]] as const).map(([ordered, label, Icon]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-label={label}
+                      aria-pressed={block.ordered === ordered}
+                      title={`${label} · Tab and Shift+Tab nest an item`}
+                      onClick={() => updateBlock(block.id, (b) => (b.kind === 'list' ? { ...b, ordered } : b), false)}
+                      className={`p-1 rounded-sm transition cursor-pointer ${
+                        block.ordered === ordered
+                          ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]'
+                          : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      <Icon className="w-3 h-3" aria-hidden="true" />
                     </button>
                   ))}
                 </div>
@@ -2043,22 +2071,6 @@ export function LivingCanvas({
 
           {block.kind === 'list' && (
             <div className="space-y-1.5">
-              <div className="flex items-center gap-2 text-2xs text-[var(--ink-muted)] mb-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateBlock(
-                      block.id,
-                      (b) => (b.kind === 'list' ? { ...b, ordered: !b.ordered } : b),
-                      false,
-                    )
-                  }
-                  className="px-2 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] hover:text-[var(--ink-primary)] cursor-pointer"
-                >
-                  {block.ordered ? '1. Ordered' : '• Bulleted'}
-                </button>
-                <span className="hidden sm:inline">Tab / Shift+Tab to nest</span>
-              </div>
               {(() => {
                 const markers = listItemMarkers(block.items, block.ordered, block.start);
                 return block.items.map((item, itemIdx) => (
@@ -2068,7 +2080,7 @@ export function LivingCanvas({
                     className="flex items-baseline gap-2.5"
                     style={{ paddingInlineStart: `${clampIndent(item.indent) * 1.5}rem` }}
                   >
-                    <span aria-hidden="true" className="text-xs font-mono text-[var(--ink-faint)] min-w-4 text-right shrink-0">
+                    <span aria-hidden="true" className="text-base tabular text-[var(--ink-muted)] min-w-4 text-right shrink-0">
                       {markers[itemIdx]}
                     </span>
                     {useRich(`${block.id}:i${itemIdx}`, item.text) ? (

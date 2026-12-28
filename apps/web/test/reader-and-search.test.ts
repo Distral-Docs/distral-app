@@ -73,7 +73,7 @@ describe('a page that does not exist yet', () => {
         onCancel: () => {},
       }),
     );
-    expect(html).toContain('value="Refund policy"');
+    expect(html).toContain('>Refund policy</textarea>');
     expect(html).toContain('value="wiki/support/refund-policy.md"');
   });
 });

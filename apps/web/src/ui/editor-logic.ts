@@ -181,6 +181,12 @@ export function draftKey(mode: 'create' | 'edit', pagePath: string): string {
   return mode === 'create' ? `${DRAFT_PREFIX}new` : `${DRAFT_PREFIX}edit:${pagePath}`;
 }
 
+/**
+ * Where a new page's draft waits once someone starts another new page without deciding about it.
+ * It is offered again the next time they start one.
+ */
+export const EARLIER_DRAFT_KEY = `${DRAFT_PREFIX}new:earlier`;
+
 type KeyValueStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 function defaultStore(): KeyValueStore | null {

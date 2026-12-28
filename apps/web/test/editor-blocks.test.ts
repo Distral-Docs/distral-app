@@ -108,6 +108,31 @@ describe('nested lists and checklists', () => {
     expect(back.items.map((i) => [i.text, i.indent])).toEqual(block.items.map((i) => [i.text, i.indent]));
   });
 
+  it('keeps a list that mixes numbers and bullets in one block', () => {
+    const md = '1. Plan\n   - Scope\n   - Budget\n2. Build\n   1. First\n   2. Second\n';
+    const block = only(md, 'list');
+    expect(block.ordered).toBe(true);
+    expect(listItemMarkers(block.items, block.ordered)).toEqual(['1.', '◦', '◦', '2.', '1.', '2.']);
+    // An edited list is written from its items, and reads back the same.
+    expect(serializeMarkdownBlocks([{ ...block, dirty: true }])).toBe(md);
+    // Tabs or four spaces before the bullets say the same thing.
+    expect(only(md.replaceAll('   ', '    '), 'list').items).toEqual(block.items);
+  });
+
+  it('starts a new list when the marker changes at the top level', () => {
+    expect(parseMarkdownBlocks('1. a\n2. b\n- c\n').map((b) => b.kind)).toEqual(['list', 'list']);
+  });
+
+  it('gives a moved item the marker of the items it joins', () => {
+    const block = only('1. Plan\n   - Scope\n2. Build\n', 'list');
+    const nested = indentItem([block], block.id, 2, 1)!;
+    expect(serializeMarkdownBlocks(nested)).toBe('1. Plan\n   - Scope\n   - Build\n');
+    const back = indentItem(nested, block.id, 2, -1)!;
+    expect(serializeMarkdownBlocks(back)).toBe('1. Plan\n   - Scope\n2. Build\n');
+    const added = enterInItem(nested, block.id, 1, 5)!;
+    expect(serializeMarkdownBlocks(added.blocks)).toBe('1. Plan\n   - Scope\n   - \n   - Build\n');
+  });
+
   it('numbers each level separately for display', () => {
     expect(
       listItemMarkers(

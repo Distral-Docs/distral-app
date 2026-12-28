@@ -7,6 +7,7 @@ import { toggleMark } from 'prosemirror-commands';
 import { InputRule, inputRules } from 'prosemirror-inputrules';
 import { Slice, type Mark, type MarkType, type Node as PMNode } from 'prosemirror-model';
 import { inlineSchema, parseInline, serializeInline } from '../ui/inline-markdown';
+import { describeWikiTarget } from '../ui/markdown-render';
 import { rankPages, type LinkablePage } from '../ui/editor-logic';
 
 const S = inlineSchema;
@@ -42,6 +43,8 @@ export interface RichFocusTarget extends HTMLElement {
   __richFocus?: (offset: number | 'end') => void;
   /** The field's Markdown and the caret's offset in it, for showing others where you are. */
   __richCaret?: () => { value: string; caret: number };
+  /** The field's Markdown, and where on screen an offset in it is. */
+  __richPlace?: (offset: number) => { value: string; top: number; bottom: number; left: number };
 }
 
 /**
@@ -96,6 +99,14 @@ const RULES = inputRules({
     markRule(/(^|[^_\w])_([^_\s][^_]*)_$/, S.marks.em!, { delim: '_' }),
     markRule(/(^|[^`])`([^`]+)`$/, S.marks.code!),
     markRule(/(^|[^~])~~([^~]+)~~$/, S.marks.strike!, { delim: '~~' }),
+    markRule(/(^|[^\w=])==([^\s=](?:[^=]*[^\s=])?)==$/, S.marks.highlight!),
+    // `[text](address)` typed out becomes a link once the bracket closes.
+    new InputRule(/(^|[^!\\\]])\[([^[\]]+)\]\((https?:\/\/[^\s()]+|mailto:[^\s()]+|[/#][^\s()]*)\)$/, (state, match, start, end) => {
+      const link = S.marks.link!.create({ href: match[3]!, form: 'inline' });
+      return state.tr
+        .replaceWith(start + match[1]!.length, end, S.text(match[2]!, [link]))
+        .removeStoredMark(S.marks.link!);
+    }),
   ],
 });
 
@@ -139,6 +150,21 @@ export function replaceChangedRange(state: EditorState, next: PMNode): Transacti
     }
   }
   return tr;
+}
+
+/** Shows a page link by the page's title, as the reader does. */
+function nameWikiLink(link: HTMLElement, pages: readonly LinkablePage[]): void {
+  const target = link.dataset.wikiTarget ?? '';
+  const { path, text } = describeWikiTarget(target, titlesOf(pages));
+  link.textContent = text;
+  link.title = path ?? target;
+}
+
+const titleMaps = new WeakMap<readonly LinkablePage[], ReadonlyMap<string, string>>();
+function titlesOf(pages: readonly LinkablePage[]): ReadonlyMap<string, string> {
+  let titles = titleMaps.get(pages);
+  if (!titles) titleMaps.set(pages, (titles = new Map(pages.map((p) => [p.path, p.title]))));
+  return titles;
 }
 
 export function RichTextField({
@@ -265,7 +291,7 @@ export function RichTextField({
     if (!view) return;
     const { from, to } = view.state.selection;
     const type = S.marks.link!;
-    const tr = view.state.tr.removeMark(from, to, type).addMark(from, to, type.create({ ...attrs, labelled: true }));
+    const tr = view.state.tr.removeMark(from, to, type).addMark(from, to, type.create(attrs));
     view.dispatch(tr);
     setLinkEditor(null);
     view.focus();
@@ -287,7 +313,7 @@ export function RichTextField({
     const { to } = view.state.selection;
     let end = to;
     if (view.state.doc.textBetween(to, Math.min(to + 2, view.state.doc.content.size - 1)) === ']]') end = to + 2;
-    const mark = S.marks.link!.create({ href: page.path, form: 'wiki', labelled: true });
+    const mark = S.marks.link!.create({ href: page.path, form: 'wiki' });
     const tr = view.state.tr.replaceWith(w.from, end, S.text(page.title, [mark]));
     tr.removeStoredMark(S.marks.link!);
     view.dispatch(tr.scrollIntoView());
@@ -317,6 +343,20 @@ export function RichTextField({
           }),
         ],
       }),
+      // Phones keep the block's buttons along the bottom edge; keep the caret clear of them.
+      scrollMargin: window.matchMedia('(pointer: coarse) and (max-width: 639px)').matches
+        ? { top: 5, right: 5, bottom: 64, left: 5 }
+        : 5,
+      nodeViews: {
+        // A link to a page reads as the page's title here too; its address is on hover.
+        wikilink: (node) => {
+          const dom = document.createElement('a');
+          dom.className = 'rt-wikilink';
+          dom.dataset.wikiTarget = node.attrs.target as string;
+          nameWikiLink(dom, props.current.pages);
+          return { dom };
+        },
+      },
       attributes: () => ({
         role: 'textbox',
         'aria-label': attrs.current.ariaLabel,
@@ -437,6 +477,10 @@ export function RichTextField({
       const pos = offset === 'end' ? 1 + doc.firstChild!.content.size : posForMarkdownOffset(doc, offset);
       view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, pos)).scrollIntoView());
     };
+    (view.dom as RichFocusTarget).__richPlace = (offset) => {
+      const { top, bottom, left } = view.coordsAtPos(posForMarkdownOffset(view.state.doc, offset));
+      return { value: serializeInline(view.state.doc), top, bottom, left };
+    };
     (view.dom as RichFocusTarget).__richCaret = () => markdownOffsetAt(view.state.doc, view.state.selection.head);
     return () => {
       view.destroy();
@@ -459,6 +503,11 @@ export function RichTextField({
     if (tr) view.dispatch(tr.setMeta('fromOutside', true).setMeta('addToHistory', false));
     mountRef.current?.classList.toggle('rt-empty', doc.firstChild!.content.size === 0);
   }, [value]);
+
+  // Titles arrive after the editor does, and change when a page is renamed.
+  useEffect(() => {
+    mountRef.current?.querySelectorAll<HTMLElement>('a[data-wiki-target]').forEach((a) => nameWikiLink(a, pages));
+  }, [pages]);
 
   // Attributes that depend on props (label, placeholder, cell position) follow them.
   const dataKey = JSON.stringify(dataAttrs);

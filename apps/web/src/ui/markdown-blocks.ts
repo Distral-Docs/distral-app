@@ -36,6 +36,13 @@ export interface ListItem {
   text: string;
   /** Nesting depth, 0 for top level. */
   indent: number;
+  /** Numbered (true) or bulleted (false), for a nested item that differs from the list it is in. */
+  ordered?: boolean;
+}
+
+/** Whether an item shows a number. Top-level items always follow their list. */
+export function isOrderedItem(item: { indent: number; ordered?: boolean }, listOrdered: boolean): boolean {
+  return clampIndent(item.indent) === 0 ? listOrdered : (item.ordered ?? listOrdered);
 }
 
 /**
@@ -526,11 +533,19 @@ const BULLET_GLYPHS = ['•', '◦', '▪', '▫'];
  * What the editor shows before each list item: `1.`, `2.` (counted per level, restarting
  * under each parent) for numbered lists, and a bullet that changes with depth otherwise.
  */
-export function listItemMarkers(items: ReadonlyArray<{ indent: number }>, ordered: boolean, start = 1): string[] {
+export function listItemMarkers(
+  items: ReadonlyArray<{ indent: number; ordered?: boolean }>,
+  ordered: boolean,
+  start = 1,
+): string[] {
   const counters: number[] = [start - 1];
   return items.map((item) => {
     const level = clampIndent(item.indent);
-    if (!ordered) return BULLET_GLYPHS[level % BULLET_GLYPHS.length]!;
+    if (!isOrderedItem(item, ordered)) {
+      // A bullet ends the numbering at its level, so numbers after it begin a new list.
+      if (level > 0) counters.length = Math.min(counters.length, level);
+      return BULLET_GLYPHS[level % BULLET_GLYPHS.length]!;
+    }
     counters.length = Math.min(counters.length, level + 1);
     for (let l = 0; l < level; l += 1) counters[l] ??= 1;
     counters[level] = (counters[level] ?? 0) + 1;
@@ -539,19 +554,20 @@ export function listItemMarkers(items: ReadonlyArray<{ indent: number }>, ordere
 }
 
 function serializeListItems(items: ReadonlyArray<ListItem>, ordered: boolean, start = 1): string {
-  if (!ordered) {
+  const numbered = items.map((it) => isOrderedItem(it, ordered));
+  if (!numbered.some(Boolean)) {
     return items.map((it) => `${'  '.repeat(clampIndent(it.indent))}- ${it.text}`).join('\n');
   }
   // A nested numbered item has to start where its parent's text starts (`1. ` is three columns,
   // `10. ` four), or CommonMark reads it as a sibling. So depth sets the column, not two spaces.
-  const markers = listItemMarkers(items, true, start);
+  const markers = listItemMarkers(items, ordered, start);
   const contentCols: number[] = [];
   return items
     .map((it, idx) => {
       let level = clampIndent(it.indent);
       if (level > contentCols.length) level = contentCols.length;
       const col = level === 0 ? 0 : contentCols[level - 1]!;
-      const marker = `${markers[idx]} `;
+      const marker = numbered[idx] ? `${markers[idx]} ` : '- ';
       contentCols.length = level;
       contentCols[level] = col + marker.length;
       return `${' '.repeat(col)}${marker}${it.text}`;
@@ -789,11 +805,14 @@ export function parseMarkdownBlocks(markdown: string): DocBlock[] {
       while (i < lines.length) {
         const rowLine = lines[i]!;
         if (/^\s*[-*]\s+\[([ xX])\]\s*/.test(rowLine)) break;
-        const m = orderedFirst
-          ? rowLine.match(/^\s*\d+\.\s+(.*)$/)
-          : rowLine.match(/^\s*[-*]\s+(.*)$/);
-        if (!m || leadingColumns(rowLine) < leadingColumns(line)) break;
-        items.push({ text: m[1]!, indent: indentOf(rowLine) });
+        const m = rowLine.match(/^\s*(?:(\d+)\.|[-*])\s+(.*)$/);
+        const depth = leadingColumns(rowLine) - leadingColumns(line);
+        if (!m || depth < 0) break;
+        const ordered = m[1] !== undefined;
+        // At the top a change of marker starts a new list; deeper down it is a list inside this one.
+        if (depth === 0 && ordered !== orderedFirst) break;
+        const indent = indentOf(rowLine);
+        items.push({ text: m[2]!, indent, ...(indent > 0 && ordered !== orderedFirst ? { ordered } : {}) });
         i += 1;
       }
       blocks.push({
