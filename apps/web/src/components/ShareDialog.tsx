@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Link2, X } from 'lucide-react';
 import { api, ApiError, type PageShare } from '../api';
 import { copyText, useNativeDialog } from '../ui/platform';
+import { PersonName } from './PersonName';
 
 function errorText(err: unknown, fallback: string): string {
   if (err instanceof ApiError) return err.message || fallback;
@@ -225,7 +226,7 @@ export function ShareDialog({
               {active.map((s) => (
                 <li key={s.id} className="px-3 py-2 flex items-center justify-between gap-3">
                   <span className="min-w-0 text-[var(--ink-secondary)]">
-                    Made by {s.created_by} on {when(s.created_at)} ·{' '}
+                    Made by <PersonName id={s.created_by} /> on {when(s.created_at)} ·{' '}
                     {s.expires_at ? `expires ${when(s.expires_at)}` : 'never expires'}
                   </span>
                   {canShare && (
@@ -251,9 +252,14 @@ export function ShareDialog({
             <ul className="mt-2 space-y-1">
               {ended.map((s) => (
                 <li key={s.id}>
-                  Made by {s.created_by} on {when(s.created_at)} ·{' '}
+                  Made by <PersonName id={s.created_by} /> on {when(s.created_at)} ·{' '}
                   {s.status === 'revoked'
-                    ? `turned off${s.revoked_at ? ` on ${when(s.revoked_at)}` : ''}${s.revoked_by ? ` by ${s.revoked_by}` : ''}`
+                    ? (
+                      <>
+                        turned off{s.revoked_at && ` on ${when(s.revoked_at)}`}
+                        {s.revoked_by && <> by <PersonName id={s.revoked_by} /></>}
+                      </>
+                    )
                     : `expired ${s.expires_at ? when(s.expires_at) : ''}`}
                 </li>
               ))}

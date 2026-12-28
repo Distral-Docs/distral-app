@@ -140,6 +140,11 @@ describe('mentions and notifications', () => {
         { kind: 'agent', handle: 'claude-code', name: 'Claude Code' },
       ]),
     );
+    // Names for recorded sign-ins: only the ones asked about, and only people who are here.
+    const names = await bob('GET', `/api/people/names?id=${encodeURIComponent('eve')}&id=nobody%40example.com`);
+    expect(names.json.names).toEqual({ eve: 'Eve Ruiz' });
+    expect((await bob('GET', '/api/people/names')).json.names).toEqual({});
+
     const legalPeople = await bob('GET', '/api/people?workspace=legal');
     expect(legalPeople.json.people.map((p: any) => p.handle)).not.toContain('eve');
 

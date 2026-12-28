@@ -1344,6 +1344,9 @@ export const api = {
     apiFetch<{ people: MentionTarget[] }>(
       `/api/people${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ''}`,
     ),
+  /** Names for recorded sign-ins. Ones that belong to nobody on this server are left out. */
+  personNames: (ids: string[]) =>
+    apiFetch<{ names: Record<string, string> }>(`/api/people/names?${ids.map((id) => `id=${encodeURIComponent(id)}`).join('&')}`),
   listNotifications: (opts: { unread?: boolean; limit?: number } = {}) => {
     const qs = new URLSearchParams();
     if (opts.unread) qs.set('unread', '1');

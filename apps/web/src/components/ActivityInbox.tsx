@@ -17,6 +17,7 @@ import { describeAuditOutcome, describeModelUse, filterActivityEntries, writtenB
 import { countChanges, parseUnifiedDiff } from '../ui/diff';
 import { DiffViewer } from './DiffViewer';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { PersonName } from './PersonName';
 import { ProposalReviewPanel } from './ProposalReviewPanel';
 import { useModeCopy } from './DeveloperMode';
 import { EmptyStateCard, ErrorRecoveryBanner } from './UiStates';
@@ -266,10 +267,10 @@ export function ActivityInbox({
                         {copy.mode === 'developer' ? item.page_path : `${formatSpaceName(item.workspace)}. `}
                         {copy.mode === 'simple'
                           ? item.freshness.verified_by
-                            ? `Last checked by ${item.freshness.verified_by}`
+                            ? <>Last checked by <PersonName id={item.freshness.verified_by} /></>
                             : `Updated ${item.updated_at.slice(0, 10)}`
                           : item.freshness.verified_by
-                          ? `, last verified by ${item.freshness.verified_by}`
+                          ? <>, last verified by <PersonName id={item.freshness.verified_by} /></>
                           : `, updated ${item.updated_at.slice(0, 10)}`}
                       </div>
                     </div>
@@ -368,7 +369,7 @@ export function ActivityInbox({
                         <div className="text-xs text-[var(--ink-muted)]">
                           {copy.mode === 'simple' ? (
                             <>
-                              Suggested by <span className="font-medium text-[var(--ink-secondary)]">{prop.created_by}</span>
+                              Suggested by <PersonName id={prop.created_by} className="font-medium text-[var(--ink-secondary)]" />
                               {writtenBy(prop.provider_metadata) && `, written by ${writtenBy(prop.provider_metadata)}`}
                               {prop.operation !== 'create' && (
                                 <>
@@ -397,7 +398,7 @@ export function ActivityInbox({
                                   {prop.target_path}
                                 </button>
                               )}{' '}
-                              by {prop.created_by}.{' '}
+                              by <PersonName id={prop.created_by} />.{' '}
                               <span title={prop.provider_metadata.data_flow_disclosure}>{describeModelUse(prop.provider_metadata)}</span>
                             </>
                           )}
@@ -628,7 +629,7 @@ export function ActivityInbox({
                       <td className="py-3 pr-4 align-top whitespace-nowrap text-[var(--ink-primary)]">
                         {entry.user_name ?? entry.actor}
                         {entry.user_name && entry.user_name !== entry.actor && entry.actor !== entry.subject && (
-                          <span className="block text-[var(--ink-muted)]">with {entry.actor}</span>
+                          <span className="block text-[var(--ink-muted)]">with <PersonName id={entry.actor} /></span>
                         )}
                       </td>
                       <td className="py-3 pr-4 align-top whitespace-nowrap">

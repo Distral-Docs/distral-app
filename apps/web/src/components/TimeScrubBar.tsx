@@ -4,6 +4,7 @@ import { api, type RevisionDetail, type RevisionSummary } from '../api';
 import { formatShortDate } from '../ui/platform';
 import { DiffViewer } from './DiffViewer';
 import { useModeCopy } from './DeveloperMode';
+import { PersonName } from './PersonName';
 
 export function TimeScrubBar({
   revisions,
@@ -125,7 +126,7 @@ export function TimeScrubBar({
                   }`}
                 />
                 <span>{isHead ? 'Current' : truncated ? formatShortDate(rev.committedAt) : `Version ${idx + 1}`}</span>
-                <span className="text-[var(--ink-muted)]">· {actor}</span>
+                <span className="text-[var(--ink-muted)]">· <PersonName id={actor} /></span>
                 {loadingSha === rev.commitSha && (
                   <span className="font-mono" aria-label="loading">
                     …

@@ -3,6 +3,7 @@ import { ExternalLink, FileCode2, GitCommitHorizontal, Link2, X } from 'lucide-r
 import { api, type AuditRecord, type RawCaptureResponse, type SourceRef } from '../api';
 import { formatShortDate, useNativeDialog, type ThemeMode } from '../ui/platform';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { PersonName } from './PersonName';
 
 export function SourceDrawer({
   source,
@@ -199,7 +200,7 @@ export function SourceDrawer({
                           {ev.summary}
                         </div>
                         <div className="text-2xs text-[var(--ink-muted)]">
-                          {ev.actor} via {ev.client} · {formatShortDate(ev.timestamp)}
+                          <PersonName id={ev.actor} /> via {ev.client} · {formatShortDate(ev.timestamp)}
                         </div>
                       </div>
                       {ev.commitSha && (
