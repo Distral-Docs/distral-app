@@ -274,7 +274,7 @@ export function ExportImport({
 
       {(stage === 'pick' || busy || (stage === 'failed' && !report)) && (
         <div className="space-y-5">
-          <div role="radiogroup" aria-label="How to import" className="inline-flex max-w-full p-0.5 rounded-sm bg-[var(--bg-subtle)]">
+          <div role="radiogroup" aria-label="How to import" className="inline-flex flex-wrap max-w-full p-0.5 rounded-sm bg-[var(--bg-subtle)]">
             {METHODS.map((m) => (
               <button
                 key={m.id}
