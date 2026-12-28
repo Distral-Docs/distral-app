@@ -6,6 +6,7 @@ import type { Notify } from './Toast';
 import { linkifyWikilinks, renderMarkdownHtml, slugifyHeading } from '../ui/markdown-render';
 import { diagramSvgPurifyConfig, htmlToPlainText } from '../ui/html-text';
 import { parseLocation } from '../ui/routes';
+import { taskItems } from '../ui/task-items';
 import { BASE_PATH, withBase } from '../ui/base-path';
 import { useModeCopy } from './DeveloperMode';
 import { isFenceClose, matchFenceOpen } from '../ui/markdown-blocks';
@@ -349,12 +350,30 @@ if (BASE_PATH) {
   });
 }
 
+/** Links to a page that isn't there (deleted, never written, or not shared with this reader). */
+function markMissingPages(root: Element, pages: ReadonlyMap<string, unknown>): void {
+  for (const link of root.querySelectorAll('a[href^="/"]')) {
+    const href = link.getAttribute('href')!;
+    if (href.startsWith('//')) continue;
+    const url = new URL(href, 'https://wiki.invalid');
+    const route = parseLocation(url.pathname, url.search);
+    if (route.kind !== 'page' || pages.has(route.path)) continue;
+    link.classList.add('doc-link-missing');
+    link.setAttribute('title', 'There is no page here, or it isn’t shared with you');
+  }
+}
+
 /**
  * Page HTML, sanitized and then finished as a DOM tree: heading anchors, scrollable tables, lazy
  * images and `[S01]` source chips. Working on the tree rather than the HTML text means nothing
  * inside an attribute (an image's alt text, say) can be taken for markup after sanitizing.
  */
-export function renderHtmlWithHeadingIds(md: string, headingCounts: Map<string, number>): string {
+export function renderHtmlWithHeadingIds(
+  md: string,
+  headingCounts: Map<string, number>,
+  /** Every page the reader can open; links to any other page are marked. */
+  pages?: ReadonlyMap<string, unknown>,
+): string {
   const root = document.createElement('div');
   root.append(
     DOMPurify.sanitize(renderMarkdownHtml(md), {
@@ -388,6 +407,8 @@ export function renderHtmlWithHeadingIds(md: string, headingCounts: Map<string, 
   }
 
   for (const img of root.querySelectorAll('img:not([loading])')) img.setAttribute('loading', 'lazy');
+
+  if (pages && pages.size > 0) markMissingPages(root, pages);
 
   addSourceChips(root);
   return root.innerHTML;
@@ -427,6 +448,7 @@ export function MarkdownRenderer({
   onWikilinkClick,
   onOpenSourceIndex,
   onNotify,
+  onToggleTask,
   workspace,
 }: {
   markdown: string;
@@ -440,8 +462,12 @@ export function MarkdownRenderer({
   onWikilinkClick?: (target: string, heading?: string) => void;
   onOpenSourceIndex?: (indexZeroBased: number) => void;
   onNotify?: Notify;
+  /** Makes the page's checkboxes tickable. Resolves to false when the change wasn't saved. */
+  onToggleTask?: (index: number, checked: boolean) => Promise<boolean>;
 }) {
   const copy = useModeCopy();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const tasks = useMemo(() => taskItems(markdown), [markdown]);
   const extensionBlocks = useExtensionBlocks();
   const segments = useMemo(() => {
     const body = stripLeadingMatchingH1(markdown, pageTitle);
@@ -452,10 +478,38 @@ export function MarkdownRenderer({
     );
   }, [markdown, pageTitle, pageTitles]);
 
+  // After each render, since new Markdown replaces the boxes. Only when the page shows exactly the
+  // checkboxes found in its Markdown: otherwise a tick could land on another line.
+  useEffect(() => {
+    const boxes = [...(rootRef.current?.querySelectorAll<HTMLInputElement>("li input[type='checkbox']") ?? [])];
+    const tickable = Boolean(onToggleTask) && boxes.length === tasks.length;
+    boxes.forEach((box, i) => {
+      box.disabled = !tickable;
+      if (tickable) box.dataset.task = String(i);
+      if (boxes.length === tasks.length) box.setAttribute('aria-label', tasks[i]!.text);
+    });
+  });
+
+  // The boxes come from the page's HTML, which React doesn't manage, so its onChange never hears them.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || !onToggleTask) return;
+    const onChange = async (e: Event) => {
+      const box = e.target as HTMLInputElement;
+      if (box.dataset.task === undefined) return;
+      const checked = box.checked;
+      if (await onToggleTask(Number(box.dataset.task), checked)) return;
+      if (box.isConnected) box.checked = !checked;
+    };
+    root.addEventListener('change', onChange);
+    return () => root.removeEventListener('change', onChange);
+  }, [onToggleTask]);
+
   const headingCounts = new Map<string, number>();
 
   return (
     <div
+      ref={rootRef}
       className="doc-prose"
       onClick={async (e) => {
         const target = e.target as HTMLElement;
@@ -521,7 +575,7 @@ export function MarkdownRenderer({
           );
         }
         if (seg.kind === 'human_lock') {
-          const html = renderHtmlWithHeadingIds(seg.text, headingCounts);
+          const html = renderHtmlWithHeadingIds(seg.text, headingCounts, pageTitles);
           return (
             <div key={i} className="human-lock-block">
               <div className="human-lock-pill">
@@ -532,7 +586,7 @@ export function MarkdownRenderer({
             </div>
           );
         }
-        const html = renderHtmlWithHeadingIds(seg.text, headingCounts);
+        const html = renderHtmlWithHeadingIds(seg.text, headingCounts, pageTitles);
         return <div key={i} dangerouslySetInnerHTML={{ __html: html }} />;
       })}
     </div>

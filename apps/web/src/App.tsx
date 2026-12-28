@@ -46,6 +46,7 @@ import { LivePageStatus } from './live/LivePageStatus';
 import { SearchModal } from './components/SearchModal';
 import { Sidebar } from './components/Sidebar';
 import { NotificationsMenu } from './components/NotificationsMenu';
+import { useTaskToggles } from './components/useTaskToggles';
 import { WatchButton } from './components/WatchButton';
 import { SourceDrawer } from './components/SourceDrawer';
 import { TimeScrubBar } from './components/TimeScrubBar';
@@ -109,6 +110,7 @@ import {
   useTheme,
 } from './ui/platform';
 import { describeFreshness } from './ui/freshness';
+import { menuItems, nextMenuItem } from './ui/menu-keys';
 import {
   defaultDeveloperMode,
   isCloudWorkspace,
@@ -671,9 +673,22 @@ export function App() {
     const onPointerDown = (e: MouseEvent) => {
       if (pageMenuRef.current && !pageMenuRef.current.contains(e.target as Node)) setPageMenuOpen(false);
     };
+    const button = pageMenuRef.current?.querySelector('button');
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPageMenuOpen(false);
+      if (e.key === 'Escape') {
+        setPageMenuOpen(false);
+        button?.focus();
+      } else if (e.key === 'Tab') {
+        setPageMenuOpen(false);
+      } else {
+        const items = menuItems(pageMenuRef.current);
+        const next = nextMenuItem(e.key, items.indexOf(document.activeElement as HTMLElement), items.length);
+        if (next === null) return;
+        e.preventDefault();
+        items[next]!.focus();
+      }
     };
+    menuItems(pageMenuRef.current)[0]?.focus();
     document.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKey);
     return () => {
@@ -811,6 +826,28 @@ export function App() {
     void refreshLists();
     if (page) void refreshPage(page.page_path, page.revision);
   }, [refreshLists, refreshPage, page]);
+
+  const toggleTask = useTaskToggles({
+    page,
+    onSaved: (path, revision, markdown) => {
+      // Shown at once with its new revision; the full read then brings the date and history along.
+      setPage((shown) =>
+        shown?.page_path === path
+          ? { ...shown, revision, content_markdown: markdown ?? shown.content_markdown }
+          : shown,
+      );
+      if (markdown !== null) void refreshPage(path);
+    },
+    onFailed: (path, err) => {
+      notify(
+        err instanceof ApiError && err.status === 409
+          ? 'Someone just changed this page. It’s up to date now, so tick the box again.'
+          : 'Couldn’t save that tick. Try again in a moment.',
+        'error',
+      );
+      void refreshPage(path);
+    },
+  });
 
   const tocHeadings = useMemo(
     () => (page ? extractHeadings(page.content_markdown, page.frontmatter.title) : []),
@@ -1602,6 +1639,7 @@ export function App() {
                         }
                       }}
                       onNotify={notify}
+                      onToggleTask={canWrite && !isDemo ? toggleTask : undefined}
                     />
 
                     {/* Document footer + directional platform cards */}
