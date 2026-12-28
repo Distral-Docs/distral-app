@@ -1,3 +1,5 @@
+import { trimCharEnd } from '@distral/shared';
+
 /** One place where the page and a suggested edit say different things. */
 export interface TextClash {
   section_heading: string;
@@ -13,6 +15,12 @@ const OPEN = /^<<<<<<< /;
 const MIDDLE = /^=======$/;
 const CLOSE = /^>>>>>>> /;
 
+/** The words of a heading line, without its marks: `## Limits ##` is "Limits". Null for any other line. */
+function headingText(line: string): string | null {
+  const m = /^#{1,6}\s+(\S.*)$/.exec(line);
+  return m ? trimCharEnd(m[1]!.trimEnd(), '#').trimEnd() || null : null;
+}
+
 /** Splits a merge result at its conflict markers. */
 function splitAtClashes(markdown: string): Part[] {
   const lines = markdown.split('\n');
@@ -22,14 +30,14 @@ function splitAtClashes(markdown: string): Part[] {
   for (let i = 0; i < lines.length; i++) {
     const end = OPEN.test(lines[i]!) ? closingLine(lines, i) : null;
     if (!end) {
-      heading = /^#{1,6}\s+(.+?)\s*#*$/.exec(lines[i]!)?.[1] ?? heading;
+      heading = headingText(lines[i]!) ?? heading;
       text.push(lines[i]!);
       continue;
     }
     const current = lines.slice(i + 1, end.middle);
     // A suggestion that was itself saved with markers counts for what it suggested.
     const suggested = settleClashes(lines.slice(end.middle + 1, end.close).join('\n'), (c) => c.suggested);
-    const own = /^#{1,6}\s+(.+?)\s*#*$/.exec(current[0] ?? '')?.[1];
+    const own = headingText(current[0] ?? '');
     parts.push({ lines: text }, { clash: { section_heading: own ?? heading, current: current.join('\n'), suggested } });
     text = [];
     i = end.close;
