@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type React from 'react';
 import {
   AlertTriangle,
@@ -47,6 +47,7 @@ import {
   checkPagePath,
   clearDraft,
   draftKey,
+  EARLIER_DRAFT_KEY,
   loadDraft,
   parseCodePaths,
   parseTags,
@@ -282,7 +283,7 @@ export function PageEditor({
   // ---- On-device draft: survives a closed tab, a crash or a lost connection ----
   const key = draftKey(mode, initialPage?.page_path ?? '');
   const [pendingDraft, setPendingDraft] = useState<StoredDraft | null>(() => {
-    const found = loadDraft(key);
+    const found = loadDraft(key) ?? (mode === 'create' ? loadDraft(EARLIER_DRAFT_KEY) : null);
     return found && !sameFields(found.fields, initialFields) ? found : null;
   });
   const pendingDraftRef = useRef(pendingDraft);
@@ -290,6 +291,11 @@ export function PageEditor({
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
 
   useEffect(() => {
+    // Writing on a new page answers the offer to go back to an older draft. The older one is put aside.
+    if (pendingDraft && dirty && mode === 'create' && saveDraft(EARLIER_DRAFT_KEY, pendingDraft)) {
+      setPendingDraft(null);
+      return;
+    }
     if (pendingDraft) return; // don't overwrite a draft they haven't decided about
     if (!dirty) {
       clearDraft(key);
@@ -303,6 +309,26 @@ export function PageEditor({
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, dirty, pendingDraft, baseRevision, pagePath, title, pageType, status, tagsText, content, changeSummary, propertiesJson, relationsJson, reviewIntervalDays, codePathsText]);
+
+  // The title grows to the lines it needs, also when the editor's width changes.
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = titleRef.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    fit();
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fit();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [title]);
 
   // Leaving inside the app means they chose to discard (the app asks first); closing the tab keeps it.
   useEffect(
@@ -396,7 +422,8 @@ export function PageEditor({
     if (!block) return;
     const index = [...wrap.querySelectorAll<HTMLElement>('[data-block-id]')].indexOf(block);
     if (index < 0) return;
-    const at = offsetInBlock(blockRanges(content), index, field.value, field.caret);
+    const item = el.closest<HTMLElement>('[data-item-index]')?.dataset.itemIndex;
+    const at = offsetInBlock(blockRanges(content), index, field.value, field.caret, item === undefined ? undefined : Number(item));
     liveEditor.setCursor({ anchor: at, head: at });
   }
 
@@ -425,11 +452,13 @@ export function PageEditor({
     setPathTouched(true);
     // Keep the revision the draft started from, so a newer save shows up as a conflict, not a silent overwrite.
     if (mode === 'edit' && pendingDraft.baseRevision) setBaseRevision(pendingDraft.baseRevision);
+    if (mode === 'create') clearDraft(EARLIER_DRAFT_KEY);
     setPendingDraft(null);
   }
 
   function discardDraft() {
     clearDraft(key);
+    if (mode === 'create') clearDraft(EARLIER_DRAFT_KEY);
     setPendingDraft(null);
   }
 
@@ -1180,15 +1209,18 @@ export function PageEditor({
               <label htmlFor="editor-title" className="sr-only">
                 Page title
               </label>
-              <input
+              <textarea
                 id="editor-title"
-                type="text"
+                ref={titleRef}
+                rows={1}
                 autoFocus={mode === 'create'}
                 value={title}
                 onChange={(e) => {
-                  setTitle(e.target.value);
+                  // It wraps like the title on the page, but a title is still one line.
+                  const next = e.target.value.replace(/\s*[\r\n]+\s*/g, ' ');
+                  setTitle(next);
                   if (mode === 'create' && !pathTouched) {
-                    setPagePath(suggestPathFromTitle(pagePath, e.target.value));
+                    setPagePath(suggestPathFromTitle(pagePath, next));
                   }
                 }}
                 onKeyDown={(e) => {
@@ -1205,7 +1237,7 @@ export function PageEditor({
                 required
                 aria-invalid={showTitleError || undefined}
                 aria-describedby={showTitleError ? 'editor-title-error' : undefined}
-                className="w-full text-xl sm:text-display font-semibold tracking-[-0.03em] leading-[1.15] bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none"
+                className="block w-full resize-none overflow-hidden text-xl sm:text-display font-semibold tracking-[-0.03em] leading-[1.15] bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none"
               />
               {showTitleError && (
                 <p id="editor-title-error" className="mt-1.5 text-xs text-[var(--status-red)]">

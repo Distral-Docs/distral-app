@@ -329,6 +329,8 @@ function isTaskItem(li: PasteElement, taskList: boolean): { checked: boolean } |
 interface FlatItem {
   text: string;
   indent: number;
+  /** Numbered or bulleted, when the source says so for each nested list. */
+  ordered?: boolean;
   task: { checked: boolean } | null;
 }
 
@@ -350,6 +352,7 @@ function listItems(list: PasteElement, depth: number, ctx: Ctx, out: FlatItem[])
     out.push({
       text: tidy(inline(own, {}, ctx)).replace(/\n+/g, ' '),
       indent: Math.min(level, MAX_LIST_INDENT),
+      ordered: list.name === 'ol',
       task: isTaskItem(li, taskList),
     });
     for (const c of li.children) {
@@ -371,8 +374,13 @@ function listBlock(list: PasteElement, ctx: Ctx): DocBlock | null {
     const checklist: ChecklistItem[] = items.map((it) => ({ checked: it.task!.checked, text: it.text, indent: it.indent }));
     return { id: genBlockId(), kind: 'checklist', items: checklist, dirty: true };
   }
-  const listed: ListItem[] = items.map((it) => ({ text: it.text, indent: it.indent }));
-  return { id: genBlockId(), kind: 'list', ordered: list.name === 'ol', items: listed, dirty: true };
+  const ordered = list.name === 'ol';
+  const listed: ListItem[] = items.map((it) => ({
+    text: it.text,
+    indent: it.indent,
+    ...(it.indent > 0 && it.ordered !== undefined && it.ordered !== ordered ? { ordered: it.ordered } : {}),
+  }));
+  return { id: genBlockId(), kind: 'list', ordered, items: listed, dirty: true };
 }
 
 /** Word writes list items as paragraphs with `mso-list` in their style. */

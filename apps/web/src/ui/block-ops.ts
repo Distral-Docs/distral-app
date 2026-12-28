@@ -10,6 +10,7 @@ import {
   clampIndent,
   createDefaultBlock,
   genBlockId,
+  isOrderedItem,
   type DocBlockKind,
   type ChecklistItem,
   type DocBlock,
@@ -113,8 +114,29 @@ function withItems(block: ItemBlock, items: AnyItem[]): DocBlock {
     : { ...block, items: items as ChecklistItem[], dirty: true };
 }
 
-function emptyItemLike(block: ItemBlock, indent: number, text = ''): AnyItem {
-  return block.kind === 'list' ? { text, indent } : { checked: false, text, indent };
+function emptyItemLike(block: ItemBlock, item: AnyItem, text = ''): AnyItem {
+  const indent = clampIndent(item.indent);
+  if (block.kind === 'checklist') return { checked: false, text, indent };
+  const { ordered } = item as ListItem;
+  return { text, indent, ...(ordered === undefined ? {} : { ordered }) };
+}
+
+/** An item moved to another depth takes the marker of the items it joins there, or keeps its own. */
+function itemAtDepth(block: ItemBlock, itemIndex: number, indent: number): AnyItem {
+  const item = block.items[itemIndex]!;
+  if (block.kind === 'checklist') return { ...item, indent };
+  const own = isOrderedItem(item, block.ordered);
+  const { ordered: _was, ...rest } = item as ListItem;
+  let ordered = own;
+  for (let i = itemIndex - 1; i >= 0; i -= 1) {
+    const other = block.items[i]!;
+    if (clampIndent(other.indent) < indent) break;
+    if (clampIndent(other.indent) === indent) {
+      ordered = isOrderedItem(other, block.ordered);
+      break;
+    }
+  }
+  return { ...rest, indent, ...(indent > 0 && ordered !== block.ordered ? { ordered } : {}) };
 }
 
 /**
@@ -140,7 +162,7 @@ export function enterInItem(
     if (indent > 0) {
       next[idx] = withItems(
         block,
-        block.items.map((it, i) => (i === itemIndex ? { ...it, indent: indent - 1 } : it)),
+        block.items.map((it, i) => (i === itemIndex ? itemAtDepth(block, i, indent - 1) : it)),
       );
       return { blocks: next, focus: { blockId: id, itemIndex, offset: 0 } };
     }
@@ -155,7 +177,7 @@ export function enterInItem(
   const at = Math.max(0, Math.min(caret, item.text.length));
   const items: AnyItem[] = [...block.items];
   items.splice(itemIndex, 1, { ...item, text: item.text.slice(0, at) });
-  items.splice(itemIndex + 1, 0, emptyItemLike(block, indent, item.text.slice(at)));
+  items.splice(itemIndex + 1, 0, emptyItemLike(block, item, item.text.slice(at)));
   next[idx] = withItems(block, items);
   return { blocks: next, focus: { blockId: id, itemIndex: itemIndex + 1, offset: 0 } };
 }
@@ -210,7 +232,7 @@ export function indentItem(
   const next = [...blocks];
   next[idx] = withItems(
     block,
-    block.items.map((it, i) => (i === itemIndex ? { ...it, indent: target } : it)),
+    block.items.map((it, i) => (i === itemIndex ? itemAtDepth(block, i, target) : it)),
   );
   return next;
 }
@@ -678,7 +700,10 @@ export function pasteIntoItems(
   const made: AnyItem[] = lines.map((line, k) => {
     const indent = k === 0 ? base : clampIndent(base + (line.indent ?? 0) - baseRel);
     const text = (k === 0 ? before : '') + line.text + (k === lines.length - 1 ? after : '');
-    if (block.kind === 'list') return { text, indent };
+    if (block.kind === 'list') {
+      const { ordered } = item as ListItem;
+      return { text, indent, ...(indent > 0 && ordered !== undefined ? { ordered } : {}) };
+    }
     const checked = k === 0 ? (item as ChecklistItem).checked || Boolean(line.checked) : Boolean(line.checked);
     return { checked, text, indent };
   });
@@ -766,7 +791,7 @@ export function splitItemTexts(
   if (item.text === '') return enterInItem(blocks, id, itemIndex, 0);
   const items: AnyItem[] = [...block.items];
   items.splice(itemIndex, 1, { ...item, text: before });
-  items.splice(itemIndex + 1, 0, emptyItemLike(block, clampIndent(item.indent), after));
+  items.splice(itemIndex + 1, 0, emptyItemLike(block, item, after));
   const next = [...blocks];
   next[idx] = withItems(block, items);
   return { blocks: next, focus: { blockId: id, itemIndex: itemIndex + 1, offset: 0 } };
