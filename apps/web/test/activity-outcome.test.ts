@@ -26,6 +26,7 @@ describe('activity outcome helpers', () => {
       tone: 'green',
       icon: 'check',
     });
+    expect(describeAuditOutcome('committed', true).label).toBe('Saved');
     expect(describeAuditOutcome('staged')).toEqual({
       label: 'Waiting for save',
       tone: 'neutral',

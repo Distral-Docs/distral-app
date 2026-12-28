@@ -10,6 +10,7 @@
  * address) are kept on the marks, so a sentence edited in the middle keeps its own style.
  */
 import { Marked, type Tokens } from 'marked';
+import { highlightExtension } from './markdown-render';
 import { Fragment, Schema, type Mark, type Node as PMNode } from 'prosemirror-model';
 
 export const inlineSchema = new Schema({
@@ -40,6 +41,16 @@ export const inlineSchema = new Schema({
       toDOM: (node) => ['img', { src: node.attrs.src as string, alt: node.attrs.alt as string, class: 'rt-inline-image' }],
       leafText: (node) => node.attrs.raw as string,
     },
+    /** `[[path]]` without a label of its own: shown as the page's title, kept as written. */
+    wikilink: {
+      inline: true,
+      group: 'inline',
+      atom: true,
+      draggable: false,
+      attrs: { target: { default: '' }, raw: { default: '' } },
+      toDOM: (node) => ['a', { class: 'rt-wikilink', href: '#', title: node.attrs.target as string }, node.attrs.target as string],
+      leafText: (node) => node.attrs.raw as string,
+    },
     /** Inline HTML and anything else kept exactly as written, shown as its source. */
     raw: {
       inline: true,
@@ -57,8 +68,6 @@ export const inlineSchema = new Schema({
         title: { default: null },
         /** inline `[t](u)`, angle `<u>`, bare `u`, or wiki `[[path|label]]`. */
         form: { default: 'inline' },
-        /** For wiki links written as `[[path]]`, the text is the path itself. */
-        labelled: { default: true },
         /** Written inside emphasis (`**[a](b)**`) rather than around it (`[**a**](b)`). */
         inner: { default: false },
       },
@@ -85,6 +94,12 @@ export const inlineSchema = new Schema({
     strike: {
       attrs: { delim: { default: '~~' } },
       toDOM: () => ['s', 0],
+    },
+    /** Obsidian's `==highlight==`. */
+    highlight: {
+      /** Written inside other formatting (`**==a==**`) rather than around it. */
+      attrs: { inner: { default: false } },
+      toDOM: () => ['mark', 0],
     },
     code: {
       excludes: '_',
@@ -118,6 +133,7 @@ lexer.use({
         return { type: 'wikilink', raw: m[0], target: m[1]!, label: m[2] };
       },
     },
+    highlightExtension,
   ],
 });
 
@@ -181,11 +197,18 @@ function convert(tokens: InlineToken[], marks: readonly Mark[]): PMNode[] {
         out.push(...convert(t.tokens ?? [], addMark(marks, mark)));
         break;
       }
+      case 'highlight':
+        out.push(...convert(t.tokens ?? [], addMark(marks, S.marks.highlight!.create({ inner: marks.length > 0 }))));
+        break;
       case 'wikilink': {
         const target = t.target as string;
         const label = t.label as string | undefined;
-        const mark = S.marks.link!.create({ href: target, form: 'wiki', labelled: label !== undefined, inner: marks.length > 0 });
-        out.push(...textNodes(label ?? target, addMark(marks, mark)));
+        if (label === undefined) {
+          out.push(S.nodes.wikilink!.create({ target, raw: t.raw as string }, null, marks as Mark[]));
+          break;
+        }
+        const mark = S.marks.link!.create({ href: target, form: 'wiki', inner: marks.length > 0 });
+        out.push(...textNodes(label, addMark(marks, mark)));
         break;
       }
       case 'image':
@@ -231,11 +254,11 @@ export function codeSpan(text: string, minTicks = 1): string {
   return `${ticks}${pad}${text}${pad}${ticks}`;
 }
 
-const MARK_ORDER = ['link', 'strong', 'em', 'strike', 'code', 'esc'];
+const MARK_ORDER = ['link', 'highlight', 'strong', 'em', 'strike', 'code', 'esc'];
 
 function sortMarks(marks: readonly Mark[]): Mark[] {
   const rank = (m: Mark) =>
-    m.type.name === 'link' && m.attrs.inner ? MARK_ORDER.indexOf('strike') + 0.5 : MARK_ORDER.indexOf(m.type.name);
+    (m.type.name === 'link' || m.type.name === 'highlight') && m.attrs.inner ? MARK_ORDER.indexOf('strike') + (m.type.name === 'link' ? 0.4 : 0.5) : MARK_ORDER.indexOf(m.type.name);
   return [...marks].sort((a, b) => rank(a) - rank(b));
 }
 
@@ -245,6 +268,8 @@ function openMark(mark: Mark): string {
     case 'em':
     case 'strike':
       return mark.attrs.delim as string;
+    case 'highlight':
+      return '==';
     case 'link':
       return mark.attrs.form === 'inline' ? '[' : mark.attrs.form === 'angle' ? '<' : mark.attrs.form === 'wiki' ? '[[' : '';
     default:
@@ -258,11 +283,13 @@ function closeMark(mark: Mark, linkText: string): string {
     case 'em':
     case 'strike':
       return mark.attrs.delim as string;
+    case 'highlight':
+      return '==';
     case 'link': {
       const href = mark.attrs.href as string;
       if (mark.attrs.form === 'angle') return '>';
       if (mark.attrs.form === 'bare') return '';
-      if (mark.attrs.form === 'wiki') return mark.attrs.labelled ? `]]` : ']]';
+      if (mark.attrs.form === 'wiki') return ']]';
       const title = mark.attrs.title ? ` "${(mark.attrs.title as string).replace(/[\\"]/g, '\\$&')}"` : '';
       const target = /[\s()<>]/.test(href) ? `<${href}>` : href;
       void linkText;
@@ -274,7 +301,7 @@ function closeMark(mark: Mark, linkText: string): string {
 }
 
 /**
- * Links whose written form depends on their text (`<url>`, a bare address, `[[path]]`) fall
+ * Links whose written form depends on their text (`<url>`, a bare address) fall
  * back to an ordinary form when the text no longer matches.
  */
 function normalizeLinks(para: PMNode): { mark: Mark; text: string; from: number; to: number }[] {
@@ -301,9 +328,6 @@ function writeParagraph(para: PMNode, escapeText: (t: string) => string): string
     if ((form === 'angle' || form === 'bare') && span.text !== mark.attrs.href) {
       mark = S.marks.link!.create({ ...mark.attrs, form: 'inline' });
     }
-    if (form === 'wiki' && !mark.attrs.labelled && span.text !== mark.attrs.href) {
-      mark = S.marks.link!.create({ ...mark.attrs, labelled: true });
-    }
     for (let p = span.from; p < span.to; p += 1) effectiveLink.set(p, mark);
   }
 
@@ -314,7 +338,7 @@ function writeParagraph(para: PMNode, escapeText: (t: string) => string): string
   const closeTo = (keep: number) => {
     while (open.length > keep) {
       const m = open.pop()!;
-      if (m.type.name === 'link' && m.attrs.form === 'wiki' && m.attrs.labelled) {
+      if (m.type.name === 'link' && m.attrs.form === 'wiki') {
         // `[[path|label]]`: the label was written as text already; put the target in front.
         out = out.slice(0, out.length - linkText.length) + `${m.attrs.href as string}|${linkText}`;
       }
@@ -339,7 +363,7 @@ function writeParagraph(para: PMNode, escapeText: (t: string) => string): string
     if (child.isText) {
       const isCode = marks.some((m) => m.type.name === 'code');
       const link = marks.find((m) => m.type.name === 'link');
-      const literal = isCode || (link && (link.attrs.form !== 'inline' && !(link.attrs.form === 'wiki' && link.attrs.labelled)));
+      const literal = isCode || (link && link.attrs.form !== 'inline' && link.attrs.form !== 'wiki');
       const escaped = marks.some((m) => m.type.name === 'esc');
       const code = marks.find((m) => m.type.name === 'code');
       piece = code

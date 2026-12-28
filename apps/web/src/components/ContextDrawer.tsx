@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -17,6 +17,16 @@ import { routeHref } from '../ui/routes';
 import { useDeveloperMode, useModeCopy } from './DeveloperMode';
 import type { TocHeading } from './MarkdownRenderer';
 
+/**
+ * What a task on the page says about itself. A plain checkbox names no priority, owner or tracker,
+ * so it gets none; a row of a tickets table names them.
+ */
+export function describeTask(task: ExtractedActionItem): string[] {
+  if (task.source !== 'table') return task.owner ? [task.owner] : [];
+  const tracker = { linear: 'Linear', jira: 'Jira', github: 'GitHub', other: '' }[task.tracker];
+  return [`${task.priority.charAt(0).toUpperCase()}${task.priority.slice(1)}`, task.owner ?? '', tracker].filter(Boolean);
+}
+
 export function ContextDrawer({
   page,
   headings,
@@ -29,6 +39,7 @@ export function ContextDrawer({
   onNotify,
   viewer = { subject: null, isAdmin: false },
   focusThreadId = null,
+  comments = {},
 }: {
   page: PageReadResponse;
   headings: TocHeading[];
@@ -44,6 +55,11 @@ export function ContextDrawer({
   viewer?: { subject: string | null; isAdmin: boolean };
   /** Open the Comments tab on this thread (from a notification). */
   focusThreadId?: string | null;
+  /** What ties the threads to the words on the page; passed on to the Comments tab. */
+  comments?: Pick<
+    ComponentProps<typeof CommentsPanel>,
+    'quote' | 'onQuoteChange' | 'commentsVersion' | 'onThreadsChange' | 'onShowQuote'
+  >;
 }) {
   const developerMode = useDeveloperMode();
   const copy = useModeCopy();
@@ -106,6 +122,11 @@ export function ContextDrawer({
   useEffect(() => {
     if (focusThreadId) setTab('comments');
   }, [focusThreadId]);
+
+  const quote = comments.quote;
+  useEffect(() => {
+    if (quote) setTab('comments');
+  }, [quote]);
 
   useEffect(() => {
     setActiveId(headings[0]?.id ?? null);
@@ -344,12 +365,12 @@ export function ContextDrawer({
             </section>
           )}
 
-          {/* Extracted Follow-up Tickets */}
+          {/* Tasks still open on the page */}
           {actions.length > 0 && (
             <section className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-primary)]">
-                  <span>Follow-up Tickets ({actions.length})</span>
+                  <span>Open tasks ({actions.length})</span>
                 </h3>
                 <button
                   type="button"
@@ -357,16 +378,16 @@ export function ContextDrawer({
                     const md = actions
                       .map(
                         (a) =>
-                          `- [ ] [${a.priority.toUpperCase()}] ${a.title} (${a.tracker}${a.owner ? `, @${a.owner}` : ''})`,
+                          `- [ ] ${a.title}${describeTask(a).length > 0 ? ` (${describeTask(a).join(', ')})` : ''}`,
                       )
                       .join('\n');
                     const ok = await copyText(md);
                     setCopiedActions(ok);
                     if (!ok) {
-                      onNotify?.('Could not copy tickets. Select the ticket text and copy it manually.', 'error');
+                      onNotify?.('Could not copy the tasks. Select the text and copy it manually.', 'error');
                       return;
                     }
-                    onNotify?.('Follow-up tickets copied');
+                    onNotify?.('Open tasks copied');
                     setTimeout(() => setCopiedActions(false), 1600);
                   }}
                   className="inline-flex items-center gap-1 text-2xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
@@ -393,17 +414,9 @@ export function ContextDrawer({
                     <div className="text-xs font-medium text-[var(--ink-primary)] leading-snug">
                       {a.title}
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-2xs text-[var(--ink-muted)]">
-                      <span
-                        className={`capitalize ${
-                          a.priority === 'urgent' || a.priority === 'high' ? 'text-[var(--status-amber)]' : ''
-                        }`}
-                      >
-                        {a.priority}
-                      </span>
-                      <span>{a.tracker}</span>
-                      {a.owner && <span>· {a.owner}</span>}
-                    </div>
+                    {describeTask(a).length > 0 && (
+                      <div className="text-2xs text-[var(--ink-muted)]">{describeTask(a).join(' · ')}</div>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -561,6 +574,7 @@ export function ContextDrawer({
         viewer={viewer}
         hidden={tab !== 'comments'}
         focusThreadId={focusThreadId}
+        {...comments}
         onOpenCountChange={setOpenCommentCount}
         onCommentMerged={onCommentMerged}
         onNotify={onNotify}

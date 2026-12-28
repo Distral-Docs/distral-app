@@ -38,8 +38,30 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
+/**
+ * Obsidian's `==highlight==`. Both ends have to touch the text, and the start can't follow a letter
+ * or another `=`, so `a == b` and `x==y==z` stay as they are.
+ */
+export const highlightExtension = {
+  name: 'highlight',
+  level: 'inline' as const,
+  start(src: string) {
+    const m = /(?<![\w=])==(?=[^\s=])/.exec(src);
+    return m ? m.index : undefined;
+  },
+  tokenizer(this: { lexer: { inlineTokens(src: string): Tokens.Generic[] } }, src: string) {
+    const m = /^==(?=[^\s=])([^\n]*?[^\s=])==(?![\w=])/.exec(src);
+    if (!m) return undefined;
+    return { type: 'highlight', raw: m[0], text: m[1]!, tokens: this.lexer.inlineTokens(m[1]!) };
+  },
+  renderer(this: { parser: { parseInline(tokens: Tokens.Generic[]): string } }, token: Tokens.Generic) {
+    return `<mark>${this.parser.parseInline(token.tokens ?? [])}</mark>`;
+  },
+};
+
 const markdown = new Marked({ gfm: true, breaks: false, async: false });
 markdown.use({
+  extensions: [highlightExtension],
   renderer: {
     blockquote(this: { parser: { parse(tokens: Tokens.Generic[]): string } }, token: Tokens.Blockquote) {
       const callout = parseCalloutMarker(token.text);
@@ -127,18 +149,27 @@ function splitCodeSpans(source: string): Array<{ text: string; code: boolean }> 
   return parts;
 }
 
+/** Where `[[target]]` leads and the words it shows when it has no label. */
+export function describeWikiTarget(
+  target: string,
+  titles?: ReadonlyMap<string, string>,
+): { path: string | null; heading: string; text: string } {
+  // A file name can hold a "#" itself (c#-notes.md), so a page of that whole name comes first.
+  const whole = pagePathOf(target);
+  const hash = titles?.has(whole) ? -1 : target.indexOf('#');
+  const heading = hash === -1 ? '' : target.slice(hash + 1).trim();
+  const page = hash === -1 ? target : target.slice(0, hash);
+  const path = page.trim() ? (hash === -1 ? whole : pagePathOf(page)) : null;
+  const title = path ? titles?.get(path) : heading;
+  const text = ((title && path && heading ? `${title}: ${heading}` : title) ?? target).trim();
+  return { path, heading, text };
+}
+
 function linkifyProse(source: string, titles?: ReadonlyMap<string, string>): string {
   return source.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_full, target: string, label?: string) => {
-    // A file name can hold a "#" itself (c#-notes.md), so a page of that whole name comes first.
-    const whole = pagePathOf(target);
-    const hash = titles?.has(whole) ? -1 : target.indexOf('#');
-    const heading = hash === -1 ? '' : target.slice(hash + 1).trim();
-    const page = hash === -1 ? target : target.slice(0, hash);
-    const path = hash === -1 ? whole : pagePathOf(page);
-    const title = page.trim() ? titles?.get(path) : heading;
-    const text = (label ?? (title && page.trim() && heading ? `${title}: ${heading}` : title) ?? target).trim();
-    const safe = text.replace(/([[\]\\])/g, '\\$1');
-    const address = page.trim() ? routeToUrl({ kind: 'page', path }) : '';
+    const { path, heading, text } = describeWikiTarget(target, titles);
+    const safe = (label ?? text).trim().replace(/([[\]\\])/g, '\\$1');
+    const address = path ? routeToUrl({ kind: 'page', path }) : '';
     return `[${safe}](<${address}${heading ? `#${slugifyHeading(heading)}` : ''}>)`;
   });
 }

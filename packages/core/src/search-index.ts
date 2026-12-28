@@ -21,6 +21,7 @@ import {
 } from '@distral/shared';
 import { rawCaptureWorkspace, type GitKnowledgeStore } from './git-store.js';
 import { migrate, type Migration } from './migrations.js';
+import { canCorrect, closestWord } from './spelling.js';
 
 /** Schema history for search_index. Append only; see migrations.ts. */
 export const SEARCH_INDEX_MIGRATIONS: readonly Migration[] = [
@@ -163,6 +164,11 @@ export interface SearchIndex {
   rebuildFromStore(store: GitKnowledgeStore): Promise<{ indexedPages: number; indexedRaw: number }>;
   /** Brings the index up to date with the files, reading Git only for those that differ. */
   syncWithStore(store: GitKnowledgeStore): Promise<{ indexed: number; removed: number }>;
+  /**
+   * The query with misspelled words put right, or null when nothing needed it. A word is
+   * only changed when no readable page has it and a close one does.
+   */
+  correctQuery(query: string, allowedWorkspaces: string[], workspace?: string): string | null;
   search(query: SearchQuery): Promise<SearchHit[]>;
   /**
    * How many wiki pages (not raw captures) contain each term, plus the total
@@ -313,6 +319,9 @@ export class SqliteSearchIndex implements SearchIndex {
     this.db = new DatabaseSync(dbPath);
     this.embedder = embedder;
   }
+
+  /** Words in each workspace's pages and how many pages have them, built when a search needs it. */
+  private readonly words = new Map<string, Map<string, number>>();
 
   init(): void {
     this.db.exec(`
@@ -851,6 +860,61 @@ export class SqliteSearchIndex implements SearchIndex {
     });
   }
 
+  correctQuery(query: string, allowedWorkspaces: string[], workspace?: string): string | null {
+    const scope = workspace ? [workspace] : allowedWorkspaces.includes('*') ? this.workspacesWithPages() : allowedWorkspaces;
+    if (scope.length === 0) return null;
+    const found = this.db.prepare(
+      `SELECT 1 FROM chunks_fts
+       JOIN chunks c ON c.id = chunks_fts.rowid
+       JOIN pages p ON p.path = c.page_path
+       WHERE chunks_fts MATCH ? AND p.workspace IN (${scope.map(() => '?').join(',')}) LIMIT 1`,
+    );
+    const fixes = new Map<string, string>();
+    for (const word of new Set(searchTerms(query).words)) {
+      if (FUNCTION_WORDS.has(word) || !canCorrect(word) || found.get(`"${word}"*`, ...scope)) continue;
+      // Only from pages this reader can open, so a suggestion never gives away a word from another workspace.
+      const known = new Map<string, number>();
+      for (const ws of scope) {
+        for (const [w, n] of this.wordsIn(ws)) known.set(w, (known.get(w) ?? 0) + n);
+      }
+      const fix = closestWord(word, known);
+      if (fix) fixes.set(word, fix);
+    }
+    if (fixes.size === 0) return null;
+    return query.normalize('NFC').replace(/[\p{L}\p{M}\p{N}_]+/gu, (run) => fixes.get(run.toLowerCase()) ?? run);
+  }
+
+  private workspacesWithPages(): string[] {
+    const rows = this.db.prepare('SELECT DISTINCT workspace FROM pages WHERE is_raw = 0').all() as unknown as Array<{ workspace: string }>;
+    return rows.map((r) => r.workspace);
+  }
+
+  private wordsIn(workspace: string): Map<string, number> {
+    const cached = this.words.get(workspace);
+    if (cached) return cached;
+    const rows = this.db
+      .prepare(
+        `SELECT c.page_path AS path, c.heading_path || ' ' || c.content AS text
+         FROM chunks c JOIN pages p ON p.path = c.page_path
+         WHERE p.is_raw = 0 AND p.workspace = ? ORDER BY c.page_path`,
+      )
+      .iterate(workspace) as unknown as Iterable<{ path: string; text: string }>;
+    const counts = new Map<string, number>();
+    let path = '';
+    let onPage = new Set<string>();
+    for (const row of rows) {
+      if (row.path !== path) onPage = new Set();
+      path = row.path;
+      for (const word of searchTerms(row.text).words) {
+        if (onPage.has(word) || !canCorrect(word) || FUNCTION_WORDS.has(word)) continue;
+        onPage.add(word);
+        counts.set(word, (counts.get(word) ?? 0) + 1);
+      }
+    }
+    this.words.set(workspace, counts);
+    return counts;
+  }
+
   pageFrequencies(terms: string[], allowedWorkspaces: string[]): { totalPages: number; df: Map<string, number> } {
     const all = allowedWorkspaces.includes('*');
     if (!all && allowedWorkspaces.length === 0) return { totalPages: 0, df: new Map() };
@@ -1104,6 +1168,7 @@ export class SqliteSearchIndex implements SearchIndex {
   }
 
   private runInTransaction(fn: () => void): void {
+    this.words.clear();
     this.db.exec('BEGIN IMMEDIATE');
     try {
       fn();

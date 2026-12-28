@@ -14,6 +14,7 @@ export function LivePageStatus({
   revision,
   onShowLatest,
   onContinueEditing,
+  onCommentsChanged,
 }: {
   pageId: string;
   pagePath: string;
@@ -22,8 +23,10 @@ export function LivePageStatus({
   onShowLatest: (pagePath: string) => void;
   /** Opens the editor, for people who may edit. */
   onContinueEditing?: () => void;
+  /** Someone changed a comment thread on this page. */
+  onCommentsChanged?: () => void;
 }) {
-  const live = usePagePresence(pageId, 'viewing');
+  const live = usePagePresence(pageId, 'viewing', { onCommentsChanged });
   const change = live.lastChange && live.lastChange.revision !== revision ? live.lastChange : null;
   return (
     <div className="flex items-center gap-2">

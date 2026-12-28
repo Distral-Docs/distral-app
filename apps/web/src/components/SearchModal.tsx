@@ -102,6 +102,8 @@ export function SearchModal({
   const [settled, setSettled] = useState<string | null>(null);
   /** The search Enter was pressed for while it was still running. */
   const enterFor = useRef<string | null>(null);
+  /** The words the results are for, when a misspelled one was put right. */
+  const [corrected, setCorrected] = useState<string | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -136,6 +138,7 @@ export function SearchModal({
         const res = await api.search(query, { include_raw: includeRaw });
         if (cancelled) return;
         setRawHits(res.hits);
+        setCorrected(res.corrected_query ?? null);
         setSearchError(null);
         setActiveIndex(0);
       } catch (err) {
@@ -560,11 +563,29 @@ export function SearchModal({
           </>
         )}
 
+        {!loading && query.trim() && corrected && hits.length > 0 && (
+          <p role="status" className="px-3 pt-1.5 pb-1 text-xs text-[var(--ink-secondary)] break-words">
+            No page says “{query.trim()}”. Showing results for{' '}
+            <button
+              type="button"
+              onClick={() => {
+                setQuery(corrected);
+                inputRef.current?.focus();
+              }}
+              title="Search for this instead"
+              className="font-semibold text-[var(--ink-primary)] hover:underline underline-offset-2 cursor-pointer"
+            >
+              {corrected.trim()}
+            </button>
+            .
+          </p>
+        )}
+
         {!loading &&
           query.trim() &&
           hits.map((hit, idx) => {
             const isSelected = idx === activeIndex;
-            const snippetParts = highlightParts(snippetBody(hit), query, toggles);
+            const snippetParts = highlightParts(snippetBody(hit), corrected ?? query, toggles);
             return (
               <button
                 key={`${hit.page_path}:${hit.heading_path}`}

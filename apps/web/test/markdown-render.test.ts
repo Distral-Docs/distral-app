@@ -37,6 +37,13 @@ describe('callouts', () => {
   });
 });
 
+describe('highlights', () => {
+  it('renders ==highlight== and leaves comparisons alone', () => {
+    expect(renderMarkdownHtml('Keep ==this **one**== here')).toBe('<p>Keep <mark>this <strong>one</strong></mark> here</p>\n');
+    expect(renderMarkdownHtml('a == b, x==y==z and `==code==`')).toBe('<p>a == b, x==y==z and <code>==code==</code></p>\n');
+  });
+});
+
 describe('wikilinks', () => {
   const titles = new Map([['wiki/eng/auth.md', 'Auth tokens']]);
 

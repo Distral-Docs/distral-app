@@ -16,13 +16,18 @@ import {
   ForceLayout,
   NO_FILTERS,
   buildGraphModel,
+  drawnRadius,
   edgeKey,
   edgeKeyLabel,
+  edgeStyles,
   fitTransform,
   graphFacets,
   linksOf,
   matchNodes,
   neighborhood,
+  placeLabels,
+  shortTitle,
+  textWidth,
 } from '../src/ui/graph-logic';
 import { parseUrl, routeToUrl } from '../src/ui/routes';
 
@@ -210,5 +215,55 @@ describe('knowledge graph helpers', () => {
     const u = new URL(url, 'http://x');
     expect(parseUrl(u.pathname, u.search)).toEqual({ kind: 'graph', focus: 'wiki/a b.md' });
     expect(parseUrl('/graph', '?focus=../x.md')).toEqual({ kind: 'graph' });
+  });
+});
+
+describe('names and colours on the graph', () => {
+  it('draws every relation in its own way, however many there are', () => {
+    const keys = ['wikilink', 'related', ...Array.from({ length: 12 }, (_, i) => `rel:r${String(i).padStart(2, '0')}`)];
+    const styles = edgeStyles(keys);
+    const looks = keys.map((k) => `${styles.get(k)!.stroke} ${styles.get(k)!.dash ?? ''}`);
+    expect(new Set(looks).size).toBe(keys.length);
+    // The same relation keeps its colour whatever order the links arrive in.
+    expect(edgeStyles([...keys].reverse())).toEqual(styles);
+  });
+
+  const at = (id: string, x: number, y: number, priority = 0, always = false) => ({
+    id, text: `Page ${id}`, x, y, r: 6, fontSize: 11, priority, always,
+  });
+
+  it('never puts one name over another', () => {
+    const crowd = Array.from({ length: 60 }, (_, i) => at(String(i), 60 + (i % 10) * 30, 60 + Math.floor(i / 10) * 25, i));
+    const placed = placeLabels(crowd, 500, 400);
+    expect(placed.length).toBeGreaterThan(5);
+    expect(placed.length).toBeLessThan(60);
+    const box = (l: (typeof placed)[number]) => ({ l: l.x - textWidth(l.text, 11) / 2, r: l.x + textWidth(l.text, 11) / 2, t: l.y - 6, b: l.y + 6 });
+    for (const a of placed) {
+      for (const b of placed) {
+        if (a === b) continue;
+        const [p, q] = [box(a), box(b)];
+        expect(p.l < q.r && p.r > q.l && p.t < q.b && p.b > q.t).toBe(false);
+      }
+    }
+  });
+
+  it('names the most linked page first, and always the selected one', () => {
+    const tight = [at('few', 30, 100, 1), at('many', 42, 100, 9)];
+    const ids = placeLabels(tight, 160, 118).map((l) => l.id);
+    expect(ids).toEqual(['many']);
+    // The selected page is named even with no free place.
+    expect(placeLabels([...tight, at('picked', 34, 100, 0, true)], 160, 118).map((l) => l.id)[0]).toBe('picked');
+    // Off the canvas: nothing to name.
+    expect(placeLabels([at('gone', -50, 10)], 200, 200)).toEqual([]);
+  });
+
+  it('keeps dots big enough to see and click when zoomed far out', () => {
+    expect(drawnRadius(0, 0.2) * 0.2).toBeCloseTo(3);
+    expect(drawnRadius(4, 1)).toBeCloseTo(drawnRadius(4, 2));
+  });
+
+  it('shortens long titles without cutting an emoji in half', () => {
+    expect(shortTitle('Refunds')).toBe('Refunds');
+    expect(shortTitle(`${'a'.repeat(30)}⛵⛵⛵`)).toBe(`${'a'.repeat(30)}⛵…`);
   });
 });
