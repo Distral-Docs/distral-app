@@ -1282,7 +1282,7 @@ export function createWebApiRoutes(deps: {
       if (workspace) {
         knowledge.policy.assertWorkspaceAccess(principal, workspace);
       }
-      const limit = limitParam(c, 30);
+      const limit = Math.min(Math.max(limitParam(c, 30), 1), 99);
       const names = createNameResolver(authStore);
       const userName = (subject: string) => names.userName(subject);
       // ?path= one page's changes; ?watching=1 changes to the pages you watch. Both leave out reads.
@@ -1295,21 +1295,23 @@ export function createWebApiRoutes(deps: {
         : watching
           ? watches.watchedBy(recipientFor(principal)).map((w) => w.page_path)
           : undefined;
-      const entries = knowledge.audit
-        .query({
-          workspace,
-          limit,
-          pagePaths,
-          ...(pagePaths
-            ? { outcome: 'committed' as const }
-            : !includeReads
-              ? { excludeOutcome: 'read' as const }
-              : {}),
-        })
-        .filter((e) => principal.workspaces.includes('*') || principal.workspaces.includes(e.workspace))
-        // Who made the change: the signed-in user behind the credential, by name.
-        .map((e) => ({ ...e, user_name: userName(e.subject) }));
-      return c.json({ entries });
+      const offset = Number.parseInt(c.req.query('offset') ?? '', 10) || 0;
+      const found = knowledge.audit.query({
+        workspace,
+        workspaces: principal.workspaces.includes('*') ? undefined : principal.workspaces,
+        // One more than asked for says whether there is anything older.
+        limit: limit + 1,
+        offset,
+        pagePaths,
+        ...(pagePaths
+          ? { outcome: 'committed' as const }
+          : !includeReads
+            ? { excludeOutcome: 'read' as const }
+            : {}),
+      });
+      // Who made the change: the signed-in user behind the credential, by name.
+      const entries = found.slice(0, limit).map((e) => ({ ...e, user_name: userName(e.subject) }));
+      return c.json({ entries, has_more: found.length > limit });
     } catch (err) {
       return handleApiError(c, err);
     }
@@ -1390,6 +1392,8 @@ export function createWebApiRoutes(deps: {
           action: z.enum(['approve', 'reject']),
           resolution_note: z.string().optional(),
           override_markdown: z.string().optional(),
+          clash_texts: z.array(z.string()).max(500).optional(),
+          clash_revision: z.string().optional(),
         })
         .parse(await c.req.json());
 
@@ -1398,6 +1402,8 @@ export function createWebApiRoutes(deps: {
         action: body.action,
         resolution_note: body.resolution_note,
         override_markdown: body.override_markdown,
+        clash_texts: body.clash_texts,
+        clash_revision: body.clash_revision,
         actor: principal.subject,
         client: clientLabel(getPrincipal(c)),
       });

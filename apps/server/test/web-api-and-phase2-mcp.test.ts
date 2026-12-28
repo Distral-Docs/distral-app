@@ -219,6 +219,19 @@ describe('Phase 2 MCP Tools & Phase 3 Web/PWA REST API (ATR-58 + ATR-59)', () =>
     expect(actRes.entries.length).toBeGreaterThanOrEqual(3);
     expect(actRes.entries.some((e) => e.outcome === 'read')).toBe(false);
 
+    // One page at a time, and the feed says whether there is anything older.
+    const page = async (query: string) =>
+      (await fetch(`${baseUrl}/api/activity?${query}`, { headers: apiHeaders }).then((r) => r.json())) as {
+        entries: Array<{ id: string }>;
+        has_more: boolean;
+      };
+    const all = await page('limit=99');
+    expect(all.has_more).toBe(false);
+    const firstTwo = await page('limit=2');
+    expect(firstTwo.has_more).toBe(true);
+    const rest = await page('limit=99&offset=2');
+    expect([...firstTwo.entries, ...rest.entries].map((e) => e.id)).toEqual(all.entries.map((e) => e.id));
+
     const actWithReads = (await fetch(`${baseUrl}/api/activity?include_reads=1`, { headers: apiHeaders }).then((r) =>
       r.json(),
     )) as { entries: Array<{ outcome: string }> };

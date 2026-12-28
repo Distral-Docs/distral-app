@@ -15,6 +15,8 @@ import {
 import { formatSpaceName, type ThemeMode } from '../ui/platform';
 import { describeAuditOutcome, describeModelUse, filterActivityEntries, writtenBy } from '../ui/activity-outcome';
 import { countChanges, parseUnifiedDiff } from '../ui/diff';
+import { clashReport, withoutMarkers, type ClashReport } from '../ui/clash';
+import { ClashChooser } from './ClashChooser';
 import { DiffViewer } from './DiffViewer';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { ProposalReviewPanel } from './ProposalReviewPanel';
@@ -47,6 +49,8 @@ function AuditOutcome({ outcome }: { outcome: AuditRecord['outcome'] }) {
   return <Status tone={tone === 'green' || tone === 'amber' || tone === 'red' ? tone : 'gray'}>{label}</Status>;
 }
 
+const PAGE_SIZE = 40;
+
 type ActivityFilter = 'all' | 'freshness' | 'pending' | 'resolved' | 'audit' | 'watching';
 
 export function ActivityInbox({
@@ -75,11 +79,16 @@ export function ActivityInbox({
   const [watched, setWatched] = useState<AuditRecord[] | null>(null);
   const [includeReads, setIncludeReads] = useState(false);
   const [activityWithReads, setActivityWithReads] = useState<AuditRecord[] | null>(null);
+  // Entries older than the first page, for the list on screen. `more` is unknown until one is asked for.
+  const [older, setOlder] = useState<{ entries: AuditRecord[]; more: boolean } | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const watching = filter === 'watching';
+  useEffect(() => setOlder(null), [watching, includeReads, activity]);
   useEffect(() => {
     if (filter !== 'watching') return;
     let cancelled = false;
     api
-      .watchedActivity(40)
+      .watchedActivity(PAGE_SIZE)
       .then((res) => {
         if (!cancelled) setWatched(res.entries);
       })
@@ -97,7 +106,7 @@ export function ActivityInbox({
     }
     let cancelled = false;
     api
-      .activity(40, { includeReads: true })
+      .activity(PAGE_SIZE, { includeReads: true })
       .then((res) => {
         if (!cancelled) setActivityWithReads(res.entries);
       })
@@ -113,6 +122,8 @@ export function ActivityInbox({
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [verifyingPath, setVerifyingPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Suggestions whose approval found text that changed since, with the choices still to make.
+  const [clashes, setClashes] = useState<Record<string, ClashReport>>({});
   const [flashId, setFlashId] = useState<string | null>(null);
 
   const pending = proposals.filter((p) => p.status === 'pending_review');
@@ -124,19 +135,30 @@ export function ActivityInbox({
     (p) => p.freshness.state === 'active',
   );
 
-  async function resolve(id: string, action: 'approve' | 'reject') {
+  function setClash(id: string, report: ClashReport | null) {
+    setClashes(({ [id]: _old, ...rest }) => (report ? { ...rest, [id]: report } : rest));
+  }
+
+  async function resolve(id: string, action: 'approve' | 'reject', clashTexts?: string[]) {
     setError(null);
     setBusyId(id);
     try {
       const note = notes[id]?.trim();
-      const updated = await api.resolveProposal(id, { action, ...(note ? { resolution_note: note } : {}) });
+      const updated = await api.resolveProposal(id, {
+        action,
+        ...(note ? { resolution_note: note } : {}),
+        ...(clashTexts ? { clash_texts: clashTexts, clash_revision: clashes[id]?.revision } : {}),
+      });
+      setClash(id, null);
       if (action === 'approve') {
         setFlashId(updated.id);
         setTimeout(() => setFlashId(null), 1300);
       }
       onRefresh();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to resolve proposal');
+      const report = clashReport(err);
+      if (report) setClash(id, report);
+      else setError(err instanceof ApiError ? err.message : 'Failed to resolve proposal');
     } finally {
       setBusyId(null);
     }
@@ -150,7 +172,28 @@ export function ActivityInbox({
   const mainAuditEntries = includeReads
     ? (activityWithReads ?? activity)
     : filterActivityEntries(activity, { includeReads: false });
-  const auditEntries = filter === 'watching' ? (watched ?? []) : mainAuditEntries;
+  const newest = watching ? (watched ?? []) : mainAuditEntries;
+  const seen = new Set(newest.map((e) => e.id));
+  // Something new since the first page loaded pushes entries along, so the next page can repeat some.
+  const auditEntries = [...newest, ...(older?.entries ?? []).filter((e) => !seen.has(e.id))];
+  const hasOlder = older ? older.more : newest.length >= PAGE_SIZE;
+  const countLabel = (n: number, more: boolean) => (more ? `${n}+` : n);
+
+  async function loadOlder() {
+    setLoadingOlder(true);
+    setError(null);
+    try {
+      const offset = newest.length + (older?.entries.length ?? 0);
+      const res = watching
+        ? await api.watchedActivity(PAGE_SIZE, offset)
+        : await api.activity(PAGE_SIZE, { includeReads, offset });
+      setOlder((prev) => ({ entries: [...(prev?.entries ?? []), ...res.entries], more: res.has_more ?? false }));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Couldn’t load older activity');
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
 
   async function verifyNow(pagePath: string, expectedRevision?: string) {
     if (!onVerifyPage) return;
@@ -187,7 +230,11 @@ export function ActivityInbox({
             ['pending', copy.filterPending(pending.length)],
             ['freshness', copy.filterFreshness(attentionPages.length)],
             ['resolved', copy.filterResolved(resolved.length)],
-            ['audit', copy.filterAudit(mainAuditEntries.length)],
+            ['audit', copy.filterAudit(
+              watching
+                ? countLabel(mainAuditEntries.length, mainAuditEntries.length >= PAGE_SIZE)
+                : countLabel(auditEntries.length, hasOlder),
+            )],
             ['watching', 'Watching'],
           ]}
         />
@@ -351,7 +398,9 @@ export function ActivityInbox({
           ) : (
             <div className="space-y-4">
               {pending.map((prop) => {
-                const changes = countChanges(parseUnifiedDiff(prop.unified_diff));
+                const diff = prop.conflicts.length > 0 ? withoutMarkers(prop.unified_diff) : prop.unified_diff;
+                const changes = countChanges(parseUnifiedDiff(diff));
+                const clash = clashes[prop.id];
                 return (
                   <article
                     key={prop.id}
@@ -451,9 +500,19 @@ export function ActivityInbox({
                       </div>
                     )}
 
-                    <div className="border-t border-[var(--border-subtle)]">
-                      <DiffViewer diff={prop.unified_diff} flush />
-                    </div>
+                    {clash ? (
+                      <ClashChooser
+                        key={clash.revision}
+                        report={clash}
+                        busy={busyId === prop.id}
+                        onCancel={() => setClash(prop.id, null)}
+                        onSave={(texts) => void resolve(prop.id, 'approve', texts)}
+                      />
+                    ) : (
+                      <div className="border-t border-[var(--border-subtle)]">
+                        <DiffViewer diff={diff} flush />
+                      </div>
+                    )}
 
                     <ProposalReviewPanel
                       proposalId={prop.id}
@@ -463,7 +522,7 @@ export function ActivityInbox({
                       onNoteChange={(text) => setNotes((prev) => ({ ...prev, [prop.id]: text }))}
                     />
 
-                    {canWrite && (
+                    {canWrite && !clash && (
                       <div className="px-5 pb-5 flex flex-wrap items-center justify-end gap-2">
                         <button
                           type="button"
@@ -540,11 +599,9 @@ export function ActivityInbox({
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--ink-primary)]">
-              {filter === 'watching'
-                ? `Changes to pages you watch (${auditEntries.length})`
-                : copy.mode === 'simple'
-                  ? `Recent activity (${mainAuditEntries.length})`
-                  : `Mutation timetable (${mainAuditEntries.length})`}
+              {watching
+                ? `Changes to pages you watch (${countLabel(auditEntries.length, hasOlder)})`
+                : copy.auditHeading(countLabel(auditEntries.length, hasOlder))}
             </h2>
             {filter !== 'watching' && (
               <button
@@ -611,7 +668,7 @@ export function ActivityInbox({
                               <button
                                 type="button"
                                 onClick={() => onOpenPage(entry.pagePaths[0]!)}
-                                className={`hover:text-[var(--ink-primary)] hover:underline cursor-pointer ${
+                                className={`text-left hover:text-[var(--ink-primary)] hover:underline cursor-pointer ${
                                   copy.mode === 'developer' ? 'font-mono' : ''
                                 }`}
                               >
@@ -650,6 +707,16 @@ export function ActivityInbox({
                 </tbody>
               </table>
             </div>
+          )}
+          {hasOlder && auditEntries.length > 0 && (
+            <button
+              type="button"
+              disabled={loadingOlder}
+              onClick={() => void loadOlder()}
+              className="inline-flex items-center px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] bg-[var(--bg-card)] border border-[var(--border-default)] rounded-sm hover:bg-[var(--bg-subtle)] disabled:opacity-50 transition cursor-pointer"
+            >
+              {loadingOlder ? 'Loading…' : 'Show older'}
+            </button>
           )}
         </section>
       )}

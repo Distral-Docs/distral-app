@@ -89,7 +89,9 @@ export interface ModeCopy {
   filterFreshness: (n: number) => string;
   filterPending: (n: number) => string;
   filterResolved: (n: number) => string;
-  filterAudit: (n: number) => string;
+  /** `n` is a string like "40+" when there are older entries that aren't loaded. */
+  filterAudit: (n: number | string) => string;
+  auditHeading: (n: number | string) => string;
   pendingHeading: (n: number) => string;
   resolvedHeading: (n: number) => string;
   freshnessHeading: (days: number) => string;
@@ -128,6 +130,7 @@ const SIMPLE: ModeCopy = {
   filterPending: (n) => `Needs review (${n})`,
   filterResolved: (n) => `Reviewed (${n})`,
   filterAudit: (n) => `Activity (${n})`,
+  auditHeading: (n) => `Recent activity (${n})`,
   pendingHeading: (n) => `Needs review (${n})`,
   resolvedHeading: (n) => `Reviewed (${n})`,
   freshnessHeading: (days) => `Page reviews · every ${days} days`,
@@ -166,6 +169,7 @@ const DEVELOPER: ModeCopy = {
   filterPending: (n) => `Pending (${n})`,
   filterResolved: (n) => `Resolved (${n})`,
   filterAudit: (n) => `Timetable (${n})`,
+  auditHeading: (n) => `Mutation timetable (${n})`,
   pendingHeading: (n) => `Pending proposals (${n})`,
   resolvedHeading: (n) => `Resolved proposals (${n})`,
   freshnessHeading: (days) => `Freshness SLAs · ${days}d default cycle`,
