@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Bot, Check, ChevronRight, CornerDownRight, GitMerge, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { Bot, Check, ChevronRight, CornerDownRight, GitMerge, Pencil, RotateCcw, Trash2, X } from 'lucide-react';
 import { api, ApiError, type CommentThread, type MentionTarget, type PageComment, type PageReadResponse } from '../api';
+import type { CommentQuote } from '../ui/comment-quotes';
 import { splitMentions } from '../ui/mentions';
 import { reducedMotion } from '../ui/platform';
 import { MentionTextarea } from './MentionTextarea';
@@ -76,6 +77,11 @@ export function CommentsPanel({
   viewer,
   hidden = false,
   focusThreadId = null,
+  quote = null,
+  commentsVersion = 0,
+  onQuoteChange,
+  onThreadsChange,
+  onShowQuote,
   onOpenCountChange,
   onCommentMerged,
   onNotify,
@@ -88,6 +94,14 @@ export function CommentsPanel({
   hidden?: boolean;
   /** Scroll to and highlight this thread (from a notification). */
   focusThreadId?: string | null;
+  /** Words selected on the page: the new comment is about them. */
+  quote?: CommentQuote | null;
+  onQuoteChange?: (quote: CommentQuote | null) => void;
+  /** Goes up when someone else changed a thread on this page. */
+  commentsVersion?: number;
+  /** The threads as loaded, so the page can mark the words they are about. */
+  onThreadsChange?: (threads: CommentThread[]) => void;
+  onShowQuote?: (threadId: string) => void;
   onOpenCountChange?: (count: number) => void;
   onCommentMerged: () => void;
   onNotify?: (msg: string) => void;
@@ -147,6 +161,33 @@ export function CommentsPanel({
     };
   }, [page.page_path, page.revision]);
 
+  // Someone else wrote, resolved or deleted something: catch up quietly, keeping what's being typed here.
+  useEffect(() => {
+    if (commentsVersion === 0) return;
+    let cancelled = false;
+    api
+      .listComments(page.page_path)
+      .then((res) => {
+        if (!cancelled) setThreads(res.comments);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [commentsVersion]);
+
+  useEffect(() => {
+    onThreadsChange?.(threads);
+  }, [threads, onThreadsChange]);
+
+  useEffect(() => {
+    if (!quote || hidden) return;
+    // On a phone the panel is a sheet that takes focus as it opens; go after it.
+    const t = setTimeout(() => document.getElementById('new-comment')?.focus(), 80);
+    return () => clearTimeout(t);
+  }, [quote, hidden]);
+
   const open = threads.filter((t) => t.status === 'open');
   const closed = threads.filter((t) => t.status !== 'open');
 
@@ -187,7 +228,8 @@ export function CommentsPanel({
       () =>
         api.createComment({
           page_path: page.page_path,
-          section_heading: sectionAnchor || undefined,
+          section_heading: (quote ? quote.section : sectionAnchor) || undefined,
+          quote_text: quote?.text,
           body: body.trim(),
           suggested_markdown: showSuggestionBox && suggestedMd.trim() ? suggestedMd.trim() : undefined,
         }),
@@ -199,6 +241,7 @@ export function CommentsPanel({
     setBody('');
     setSuggestedMd('');
     setShowSuggestionBox(false);
+    onQuoteChange?.(null);
     onNotify?.('Comment added');
   }
 
@@ -320,7 +363,22 @@ export function CommentsPanel({
           onSubmit={startThread}
           className="p-3 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] space-y-2.5"
         >
-          {headings.length > 0 && (
+          {quote && (
+            <div className="flex items-start gap-1.5">
+              <blockquote className="flex-1 min-w-0 pl-2 border-l-2 border-[var(--accent)] text-xs text-[var(--ink-secondary)] line-clamp-3 break-words">
+                {quote.text}
+              </blockquote>
+              <button
+                type="button"
+                onClick={() => onQuoteChange?.(null)}
+                aria-label="Remove the quoted words"
+                className="shrink-0 p-1 -mt-0.5 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          {!quote && headings.length > 0 && (
             <select
               aria-label="Target section"
               value={sectionAnchor}
@@ -394,8 +452,15 @@ export function CommentsPanel({
                   </div>
                 )}
                 {thread.quote_text && (
-                  <blockquote className="pl-2 border-l-2 border-[var(--accent)] text-2xs text-[var(--ink-secondary)] line-clamp-3">
-                    {thread.quote_text}
+                  <blockquote className="border-l-2 border-[var(--accent)]">
+                    <button
+                      type="button"
+                      onClick={() => onShowQuote?.(thread.id)}
+                      title="Show these words on the page"
+                      className="block w-full pl-2 text-left text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+                    >
+                      <span className="line-clamp-3 break-words">{thread.quote_text}</span>
+                    </button>
                   </blockquote>
                 )}
                 {renderBody(thread, thread)}

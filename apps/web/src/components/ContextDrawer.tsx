@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -29,6 +29,7 @@ export function ContextDrawer({
   onNotify,
   viewer = { subject: null, isAdmin: false },
   focusThreadId = null,
+  comments = {},
 }: {
   page: PageReadResponse;
   headings: TocHeading[];
@@ -44,6 +45,11 @@ export function ContextDrawer({
   viewer?: { subject: string | null; isAdmin: boolean };
   /** Open the Comments tab on this thread (from a notification). */
   focusThreadId?: string | null;
+  /** What ties the threads to the words on the page; passed on to the Comments tab. */
+  comments?: Pick<
+    ComponentProps<typeof CommentsPanel>,
+    'quote' | 'onQuoteChange' | 'commentsVersion' | 'onThreadsChange' | 'onShowQuote'
+  >;
 }) {
   const developerMode = useDeveloperMode();
   const copy = useModeCopy();
@@ -106,6 +112,11 @@ export function ContextDrawer({
   useEffect(() => {
     if (focusThreadId) setTab('comments');
   }, [focusThreadId]);
+
+  const quote = comments.quote;
+  useEffect(() => {
+    if (quote) setTab('comments');
+  }, [quote]);
 
   useEffect(() => {
     setActiveId(headings[0]?.id ?? null);
@@ -561,6 +572,7 @@ export function ContextDrawer({
         viewer={viewer}
         hidden={tab !== 'comments'}
         focusThreadId={focusThreadId}
+        {...comments}
         onOpenCountChange={setOpenCommentCount}
         onCommentMerged={onCommentMerged}
         onNotify={onNotify}

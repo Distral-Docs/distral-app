@@ -80,7 +80,7 @@ export function describeChange(
  * Distral Cloud's router, the gateway and ordinary reverse proxies with no extra setup.
  *
  *   GET  /pages/:pageId/stream?state=viewing|editing[&doc=1]
- *        events: hello, presence, page_changed; with doc=1 also doc_init, sync, awareness, doc_closed
+ *        events: hello, presence, page_changed, comments_changed; with doc=1 also doc_init, sync, awareness, doc_closed
  *   POST /pages/:pageId/presence {conn_id, state?}     heartbeat, and the viewing/editing switch
  *   POST /pages/:pageId/doc {conn_id, messages[]}      Yjs sync and awareness messages (base64);
  *        answers {messages[]} meant for this connection alone. Counts as a heartbeat.
@@ -159,6 +159,9 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
         if (!event.page_ids.includes(pageId)) return;
         send('page_changed', describeChange(event, pageId, principal.subject, deps.displayName));
       });
+      const stopComments = deps.events.subscribeComments((event) => {
+        if (event.page_id === pageId) send('comments_changed', event);
+      });
       let end: () => void = () => {};
       const ended = new Promise<void>((resolve) => {
         end = resolve;
@@ -200,6 +203,7 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
       clearInterval(keepalive);
       stopPresence();
       stopEvents();
+      stopComments();
       room?.leave(connId);
       deps.presence.leave(pageId, connId);
       workspaces.delete(connId);

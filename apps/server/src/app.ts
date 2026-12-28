@@ -286,6 +286,17 @@ export async function createDistralApp(
     knowledge,
   });
   comments.init();
+  comments.onEvent(({ comment }) => {
+    // A thread on a proposed change shows with the proposal, not on the page.
+    if (comment.proposal_id) return;
+    const page = searchIndex.findPage(comment.page_path);
+    if (!page) return;
+    pageEvents.emitComment({
+      page_id: page.page_id,
+      thread_id: comment.parent_id ?? comment.id,
+      at: new Date().toISOString(),
+    });
+  });
 
   const notifications = new NotificationStore(stateDb);
   notifications.init();

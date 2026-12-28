@@ -8,6 +8,13 @@ drawer.
 - A thread starts on the whole page or on one section, and can carry **suggested text**:
   Markdown that a person merges into that section with one click (**Merge into Doc**). Without
   suggested text, merging adds the comment itself.
+- To comment on particular words, select them on the page and choose **Comment** (or press
+  Ctrl+Alt+M, ⌘⌥M on a Mac). The thread quotes them. Words with an open thread are underlined on
+  the page: click them to open the thread, or click the quote in the thread to see them on the
+  page. A quote is found again after edits elsewhere on the page. Once the words themselves
+  change, the thread keeps the quote and only the underline goes.
+- New comments, replies and resolved threads appear for everyone who has the page open, with no
+  reload.
 - Anyone who can edit the page can **reply**. A reply to a reply joins the same thread, so
   threads stay one level deep. Replying to a resolved thread opens it again; a merged thread
   stays merged.

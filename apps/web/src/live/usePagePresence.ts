@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { LivePageConnection, type DraftInfo } from './connection';
 import { othersOnPage, type PageChangedMessage, type PresenceMember, type PresenceState } from './presence-logic';
 
@@ -25,7 +25,7 @@ export interface PagePresence {
 export function usePagePresence(
   pageId: string | null,
   state: PresenceState,
-  opts: { doc?: boolean } = {},
+  opts: { doc?: boolean; onCommentsChanged?: () => void } = {},
 ): PagePresence {
   const [members, setMembers] = useState<PresenceMember[]>([]);
   const [me, setMe] = useState<{ connId: string; userKey: string; member: PresenceMember | null } | null>(null);
@@ -33,16 +33,23 @@ export function usePagePresence(
   const [connection, setConnection] = useState<LivePageConnection | null>(null);
   const [draft, setDraft] = useState<DraftInfo | null>(null);
   const withDoc = Boolean(opts.doc);
+  const onCommentsChanged = useRef(opts.onCommentsChanged);
+  onCommentsChanged.current = opts.onCommentsChanged;
 
   useEffect(() => {
     if (!pageId || typeof EventSource === 'undefined') return;
     const conn = new LivePageConnection(pageId, { state, doc: withDoc });
+    let greeted = false;
     conn.on('hello', (hello) => {
+      // Back after a dropped connection: comments may have come in meanwhile.
+      if (greeted) onCommentsChanged.current?.();
+      greeted = true;
       setMe({ connId: hello.conn_id, userKey: hello.you?.user_key ?? '', member: hello.you ?? null });
       setDraft(hello.draft ?? null);
     });
     // A save clears the draft.
     conn.on('page_changed', () => setDraft(null));
+    conn.on('comments_changed', () => onCommentsChanged.current?.());
     conn.on('status', ({ connected }) => {
       if (!connected) setMe(null);
     });
