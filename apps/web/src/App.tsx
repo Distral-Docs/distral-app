@@ -31,6 +31,7 @@ import {
   type AuditRecord,
   type AuthMeResponse,
   type ChangeProposal,
+  type CommentThread,
   type FreshnessReportResponse,
   type PageReadResponse,
   type PageTreeNode,
@@ -48,6 +49,7 @@ import { SearchModal } from './components/SearchModal';
 import { Sidebar } from './components/Sidebar';
 import { NotificationsMenu } from './components/NotificationsMenu';
 import { WatchButton } from './components/WatchButton';
+import { QuotedPage } from './components/QuotedPage';
 import { SourceDrawer } from './components/SourceDrawer';
 import { TimeScrubBar } from './components/TimeScrubBar';
 import { Status } from './components/ViewChrome';
@@ -119,6 +121,7 @@ import {
   saveDeveloperMode,
 } from './ui/mode-copy';
 import { classifyBootError, type BootErrorState } from './ui/boot-error';
+import type { CommentQuote } from './ui/comment-quotes';
 import { DeveloperModeContext } from './components/DeveloperMode';
 import { PersonName } from './components/PersonName';
 import { parseLocation, routeHref, type Route } from './ui/routes';
@@ -235,6 +238,11 @@ export function App() {
   const margin = useDocumentPanel(true);
   // The comment thread a notification pointed at, so the drawer can open on it.
   const [focusThread, setFocusThread] = useState<{ path: string; threadId: string } | null>(null);
+  // Words the reader chose to comment on, the page's threads, and the thread whose words to show.
+  const [commentQuote, setCommentQuote] = useState<CommentQuote | null>(null);
+  const [pageThreads, setPageThreads] = useState<CommentThread[]>([]);
+  const [shownThread, setShownThread] = useState<{ threadId: string } | null>(null);
+  const [commentsVersion, setCommentsVersion] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [selectedRevSha, setSelectedRevSha] = useState<string | null>(null);
   const [activeSource, setActiveSource] = useState<{
@@ -835,6 +843,13 @@ export function App() {
     [page],
   );
 
+  const openedPath = page?.page_path;
+  useEffect(() => {
+    setCommentQuote(null);
+    setShownThread(null);
+    setPageThreads([]);
+  }, [openedPath]);
+
   const flatPages = useMemo(() => flattenTreeFiles(tree), [tree]);
   const spaces = useMemo(() => extractSpaces(tree), [tree]);
   const pageTitles = useMemo(
@@ -1102,6 +1117,7 @@ export function App() {
                   pagePath={page.page_path}
                   revision={page.revision}
                   onContinueEditing={canWrite ? editPage : undefined}
+                  onCommentsChanged={() => setCommentsVersion((v) => v + 1)}
                   onShowLatest={(latestPath) =>
                     latestPath === page.page_path
                       ? void refreshPage(latestPath)
@@ -1615,24 +1631,42 @@ export function App() {
                     )}
 
                     {/* Reading Canvas */}
-                    <MarkdownRenderer
-                      markdown={page.content_markdown}
-                      workspace={workspaceOfPath(page.page_path)}
-                      pageTitle={page.frontmatter.title}
-                      pageTitles={pageTitles}
-                      theme={theme}
-                      onWikilinkClick={selectPage}
-                      onOpenSourceIndex={(idx) => {
-                        const src = page.frontmatter.sources[idx];
-                        if (src) {
-                          setActiveSource({
-                            source: src,
-                            sectorCode: `S${String(idx + 1).padStart(2, '0')}`,
-                          });
-                        }
+                    <QuotedPage
+                      threads={pageThreads}
+                      headings={tocHeadings}
+                      canComment={canWrite && !isDemo}
+                      shown={shownThread}
+                      chosen={commentQuote}
+                      onComment={(quote) => {
+                        setCommentQuote(quote);
+                        margin.setOpen(true);
                       }}
-                      onNotify={notify}
-                    />
+                      onOpenThread={(threadId) => {
+                        margin.setOpen(true);
+                        // Cleared first, so clicking the same words again goes to the thread again.
+                        setFocusThread(null);
+                        requestAnimationFrame(() => setFocusThread({ path: page.page_path, threadId }));
+                      }}
+                    >
+                      <MarkdownRenderer
+                        markdown={page.content_markdown}
+                        workspace={workspaceOfPath(page.page_path)}
+                        pageTitle={page.frontmatter.title}
+                        pageTitles={pageTitles}
+                        theme={theme}
+                        onWikilinkClick={selectPage}
+                        onOpenSourceIndex={(idx) => {
+                          const src = page.frontmatter.sources[idx];
+                          if (src) {
+                            setActiveSource({
+                              source: src,
+                              sectorCode: `S${String(idx + 1).padStart(2, '0')}`,
+                            });
+                          }
+                        }}
+                        onNotify={notify}
+                      />
+                    </QuotedPage>
 
                     {/* Document footer + directional platform cards */}
                     <footer className="mt-14 pt-6 border-t border-[var(--border-subtle)] space-y-6">
@@ -1741,6 +1775,16 @@ export function App() {
                 onCommentMerged={handleCommentMerged}
                 onNotify={notify}
                 focusThreadId={focusThread && focusThread.path === page.page_path ? focusThread.threadId : null}
+                comments={{
+                  quote: commentQuote,
+                  onQuoteChange: setCommentQuote,
+                  commentsVersion,
+                  onThreadsChange: setPageThreads,
+                  onShowQuote: (threadId) => {
+                    if (margin.compact) margin.closeSheet();
+                    setShownThread({ threadId });
+                  },
+                }}
                 viewer={{
                   subject: auth.principal.subject,
                   isAdmin: auth.principal.scopes.includes('admin'),

@@ -7,7 +7,8 @@ co-editing; shared live editing builds on the same connection.
 ## What people see
 
 - **Reading a page:** the faces of the others on it. Someone editing has a green dot. When the
-  page is saved, a note at the bottom offers **Show latest**.
+  page is saved, a note at the bottom offers **Show latest**. New comments and replies appear by
+  themselves.
 - **Editing a page:** the same faces, and a notice as soon as someone else saves, with
   **Compare versions**. That opens the usual compare panel right away, instead of at your next
   save, so nobody overwrites anybody by accident.
@@ -19,8 +20,10 @@ same everywhere.
 ## How it works
 
 `GET /api/live/pages/<page id>/stream` is a [Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html)
-stream with three events: `hello` (this connection), `presence` (everyone on the page) and
-`page_changed` (a commit touched the page: who, through which client, and the new revision).
+stream with four events: `hello` (this connection), `presence` (everyone on the page),
+`page_changed` (a commit touched the page: who, through which client, and the new revision) and
+`comments_changed` (a comment thread on the page changed; only its id is sent, and the browser
+fetches the threads again).
 `POST /api/live/pages/<page id>/presence` with `{ "conn_id", "state" }` is the heartbeat (every
 20 seconds) and the viewing/editing switch. A connection that stops beating is dropped after
 45 seconds. Both need the same sign-in and rights as reading the page.

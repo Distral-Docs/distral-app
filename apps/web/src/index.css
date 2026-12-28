@@ -185,6 +185,19 @@
   }
 }
 
+/* Words with an open comment thread, the ones being commented on, and the ones a thread was asked to show. */
+::highlight(comment-quote) {
+  background-color: color-mix(in oklab, var(--accent) 10%, transparent);
+  text-decoration: underline 1.5px color-mix(in oklab, var(--accent) 60%, transparent);
+  text-underline-offset: 3px;
+}
+::highlight(comment-quote-chosen) {
+  background-color: color-mix(in oklab, var(--accent) 22%, transparent);
+}
+::highlight(comment-quote-shown) {
+  background-color: color-mix(in oklab, var(--accent) 32%, transparent);
+}
+
 /* On wide screens the open view is a sheet of paper lying on the ground beside the sidebar. */
 @media (min-width: 64rem) {
   .app-sheet {
