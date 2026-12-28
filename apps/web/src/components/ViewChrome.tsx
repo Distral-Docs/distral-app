@@ -40,9 +40,9 @@ export function ViewHeader({
   );
 }
 
-/** Splits "Pending (3)" so the count can be set quieter than the label. */
+/** Splits "Pending (3)" or "Activity (40+)" so the count can be set quieter than the label. */
 function splitCount(label: string): { text: string; count: string | null } {
-  const m = /^(.*) \((\d+)\)$/.exec(label);
+  const m = /^(.*) \((\d+\+?)\)$/.exec(label);
   return m ? { text: m[1]!, count: m[2]! } : { text: label, count: null };
 }
 

@@ -34,6 +34,10 @@ export interface ConflictDetails {
   current_content_hash: string;
   current_updated_at: string;
   current_last_modified_by?: unknown;
+  /** Where a waiting suggestion and the page disagree, so a person can choose. */
+  clashes?: Array<{ section_heading: string; current: string; suggested: string }>;
+  /** Sections whose locked text the suggestion would change. */
+  locked_sections?: string[];
 }
 
 export class ConflictError extends DistralError {

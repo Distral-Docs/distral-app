@@ -29,6 +29,7 @@ import {
 } from '@distral/shared';
 import type { LlmAssistProvider } from './assist-provider.js';
 import type { KnowledgeService } from './knowledge-service.js';
+import { findClashes, settleClashes } from './clashes.js';
 import { computeUnifiedDiff, reconcileMarkdownThreeWay } from './reconciler.js';
 import { TopicRouter, type RouteSuggestInput } from './router.js';
 import { migrate, type Migration } from './migrations.js';
@@ -136,6 +137,10 @@ export interface ResolveProposalInput {
   action: 'approve' | 'reject';
   resolution_note?: string;
   override_markdown?: string;
+  /** The text a person chose for each clash, in the order they were listed. */
+  clash_texts?: string[];
+  /** The page revision those choices were made against. */
+  clash_revision?: string;
   actor: string;
   client: string;
 }
@@ -723,10 +728,15 @@ export class ProposalService {
       });
       committedRevision = res.revision;
     } else if (payload.operation === 'update') {
-      const change = await this.rebaseUpdate({
-        ...payload,
-        content_markdown: input.override_markdown ?? payload.content_markdown,
-      });
+      const change = await this.rebaseUpdate(
+        { ...payload, content_markdown: input.override_markdown ?? payload.content_markdown },
+        {
+          // Only a suggestion that arrived with conflicts can hold markers of ours; a page about Git may hold its own.
+          hasMarkers: proposal.conflicts.length > 0 && input.override_markdown === undefined,
+          texts: input.clash_texts,
+          revision: input.clash_revision,
+        },
+      );
       const res = await this.knowledge.updatePage(principal, {
         ...change,
         actor: input.actor,
@@ -787,13 +797,39 @@ export class ProposalService {
    * Carries a suggested update over to the page as it is now. A page can change
    * while a suggestion waits: it moves, another suggestion is approved, someone
    * fixes a typo. When those changes and this one touch different text they are
-   * merged; when they overlap, the suggestion is returned as it was, and saving
-   * it fails with the usual revision conflict for a person to sort out.
+   * merged; when they overlap, this fails with a conflict that lists each clash,
+   * and `chosen` brings back the text a person picked for each.
    */
-  private async rebaseUpdate(change: UpdateOperation): Promise<UpdateOperation> {
+  private async rebaseUpdate(
+    change: UpdateOperation,
+    chosen: { hasMarkers: boolean; texts?: string[]; revision?: string },
+  ): Promise<UpdateOperation> {
     if (!change.expected_revision) return change;
     const current = await this.knowledge.store.readPageFile(change.page_path);
-    if (current.revision === change.expected_revision) return change;
+    const settle = (markdown: string, lockedSections: string[]): string => {
+      const clashes = findClashes(markdown);
+      if (clashes.length === 0 && lockedSections.length === 0) return markdown;
+      if (chosen.revision === current.revision && chosen.texts?.length === clashes.length) {
+        return settleClashes(markdown, (_clash, index) => chosen.texts![index]!);
+      }
+      throw new ConflictError(
+        `"${current.frontmatter.title}" changed after this was suggested, and both changes touch the same text. Choose which text to keep.`,
+        {
+          page_path: current.pagePath,
+          page_id: current.frontmatter.id,
+          expected_revision: change.expected_revision,
+          current_revision: current.revision,
+          current_content_hash: current.contentHash,
+          current_updated_at: current.frontmatter.updated_at,
+          current_last_modified_by: current.frontmatter.last_modified_by,
+          clashes,
+          locked_sections: lockedSections,
+        },
+      );
+    };
+    if (current.revision === change.expected_revision) {
+      return chosen.hasMarkers ? { ...change, content_markdown: settle(change.content_markdown, []) } : change;
+    }
     let base;
     try {
       base = await this.knowledge.store.readPageAtRevision(change.expected_revision, {
@@ -817,7 +853,12 @@ export class ProposalService {
       currentRevision: current.revision,
       enforceHumanLocks: policy.enforce_human_locks,
     });
-    if (merged.conflicts.length > 0) return change;
+    const mergedMarkdown =
+      merged.conflicts.length > 0 || chosen.hasMarkers
+        ? settle(merged.proposed_markdown, [
+            ...new Set(merged.conflicts.filter((c) => c.reason === 'human_lock_violation').map((c) => c.section_heading)),
+          ])
+        : merged.proposed_markdown;
 
     // Only what the suggestion changed counts; the rest keeps its present value.
     const was = base.frontmatter;
@@ -831,7 +872,7 @@ export class ProposalService {
       ...change,
       expected_revision: current.revision,
       expected_content_hash: undefined,
-      content_markdown: merged.proposed_markdown,
+      content_markdown: mergedMarkdown,
       title: change.title === was.title ? now.title : change.title,
       page_type: change.page_type === was.page_type ? now.page_type : change.page_type,
       tags: list(change.tags, was.tags, now.tags),

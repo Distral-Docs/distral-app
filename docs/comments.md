@@ -111,6 +111,9 @@ When an agent (or a person) proposes a change instead of editing a page, it wait
 - **Discussion**: comment threads on the proposal itself, separate from the page's own threads.
   The proposer and reviewers hear about new threads; replies work like any thread.
 - **Note for the proposer**: sent with **Approve & merge** or **Keep current**.
+- **Clashes**: if the page changed after the edit was suggested and both touch the same text, approving
+  shows the page's text beside the suggested text for each place. Keep one, use the other or write your
+  own, then **Save to the page**. Everything that doesn't clash is merged for you.
 
 Who hears about a new proposal: the reviewers it names; with none, the page's watchers; with no
 watchers either, the workspace's owners and admins, so a proposal never waits unseen. When it is
