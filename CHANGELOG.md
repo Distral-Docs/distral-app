@@ -5,6 +5,18 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.30.0](https://github.com/Distral-Docs/distral-app/compare/v0.29.0...v0.30.0) (2026-12-28)
+
+
+### Features
+
+* **web:** show the knot while a Cloud workspace wakes, and explain a sign-in that can’t start ([#284](https://github.com/Distral-Docs/distral-app/issues/284)) ([e18ce29](https://github.com/Distral-Docs/distral-app/commit/e18ce29c1f3922605bc6b1e19b393d005b07848766d32173253e9eb91cdcb838))
+
+
+### Documentation
+
+* shorten the README and show the app ([#281](https://github.com/Distral-Docs/distral-app/issues/281)) ([59a77d4](https://github.com/Distral-Docs/distral-app/commit/59a77d4d284978405d8d6876943ee2aeef2aee3af3191f0a7dde303096b8f6a4))
+
 ## [0.29.0](https://github.com/Distral-Docs/distral-app/compare/v0.28.1...v0.29.0) (2026-12-28)
 
 
