@@ -84,10 +84,11 @@ describe('state panels', () => {
       createElement(ServerUnreachable, { kind: 'waking', retryAfterSeconds: 3, cloudWorkspace: true, onRetry: noop }),
     );
     expect(html).toContain('Opening your workspace');
-    expect(html).toContain('will open by itself');
+    expect(html).toContain('Your docs will open here as soon as it’s ready.');
     expect(html).toContain('class="knot ');
     expect(html).toContain('role="status"');
-    expect(html).toContain('Check now');
+    expect(html).toContain('Try again');
+    expect(html).toContain('support@distral.app');
     expect(html).not.toContain('restarting it usually clears this');
   });
 
@@ -95,7 +96,7 @@ describe('state panels', () => {
     const cloudHtml = renderToStaticMarkup(
       createElement(ServerUnreachable, { kind: 'failed', cloudWorkspace: true, onRetry: noop }),
     );
-    expect(cloudHtml).toContain('Your workspace isn’t ready yet');
+    expect(cloudHtml).toContain('We couldn’t open your workspace');
     expect(cloudHtml).not.toContain('Its logs say why');
 
     const selfHostedHtml = renderToStaticMarkup(

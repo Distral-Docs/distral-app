@@ -63,7 +63,10 @@ function Panel({
   );
 }
 
-/** Full-screen state when the first request to the server fails or a Cloud workspace is waking. */
+/**
+ * Full-screen state when the first request to the server fails or a Cloud workspace is waking. The
+ * waiting words match Distral Cloud's own page (distral-cloud, apps/control-plane/src/wait-page.ts).
+ */
 export function ServerUnreachable({
   kind,
   retryAfterSeconds = 3,
@@ -106,22 +109,20 @@ export function ServerUnreachable({
               Opening your workspace
             </h1>
             <p className="mt-1.5 text-sm leading-relaxed text-balance text-[var(--ink-muted)]">
-              It went to sleep while it wasn’t in use.
-              <br />
-              It’s waking up and will open by itself.
+              Your docs will open here as soon as it’s ready.
             </p>
           </div>
           <p className="shown-later mt-5 text-xs text-[var(--ink-muted)]">
-            Taking too long?{' '}
+            Still waiting?{' '}
             <button
               type="button"
               disabled={busy}
               onClick={() => void retry()}
               className="text-[var(--accent)] underline underline-offset-2 cursor-pointer"
             >
-              Check now
-            </button>{' '}
-            or contact support@distral.app.
+              Try again
+            </button>
+            , or email support@distral.app.
           </p>
         </div>
       </div>
@@ -132,14 +133,14 @@ export function ServerUnreachable({
     kind === 'offline'
       ? 'Can’t reach your Distral server'
       : cloudWorkspace
-        ? 'Your workspace isn’t ready yet'
+        ? 'We couldn’t open your workspace'
         : 'Your Distral server returned an error';
 
   const body =
     kind === 'offline'
       ? 'Check your connection, or check that the server is running. Your wiki is safe in its Git folder either way.'
       : cloudWorkspace
-        ? 'It didn’t answer right away. It may still be starting or updating. Try again in a moment.'
+        ? 'Try again in a minute. If it still doesn’t open, email support@distral.app.'
         : 'The server is up but couldn’t answer. Its logs say why; restarting it usually clears this.';
 
   return (
