@@ -46,7 +46,7 @@
   --ink-body: #2E2E33;
   --ink-secondary: #505057;
   --ink-muted: #67676F;
-  --ink-faint: #87878F; /* ≥3:1 on every surface: icons, rules, placeholders. Text labels use --ink-muted (≥4.5:1). */
+  --ink-faint: #6E6E76; /* Hints, placeholders and quiet icons. Like all text, ≥4.5:1 on every surface. */
 
   --border-subtle: #E8E6EE;
   --border-default: #D5D3DD;
@@ -111,7 +111,7 @@
   --ink-body: #D2D2D6;
   --ink-secondary: #A9A9B0;
   --ink-muted: #929299;
-  --ink-faint: #75757D;
+  --ink-faint: #8A8A92;
 
   --border-subtle: rgba(255, 255, 255, 0.075);
   --border-default: rgba(255, 255, 255, 0.15);
@@ -394,7 +394,7 @@
   --ink-primary: #0F1014;
   --ink-secondary: #4A4C57;
   --ink-muted: #646776;
-  --ink-faint: #858897;
+  --ink-faint: #6B6E7D;
   --border-subtle: #E7E7EC;
   --border-default: #D2D2DB;
   --accent-ink: #FFFFFF;
@@ -423,7 +423,7 @@
   --ink-primary: #F4F4F6;
   --ink-secondary: #A2A3AF;
   --ink-muted: #8A8C99;
-  --ink-faint: #6C6E7C;
+  --ink-faint: #80828F;
   --border-subtle: rgba(255, 255, 255, 0.075);
   --border-default: rgba(255, 255, 255, 0.135);
   --accent-ink: #0C0C10;
@@ -740,6 +740,13 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
   list-style-type: decimal;
 }
 
+/* A link to a page that isn't there. */
+.doc-prose a.doc-link-missing {
+  color: var(--status-red);
+  text-decoration: underline dashed 1px;
+  text-underline-offset: 3px;
+}
+
 .doc-prose li {
   margin-block-end: 0.4rem;
   text-wrap: pretty;
@@ -749,6 +756,20 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
 .doc-prose li:has(> input[type='checkbox']:first-child),
 .doc-prose li:has(> p:first-child > input[type='checkbox']:first-child) {
   list-style-type: none;
+}
+.doc-prose li input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+.doc-prose li input[type='checkbox']:enabled {
+  cursor: pointer;
+}
+/* A fingertip is wider than the box. */
+@media (pointer: coarse) {
+  .doc-prose li input[type='checkbox']:enabled {
+    inline-size: 1.15rem;
+    block-size: 1.15rem;
+    vertical-align: -0.2rem;
+  }
 }
 
 .doc-prose li::marker {
@@ -933,8 +954,21 @@ dialog.app-dialog[open]:where(:not([data-closing]))::backdrop {
 
 /* Tables: open rows on the page, scrolling sideways when they are too wide */
 .doc-table-wrap {
+  --ground: var(--bg-canvas);
+  --edge: color-mix(in oklab, var(--ink-primary) 22%, transparent);
   margin-block: 1.5rem;
   overflow-x: auto;
+  /* A shadow on the side where there is more: the ground-coloured ends scroll with the table and cover it at the end. */
+  background:
+    linear-gradient(to right, var(--ground) 40%, transparent) left / 2.5rem 100% no-repeat local,
+    linear-gradient(to left, var(--ground) 40%, transparent) right / 2.5rem 100% no-repeat local,
+    linear-gradient(to right, var(--edge), transparent) left / 0.75rem 100% no-repeat scroll,
+    linear-gradient(to left, var(--edge), transparent) right / 0.75rem 100% no-repeat scroll;
+}
+
+/* On a locked block's tint the covering ends would show. */
+.human-lock-block .doc-table-wrap {
+  background: none;
 }
 
 .doc-prose table {
