@@ -1253,6 +1253,43 @@ export function createWebApiRoutes(deps: {
     }
   });
 
+  // An old version of a page, and making it the page's newest one.
+  app.get('/page/version', async (c) => {
+    try {
+      const query = z
+        .object({ path: z.string().min(1), revision: z.string().min(7) })
+        .parse({ path: c.req.query('path'), revision: c.req.query('revision') });
+      return c.json(await knowledge.readPageVersion(getPrincipal(c), { page_path: query.path, revision: query.revision }));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/page/restore-version', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      const body = z
+        .object({
+          page_path: z.string().min(1),
+          revision: z.string().min(7),
+          expected_revision: z.string().min(7).optional(),
+        })
+        .parse(await c.req.json());
+      const res = await knowledge.restorePageVersion(principal, {
+        ...body,
+        actor: principal.subject,
+        client: clientLabel(principal),
+        authorization_basis: {
+          mode: 'user_directed',
+          user_intent_summary: `Restored an earlier version of ${body.page_path} via Web UI`,
+        },
+      });
+      return c.json(res);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
   app.get('/revisions', async (c) => {
     try {
       const page_path = c.req.query('path') || undefined;

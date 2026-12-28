@@ -10,11 +10,7 @@ import {
   ValidationError,
   inferWorkspaceFromPath,
   assertNewPagePath,
-  extractWikilinks,
   normalizeWikiPath,
-  parseCanonicalMarkdown,
-  rewriteWikilinks,
-  splitWikiTarget,
   workspaceForNewPage,
   type AuthPrincipal,
   type AuthorizationBasis,
@@ -807,7 +803,7 @@ export class ProposalService {
     const policy = await this.knowledge.policy.loadWorkspacePolicy();
     // Moving a page rewrites the links to it. Doing the same to both older texts keeps that
     // from looking like an edit to the lines the suggestion changed.
-    const followMoves = await this.linkMovesSince(change.expected_revision, [base.body, change.content_markdown]);
+    const followMoves = await this.knowledge.linkMovesSince(change.expected_revision, [base.body, change.content_markdown]);
     const merged = reconcileMarkdownThreeWay({
       baseBody: followMoves(base.body),
       currentBody: current.body,
@@ -837,31 +833,6 @@ export class ProposalService {
       tags: list(change.tags, was.tags, now.tags),
       related: list(change.related?.map((p) => normalizeWikiPath(p)), was.related, now.related),
     };
-  }
-
-  /** Points links at where the pages they meant at `revision` are now. */
-  private async linkMovesSince(revision: string, texts: string[]): Promise<(markdown: string) => string> {
-    const paths = new Set<string>();
-    for (const target of texts.flatMap((text) => extractWikilinks(text))) {
-      try {
-        paths.add(normalizeWikiPath(splitWikiTarget(target).page));
-      } catch {
-        // Not a page address, so nothing to follow.
-      }
-    }
-    const moves: Array<{ from: string; to: string }> = [];
-    for (const from of [...paths].slice(0, 100)) {
-      try {
-        const then = parseCanonicalMarkdown(await this.knowledge.store.readFileAtRevision(revision, from));
-        const now = this.knowledge.index.findPageById(then.frontmatter.id);
-        if (now && now.path !== from) moves.push({ from, to: now.path });
-      } catch {
-        // The link led nowhere at that revision.
-      }
-    }
-    // Pages that took each other's place would need every link changed at once; leave those to a person.
-    if (moves.some((a) => moves.some((b) => a.to === b.from))) return (markdown) => markdown;
-    return (markdown) => moves.reduce((text, { from, to }) => rewriteWikilinks(text, from, to).markdown, markdown);
   }
 
   /** The page's present revision when its text is still what it was at `revision` (it may have moved). */

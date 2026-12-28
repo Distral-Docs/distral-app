@@ -135,3 +135,53 @@ describe('page history sent with a page', () => {
     expect(page.recent_revisions_truncated).toBe(false);
   });
 });
+
+describe('restoring an old version of a page', () => {
+  it('makes it the newest version, follows moved links and keeps what it replaced', async () => {
+    const app = await boot();
+    const h = await owner(app);
+    const post = async (url: string, body: unknown, method = 'POST') => {
+      const res = await app.app.request(url, { ...json(h, body), method });
+      return { status: res.status, json: (await res.json()) as any };
+    };
+    const api = await post('/api/page', { page_path: 'wiki/eng/api.md', title: 'API', content_markdown: 'The API.' });
+    const first = await post('/api/page', {
+      page_path: 'wiki/eng/auth.md', title: 'Auth', tags: ['login'], content_markdown: 'Use codes. See [[eng/api]].',
+    });
+    const edited = await post(
+      '/api/page',
+      { page_path: 'wiki/eng/auth.md', title: 'Sign-in', tags: ['old'], expected_revision: first.json.revision, content_markdown: 'Gone.' },
+      'PUT',
+    );
+    await post('/api/page/move', { page_path: 'wiki/eng/api.md', new_path: 'wiki/eng/http.md', expected_revision: api.json.revision });
+    const moved = await post('/api/page/move', {
+      page_path: 'wiki/eng/auth.md', new_path: 'wiki/security/auth.md', expected_revision: edited.json.revision,
+    });
+    expect(moved.status).toBe(200);
+
+    const old = first.json.revision as string;
+    const then = await app.app.request(`/api/page/version?path=wiki/security/auth.md&revision=${old}`, { headers: h });
+    const version = (await then.json()) as any;
+    expect(version.frontmatter.title).toBe('Auth');
+    expect(version.content_markdown.trim()).toBe('Use codes. See [[eng/http]].');
+
+    // A newer edit than the one on screen isn't undone unseen.
+    const stale = await post('/api/page/restore-version', { page_path: 'wiki/security/auth.md', revision: old, expected_revision: old });
+    expect(stale.status).toBe(409);
+
+    const restored = await post('/api/page/restore-version', { page_path: 'wiki/security/auth.md', revision: old });
+    expect(restored.status).toBe(200);
+    const page = (await (await app.app.request('/api/page?path=wiki/security/auth.md', { headers: h })).json()) as any;
+    expect(page.content_markdown.trim()).toBe('Use codes. See [[eng/http]].');
+    expect(page.frontmatter).toMatchObject({ title: 'Auth', tags: ['login'] });
+    const history = (await (await app.app.request('/api/revisions?path=wiki/security/auth.md', { headers: h })).json()) as any;
+    expect(history.revisions[0].subject).toMatch(/Restore the version from \d{4}-\d\d-\d\d \d\d:\d\d UTC/);
+
+    const viewer = createPat(app.authStore, { label: 'viewer', subject: 'vi@example.com', scopes: ['knowledge:read'], workspaces: ['*'] });
+    const refused = await app.app.request(
+      '/api/page/restore-version',
+      json({ authorization: `Bearer ${viewer.token}`, 'content-type': 'application/json' }, { page_path: 'wiki/security/auth.md', revision: old }),
+    );
+    expect(refused.status).toBe(403);
+  });
+});
