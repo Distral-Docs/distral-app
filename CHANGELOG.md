@@ -5,6 +5,32 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.29.0](https://github.com/Distral-Docs/distral-app/compare/v0.28.1...v0.29.0) (2026-12-28)
+
+
+### Features
+
+* **action:** write full page updates from a code change (mode: rewrite) ([#264](https://github.com/Distral-Docs/distral-app/issues/264)) ([6e2b579](https://github.com/Distral-Docs/distral-app/commit/6e2b579151a029bf6d96d1fc3a3af852a8fc76d1ea20409f549964e18d6ddcfb))
+* comment on chosen words, and see new comments as they are written ([#278](https://github.com/Distral-Docs/distral-app/issues/278)) ([a93d82f](https://github.com/Distral-Docs/distral-app/commit/a93d82f1eaa9a4d3c19e9f2d29fdbcd4c0f98bff5cd0a3901176203b9b9cfe28))
+* **editor:** titles that wrap, links by name, whole lists and carets in place ([#273](https://github.com/Distral-Docs/distral-app/issues/273)) ([a6a6347](https://github.com/Distral-Docs/distral-app/commit/a6a63472517c99da81e21830edbf284b5361591041a7f6a080fca0a6cde02aa5))
+* search forgives spelling mistakes, and is one tap away on a phone ([#277](https://github.com/Distral-Docs/distral-app/issues/277)) ([58407f9](https://github.com/Distral-Docs/distral-app/commit/58407f939c08d0441a8dce97a8a3f492b0ef59908d11307c1584ae94c84eb71a))
+* set up written updates from Connect AI and name the model on proposals ([#265](https://github.com/Distral-Docs/distral-app/issues/265)) ([c0eed42](https://github.com/Distral-Docs/distral-app/commit/c0eed42b570c4c3168eb1b1ad3ba46fb03f194dca1991a83ce0b2f4a6dbf6c89))
+* **web:** name the pages on the graph and give each relation its own colour ([#276](https://github.com/Distral-Docs/distral-app/issues/276)) ([53ee156](https://github.com/Distral-Docs/distral-app/commit/53ee156fd15718c77f16a67c1b1d87ec2b9b9af3e1f05a5f8fe690fa98084647))
+* **web:** pick a member's workspaces from a list, and ask for admin data only as an admin ([#279](https://github.com/Distral-Docs/distral-app/issues/279)) ([edef78f](https://github.com/Distral-Docs/distral-app/commit/edef78ffc870bfaeb1026da226be19b82e8c0a871179cf7b01962eba20efefc8))
+* **web:** restore an old version of a page from its history ([#274](https://github.com/Distral-Docs/distral-app/issues/274)) ([7ff6931](https://github.com/Distral-Docs/distral-app/commit/7ff69317df7bd98a2a3a7d07337b1435ae65b6cf71b9416c749b3fa934a3af9a))
+* **web:** say things in plain words, and once ([#275](https://github.com/Distral-Docs/distral-app/issues/275)) ([709b286](https://github.com/Distral-Docs/distral-app/commit/709b286670cb5822f8c7eec130f5d036a0bfa9b80ee66939510b77b465805dc1))
+* **web:** settle clashing edits side by side, and page back through activity ([#271](https://github.com/Distral-Docs/distral-app/issues/271)) ([883bab9](https://github.com/Distral-Docs/distral-app/commit/883bab91bf66aaf5896636912a3910d0c732ff84d5e4efe68b87445b24ad13ae))
+* **web:** show people's names, and keep the author's when someone verifies ([#272](https://github.com/Distral-Docs/distral-app/issues/272)) ([a925269](https://github.com/Distral-Docs/distral-app/commit/a925269bb5e3dc216b0e19496b028104870db0eb91ef85e3279e206dcba49d99))
+* **web:** tick boxes while reading, mark dead links, and small reading fixes ([#280](https://github.com/Distral-Docs/distral-app/issues/280)) ([c74a28a](https://github.com/Distral-Docs/distral-app/commit/c74a28af3e54c9253d1fb0a5a91e60d7effc7b7941000994aa1a679f8241901f))
+
+
+### Bug fixes
+
+* **editor:** Enter in the title, the / menu, and unsaved details ([#266](https://github.com/Distral-Docs/distral-app/issues/266)) ([993a6ad](https://github.com/Distral-Docs/distral-app/commit/993a6ad21295e93abc71ff2030f839ab1c6c06a066b92376ff1240b7272e09a3))
+* **live:** keep two people's words whole at the same spot ([#267](https://github.com/Distral-Docs/distral-app/issues/267)) ([85aadd5](https://github.com/Distral-Docs/distral-app/commit/85aadd583fad8c21cb115c2b614fd30dfea6bced0765ebb798d06f383420d1c7))
+* **web:** full history, read-only access, and search that keeps up ([#268](https://github.com/Distral-Docs/distral-app/issues/268)) ([3cc5248](https://github.com/Distral-Docs/distral-app/commit/3cc5248eb7b2a7ff51f59e25964d34d6d4e5e0746fce82013d05825359189a06))
+* **web:** keep notifications, graph and import controls on a phone's screen ([#269](https://github.com/Distral-Docs/distral-app/issues/269)) ([73fd05d](https://github.com/Distral-Docs/distral-app/commit/73fd05d643a9c96e549748ba978e09cebc95bbf969c29bbfc341f33308a0f047))
+
 ## [0.28.1](https://github.com/Distral-Docs/distral-app/compare/v0.28.0...v0.28.1) (2026-12-27)
 
 
