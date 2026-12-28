@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { UserPlus, Users, X } from 'lucide-react';
 import { api, ApiError, type DistralUser, type UserRole, type WorkspaceGrant } from '../api';
 import { useNativeDialog } from '../ui/platform';
+import { describeAccess, sameGrants } from '../ui/workspace-access';
+import { WorkspaceAccess } from './WorkspaceAccess';
 
 const ROLES: Array<{ value: UserRole; label: string; help: string }> = [
   { value: 'owner', label: 'Owner', help: 'Everything, including managing admins' },
@@ -10,36 +12,30 @@ const ROLES: Array<{ value: UserRole; label: string; help: string }> = [
   { value: 'viewer', label: 'Viewer', help: 'Read only' },
 ];
 
-/** "eng:write, handbook:read" ⇄ grants. Blank means every workspace. */
-function grantsToText(grants: WorkspaceGrant[]): string {
-  return grants.map((g) => `${g.workspace}:${g.access}`).join(', ');
-}
-
-function textToGrants(text: string): WorkspaceGrant[] {
-  return text
-    .split(',')
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .map((part) => {
-      const [workspace, access] = part.split(':').map((x) => x.trim());
-      return { workspace: workspace!, access: access === 'read' ? 'read' : 'write' } as WorkspaceGrant;
-    });
-}
-
 function errorText(err: unknown, fallback: string): string {
   if (err instanceof ApiError) return err.message || fallback;
   return err instanceof Error ? err.message : fallback;
 }
 
+interface AccessDraft {
+  grants: WorkspaceGrant[];
+  /** False while "Only these" has nothing ticked, which must not be saved: no grants means all. */
+  complete: boolean;
+}
+const EVERYTHING: AccessDraft = { grants: [], complete: true };
+
 export function UsersModal({
   open,
   onClose,
+  spaces,
   currentUserId,
   currentRole,
   onNotify,
 }: {
   open: boolean;
   onClose: () => void;
+  /** Workspaces that have pages, to pick from. */
+  spaces: readonly string[];
   currentUserId?: string;
   currentRole?: UserRole;
   onNotify?: (message: string) => void;
@@ -49,7 +45,10 @@ export function UsersModal({
   const [error, setError] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<UserRole>('editor');
-  const [grantDrafts, setGrantDrafts] = useState<Record<string, string>>({});
+  const [inviteAccess, setInviteAccess] = useState<AccessDraft>(EVERYTHING);
+  const [inviteLimits, setInviteLimits] = useState(false);
+  /** The member whose workspaces are being changed, and the choice so far. */
+  const [editing, setEditing] = useState<({ userId: string } & AccessDraft) | null>(null);
   useNativeDialog(dialogRef, open, onClose);
 
   const isOwner = currentRole === 'owner';
@@ -59,7 +58,6 @@ export function UsersModal({
     try {
       const res = await api.listUsers();
       setUsers(res.users);
-      setGrantDrafts(Object.fromEntries(res.users.map((u) => [u.id, grantsToText(u.grants)])));
       setError(null);
     } catch (err) {
       setUsers([]);
@@ -72,24 +70,33 @@ export function UsersModal({
   }
 
   useEffect(() => {
-    if (open) refresh();
+    if (!open) return;
+    setEditing(null);
+    void refresh();
   }, [open]);
 
-  async function run(action: () => Promise<unknown>, done: string) {
+  async function run(action: () => Promise<unknown>, done: string): Promise<boolean> {
+    let failed: string | null = null;
     try {
       await action();
-      setError(null);
       onNotify?.(done);
     } catch (err) {
-      setError(errorText(err, 'That change was not saved.'));
+      failed = errorText(err, 'That change was not saved.');
     }
     await refresh();
+    // After the refresh, which clears the last error when it works.
+    if (failed) setError(failed);
+    return failed === null;
   }
 
   async function handleInvite(e: FormEvent) {
     e.preventDefault();
-    await run(() => api.inviteUser({ email: email.trim(), role }), `Invited ${email.trim()}`);
+    const restricted = role === 'editor' || role === 'viewer';
+    const grants = restricted ? inviteAccess.grants : [];
+    if (!(await run(() => api.inviteUser({ email: email.trim(), role, grants }), `Invited ${email.trim()}`))) return;
     setEmail('');
+    setInviteAccess(EVERYTHING);
+    setInviteLimits(false);
   }
 
   const canManage = (u: DistralUser) =>
@@ -168,10 +175,33 @@ export function UsersModal({
           </div>
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 btn-lit font-medium rounded-sm cursor-pointer"
+            disabled={inviteLimits && !inviteAccess.complete}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 btn-lit font-medium rounded-sm cursor-pointer disabled:opacity-50"
           >
             Invite
           </button>
+          {(role === 'editor' || role === 'viewer') &&
+            (inviteLimits ? (
+              <div className="basis-full">
+                <WorkspaceAccess
+                  spaces={spaces}
+                  grants={inviteAccess.grants}
+                  role={role}
+                  onChange={(grants, complete) => setInviteAccess({ grants, complete })}
+                />
+              </div>
+            ) : (
+              <p className="basis-full text-xs text-[var(--ink-secondary)]">
+                They will see all workspaces.{' '}
+                <button
+                  type="button"
+                  onClick={() => setInviteLimits(true)}
+                  className="font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                >
+                  Choose workspaces
+                </button>
+              </p>
+            ))}
           <p className="basis-full text-2xs text-[var(--ink-muted)]">
             They join the first time they sign in with that email.
           </p>
@@ -227,40 +257,56 @@ export function UsersModal({
                     )}
                   </div>
                 </div>
-                {restricted && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label htmlFor={`grants-${u.id}`} className="text-2xs text-[var(--ink-secondary)]">
-                      Workspaces
-                    </label>
-                    <input
-                      id={`grants-${u.id}`}
-                      type="text"
-                      disabled={!manageable}
-                      value={grantDrafts[u.id] ?? ''}
-                      onChange={(e) => setGrantDrafts((d) => ({ ...d, [u.id]: e.target.value }))}
-                      placeholder="All workspaces"
-                      className="flex-1 min-w-[12rem] px-2 py-1 bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-sm font-mono disabled:opacity-60"
-                    />
-                    {manageable && (grantDrafts[u.id] ?? '') !== grantsToText(u.grants) && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          run(() => api.updateUser(u.id, { grants: textToGrants(grantDrafts[u.id] ?? '') }), 'Access updated')
-                        }
-                        className="px-2.5 py-1 rounded-sm btn-lit cursor-pointer"
-                      >
-                        Save
-                      </button>
-                    )}
-                  </div>
-                )}
+                {restricted &&
+                  (editing?.userId === u.id ? (
+                    <div className="space-y-2.5 pt-1">
+                      <WorkspaceAccess
+                        spaces={spaces}
+                        grants={editing.grants}
+                        role={u.role}
+                        onChange={(grants, complete) => setEditing({ userId: u.id, grants, complete })}
+                      />
+                      <div className="flex justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setEditing(null)}
+                          className="px-2.5 py-1 rounded-sm text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!editing.complete || sameGrants(editing.grants, u.grants)}
+                          onClick={async () => {
+                            if (await run(() => api.updateUser(u.id, { grants: editing.grants }), 'Access updated')) setEditing(null);
+                          }}
+                          className="px-2.5 py-1 rounded-sm btn-lit disabled:opacity-50 cursor-pointer"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[var(--ink-secondary)]">
+                      Sees {describeAccess(u.grants, u.role).replace(/^All/, 'all')}
+                      {manageable && (
+                        <button
+                          type="button"
+                          aria-label={`Change workspaces for ${u.email ?? u.subject}`}
+                          onClick={() => setEditing({ userId: u.id, grants: u.grants, complete: true })}
+                          className="ml-2 font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                        >
+                          Change
+                        </button>
+                      )}
+                    </p>
+                  ))}
               </div>
             );
           })}
         </div>
         <p className="text-2xs text-[var(--ink-muted)]">
-          Workspaces: leave blank for all, or list them as <code>engineering:write, handbook:read</code>. Admins and
-          owners always see every workspace.
+          Admins and owners always see every workspace.
         </p>
       </div>
     </dialog>

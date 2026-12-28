@@ -1828,7 +1828,13 @@ export function App() {
       />
       <Suspense fallback={null}>
         {tokensOpen && (
-          <TokensModal open={tokensOpen} readOnlyDemo={isDemo} onClose={() => setTokensOpen(false)} onNotify={notify} />
+          <TokensModal
+            open={tokensOpen}
+            readOnlyDemo={isDemo}
+            isAdmin={auth.principal.scopes.includes('admin')}
+            onClose={() => setTokensOpen(false)}
+            onNotify={notify}
+          />
         )}
         {voiceCaptureOpen && (
           <VoiceCaptureModal
@@ -1850,6 +1856,7 @@ export function App() {
           <UsersModal
             open={membersOpen}
             onClose={() => setMembersOpen(false)}
+            spaces={spaces}
             currentUserId={auth.principal.userId}
             currentRole={auth.principal.role}
             onNotify={notify}

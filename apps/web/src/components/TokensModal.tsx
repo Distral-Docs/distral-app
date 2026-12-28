@@ -41,12 +41,15 @@ function AdvancedSection({
 export function TokensModal({
   open,
   readOnlyDemo = false,
+  isAdmin,
   onClose,
   onNotify,
 }: {
   open: boolean;
   /** True on read-only live preview instances: hides PAT minter, OAuth clients, relay, and rebuild index. */
   readOnlyDemo?: boolean;
+  /** Tokens, OAuth clients, the relay and webhooks are an admin's; nobody else's browser asks for them. */
+  isAdmin: boolean;
   onClose: () => void;
   onNotify?: (message: string) => void;
 }) {
@@ -135,7 +138,7 @@ export function TokensModal({
       setRebuildInfo(null);
       setOperationalScope(false);
       if (!readOnlyDemo) {
-        void refresh();
+        if (isAdmin) void refresh();
         void api
           .getSyncPolicy()
           .then((res) => {
@@ -148,7 +151,7 @@ export function TokensModal({
           });
       }
     }
-  }, [open, readOnlyDemo, copy.mode]);
+  }, [open, readOnlyDemo, isAdmin, copy.mode]);
 
   async function handleSyncModeChange(next: AutoSyncMode) {
     const prev = autoSyncMode;
@@ -305,7 +308,7 @@ export function TokensModal({
             ) : copy.mode === 'developer' ? (
               <>
                 Supports OAuth 2.1 + PKCE + DCR (<code>/.well-known/oauth-protected-resource</code>) or
-                scoped Bearer tokens below.
+                scoped Bearer tokens{isAdmin ? ' below' : ' from an admin'}.
               </>
             ) : (
               'Paste this address into your AI assistant. It asks you to sign in to this wiki the first time.'
@@ -370,7 +373,7 @@ export function TokensModal({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {!readOnlyDemo && autoSyncMode && !tokenError && (
+                  {!readOnlyDemo && isAdmin && autoSyncMode && !tokenError && (
                     <select
                       aria-label="CI auto-sync mode"
                       value={autoSyncMode}
@@ -442,7 +445,7 @@ export function TokensModal({
                     </button>
                   ))}
                 </div>
-                {!readOnlyDemo && !tokenError && (
+                {!readOnlyDemo && isAdmin && !tokenError && (
                   <button
                     type="button"
                     disabled={creatingCiToken}
@@ -578,6 +581,11 @@ export function TokensModal({
           <p className="text-2xs text-[var(--ink-muted)]">
             {readOnlyDemo
               ? 'No sign-in or access token needed. This live preview exposes 9 read-only MCP tools.'
+              : !isAdmin
+                ? setup.note.replace(
+                    'Create a token below instead for headless or CI use.',
+                    'For headless or CI use, ask an admin for an access token.',
+                  )
               : copy.mode === 'simple'
                 ? setup.note.replace(
                     'Create a token below instead for headless or CI use.',
@@ -659,7 +667,13 @@ export function TokensModal({
           </div>
         </details>
 
-        {!readOnlyDemo && (
+        {!readOnlyDemo && !isAdmin && (
+          <p className="pt-3 border-t border-[var(--border-subtle)] text-xs text-[var(--ink-muted)]">
+            Access tokens, OAuth clients and webhooks are set up by an admin. Ask one if a tool needs a token.
+          </p>
+        )}
+
+        {!readOnlyDemo && isAdmin && (
         <AdvancedSection collapsed={copy.mode === 'simple'} label={copy.advancedLabel}>
         {tokenError && <ErrorRecoveryBanner message={tokenError} onRetry={() => void refresh()} />}
 
@@ -830,7 +844,7 @@ export function TokensModal({
         )}
 
         {/* Footer Index Utility */}
-        {!readOnlyDemo && autoSyncMode && !tokenError && (
+        {!readOnlyDemo && isAdmin && autoSyncMode && !tokenError && (
         <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-xs font-medium text-[var(--ink-primary)]">Auto-sync mode</div>
@@ -851,7 +865,7 @@ export function TokensModal({
           </select>
         </div>
         )}
-        {!readOnlyDemo && (
+        {!readOnlyDemo && isAdmin && (
         <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
           <span className="text-[var(--ink-muted)]">
             {rebuildInfo ||
