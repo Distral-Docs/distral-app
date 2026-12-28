@@ -999,6 +999,8 @@ export function App() {
                   setCreateInitialContent(undefined);
                   if (editorMode === 'edit' && page) {
                     runViewTransition(() => setView('reader'), 'doc-heading', beginNavigation());
+                    // Someone may have saved the page while it was being edited here.
+                    if (online) void refreshPage(page.page_path);
                   } else if (activePath && page) {
                     navigate({ kind: 'page', path: activePath }, { replace: true, force: true });
                   } else {

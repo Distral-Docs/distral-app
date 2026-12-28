@@ -114,7 +114,7 @@ function wikilinkQuery(state: EditorState): { from: number; query: string } | nu
 /**
  * A transaction that turns the field's document into `next` by replacing only the range
  * where they differ, or null when they're the same. Selection maps through it, so a caret
- * before or after the change keeps its place.
+ * before or after the change keeps its place, and one right where text is added stays before it.
  */
 export function replaceChangedRange(state: EditorState, next: PMNode): Transaction | null {
   const cur = state.doc;
@@ -129,7 +129,16 @@ export function replaceChangedRange(state: EditorState, next: PMNode): Transacti
     endA += overlap;
     endB += overlap;
   }
-  return state.tr.replace(start, endA, next.slice(start, endB));
+  const tr = state.tr.replace(start, endA, next.slice(start, endB));
+  // Text added exactly at the caret goes after it. Moving the caret along instead would put two
+  // people typing at the same spot after each other's every letter, mixing their words together.
+  if (start === endA && state.selection instanceof TextSelection) {
+    const { from, to, empty, anchor, head } = state.selection;
+    if (to === start && (empty || from < to)) {
+      tr.setSelection(TextSelection.create(tr.doc, anchor, head));
+    }
+  }
+  return tr;
 }
 
 export function RichTextField({

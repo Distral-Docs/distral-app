@@ -35,6 +35,36 @@ describe('rich field keeps the caret when its text changes from outside', () => 
     expect(next.selection.from).toBeGreaterThanOrEqual(3);
   });
 
+  it('stays before text someone else types right at the caret', () => {
+    const state = stateWithCaret('Agreed: ', 'Agreed: ');
+    const next = state.apply(replaceChangedRange(state, parseInline('Agreed: b'))!);
+    expect(caretText(next)).toBe('Agreed: ');
+  });
+
+  it('keeps both people’s words whole when they type at the same spot in turn', () => {
+    let doc = 'Agreed: ';
+    const people = ['Tomas', 'Maya'].map((word) => ({ word, state: stateWithCaret(doc, doc) }));
+    for (let i = 0; i < 5; i += 1) {
+      for (const person of people) {
+        const outside = replaceChangedRange(person.state, parseInline(doc));
+        if (outside) person.state = person.state.apply(outside);
+        const letter = person.word[i];
+        if (!letter) continue;
+        person.state = person.state.apply(person.state.tr.insertText(letter));
+        doc = serializeInline(person.state.doc);
+      }
+    }
+    expect(doc).toContain('Tomas');
+    expect(doc).toContain('Maya');
+  });
+
+  it('does not grow a selection when text is added at its end', () => {
+    const state = stateWithCaret('Ship the release', 'Ship the');
+    const selected = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 6, 9)));
+    const next = selected.apply(replaceChangedRange(selected, parseInline('Ship then release'))!);
+    expect(next.doc.textBetween(next.selection.from, next.selection.to)).toBe('the');
+  });
+
   it('returns nothing when the text is the same', () => {
     const state = stateWithCaret('Same *text*', 'Same');
     expect(replaceChangedRange(state, parseInline('Same *text*'))).toBeNull();
