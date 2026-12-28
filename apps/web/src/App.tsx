@@ -108,6 +108,7 @@ import {
   useDocWidth,
   useTheme,
 } from './ui/platform';
+import { usePersonNames } from './ui/person-names';
 import { describeFreshness } from './ui/freshness';
 import {
   defaultDeveloperMode,
@@ -118,6 +119,7 @@ import {
 } from './ui/mode-copy';
 import { classifyBootError, type BootErrorState } from './ui/boot-error';
 import { DeveloperModeContext } from './components/DeveloperMode';
+import { PersonName } from './components/PersonName';
 import { parseLocation, routeHref, type Route } from './ui/routes';
 
 type ErrorKind = 'not_found' | 'forbidden' | 'unauthorized' | 'offline' | 'failed';
@@ -174,6 +176,7 @@ export function App() {
   );
   const [developerMode, setDeveloperMode] = useState(() => defaultDeveloperMode());
   const authSubject = auth?.principal?.subject ?? null;
+  const personName = usePersonNames();
   const modeSubject = authSubject ?? 'guest';
   useEffect(() => {
     setDeveloperMode(loadDeveloperMode(modeSubject, undefined, undefined, isDemo));
@@ -865,7 +868,15 @@ export function App() {
     (freshnessReport?.summary.stale ?? 0) + (freshnessReport?.summary.due_soon ?? 0);
   const revisionCount = page?.recent_revisions?.length ?? 0;
   const freshness = page
-    ? describeFreshness(page.frontmatter, page.freshness, new Date(), developerMode ? 'developer' : 'simple')
+    ? describeFreshness(
+        page.frontmatter,
+        page.freshness && {
+          ...page.freshness,
+          verified_by: page.freshness.verified_by && personName(page.freshness.verified_by),
+        },
+        new Date(),
+        developerMode ? 'developer' : 'simple',
+      )
     : null;
   const canWrite = canWriteNow;
   const demoMcpOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://demo.distral.app';
@@ -1489,7 +1500,7 @@ export function App() {
                           )}
 
                           {page.frontmatter.last_modified_by && (
-                            <span>{page.frontmatter.last_modified_by.actor}</span>
+                            <PersonName id={page.frontmatter.last_modified_by.actor} />
                           )}
 
                           <time dateTime={page.frontmatter.updated_at} className="tabular">

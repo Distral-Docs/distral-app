@@ -2103,6 +2103,22 @@ export function createWebApiRoutes(deps: {
     }
   });
 
+  // Names for the sign-ins that pages and history record. Only answers for the ones asked about,
+  // so it can't be used to list who has an account.
+  app.get('/people/names', (c) => {
+    try {
+      knowledge.policy.assertScope(getPrincipal(c), 'knowledge:read');
+      const names: Record<string, string> = {};
+      for (const id of (c.req.queries('id') ?? []).slice(0, 50)) {
+        const name = authStore.users.findBySubject(id)?.display_name;
+        if (name) names[id] = name;
+      }
+      return c.json({ names });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
   // Page watching: whether you watch a page, and turning it on or off.
   app.get('/watch', async (c) => {
     try {
