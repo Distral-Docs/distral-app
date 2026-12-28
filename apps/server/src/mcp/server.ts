@@ -304,7 +304,7 @@ export function createDistralMcpServer(deps: {
     {
       title: 'Search Canonical Knowledge',
       description:
-        'Search canonical Distral knowledge pages by keyword/hybrid index with workspace, tag, and page_type filters. Returns verification_status, verified_at, verified_by, and superseded_by on every hit; pass compact: true for voice/mobile sessions.',
+        'Search canonical Distral knowledge pages by keyword/hybrid index with workspace, tag, and page_type filters. Returns verification_status, verified_at, verified_by, and superseded_by on every hit. When a misspelled word was put right, corrected_query holds the words the hits are for. Pass compact: true for voice/mobile sessions.',
       inputSchema: {
         query: z.string().min(1).describe('Search query keywords or natural-language phrase'),
         limit: z.number().int().min(1).max(25).optional().describe('Max results (default 8, max 25)'),
@@ -363,7 +363,12 @@ export function createDistralMcpServer(deps: {
           })),
           summary: `MCP search_knowledge returned ${hits.length} hit(s)`,
         });
-        return { hits, total: res.total, audit_receipt };
+        return {
+          hits,
+          total: res.total,
+          ...(res.corrected_query ? { corrected_query: res.corrected_query } : {}),
+          audit_receipt,
+        };
       }),
   );
 

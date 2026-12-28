@@ -868,7 +868,11 @@ export function createWebApiRoutes(deps: {
           ...(pendingCount > 0 ? { pending_proposal_count: pendingCount } : {}),
         };
       });
-      return c.json({ hits, total: result.total });
+      return c.json({
+        hits,
+        total: result.total,
+        ...(result.corrected_query ? { corrected_query: result.corrected_query } : {}),
+      });
     } catch (err) {
       return handleApiError(c, err);
     }

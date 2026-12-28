@@ -149,7 +149,7 @@ Signing in to the web UI with a token gives a session with exactly that token's 
 
 | Tool | Scope | Purpose |
 | --- | --- | --- |
-| `search_knowledge` | `knowledge:read` | Hybrid BM25/vector search filtered by workspace, tags, and `page_type` |
+| `search_knowledge` | `knowledge:read` | Hybrid BM25/vector search filtered by workspace, tags, and `page_type`. Puts misspelled words right and says so in `corrected_query` |
 | `read_page` | `knowledge:read` | Read page frontmatter, Markdown body, `revision`, `content_hash`, and backlinks |
 | `list_pages` | `knowledge:read` | List workspace-filtered page hierarchy under `wiki/` |
 | `get_revision` | `knowledge:read` | Inspect commit diff, Git trailers, and audit log or list page revisions |
