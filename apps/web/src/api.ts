@@ -1191,9 +1191,9 @@ export const api = {
     apiFetch<{ mode: 'detail'; revision: RevisionDetail; audit_records: AuditRecord[] }>(
       `/api/revisions/${encodeURIComponent(sha)}`,
     ),
-  activity: (limit = 40, options?: { includeReads?: boolean }) =>
-    apiFetch<{ entries: AuditRecord[] }>(
-      `/api/activity?limit=${limit}${options?.includeReads ? '&include_reads=1' : ''}`,
+  activity: (limit = 40, options?: { includeReads?: boolean; offset?: number }) =>
+    apiFetch<{ entries: AuditRecord[]; has_more?: boolean }>(
+      `/api/activity?limit=${limit}${options?.includeReads ? '&include_reads=1' : ''}${options?.offset ? `&offset=${options.offset}` : ''}`,
     ),
   proposals: (status?: string) =>
     apiFetch<{ proposals: ChangeProposal[] }>(
@@ -1201,7 +1201,14 @@ export const api = {
     ),
   resolveProposal: (
     id: string,
-    body: { action: 'approve' | 'reject'; resolution_note?: string; override_markdown?: string },
+    body: {
+      action: 'approve' | 'reject';
+      resolution_note?: string;
+      override_markdown?: string;
+      /** The text chosen for each clash, and the page revision the choices were made against. */
+      clash_texts?: string[];
+      clash_revision?: string;
+    },
   ) =>
     apiFetch<ChangeProposal>(`/api/proposals/${encodeURIComponent(id)}/resolve`, {
       method: 'POST',
@@ -1349,12 +1356,17 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ page_path: pagePath, watching }),
     }),
-  watchedActivity: (limit = 40) =>
-    apiFetch<{ entries: AuditRecord[] }>(`/api/activity?watching=1&limit=${limit}`),
+  watchedActivity: (limit = 40, offset = 0) =>
+    apiFetch<{ entries: AuditRecord[]; has_more?: boolean }>(
+      `/api/activity?watching=1&limit=${limit}${offset ? `&offset=${offset}` : ''}`,
+    ),
   listPeople: (workspace?: string) =>
     apiFetch<{ people: MentionTarget[] }>(
       `/api/people${workspace ? `?workspace=${encodeURIComponent(workspace)}` : ''}`,
     ),
+  /** Names for recorded sign-ins. Ones that belong to nobody on this server are left out. */
+  personNames: (ids: string[]) =>
+    apiFetch<{ names: Record<string, string> }>(`/api/people/names?${ids.map((id) => `id=${encodeURIComponent(id)}`).join('&')}`),
   listNotifications: (opts: { unread?: boolean; limit?: number } = {}) => {
     const qs = new URLSearchParams();
     if (opts.unread) qs.set('unread', '1');

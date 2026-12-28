@@ -2371,10 +2371,7 @@ export class KnowledgeService {
         verified_by: input.actor,
         review_interval_days:
           input.review_interval_days ?? current.frontmatter.review_interval_days,
-        last_modified_by: {
-          actor: input.actor,
-          client: input.client,
-        },
+        // Checking a page doesn't change its text, so it keeps the name of whoever wrote it.
       };
 
       const raw = serializeCanonicalMarkdown(nextFrontmatter, current.body);

@@ -226,6 +226,69 @@ describe.concurrent('suggestions that wait while the page changes', () => {
     expect((await w.read('wiki/product/app.md')).content_markdown).toContain('By code.');
   });
 
+  it('lists what clashes, then saves the text a person chose for each', async () => {
+    const w = await setup();
+    await w.create('wiki/product/app.md', body);
+    const one = await w.suggest('wiki/product/app.md', body.replace('By email.', 'By code.').replace('Not yet.', 'For a day.'));
+    const two = await w.suggest(
+      'wiki/product/app.md',
+      body.replace('By email.', 'By passkey.').replace('Not yet.', 'For a week.').replace('[[product/faq]]', 'The FAQ.'),
+    );
+    await w.approve(one.id);
+    const refused: ConflictError = await w.approve(two.id).then(
+      () => { throw new Error('should clash'); },
+      (err) => err,
+    );
+    const details = refused.details as unknown as { current_revision: string; clashes: unknown[] };
+    expect(details.clashes).toEqual([
+      { section_heading: 'Login', current: 'By code.', suggested: 'By passkey.' },
+      { section_heading: 'Offline', current: 'For a day.', suggested: 'For a week.' },
+    ]);
+    expect(refused.message).not.toMatch(/revision/i);
+    expect((await w.read('wiki/product/app.md')).content_markdown).toContain('By code.');
+
+    const settle = (clash_texts: string[], clash_revision = details.current_revision) =>
+      w.proposals.resolveProposal(human, { proposal_id: two.id, action: 'approve', actor: by.actor, client: by.client, clash_texts, clash_revision });
+    // Choices made against an older page, or for a different number of clashes, are never saved.
+    await expect(settle(['By code.', 'For a week.'], one.base_revision!)).rejects.toBeInstanceOf(ConflictError);
+    await expect(settle(['By code.'])).rejects.toBeInstanceOf(ConflictError);
+
+    const done = await settle(['By code.', 'For three days.']);
+    const text = (await w.read('wiki/product/app.md')).content_markdown;
+    expect(done.status).toBe('approved');
+    expect(text.trim()).toBe(
+      body.replace('By email.', 'By code.').replace('Not yet.', 'For three days.').replace('[[product/faq]]', 'The FAQ.').trim(),
+    );
+  });
+
+  it('never saves the markers of a suggestion that arrived with a clash in it', async () => {
+    const w = await setup();
+    const { revision } = await w.create('wiki/product/app.md', body);
+    await w.approve((await w.suggest('wiki/product/app.md', body.replace('By email.', 'By code.'))).id);
+    const late = await w.suggest('wiki/product/app.md', body.replace('By email.', 'By passkey.'), { expected_revision: revision });
+    expect(late.conflicts).toHaveLength(1);
+    const refused: ConflictError = await w.approve(late.id).then(
+      () => { throw new Error('should clash'); },
+      (err) => err,
+    );
+    const details = refused.details as unknown as { current_revision: string; clashes: unknown[] };
+    expect(details.clashes).toEqual([{ section_heading: 'Login', current: 'By code.', suggested: 'By passkey.' }]);
+    await w.proposals.resolveProposal(human, {
+      proposal_id: late.id, action: 'approve', actor: by.actor, client: by.client,
+      clash_texts: ['By passkey.'], clash_revision: details.current_revision,
+    });
+    expect((await w.read('wiki/product/app.md')).content_markdown.trim()).toBe(body.replace('By email.', 'By passkey.').trim());
+  });
+
+  it('leaves a page that shows Git conflict markers alone', async () => {
+    const w = await setup();
+    const git = '# Merging\n\n```\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\n```\n\nOne.\n';
+    await w.create('wiki/product/git.md', git);
+    const edit = await w.suggest('wiki/product/git.md', git.replace('One.', 'Two.'));
+    await w.approve(edit.id);
+    expect((await w.read('wiki/product/git.md')).content_markdown).toContain('<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch');
+  });
+
   it('keeps Japanese sections apart when merging', async () => {
     const w = await setup();
     const jp = '## 料金\n\n十五パーセント。\n\n## 天気\n\n風が強い日は中止。\n';

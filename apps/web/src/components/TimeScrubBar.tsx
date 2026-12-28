@@ -7,6 +7,7 @@ import { formatVersionTimes } from '../ui/version-times';
 import { DiffViewer } from './DiffViewer';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { useModeCopy } from './DeveloperMode';
+import { PersonName } from './PersonName';
 
 export function TimeScrubBar({
   pagePath,
@@ -168,7 +169,7 @@ export function TimeScrubBar({
                   }`}
                 />
                 <span className="tabular">{isHead ? 'Current' : <time dateTime={rev.committedAt}>{times[idx]}</time>}</span>
-                <span className="text-[var(--ink-muted)]">· {actor}</span>
+                <span className="text-[var(--ink-muted)]">· <PersonName id={actor} /></span>
                 {loadingSha === rev.commitSha && (
                   <span className="font-mono" aria-label="loading">
                     …

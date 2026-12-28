@@ -27,6 +27,7 @@ import { formatSpaceName, useNativeDialog } from '../ui/platform';
 import { useModeCopy } from './DeveloperMode';
 import { EmptyStateCard, ErrorRecoveryBanner, ListViewSkeleton } from './UiStates';
 import { Status, ViewHeader, ViewTabs, type StatusTone } from './ViewChrome';
+import { PersonName } from './PersonName';
 
 const iconButton =
   'p-2 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer';
@@ -282,7 +283,7 @@ function ClaimProvenanceDialog({
               <div className="min-w-0">
                 <dt className="text-xs text-[var(--ink-muted)]">Verified by</dt>
                 <dd className="mt-0.5 text-[var(--ink-primary)] truncate">
-                  {data.human_governance.verified_by ?? 'Nobody yet'}
+                  {data.human_governance.verified_by ? <PersonName id={data.human_governance.verified_by} /> : 'Nobody yet'}
                 </dd>
               </div>
               <div>
@@ -306,7 +307,7 @@ function ClaimProvenanceDialog({
                   {data.evidence_profile.items.map((item) => (
                     <li key={`${item.evidence.id}-${item.stance}`} className="py-3 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                        <span className="text-sm font-medium text-[var(--ink-primary)]">{item.evidence.actor}</span>
+                        <span className="text-sm font-medium text-[var(--ink-primary)]"><PersonName id={item.evidence.actor} /></span>
                         <Status
                           tone={item.stance === 'supports' ? 'green' : item.stance === 'contradicts' ? 'amber' : 'gray'}
                         >
@@ -815,7 +816,7 @@ export function ReconciliationView({
                                   <LockBadge locked={claim.human_locked} />
                                   <span>
                                     {claim.verified_by
-                                      ? `Checked by ${claim.verified_by}`
+                                      ? <>Checked by <PersonName id={claim.verified_by} /></>
                                       : `Recorded ${formatDate(claim.recorded_at)}`}
                                   </span>
                                 </div>

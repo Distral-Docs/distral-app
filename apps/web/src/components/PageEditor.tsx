@@ -70,6 +70,7 @@ import { useLiveEditor } from '../live/useLiveEditor';
 import { CanvasCursorMarkers, MarkdownCursorOverlay } from '../live/RemoteCursors';
 import { blockRanges, offsetInBlock } from '../live/cursor-geometry';
 import type { RichFocusTarget } from './RichTextField';
+import { PersonName } from './PersonName';
 
 const PAGE_TYPES = [
   'architecture',
@@ -1019,8 +1020,12 @@ export function PageEditor({
                       Someone saved a newer version while you were editing.
                     </span>{' '}
                     Your text is still here. Compare the two, then keep yours on top or switch to theirs.
-                    {conflict.frontmatter.last_modified_by?.actor &&
-                      ` Last saved by ${conflict.frontmatter.last_modified_by.actor}.`}
+                    {conflict.frontmatter.last_modified_by?.actor && (
+                      <>
+                        {' '}
+                        Last saved by <PersonName id={conflict.frontmatter.last_modified_by.actor} />.
+                      </>
+                    )}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2 pl-6">
