@@ -1176,6 +1176,17 @@ export const api = {
       body: JSON.stringify(body),
       signal,
     }),
+  /** A page as it was at one of its versions. */
+  pageVersion: (pagePath: string, revision: string) =>
+    apiFetch<{ page_path: string; revision: string; frontmatter: PageFrontmatter; content_markdown: string }>(
+      `/api/page/version?path=${encodeURIComponent(pagePath)}&revision=${encodeURIComponent(revision)}`,
+    ),
+  /** Makes an old version of a page its newest one. */
+  restorePageVersion: (body: { page_path: string; revision: string; expected_revision?: string }) =>
+    apiFetch<{ page_path: string; revision: string }>('/api/page/restore-version', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   getRevision: (sha: string) =>
     apiFetch<{ mode: 'detail'; revision: RevisionDetail; audit_records: AuditRecord[] }>(
       `/api/revisions/${encodeURIComponent(sha)}`,

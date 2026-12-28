@@ -26,6 +26,9 @@ import {
   normalizeWikiPath,
   serializeCanonicalMarkdown,
   splitWikiTarget,
+  extractWikilinks,
+  parseCanonicalMarkdown,
+  rewriteWikilinks,
   trimChar,
   validateHumanLocksPreserved,
   workspaceForNewPage,
@@ -221,6 +224,14 @@ export interface UpdatePageInput {
   client: string;
   authorization_basis: AuthorizationBasis;
   change_summary?: string;
+}
+
+export interface PageVersion {
+  page_path: string;
+  revision: string;
+  frontmatter: PageFrontmatter;
+  content_markdown: string;
+  current_revision: string;
 }
 
 export interface VerifyPageInput {
@@ -1971,6 +1982,93 @@ export class KnowledgeService {
       }
       return { page_id: restored.id, page_path: targetPath, revision: committed.commitSha, change_summary: summary };
     });
+  }
+
+  /** A page as it was at one of its versions, wherever the page was then. */
+  async readPageVersion(
+    principal: AuthPrincipal,
+    input: { page_path: string; revision: string },
+  ): Promise<PageVersion> {
+    this.policy.assertScope(principal, 'knowledge:read');
+    const current = await this.store.readPageFile(input.page_path);
+    const version = await this.store.readPageAtRevision(input.revision, {
+      pagePath: current.pagePath,
+      pageId: current.frontmatter.id,
+    });
+    // The page may have lived in another workspace then; both have to be readable.
+    for (const page of [current, version]) {
+      this.policy.assertWorkspaceAccess(principal, page.frontmatter.workspace || inferWorkspaceFromPath(page.pagePath, 'default'));
+    }
+    const followMoves = await this.linkMovesSince(input.revision, [version.body]);
+    return {
+      page_path: current.pagePath,
+      revision: input.revision,
+      frontmatter: version.frontmatter,
+      content_markdown: followMoves(version.body),
+      current_revision: current.revision,
+    };
+  }
+
+  /**
+   * Makes an old version the newest one. It is an ordinary edit: the version it replaces stays in
+   * history, the page keeps its place, status and sources, and links follow pages that have moved.
+   */
+  async restorePageVersion(
+    principal: AuthPrincipal,
+    input: {
+      page_path: string;
+      revision: string;
+      /** The revision on screen when the person chose to restore, so a newer edit isn't undone unseen. */
+      expected_revision?: string;
+      actor: string;
+      client: string;
+      authorization_basis: AuthorizationBasis;
+    },
+  ): ReturnType<KnowledgeService['updatePage']> {
+    const version = await this.readPageVersion(principal, input);
+    const was = version.frontmatter;
+    return this.updatePage(principal, {
+      page_path: version.page_path,
+      expected_revision: input.expected_revision ?? version.current_revision,
+      title: was.title,
+      page_type: was.page_type,
+      tags: was.tags,
+      related: was.related,
+      code_paths: was.code_paths,
+      properties: was.properties,
+      relations: was.relations,
+      review_interval_days: was.review_interval_days ?? null,
+      content_markdown: version.content_markdown,
+      change_summary: `Restore the version from ${was.updated_at.slice(0, 16).replace('T', ' ')} UTC`,
+      actor: input.actor,
+      client: input.client,
+      authorization_basis: input.authorization_basis,
+    });
+  }
+
+  /** Points links at where the pages they meant at `revision` are now. */
+  async linkMovesSince(revision: string, texts: string[]): Promise<(markdown: string) => string> {
+    const paths = new Set<string>();
+    for (const target of texts.flatMap((text) => extractWikilinks(text))) {
+      try {
+        paths.add(normalizeWikiPath(splitWikiTarget(target).page));
+      } catch {
+        // Not a page address, so nothing to follow.
+      }
+    }
+    const moves: Array<{ from: string; to: string }> = [];
+    for (const from of [...paths].slice(0, 100)) {
+      try {
+        const then = parseCanonicalMarkdown(await this.store.readFileAtRevision(revision, from));
+        const now = this.index.findPageById(then.frontmatter.id);
+        if (now && now.path !== from) moves.push({ from, to: now.path });
+      } catch {
+        // The link led nowhere at that revision.
+      }
+    }
+    // Pages that took each other's place would need every link changed at once; leave those to a person.
+    if (moves.some((a) => moves.some((b) => a.to === b.from))) return (markdown) => markdown;
+    return (markdown) => moves.reduce((text, { from, to }) => rewriteWikilinks(text, from, to).markdown, markdown);
   }
 
   async getRevision(

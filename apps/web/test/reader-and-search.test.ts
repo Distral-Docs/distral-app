@@ -31,18 +31,21 @@ describe('page history', () => {
       }),
     );
 
-  it('numbers versions from the first one', () => {
+  // The year shows once it isn't this one, so the test reads the same next year.
+  const day = (n: number) => new RegExp(`>Dec ${n}(, 2026)?<`);
+
+  it('dates every version, so none needs a number', () => {
     const html = render({ count: 12 });
     expect(html).toContain('12 versions');
-    expect(html).toContain('Version 1<');
-    expect(html).toContain('Version 11<');
+    for (const n of [1, 11]) expect(html).toMatch(day(n));
+    expect(html).toContain('Current');
+    expect(html).not.toContain('Version 1');
   });
 
-  it('does not call the oldest one shown version 1 when there are older ones', () => {
+  it('says when there are older ones than these', () => {
     const html = render({ count: 5, truncated: true });
     expect(html).toContain('latest 5 versions');
-    expect(html).not.toContain('Version 1');
-    expect(html).toContain('Dec 1, 2026');
+    expect(html).toMatch(day(1));
   });
 });
 

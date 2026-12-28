@@ -757,6 +757,30 @@ export function App() {
     [notify, refreshPage, page?.page_path, refreshLists],
   );
 
+  const handleRestoreVersion = useCallback(
+    async (pagePath: string, revision: string, onScreen: string) => {
+      try {
+        await api.restorePageVersion({ page_path: pagePath, revision, expected_revision: onScreen });
+        await refreshLists();
+        setSelectedRevSha(null);
+        await refreshPage(pagePath);
+        notify('Version restored');
+      } catch (err) {
+        const stale = err instanceof ApiError && err.code === 'REVISION_CONFLICT';
+        if (stale) await refreshPage(pagePath);
+        notify(
+          stale
+            ? 'The page changed while you were looking. Check the newest version, then restore again.'
+            : err instanceof ApiError
+              ? err.message
+              : 'Couldn’t restore that version',
+          'error',
+        );
+      }
+    },
+    [notify, refreshPage, refreshLists],
+  );
+
   const handleCopyMarkdown = useCallback(async () => {
     if (!page) return;
     if (await copyText(page.content_markdown)) {
@@ -1567,6 +1591,9 @@ export function App() {
 
                       {historyOpen && (
                         <TimeScrubBar
+                          pagePath={page.page_path}
+                          theme={theme}
+                          onRestore={canWrite ? (revision) => handleRestoreVersion(page.page_path, revision, page.revision) : undefined}
                           revisions={page.recent_revisions ?? []}
                           truncated={page.recent_revisions_truncated}
                           currentRevision={page.revision}
