@@ -30,6 +30,10 @@ function snapshotsEqual(a: ClaimBeliefSnapshot, b: ClaimBeliefSnapshot): boolean
   );
 }
 
+function plural(n: number, one: string): string {
+  return `${n} ${one}${n === 1 ? '' : 's'}`;
+}
+
 /**
  * Auditable explainability and bi-temporal belief reconstruction service.
  * Answers "Why does Distral believe this?" and "What changed between T1 and T2?"
@@ -169,12 +173,12 @@ export class KnowledgeExplainer {
     const warnings: string[] = [];
     if (claim.state === 'proposed' || claim.state === 'unknown') {
       warnings.push(
-        `Claim is currently "${claim.state}" and has not yet been confirmed by direct authoritative evidence or a human reviewer.`,
+        'Nobody has confirmed this yet: no person, and no first-hand source trusted to report it.',
       );
     }
     if (evidenceProfile.has_echo_chamber_warning) {
       warnings.push(
-        `Echo-chamber warning: ${evidenceProfile.supporting_total} supporting evidence record(s) trace to only ${evidenceProfile.supporting_independent_lineages} independent root source lineage(s).`,
+        `The ${plural(evidenceProfile.supporting_total, 'record')} that support this come from ${plural(evidenceProfile.supporting_independent_lineages, 'source')}, so they don’t confirm each other.`,
       );
     }
     if (
@@ -182,15 +186,15 @@ export class KnowledgeExplainer {
         (item) => item.stance === 'supports' && item.dimensions.recency.bucket === 'stale',
       )
     ) {
-      warnings.push('One or more supporting evidence records are stale for this predicate category.');
+      warnings.push('Some of the records that support this are old for this kind of fact.');
     }
     if (evidenceProfile.contradicting_total > 0) {
       warnings.push(
-        `${evidenceProfile.contradicting_total} contradicting evidence record(s) attached (${evidenceProfile.contradicting_independent_lineages} independent lineage(s)).`,
+        `${plural(evidenceProfile.contradicting_total, 'record')} from ${plural(evidenceProfile.contradicting_independent_lineages, 'source')} ${evidenceProfile.contradicting_total === 1 ? 'says' : 'say'} otherwise.`,
       );
     }
     if (openConflicts.length > 0) {
-      warnings.push(`${openConflicts.length} active conflict(s) reference this claim.`);
+      warnings.push(`${plural(openConflicts.length, 'open conflict')} ${openConflicts.length === 1 ? 'is' : 'are'} about this fact.`);
     }
 
     const summary = this.buildSummary({
@@ -484,9 +488,9 @@ export class KnowledgeExplainer {
     const valStr = typeof claim.value === 'string' ? claim.value : JSON.stringify(claim.value);
     const parts: string[] = [
       `${entity.canonical_name} ${claim.predicate} = ${valStr} (scope: ${claim.scope_key}) is currently "${claim.state}".`,
-      `Backed by ${evidenceProfile.supporting_independent_lineages} independent lineage(s) across ${evidenceProfile.supporting_total} supporting evidence record(s)` +
+      `Backed by ${plural(evidenceProfile.supporting_total, 'record')} from ${plural(evidenceProfile.supporting_independent_lineages, 'source')}` +
         (evidenceProfile.highest_supporting_authority
-          ? ` (highest authority: ${evidenceProfile.highest_supporting_authority}).`
+          ? ` (highest authority: ${evidenceProfile.highest_supporting_authority.replace(/_/g, ' ')}).`
           : '.'),
     ];
     if (humanApproved) {
@@ -497,13 +501,13 @@ export class KnowledgeExplainer {
       );
     }
     if (previousClaims.length > 0) {
-      parts.push(`Supersedes ${previousClaims.length} prior claim(s).`);
+      parts.push(`Replaces ${plural(previousClaims.length, 'earlier answer')}.`);
     }
     if (supersededBy) {
-      parts.push(`Superseded by claim ${supersededBy.claim_id}.`);
+      parts.push(`Replaced by claim ${supersededBy.claim_id}.`);
     }
     if (openConflicts.length > 0) {
-      parts.push(`${openConflicts.length} active conflict(s) remain open for review.`);
+      parts.push(`${plural(openConflicts.length, 'conflict')} still ${openConflicts.length === 1 ? 'waits' : 'wait'} for review.`);
     }
     return parts.join(' ');
   }

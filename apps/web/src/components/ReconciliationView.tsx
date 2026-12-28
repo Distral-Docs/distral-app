@@ -24,6 +24,7 @@ import {
   type ReconciliationEntity,
 } from '../api';
 import { formatSpaceName, useNativeDialog } from '../ui/platform';
+import { describeIntegrity, describePolicy, plainWords } from '../ui/fact-words';
 import { useModeCopy } from './DeveloperMode';
 import { EmptyStateCard, ErrorRecoveryBanner, ListViewSkeleton } from './UiStates';
 import { Status, ViewHeader, ViewTabs, type StatusTone } from './ViewChrome';
@@ -289,7 +290,7 @@ function ClaimProvenanceDialog({
                 <dt className="text-xs text-[var(--ink-muted)]">Records</dt>
                 <dd className="mt-0.5 text-[var(--ink-primary)] tabular">
                   {data.evidence_profile.supporting_total} for, {data.evidence_profile.contradicting_total} against
-                  {developer && ` (${data.evidence_profile.supporting_independent_lineages} independent)`}
+                  {developer && `, from ${data.evidence_profile.supporting_independent_lineages} separate ${data.evidence_profile.supporting_independent_lineages === 1 ? 'source' : 'sources'}`}
                 </dd>
               </div>
             </dl>
@@ -323,10 +324,12 @@ function ClaimProvenanceDialog({
                       )}
                       {developer && (
                         <p className="text-[var(--ink-muted)]">
-                          {item.evidence.evidence_kind}, {item.evidence.origin_kind}. Authority{' '}
-                          {item.dimensions.authority}, directness {item.dimensions.directness}, recency{' '}
-                          {item.dimensions.recency.bucket}, {item.dimensions.corroboration.independent_lineages}{' '}
-                          independent, integrity {item.dimensions.integrity.status}.
+                          {plainWords(item.evidence.evidence_kind)} ({plainWords(item.evidence.origin_kind).toLowerCase()}).
+                          Authority: {plainWords(item.dimensions.authority).toLowerCase()}. Directness:{' '}
+                          {plainWords(item.dimensions.directness).toLowerCase()}. Age:{' '}
+                          {plainWords(item.dimensions.recency.bucket).toLowerCase()}. Separate sources:{' '}
+                          {item.dimensions.corroboration.independent_lineages}. Text{' '}
+                          {describeIntegrity(item.dimensions.integrity.status)}.
                         </p>
                       )}
                     </li>
@@ -377,8 +380,8 @@ function ClaimProvenanceDialog({
                           {formatClaimValue(prev.value)}
                         </code>
                         {prev.policy_id && (
-                          <span className="ml-2 font-mono text-2xs text-[var(--ink-faint)]">
-                            {prev.policy_id}
+                          <span className="ml-2 text-2xs text-[var(--ink-muted)]" title={developer ? prev.policy_id : undefined}>
+                            {describePolicy(prev.policy_id)}
                           </span>
                         )}
                       </span>
@@ -391,21 +394,19 @@ function ClaimProvenanceDialog({
               </section>
             )}
 
-            {developer && data.policies_applied.length > 0 && (
+            {data.policies_applied.length > 0 && (
               <section className="space-y-2">
                 <h3 className="text-xs font-semibold text-[var(--ink-secondary)]">
-                  Policies applied
+                  Why it stands this way
                 </h3>
-                <div className="flex flex-wrap gap-1.5">
+                <ul className="space-y-1.5 text-sm text-[var(--ink-primary)]">
                   {[...new Set(data.policies_applied.map((p) => p.policy_id))].map((pid) => (
-                    <code
-                      key={pid}
-                      className="px-2 py-0.5 rounded-sm bg-[var(--bg-subtle)] border border-[var(--border-subtle)] font-mono text-2xs text-[var(--ink-secondary)]"
-                    >
-                      {pid}
-                    </code>
+                    <li key={pid} className="flex flex-wrap items-baseline gap-x-2">
+                      <span>{describePolicy(pid)}.</span>
+                      {developer && <code className="font-mono text-2xs text-[var(--ink-muted)]">{pid}</code>}
+                    </li>
                   ))}
-                </div>
+                </ul>
               </section>
             )}
 

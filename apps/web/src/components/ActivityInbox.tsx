@@ -13,7 +13,7 @@ import {
   type FreshnessReportResponse,
 } from '../api';
 import { formatSpaceName, type ThemeMode } from '../ui/platform';
-import { describeAuditOutcome, describeModelUse, filterActivityEntries, writtenBy } from '../ui/activity-outcome';
+import { describeAuditOutcome, describeModelUse, filterActivityEntries, plainSummary, writtenBy } from '../ui/activity-outcome';
 import { countChanges, parseUnifiedDiff } from '../ui/diff';
 import { DiffViewer } from './DiffViewer';
 import { MarkdownRenderer } from './MarkdownRenderer';
@@ -43,7 +43,7 @@ function formatWhen(iso: string): string {
 }
 
 function AuditOutcome({ outcome }: { outcome: AuditRecord['outcome'] }) {
-  const { label, tone } = describeAuditOutcome(outcome);
+  const { label, tone } = describeAuditOutcome(outcome, useModeCopy().mode === 'simple');
   return <Status tone={tone === 'green' || tone === 'amber' || tone === 'red' ? tone : 'gray'}>{label}</Status>;
 }
 
@@ -478,10 +478,10 @@ export function ActivityInbox({
                           type="button"
                           disabled={busyId === prop.id}
                           onClick={() => resolve(prop.id, 'approve')}
-                          aria-label={`Approve and merge the proposal for ${prop.target_path}`}
+                          aria-label={`${copy.mode === 'simple' ? 'Approve' : 'Approve and merge'} the proposal for ${prop.target_path}`}
                           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium btn-lit disabled:opacity-50 rounded-sm cursor-pointer"
                         >
-                          <span>{busyId === prop.id ? 'Merging…' : 'Approve & merge'}</span>
+                          <span>{busyId === prop.id ? copy.approving : copy.approve}</span>
                         </button>
                       </div>
                     )}
@@ -522,7 +522,7 @@ export function ActivityInbox({
                   >
                     {copy.mode === 'developer' ? prop.target_path : prop.proposed_title}
                   </button>
-                  <span className="text-[var(--ink-muted)]">{prop.resolution_note}</span>
+                  <span className="text-[var(--ink-muted)]">{copy.defaultDecision(prop.resolution_note ?? '')}</span>
                 </div>
                 {copy.mode === 'developer' && prop.committed_revision && (
                   <span className="font-mono text-2xs text-[var(--ink-muted)] tabular shrink-0">
@@ -602,7 +602,9 @@ export function ActivityInbox({
                         {formatWhen(entry.timestamp)}
                       </td>
                       <td className="py-3 pr-4 align-top">
-                        <div className="text-sm text-[var(--ink-primary)]">{entry.summary}</div>
+                        <div className="text-sm text-[var(--ink-primary)]">
+                          {copy.mode === 'simple' ? plainSummary(entry.summary) : entry.summary}
+                        </div>
                         <div className="mt-0.5 text-[var(--ink-muted)]">
                           {formatSpaceName(entry.workspace)}
                           {entry.pagePaths[0] && (

@@ -92,6 +92,10 @@ export interface ModeCopy {
   filterAudit: (n: number) => string;
   pendingHeading: (n: number) => string;
   resolvedHeading: (n: number) => string;
+  approve: string;
+  approving: string;
+  /** What the note on a reviewed suggestion says when the reviewer left none. */
+  defaultDecision: (note: string) => string;
   freshnessHeading: (days: number) => string;
   freshnessChips: (s: { verified: number; active: number; due_soon: number; stale: number }) => string[];
   verifyButtonTitle: string;
@@ -130,6 +134,9 @@ const SIMPLE: ModeCopy = {
   filterAudit: (n) => `Activity (${n})`,
   pendingHeading: (n) => `Needs review (${n})`,
   resolvedHeading: (n) => `Reviewed (${n})`,
+  approve: 'Approve',
+  approving: 'Saving…',
+  defaultDecision: (note) => (note === 'Approved and committed' || note === 'Rejected during review' ? '' : note),
   freshnessHeading: (days) => `Page reviews · every ${days} days`,
   freshnessChips: (s) => [
     `${s.verified} verified`,
@@ -147,7 +154,7 @@ const SIMPLE: ModeCopy = {
   connectAiSubtitle: 'Add this wiki to Claude, ChatGPT and other AI assistants',
   endpointLabel: 'Your wiki’s address for AI assistants',
   advancedLabel: 'Advanced: access tokens and OAuth apps',
-  emptySpacesLabel: 'No pages yet.',
+  emptySpacesLabel: 'Your spaces will show here.',
   sourcesHeading: (n) => `Sources (${n})`,
   detailsHeading: 'Page details',
 };
@@ -168,6 +175,9 @@ const DEVELOPER: ModeCopy = {
   filterAudit: (n) => `Timetable (${n})`,
   pendingHeading: (n) => `Pending proposals (${n})`,
   resolvedHeading: (n) => `Resolved proposals (${n})`,
+  approve: 'Approve & merge',
+  approving: 'Merging…',
+  defaultDecision: (note) => note,
   freshnessHeading: (days) => `Freshness SLAs · ${days}d default cycle`,
   freshnessChips: (s) => [
     `${s.verified} verified`,
@@ -176,7 +186,7 @@ const DEVELOPER: ModeCopy = {
   ],
   verifyButtonTitle: 'Stamp human verification for the Freshness SLA',
   factsNavLabel: 'Facts & Conflicts',
-  factsHeading: 'Facts & Reconciliation',
+  factsHeading: 'Facts & Conflicts',
   factsSubtitle: 'Resolve competing claims, verify canonical facts, and inspect provenance across sources.',
   factsTabs: { conflicts: 'Conflicts', claims: 'Claims', entities: 'Entities' },
   factsAccept: 'Accept & verify',
@@ -185,7 +195,7 @@ const DEVELOPER: ModeCopy = {
   connectAiSubtitle: 'Connect coding assistants and manage scoped personal access tokens',
   endpointLabel: 'Streamable HTTP MCP Endpoint',
   advancedLabel: 'Personal access tokens, OAuth clients and relay',
-  emptySpacesLabel: 'No canonical pages yet.',
+  emptySpacesLabel: 'Your spaces will show here.',
   sourcesHeading: (n) => `Provenance & citations (${n})`,
   detailsHeading: 'Document details',
 };
