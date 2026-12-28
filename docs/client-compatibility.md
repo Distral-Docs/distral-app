@@ -62,6 +62,22 @@ code --add-mcp '{"name":"distral","type":"http","url":"https://docs.example.com/
 
 Or run **MCP: Add Server**, choose **HTTP**, and paste the URL. For a PAT, add `"headers":{"Authorization":"Bearer dst_pat_..."}` to the JSON.
 
+### Claude on the web and desktop
+
+**Settings → Connectors → Add custom connector**, then `https://mcp.distral.app/mcp` ([Distral Connect](deployment-and-oidc.md#distral-connect-mcpdistralapp)) or your own `https://docs.example.com/mcp`. Sign in when it asks.
+
+### ChatGPT
+
+**Settings → Plugins / Apps → Add custom MCP server**, then the same address as for Claude. Sign in when it asks. ChatGPT package: [`plugins/chatgpt`](../plugins/chatgpt/README.md).
+
+### Gemini CLI
+
+```bash
+gemini extensions install https://github.com/Distral-Docs/distral-plugin
+```
+
+Then `/mcp auth distral`. To use your own server's address instead of Distral Connect, set `DISTRAL_MCP_URL` ([extension](../plugins/gemini-cli/README.md)).
+
 ### OpenAI Codex
 
 ```bash
@@ -156,6 +172,28 @@ Add to `~/.warp/.mcp.json` (or via **Settings → Agents → MCP servers**):
 }
 ```
 
+#### Create a token
+
+```bash
+npm run pat:create -- \
+  --label "claude-code" \
+  --subject "agent@local" \
+  --scopes "knowledge:read,knowledge:write" \
+  --workspaces "*" \
+  --task-policy "coding-agent-docs"
+```
+
+Pass the returned token as `Authorization: Bearer dst_pat_...` to `/mcp`, or create tokens in the web app under **MCP & API Keys**.
+
+Only an admin can list, create or revoke tokens, and a new token never gets scopes or workspaces its creator does not hold. The local admin's password sign-in carries the `admin` scope. In `AUTH_MODE=oidc`, mint an admin token for yourself on the server and sign in to the web UI with it:
+
+```bash
+npm run pat:create -- --label "ops-admin" --subject "you@example.com" \
+  --scopes "knowledge:read,knowledge:write,admin" --actor-type human --expires-days 30
+```
+
+Signing in to the web UI with a token gives a session with exactly that token's scopes, workspaces and actor type, and the session ends when the token is revoked or expires. OAuth clients (chatbots) are never granted `admin`.
+
 ### OAuth 2.1 Clients
 
 Point the client to your public HTTPS `/mcp` URL (`https://docs.example.com/mcp`). The client discovers:
@@ -169,15 +207,15 @@ The authorization server metadata advertises `client_id_metadata_document_suppor
 
 ### Toolset Profiles & Batch `read_page`
 
-By default, `/mcp` exposes all 33 built-in tools plus enabled extension tools (`<ext>__<tool>`) and prompts. Clients with tighter context budgets or specialized workflows can scope the exposed surface with a comma-separated `?tools=` query parameter or an `X-Distral-Tools` header (when both are sent, `?tools=` takes precedence):
+By default, `/mcp` exposes all [34 built-in tools](mcp-tools.md) plus enabled extension tools (`<ext>__<tool>`) and prompts. Clients with tighter context budgets or specialized workflows can scope the exposed surface with a comma-separated `?tools=` query parameter or an `X-Distral-Tools` header (when both are sent, `?tools=` takes precedence):
 
 | Name | Kind | Tools Included |
 | --- | --- | --- |
-| `full` | Preset (default) | All 33 built-in tools + enabled extensions |
-| `reader` | Preset (7) | `search_knowledge`, `read_page`, `list_pages`, `get_revision`, `get_schema`, `query_knowledge`, `explain_claim` |
+| `full` | Preset (default) | All 34 built-in tools + enabled extensions |
+| `reader` | Preset (8) | `search_knowledge`, `read_page`, `list_pages`, `get_revision`, `get_schema`, `find_affected_pages`, `query_knowledge`, `explain_claim` |
 | `voice` | Preset (8) | `search_knowledge`, `read_page`, `create_page`, `update_page`, `capture_brainstorm`, `extract_actions`, `query_knowledge`, `ingest_observation` |
-| `coding` | Preset (20) | `core` + `reconcile` + `brainstorm` + `review` |
-| `core` | Group (10) | `search_knowledge`, `read_page`, `list_pages`, `get_revision`, `create_page`, `update_page`, `link_pages`, `get_schema`, `suggest_route`, `reconcile_conflict` |
+| `coding` | Preset (21) | `core` + `reconcile` + `brainstorm` + `review` |
+| `core` | Group (11) | `search_knowledge`, `read_page`, `list_pages`, `get_revision`, `create_page`, `update_page`, `link_pages`, `get_schema`, `suggest_route`, `find_affected_pages`, `reconcile_conflict` |
 | `reconcile` | Group (4) | `ingest_observation`, `query_knowledge`, `explain_claim`, `reconcile_claims` |
 | `brainstorm` | Group (2) | `capture_brainstorm`, `extract_actions` |
 | `review` | Group (4) | `propose_change`, `list_proposals`, `resolve_proposal`, `list_freshness` |
@@ -192,4 +230,4 @@ The `read_page` tool also supports batch reads via `page_paths` or `page_ids` (u
 
 ### Local / Self-Hosted Models (Ollama)
 
-When connecting a local model served by Ollama as an MCP client against Distral's 33-tool surface, raise Ollama's context window from its default `4096` tokens (or point Ollama at a scoped profile such as `/mcp?tools=reader` or `/mcp?tools=coding`). The default window silently truncates the leading system prompt and MCP tool schemas on longer transcripts, causing the model to answer in plain text without calling tools. Set `OLLAMA_CONTEXT_LENGTH=16384` (minimum) or `OLLAMA_CONTEXT_LENGTH=32768` (recommended) in the Ollama server environment (for example `OLLAMA_CONTEXT_LENGTH=32768 ollama serve` or in your Ollama systemd/Docker environment).
+When connecting a local model served by Ollama as an MCP client against Distral's 34-tool surface, raise Ollama's context window from its default `4096` tokens (or point Ollama at a scoped profile such as `/mcp?tools=reader` or `/mcp?tools=coding`). The default window silently truncates the leading system prompt and MCP tool schemas on longer transcripts, causing the model to answer in plain text without calling tools. Set `OLLAMA_CONTEXT_LENGTH=16384` (minimum) or `OLLAMA_CONTEXT_LENGTH=32768` (recommended) in the Ollama server environment (for example `OLLAMA_CONTEXT_LENGTH=32768 ollama serve` or in your Ollama systemd/Docker environment).
