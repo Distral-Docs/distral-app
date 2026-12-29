@@ -41,6 +41,53 @@ export interface ClientSetup {
 
 export const SERVER_NAME = 'distral';
 
+/** Six most common clients shown in the primary grid; all 18 remain searchable/expandable. */
+export const FEATURED_CLIENT_IDS: readonly ClientId[] = [
+  'claude-code',
+  'cursor',
+  'vscode',
+  'claude',
+  'chatgpt',
+  'codex',
+];
+
+/** Short 2-4 word hints rendered under client names in the Connect modal. */
+export const CLIENT_TAGLINES: Record<ClientId, string> = {
+  'claude-code': 'Terminal CLI',
+  codex: 'OpenAI CLI',
+  cursor: '1-click IDE install',
+  antigravity: 'IDE MCP config',
+  vscode: 'Copilot MCP',
+  'gemini-cli': 'Terminal CLI',
+  opencode: 'OpenCode config',
+  jetbrains: 'Junie & AI Assistant',
+  windsurf: 'Cascade MCP',
+  warp: 'Agent MCP',
+  claude: 'Web & desktop',
+  chatgpt: 'Custom MCP app',
+  gemini: 'Enterprise & web',
+  'microsoft-copilot': 'Copilot Studio',
+  perplexity: 'Remote MCP',
+  grok: 'Grok Build & web',
+  deepseek: 'MCP hosts & studios',
+  'meta-ai': 'Muse & Llama MCP',
+};
+
+/** Instant case-insensitive filter across client names, ids, categories, and taglines. */
+export function filterClientSetups(setups: ClientSetup[], query: string): ClientSetup[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return setups;
+  return setups.filter((s) => {
+    const tag = CLIENT_TAGLINES[s.id]?.toLowerCase() ?? '';
+    return (
+      s.label.toLowerCase().includes(q) ||
+      s.id.toLowerCase().includes(q) ||
+      s.category.toLowerCase().includes(q) ||
+      tag.includes(q)
+    );
+  });
+}
+
 /** Base64 of a UTF-8 string, in the browser and in Node. */
 function base64(text: string): string {
   const bytes = new TextEncoder().encode(text);

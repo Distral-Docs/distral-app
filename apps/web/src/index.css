@@ -320,6 +320,49 @@
 [data-theme="dark"] .brand-dark {
   display: block;
 }
+/* Standalone brand icons & selection states for Connect and Extensions dialogs. */
+[data-theme="dark"] .brand-mono-img {
+  filter: invert(1);
+}
+
+.brand-icon {
+  color: var(--brand-color, var(--accent));
+}
+[data-theme="dark"] .brand-icon {
+  color: var(--brand-color-dark, var(--brand-color, var(--accent)));
+}
+
+.brand-monogram {
+  --brand-tint: var(--brand-color, var(--accent));
+  background-color: color-mix(in oklab, var(--brand-tint) 12%, transparent);
+  color: var(--brand-tint);
+  border-radius: 9999px;
+}
+[data-theme="dark"] .brand-monogram {
+  --brand-tint: var(--brand-color-dark, var(--brand-color, var(--accent)));
+  background-color: color-mix(in oklab, var(--brand-tint) 18%, transparent);
+}
+
+.brand-card-selected {
+  --brand-tint: var(--brand-color, var(--accent));
+  background-color: color-mix(in oklab, var(--brand-tint) 8%, transparent);
+  border-color: color-mix(in oklab, var(--brand-tint) 55%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--brand-tint) 24%, transparent);
+}
+[data-theme="dark"] .brand-card-selected {
+  --brand-tint: var(--brand-color-dark, var(--brand-color, var(--accent)));
+  background-color: color-mix(in oklab, var(--brand-tint) 13%, transparent);
+  border-color: color-mix(in oklab, var(--brand-tint) 60%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--brand-tint) 30%, transparent);
+}
+
+.brand-label-selected {
+  color: var(--brand-color, var(--accent));
+}
+[data-theme="dark"] .brand-label-selected {
+  color: var(--brand-color-dark, var(--brand-color, var(--accent)));
+}
+
 /* A state, as a coloured dot beside plain text. Set the tone with data-tone. */
 .status {
   --tone: var(--ink-faint);
