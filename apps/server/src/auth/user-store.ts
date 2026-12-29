@@ -126,6 +126,12 @@ export class UserStore {
     return this.findById(id)!;
   }
 
+  /** Forgets someone who never signed in. People who have are deactivated instead. */
+  removeInvited(id: string): boolean {
+    this.db.prepare("DELETE FROM workspace_grants WHERE user_id = (SELECT id FROM users WHERE id = ? AND status = 'invited')").run(id);
+    return Number(this.db.prepare("DELETE FROM users WHERE id = ? AND status = 'invited'").run(id).changes) > 0;
+  }
+
   recordSignIn(id: string): void {
     this.db.prepare('UPDATE users SET last_sign_in_at = ? WHERE id = ?').run(new Date().toISOString(), id);
   }

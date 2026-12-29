@@ -1325,6 +1325,10 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
+  cancelInvite: (id: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/admin/users/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  repeatInvite: (id: string) =>
+    apiFetch<{ user: DistralUser }>(`/api/admin/users/${encodeURIComponent(id)}/invite`, { method: 'POST' }),
   rebuildIndex: () =>
     apiFetch<{ indexedPages: number; indexedRaw: number }>('/api/admin/rebuild-index', {
       method: 'POST',

@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { UserPlus, Users, X } from 'lucide-react';
 import { api, ApiError, type DistralUser, type UserRole, type WorkspaceGrant } from '../api';
-import { useNativeDialog } from '../ui/platform';
+import { copyText, useNativeDialog } from '../ui/platform';
+import { withBase } from '../ui/base-path';
 import { describeAccess, sameGrants } from '../ui/workspace-access';
 import { WorkspaceAccess } from './WorkspaceAccess';
 
 const ROLES: Array<{ value: UserRole; label: string; help: string }> = [
   { value: 'owner', label: 'Owner', help: 'Everything, including managing admins' },
-  { value: 'admin', label: 'Admin', help: 'All workspaces, users, tokens and the index' },
+  { value: 'admin', label: 'Admin', help: 'All spaces, members, tokens and the index' },
   { value: 'editor', label: 'Editor', help: 'Read and write' },
   { value: 'viewer', label: 'Viewer', help: 'Read only' },
 ];
@@ -47,10 +48,13 @@ export function UsersModal({
   const [role, setRole] = useState<UserRole>('editor');
   const [inviteAccess, setInviteAccess] = useState<AccessDraft>(EVERYTHING);
   const [inviteLimits, setInviteLimits] = useState(false);
-  /** The member whose workspaces are being changed, and the choice so far. */
+  /** The email invited last, so its link can be shown: Distral sends no email. */
+  const [invited, setInvited] = useState<string | null>(null);
+  /** The member whose spaces are being changed, and the choice so far. */
   const [editing, setEditing] = useState<({ userId: string } & AccessDraft) | null>(null);
   useNativeDialog(dialogRef, open, onClose);
 
+  const link = `${window.location.origin}${withBase('/')}`;
   const isOwner = currentRole === 'owner';
   const assignable = ROLES.filter((r) => isOwner || r.value === 'editor' || r.value === 'viewer');
 
@@ -72,6 +76,7 @@ export function UsersModal({
   useEffect(() => {
     if (!open) return;
     setEditing(null);
+    setInvited(null);
     void refresh();
   }, [open]);
 
@@ -79,7 +84,7 @@ export function UsersModal({
     let failed: string | null = null;
     try {
       await action();
-      onNotify?.(done);
+      if (done) onNotify?.(done);
     } catch (err) {
       failed = errorText(err, 'That change was not saved.');
     }
@@ -93,10 +98,17 @@ export function UsersModal({
     e.preventDefault();
     const restricted = role === 'editor' || role === 'viewer';
     const grants = restricted ? inviteAccess.grants : [];
-    if (!(await run(() => api.inviteUser({ email: email.trim(), role, grants }), `Invited ${email.trim()}`))) return;
+    const to = email.trim();
+    setInvited(null);
+    if (!(await run(() => api.inviteUser({ email: to, role, grants }), `Invited ${to}`))) return;
+    setInvited(to);
     setEmail('');
     setInviteAccess(EVERYTHING);
     setInviteLimits(false);
+  }
+
+  async function copyLink() {
+    onNotify?.((await copyText(link)) ? 'Link copied' : `Could not copy. The link is ${link}`);
   }
 
   const canManage = (u: DistralUser) =>
@@ -115,7 +127,7 @@ export function UsersModal({
             <h2 id="users-dialog-title" className="font-semibold text-sm text-[var(--ink-primary)]">
               Members
             </h2>
-            <p className="text-2xs text-[var(--ink-muted)]">Who can sign in, their role, and which workspaces they see</p>
+            <p className="text-2xs text-[var(--ink-muted)]">Who can sign in, their role, and which spaces they see</p>
           </div>
         </div>
         <button
@@ -192,19 +204,38 @@ export function UsersModal({
               </div>
             ) : (
               <p className="basis-full text-xs text-[var(--ink-secondary)]">
-                They will see all workspaces.{' '}
+                They will see all spaces.{' '}
                 <button
                   type="button"
                   onClick={() => setInviteLimits(true)}
                   className="font-medium text-[var(--accent)] hover:underline cursor-pointer"
                 >
-                  Choose workspaces
+                  Choose spaces
                 </button>
               </p>
             ))}
-          <p className="basis-full text-2xs text-[var(--ink-muted)]">
-            They join the first time they sign in with that email.
-          </p>
+          {invited ? (
+            <div
+              role="status"
+              className="basis-full flex flex-wrap items-center justify-between gap-2 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2"
+            >
+              <p className="min-w-0 flex-1 basis-[16rem] text-xs text-[var(--ink-primary)]">
+                Send <span className="font-medium">{invited}</span> this link. They join when they sign in with that email.
+                <span className="block mt-0.5 font-mono text-2xs text-[var(--ink-muted)] break-all">{link}</span>
+              </p>
+              <button
+                type="button"
+                onClick={() => void copyLink()}
+                className="px-2.5 py-1 rounded-sm border border-[var(--border-default)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                Copy link
+              </button>
+            </div>
+          ) : (
+            <p className="basis-full text-2xs text-[var(--ink-muted)]">
+              You get a link to send them. They join when they sign in with that email.
+            </p>
+          )}
         </form>
 
         <div className="divide-y divide-[var(--border-subtle)] border border-[var(--border-subtle)] rounded-lg overflow-hidden">
@@ -221,7 +252,7 @@ export function UsersModal({
                     </div>
                     <div className="text-2xs text-[var(--ink-muted)] truncate">
                       {u.email ?? u.subject}
-                      {u.status === 'invited' && ', invited but not signed in yet'}
+                      {u.status === 'invited' && ', invited, hasn’t joined yet'}
                       {u.status === 'deactivated' && ', deactivated'}
                     </div>
                   </div>
@@ -241,6 +272,32 @@ export function UsersModal({
                         </option>
                       ))}
                     </select>
+                    {manageable && u.status === 'invited' && (
+                      <>
+                        <button
+                          type="button"
+                          aria-label={`Copy the link for ${u.email}`}
+                          onClick={() => {
+                            void copyLink();
+                            void run(() => api.repeatInvite(u.id), '');
+                          }}
+                          className="px-2.5 py-1 rounded-sm border border-[var(--border-subtle)] hover:border-[var(--border-default)] text-[var(--ink-secondary)] cursor-pointer"
+                        >
+                          Copy link
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Cancel the invite for ${u.email}`}
+                          onClick={() => {
+                            if (invited === u.email) setInvited(null);
+                            void run(() => api.cancelInvite(u.id), 'Invite cancelled');
+                          }}
+                          className="px-2.5 py-1 rounded-sm border border-[var(--border-subtle)] hover:border-[var(--border-default)] text-[var(--ink-secondary)] cursor-pointer"
+                        >
+                          Cancel invite
+                        </button>
+                      </>
+                    )}
                     {manageable && u.status !== 'invited' && (
                       <button
                         type="button"
@@ -292,7 +349,7 @@ export function UsersModal({
                       {manageable && (
                         <button
                           type="button"
-                          aria-label={`Change workspaces for ${u.email ?? u.subject}`}
+                          aria-label={`Change spaces for ${u.email ?? u.subject}`}
                           onClick={() => setEditing({ userId: u.id, grants: u.grants, complete: true })}
                           className="ml-2 font-medium text-[var(--accent)] hover:underline cursor-pointer"
                         >
@@ -306,7 +363,7 @@ export function UsersModal({
           })}
         </div>
         <p className="text-2xs text-[var(--ink-muted)]">
-          Admins and owners always see every workspace.
+          Admins and owners always see every space.
         </p>
       </div>
     </dialog>

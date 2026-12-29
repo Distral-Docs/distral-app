@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { internalError } from '../internal-error.js';
-import type { OidcBridge } from '../auth/oidc.js';
+import { MemberSyncError, type OidcBridge } from '../auth/oidc.js';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createHmac, randomBytes, randomUUID, scrypt } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
@@ -373,7 +373,7 @@ export function createWebApiRoutes(deps: {
   /** Whether Distral Connect (mcp.distral.app) may link to this server. */
   relayPolicy?: ConnectRelayPolicy;
   /** With AUTH_MODE=oidc: signing out also ends the provider's session, where it supports that. */
-  oidcBridge?: Partial<Pick<OidcBridge, 'buildLogoutUrl' | 'verifySyncToken'>>;
+  oidcBridge?: Partial<Pick<OidcBridge, 'buildLogoutUrl' | 'verifySyncToken' | 'syncMember'>>;
   /** Native GitHub App sync engine (POST /api/sync/github-event). */
   githubSync?: GitHubSyncService;
   /** Read-only share links; the public side is served under /s by share-routes.ts. */
@@ -1670,8 +1670,16 @@ export function createWebApiRoutes(deps: {
       const status = err.code === 'NOT_FOUND' ? 404 : err.code === 'CONFLICT' ? 409 : 403;
       return c.json({ code: err.code, message: err.message }, status);
     }
+    if (err instanceof MemberSyncError) {
+      return c.json({ code: err.unreachable ? 'PROVIDER_UNREACHABLE' : 'PROVIDER_REFUSED', message: err.message }, err.unreachable ? 502 : 409);
+    }
     return handleApiError(c, err);
   };
+  /**
+   * On Distral Cloud the provider decides who may open the workspace and with which role, so it hears
+   * of a change first: if it says no, nothing changes here either. A no-op everywhere else.
+   */
+  const syncMember: OidcBridge['syncMember'] = async (change) => (await deps.oidcBridge?.syncMember?.(change)) ?? false;
 
   app.get('/admin/users', (c) => {
     try {
@@ -1699,6 +1707,8 @@ export function createWebApiRoutes(deps: {
       if (authStore.users.findByEmail(body.email)) {
         throw new UserAdminError('CONFLICT', `A user with the email ${body.email} already exists.`);
       }
+      const invitedBy = actor.userId ? authStore.users.findById(actor.userId)?.email : undefined;
+      await syncMember({ action: 'set', email: body.email.toLowerCase(), role: body.role, ...(invitedBy ? { invitedBy } : {}) });
       const user = authStore.users.create({
         subject: null,
         email: body.email.toLowerCase(),
@@ -1733,6 +1743,9 @@ export function createWebApiRoutes(deps: {
       if (body.status === 'active' && target.status === 'invited') {
         throw new UserAdminError('CONFLICT', 'An invited user becomes active when they first sign in.');
       }
+      if (body.role && body.role !== target.role && target.email && target.status !== 'deactivated') {
+        await syncMember({ action: 'set', email: target.email, role: body.role });
+      }
       authStore.users.update(target.id, {
         role: body.role,
         display_name: body.display_name,
@@ -1745,6 +1758,39 @@ export function createWebApiRoutes(deps: {
         authStore.revokePatsForSubject(target.subject);
       }
       return c.json({ user: authStore.users.findById(target.id) });
+    } catch (err) {
+      return userAdminError(c, err);
+    }
+  });
+
+  /** Cancel an invite. Someone who has signed in is deactivated instead, so their work keeps its author. */
+  app.delete('/admin/users/:id', async (c) => {
+    try {
+      const actor = getPrincipal(c);
+      knowledge.policy.assertScope(actor, 'admin');
+      const target = authStore.users.findById(c.req.param('id'));
+      if (!target) throw new UserAdminError('NOT_FOUND', 'No such user.');
+      assertCanManage(authStore, actor, target, {});
+      if (target.status !== 'invited') throw new UserAdminError('CONFLICT', 'They have already joined. Deactivate them instead.');
+      if (target.email) await syncMember({ action: 'cancel', email: target.email });
+      return c.json({ deleted: authStore.users.removeInvited(target.id) });
+    } catch (err) {
+      return userAdminError(c, err);
+    }
+  });
+
+  /** Tell the sign-in provider about an invite again, for one made before it kept invites. */
+  app.post('/admin/users/:id/invite', async (c) => {
+    try {
+      const actor = getPrincipal(c);
+      knowledge.policy.assertScope(actor, 'admin');
+      const target = authStore.users.findById(c.req.param('id'));
+      if (!target) throw new UserAdminError('NOT_FOUND', 'No such user.');
+      assertCanManage(authStore, actor, target, {});
+      if (target.status !== 'invited' || !target.email) throw new UserAdminError('CONFLICT', 'They have already joined.');
+      const invitedBy = actor.userId ? authStore.users.findById(actor.userId)?.email : undefined;
+      await syncMember({ action: 'set', email: target.email, role: target.role, ...(invitedBy ? { invitedBy } : {}) });
+      return c.json({ user: target });
     } catch (err) {
       return userAdminError(c, err);
     }
