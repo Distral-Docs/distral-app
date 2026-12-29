@@ -44,6 +44,26 @@ export function textSplice(from: string, to: string): { index: number; remove: n
   return { index: start, remove: endFrom - start, insert: to.slice(start, endTo) };
 }
 
+/**
+ * Both sides changed `base`: `mine` here, `theirs` on the server. Keeps both changes; where they
+ * touch the same place, the server's text stays and this side's typing goes right after it.
+ */
+export function mergeText(base: string, mine: string, theirs: string): string {
+  if (mine === theirs || mine === base) return theirs;
+  if (theirs === base) return mine;
+  const a = textSplice(base, mine)!;
+  const b = textSplice(base, theirs)!;
+  const put = (text: string, at: number, remove: number, insert: string) => text.slice(0, at) + insert + text.slice(at + remove);
+  // The same typing on both sides, one a little further along.
+  if (a.index === b.index && a.remove === b.remove) {
+    if (b.insert.includes(a.insert)) return theirs;
+    if (a.insert.includes(b.insert)) return mine;
+  }
+  if (a.index + a.remove <= b.index) return put(theirs, a.index, a.remove, a.insert);
+  if (b.index + b.remove <= a.index) return put(theirs, a.index + b.insert.length - b.remove, a.remove, a.insert);
+  return put(theirs, b.index + b.insert.length, 0, a.insert);
+}
+
 function isLow(code: number): boolean {
   return code >= 0xdc00 && code <= 0xdfff;
 }
@@ -53,7 +73,7 @@ export interface LiveDocEvents {
   synced: { canEdit: boolean; baseRevision: string };
   /**
    * The server's copy has another lineage (it lost unsaved state). `doc` is a fresh document; the
-   * editor rebinds to it. Unsent local text was carried over as one edit.
+   * editor rebinds to it. What was typed here since the last save was carried over.
    */
   replaced: { doc: Y.Doc };
   closed: { reason: string };
@@ -78,6 +98,8 @@ export class LiveDocSync {
    * typing it hasn't pushed yet. Otherwise that typing could be overwritten by the server's text.
    */
   beforeRemote: (() => void) | null = null;
+  /** The page as last known to be in Git, to tell typing here from an older copy of the page. */
+  private saved: { text: string; meta: Record<string, unknown> } | null = null;
   private readonly stops: Array<() => void> = [];
   private readonly listeners = new Map<keyof LiveDocEvents, Set<(e: never) => void>>();
 
@@ -90,7 +112,11 @@ export class LiveDocSync {
       conn.on('sync', (m) => this.receive(m, true)),
       conn.on('awareness', (m) => this.receive(m)),
       conn.on('doc_closed', ({ reason }) => this.emit('closed', { reason })),
-      conn.on('doc_base', ({ revision }) => this.emit('base', { revision })),
+      conn.on('doc_base', ({ revision }) => {
+        // While edits are still on their way up, the text here is ahead of what was saved.
+        if (!conn.pending) this.saved = this.copy();
+        this.emit('base', { revision });
+      }),
       conn.on('doc_conflict', ({ revision }) => this.emit('conflict', { revision })),
       conn.on('status', ({ connected }) => {
         if (!connected) this.synced = false;
@@ -148,11 +174,19 @@ export class LiveDocSync {
     return toB64(encoding.toUint8Array(enc));
   }
 
+  private copy(): { text: string; meta: Record<string, unknown> } {
+    return { text: this.text.toString(), meta: this.meta.toJSON() };
+  }
+
   private onInit(init: DocInit): void {
     this.canEdit = init.can_edit;
     if (this.epoch !== null && this.epoch !== init.epoch) {
       // Another lineage: start a fresh copy so Yjs doesn't merge two copies of the same text.
-      const unsent = this.conn.pending ? this.text.toString() : null;
+      // The server may have lost edits it had already taken (it stopped before writing them down),
+      // so compare with the last saved page instead of trusting what was sent.
+      const mine = this.copy();
+      const saved = this.saved ?? mine;
+      this.conn.dropQueued();
       const local = this.awareness.getLocalState();
       this.awareness.destroy();
       this.doc.destroy();
@@ -161,20 +195,23 @@ export class LiveDocSync {
       this.attach();
       this.epoch = init.epoch;
       for (const m of init.messages) this.receive(m);
-      if (unsent !== null && init.can_edit) {
-        const splice = textSplice(this.text.toString(), unsent);
-        if (splice) {
-          this.doc.transact(() => {
-            if (splice.remove) this.text.delete(splice.index, splice.remove);
-            if (splice.insert) this.text.insert(splice.index, splice.insert);
-          });
-        }
+      this.saved = this.copy();
+      if (init.can_edit) {
+        const splice = textSplice(this.text.toString(), mergeText(saved.text, mine.text, this.text.toString()));
+        this.doc.transact(() => {
+          if (splice?.remove) this.text.delete(splice.index, splice.remove);
+          if (splice?.insert) this.text.insert(splice.index, splice.insert);
+          for (const [key, value] of Object.entries(mine.meta)) {
+            if (JSON.stringify(value) !== JSON.stringify(saved.meta[key])) this.meta.set(key, value);
+          }
+        });
       }
       if (local) this.awareness.setLocalState(local);
       this.emit('replaced', { doc: this.doc });
     } else {
       this.epoch = init.epoch;
       for (const m of init.messages) this.receive(m);
+      this.saved ??= this.copy();
       // Our own step 1, so the server sends whatever we're missing, and our cursor again.
       const enc = encoding.createEncoder();
       encoding.writeVarUint(enc, MESSAGE_SYNC);

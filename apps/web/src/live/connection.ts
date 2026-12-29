@@ -8,6 +8,10 @@ export const HEARTBEAT_MS = 20_000;
  * per workspace, so a handful of people typing stay well inside it.
  */
 export const SEND_BATCH_MS = 150;
+/** Waits between tries to open the stream again after the browser gave up on it. */
+export const RETRY_MS = [1_000, 2_000, 4_000, 8_000, 15_000] as const;
+/** How long a save waits for a lost connection to come back (a sleeping workspace takes a few seconds). */
+export const RECONNECT_WAIT_MS = 15_000;
 
 /** Live edits not yet saved to Git (like Confluence's unpublished changes). */
 export interface DraftInfo {
@@ -46,7 +50,8 @@ type Listener<K extends keyof LiveEvents> = (data: LiveEvents[K]) => void;
 
 /** What the connection needs from the browser; tests swap it. */
 export interface LiveTransport {
-  open(url: string, onEvent: (event: string, data: string) => void, onError: () => void): { close(): void };
+  /** `onError(true)` means the stream is over; otherwise it retries by itself. */
+  open(url: string, onEvent: (event: string, data: string) => void, onError: (ended?: boolean) => void): { close(): void };
   post(url: string, body: unknown): Promise<{ status: number; json(): Promise<any> }>;
 }
 
@@ -56,7 +61,9 @@ export const browserTransport: LiveTransport = {
     for (const name of ['hello', 'presence', 'page_changed', 'comments_changed', 'doc_init', 'sync', 'awareness', 'doc_closed', 'doc_base', 'doc_conflict']) {
       source.addEventListener(name, (e) => onEvent(name, (e as MessageEvent).data as string));
     }
-    source.onerror = onError;
+    // The browser retries a dropped stream, but gives up for good when the answer is an error, as
+    // while a Cloud workspace wakes up or the server restarts.
+    source.onerror = () => onError(source.readyState === EventSource.CLOSED);
     return { close: () => source.close() };
   },
   async post(url, body) {
@@ -84,6 +91,8 @@ export class LivePageConnection {
   private inFlight: Promise<void> | null = null;
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private closed = false;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private retries = 0;
   private state: PresenceState;
   /** Wait before the next send after the server said "too many requests"; doubles up to 8s. */
   private backoffMs = 0;
@@ -116,19 +125,34 @@ export class LivePageConnection {
     this.stream = this.transport.open(
       path,
       (event, raw) => this.dispatch(event, raw),
-      () => {
-        // EventSource retries by itself; a new hello brings a new connection id.
+      (ended) => {
+        // A new hello brings a new connection id.
         this.connId = null;
         this.emit('status', { connected: false });
+        if (ended) this.retryLater();
       },
     );
     this.heartbeat = setInterval(() => void this.beat(), HEARTBEAT_MS);
     return this;
   }
 
+  private retryLater(): void {
+    if (this.closed || this.retryTimer) return;
+    const wait = RETRY_MS[Math.min(this.retries, RETRY_MS.length - 1)]!;
+    this.retries++;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      // A tab nobody is looking at waits, so it doesn't keep a sleeping workspace awake.
+      if (typeof document === 'undefined' || !document.hidden) return this.reconnect();
+      document.addEventListener('visibilitychange', () => this.reconnect(), { once: true });
+    }, wait);
+  }
+
   /** Starts over with a fresh stream, e.g. after the server forgot this connection. */
   reconnect(): void {
     if (this.closed) return;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
     this.stream?.close();
     this.stream = null;
     if (this.heartbeat) clearInterval(this.heartbeat);
@@ -144,8 +168,10 @@ export class LivePageConnection {
     this.stream = null;
     if (this.heartbeat) clearInterval(this.heartbeat);
     if (this.sendTimer) clearTimeout(this.sendTimer);
+    if (this.retryTimer) clearTimeout(this.retryTimer);
     this.heartbeat = null;
     this.sendTimer = null;
+    this.retryTimer = null;
     this.listeners.clear();
   }
 
@@ -165,6 +191,19 @@ export class LivePageConnection {
   /** Whether some edits haven't been accepted by the server yet. */
   get pending(): boolean {
     return this.outbox.length > 0 || this.inFlight !== null;
+  }
+
+  /** Forgets queued edits. They only make sense against a copy of the document the server no longer has. */
+  dropQueued(): void {
+    this.outbox = [];
+  }
+
+  /** Waits for the connection, trying again right away if it was lost. False when it doesn't come back in time. */
+  private async connected(ms = RECONNECT_WAIT_MS): Promise<boolean> {
+    const deadline = Date.now() + ms;
+    if (!this.connId && this.retryTimer) this.reconnect();
+    while (!this.connId && !this.closed && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    return this.connId !== null;
   }
 
   /** Sends what's queued now. Resolves once the server has answered. */
@@ -194,7 +233,9 @@ export class LivePageConnection {
           this.outbox.unshift(...messages);
           this.backoffMs = Math.min(this.backoffMs ? this.backoffMs * 2 : 500, 8_000);
         } else if (res.status === 404) {
-          // The server forgot this connection; a fresh stream resyncs everything we hold.
+          // The server forgot this connection. A fresh stream resyncs everything we hold; until then
+          // these count as unsent, so nothing typed here is taken for saved.
+          this.outbox.unshift(...messages);
           this.reconnect();
         } else {
           const body = await res.json().catch(() => ({}));
@@ -218,6 +259,9 @@ export class LivePageConnection {
    * edits so the server acts on everything typed here.
    */
   async action(route: 'save' | 'discard', body: Record<string, unknown> = {}): Promise<{ status: number; body: any }> {
+    if (!(await this.connected())) {
+      return { status: 503, body: { code: 'OFFLINE', message: 'Distral can’t be reached right now. Your text is still here; try again in a moment.' } };
+    }
     // Every edit typed here must be on the server first, even if it's busy for a moment.
     for (let attempt = 0; attempt < 6; attempt++) {
       await this.flush();
@@ -227,7 +271,9 @@ export class LivePageConnection {
     if (this.outbox.length > 0) {
       return { status: 503, body: { code: 'BUSY', message: 'Your latest edits haven’t reached the server yet. Try again in a moment.' } };
     }
-    if (!this.connId) return { status: 0, body: { code: 'OFFLINE', message: 'Not connected to the live page.' } };
+    if (!(await this.connected())) {
+      return { status: 503, body: { code: 'OFFLINE', message: 'Distral can’t be reached right now. Your text is still here; try again in a moment.' } };
+    }
     const res = await this.transport.post(`/api/live/pages/${encodeURIComponent(this.pageId)}/${route}`, {
       conn_id: this.connId,
       ...body,
@@ -259,6 +305,7 @@ export class LivePageConnection {
     if (event === 'hello') {
       const hello = data as LiveEvents['hello'];
       this.connId = hello.conn_id;
+      this.retries = 0;
       // A reconnect opens with the state the page started with; restate the current one.
       if (hello.you?.state !== this.state) void this.beat(this.state);
       this.emit('status', { connected: true });
