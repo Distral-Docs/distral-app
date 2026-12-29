@@ -113,6 +113,9 @@ export interface ModeCopy {
   connectAiSubtitle: string;
   endpointLabel: string;
   advancedLabel: string;
+  connectTabs: { clients: string; sync: string; tokens: string; webhooks: string };
+  addressLabel: string;
+  tryItLabel: string;
   // Sidebar
   emptySpacesLabel: string;
   // Margin drawer
@@ -154,9 +157,12 @@ const SIMPLE: ModeCopy = {
   factsAccept: 'Use this answer',
   factsEvidence: 'See evidence',
   connectAiLabel: 'Connect AI',
-  connectAiSubtitle: 'Add this wiki to Claude, ChatGPT and other AI assistants',
+  connectAiSubtitle: 'Your AI apps can read and write these pages',
   endpointLabel: 'Your wiki’s address for AI assistants',
   advancedLabel: 'Advanced: access tokens and OAuth apps',
+  connectTabs: { clients: 'AI apps', sync: 'Code repos', tokens: 'Access tokens', webhooks: 'Webhooks' },
+  addressLabel: 'Address',
+  tryItLabel: 'Once it’s connected, try it out.',
   emptySpacesLabel: 'Your spaces will show here.',
   sourcesHeading: (n) => `Sources (${n})`,
   detailsHeading: 'Page details',
@@ -199,6 +205,9 @@ const DEVELOPER: ModeCopy = {
   connectAiSubtitle: 'Connect coding assistants and manage scoped personal access tokens',
   endpointLabel: 'Streamable HTTP MCP Endpoint',
   advancedLabel: 'Personal access tokens, OAuth clients and relay',
+  connectTabs: { clients: 'AI Clients', sync: 'Git & CI Sync', tokens: 'Tokens & OAuth', webhooks: 'Webhooks & Tools' },
+  addressLabel: 'MCP URL',
+  tryItLabel: 'Test once connected, or copy optional voice handoff instructions.',
   emptySpacesLabel: 'Your spaces will show here.',
   sourcesHeading: (n) => `Provenance & citations (${n})`,
   detailsHeading: 'Document details',

@@ -25,13 +25,26 @@ import { buildMatcher, filterHits, highlightParts } from '../ui/search-filter';
 import { formatPageSlug } from '../ui/platform';
 import { useModeCopy } from './DeveloperMode';
 
+/** The words of a snippet, without the Markdown around them. */
 function cleanSnippetText(snippet: string): string {
   return snippet
-    .replace(/^\s*#{1,6}\s+/, '')
+    // Marks at the start of a line: headings, quotes, callouts, list bullets and to-do boxes.
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
+    .replace(/^[ \t]*(?:>[ \t]?)+(?:\[!\w+\][+-]?[ \t]*)?/gm, '')
+    .replace(/^[ \t]*[-*+][ \t]+(?:\[[ xX]\][ \t]+)?/gm, '')
+    // Table rules, then the bars between cells.
+    .replace(/^[ \t]*\|?[ \t:|-]*-{3,}[ \t:|-]*$/gm, ' ')
+    .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_m, cells: string) => cells.replace(/\s*\|\s*/g, ' · ').trim())
+    .replace(/<!--.*?-->|<\/?(?:details|summary|br)\b[^>]*>/gi, ' ')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(^|[^\]])\[([^\]]+)\]\([^)\s]+(?:\s+"[^"]*")?\)/g, '$1$2')
+    .replace(/(\*\*|__)(?=\S)(.+?)\1/g, '$2')
+    .replace(/(^|[^*\w])\*(?=[^\s*])([^*\n]+)\*(?!\w)/g, '$1$2')
     // Diagram and code fences are markup, not words from the page.
     .replace(/(```|~~~)[\w-]*/g, ' ')
     .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
-    .replace(/\[\[([^\]]+)\]\]/g, (_m, target: string) => formatSpaceName(formatPageSlug(target)));
+    .replace(/\[\[([^\]]+)\]\]/g, (_m, target: string) => formatSpaceName(formatPageSlug(target)))
+    .replace(/`([^`\n]+)`/g, '$1');
 }
 
 /** The snippet without the page's title or heading in front, which the result already shows above it. */

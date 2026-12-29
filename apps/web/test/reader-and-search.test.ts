@@ -58,6 +58,16 @@ describe('search results', () => {
     expect(snippetBody({ title: 'Refund', heading_path: 'Refund', snippet: 'Refunds take a day.' })).toBe('Refunds take a day.');
     expect(snippetBody({ title: 'Refunds', heading_path: 'Refunds', snippet: 'Refunds' })).toBe('Refunds');
   });
+  it('show the words of a page, not its Markdown', () => {
+    const body = (snippet: string) => snippetBody({ title: 'T', heading_path: 'T', snippet }).replace(/\s+/g, ' ');
+    expect(body('**Budget:** see [the sheet](https://example.com/a) and `npm test`')).toBe('Budget: see the sheet and npm test');
+    expect(body('- [ ] Send the invoice\n- [x] Pick photos')).toBe('Send the invoice Pick photos');
+    expect(body('> [!TIP]\n> Ask *early*')).toBe('Ask early');
+    expect(body('| Item | Cost |\n| --- | ---: |\n| Film | 40 |')).toBe('Item · Cost Film · 40');
+    expect(body('![A cat](assets/default/cat.png) See [[default/cats|Cats]]')).toBe('A cat See Cats');
+    // Not Markdown, so it stays.
+    expect(body('2 * 3 * 4 and snake_case_name and a - b')).toBe('2 * 3 * 4 and snake_case_name and a - b');
+  });
   it('leave out code fences', () => {
     expect(snippetBody({ title: 'Map', heading_path: 'Map', snippet: '```mermaid\nflowchart LR' })).toBe('flowchart LR');
   });
