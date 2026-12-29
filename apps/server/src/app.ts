@@ -60,6 +60,13 @@ import { ConnectRelayPolicy } from './auth/connect-relay.js';
 import { createPat, mintExtensionToken } from './auth/tokens.js';
 import { createMcpHandler } from './mcp/handler.js';
 import { createWebApiRoutes, createWebSignInCompleter } from './web/api-routes.js';
+import {
+  GitHubAppClient,
+  parseGitHubWebhookPayload,
+  verifyGitHubSignature,
+} from './github/client.js';
+import { GITHUB_SYNC_COMMENT_MARKER, GitHubSyncService } from './github/sync-service.js';
+import { GitLabClient, parseGitLabWebhookPayload, verifyGitLabToken } from './sync/gitlab.js';
 import { PageEventBus } from './live/events.js';
 import { PresenceHub } from './live/presence.js';
 import { LiveDocRegistry } from './live/doc-room.js';
@@ -84,6 +91,7 @@ export interface DistralAppInstance {
   emailNotifier: EmailNotifier;
   webhooks: WebhookStore;
   webhookDispatcher: WebhookDispatcher;
+  githubSync: GitHubSyncService;
   events: EventSource;
   shares: PageShareService;
   reconciliation: ReconciliationStore;
@@ -172,7 +180,11 @@ export interface DistralAppOptions {
   /** Replaces the HTTPS fetch of client metadata documents (tests). */
   clientMetadataFetcher?: ClientMetadataFetcher;
   /** Replaces the upstream OIDC provider (tests). */
-  oidcBridge?: Pick<OidcBridge, 'buildAuthorizationUrl' | 'exchangeCode'> & Partial<Pick<OidcBridge, 'buildLogoutUrl'>>;
+  oidcBridge?: Pick<OidcBridge, 'buildAuthorizationUrl' | 'exchangeCode'> & Partial<Pick<OidcBridge, 'buildLogoutUrl' | 'verifySyncToken'>>;
+  /** Replaces the GitHub App API client for self-hosted /webhooks/github (tests). */
+  githubAppClient?: GitHubAppClient;
+  /** Replaces the GitLab API client for /webhooks/gitlab (tests). */
+  gitlabClient?: GitLabClient;
   /**
    * The edition and paid features to run with. Community builds leave this
    * out and get `COMMUNITY_FEATURES`; an Enterprise or Cloud build passes the
@@ -421,6 +433,32 @@ export async function createDistralApp(
   // One stream of page, comment and proposal events for outgoing webhooks and Slack.
   const webhooks = new WebhookStore(stateDb);
   webhooks.init();
+  const githubSync = new GitHubSyncService({
+    db: stateDb,
+    knowledge,
+    proposals,
+    comments,
+    assist,
+    baseUrl: config.baseUrl,
+    reconciliationPipeline,
+  });
+  githubSync.init();
+  const githubAppClient =
+    options.githubAppClient ??
+    (config.githubApp
+      ? new GitHubAppClient({
+          appId: config.githubApp.appId,
+          privateKeyPem: config.githubApp.privateKeyPem,
+        })
+      : undefined);
+  const gitlabClient =
+    options.gitlabClient ??
+    (config.gitlab
+      ? new GitLabClient({
+          baseUrl: config.gitlab.baseUrl,
+          accessToken: config.gitlab.accessToken,
+        })
+      : undefined);
   const events = new EventSource({
     audit: auditStore,
     comments,
@@ -598,6 +636,7 @@ export async function createDistralApp(
       features,
       relayPolicy,
       oidcBridge,
+      githubSync,
       shares,
       imports,
       reconciliation,
@@ -638,6 +677,200 @@ export async function createDistralApp(
   // Public, read-only share links: one page each, no sign-in. Before the web app's catch-all.
   app.route('/s', createShareRoutes({ shares, ...(indexHtml ? { appHtml: htmlResponse } : {}) }));
 
+  // Self-hosted GitHub App webhook receiver (disabled in read-only demo or when unconfigured).
+  if (!config.readOnlyDemo) {
+    app.post('/webhooks/github', async (c) => {
+      const webhookSecret = config.githubApp?.webhookSecret;
+      if (!webhookSecret || !githubAppClient) {
+        return c.json({ code: 'NOT_FOUND', message: 'GitHub App webhook is not configured.' }, 404);
+      }
+      const rawBody = await c.req.text();
+      const signature = c.req.header('x-hub-signature-256');
+      if (!verifyGitHubSignature(rawBody, signature, webhookSecret)) {
+        return c.json({ code: 'UNAUTHORIZED', message: 'Invalid webhook signature.' }, 401);
+      }
+      const eventName = c.req.header('x-github-event') ?? '';
+      if (eventName === 'ping') {
+        return c.json({ ok: true, pong: true });
+      }
+      let payload: unknown;
+      try {
+        payload = JSON.parse(rawBody);
+      } catch {
+        return c.json({ code: 'VALIDATION_ERROR', message: 'Invalid JSON payload.' }, 400);
+      }
+      const parsed = parseGitHubWebhookPayload(eventName, payload);
+      if (!parsed) {
+        return c.json({ ok: true, ignored: true });
+      }
+      const deliveryId = c.req.header('x-github-delivery') || undefined;
+      const files =
+        parsed.kind === 'pull_request'
+          ? await githubAppClient.getPullRequestFiles(
+              parsed.installationId,
+              parsed.owner,
+              parsed.repoName,
+              parsed.prNumber,
+            )
+          : await githubAppClient.getCompareFiles(
+              parsed.installationId,
+              parsed.owner,
+              parsed.repoName,
+              parsed.beforeSha,
+              parsed.afterSha,
+            );
+
+      const syncPrincipal: AuthPrincipal = {
+        subject: parsed.actor ? `github:${parsed.actor}` : 'github-app',
+        clientId: 'github-app',
+        scopes: ['knowledge:read', 'knowledge:write'],
+        workspaces: ['*'],
+        authType: 'oauth',
+        actorType: 'agent',
+        proposeOnly: true,
+      };
+      const result = await githubSync.handleEvent(syncPrincipal, {
+        provider: 'github',
+        delivery_id: deliveryId,
+        event: parsed.kind,
+        ...(parsed.kind === 'pull_request'
+          ? {
+              action: parsed.action,
+              merged: parsed.merged,
+              pr_number: parsed.prNumber,
+              pr_title: parsed.prTitle,
+              pr_url: parsed.prUrl || undefined,
+              commit_sha: parsed.headSha,
+            }
+          : {
+              commit_sha: parsed.afterSha,
+              pr_title: parsed.commitTitle,
+              commit_url: parsed.commitUrl,
+            }),
+        repo: parsed.repo,
+        branch: parsed.branch,
+        default_branch: parsed.defaultBranch,
+        actor: parsed.actor,
+        files,
+      });
+
+      if (result.mode === 'pr_check' && parsed.kind === 'pull_request') {
+        await githubAppClient
+          .createCheckRun(parsed.installationId, parsed.owner, parsed.repoName, {
+            name: 'Distral Docs Sync',
+            headSha: parsed.headSha,
+            conclusion: result.affected.length > 0 ? 'neutral' : 'success',
+            title: result.check_title ?? 'Distral Docs check complete',
+            summary: result.check_summary_markdown ?? 'Checked changed files against canonical documentation.',
+          })
+          .catch((err) => logger.warn('github check run post failed', { repo: parsed.repo, err }));
+        if (result.affected.length > 0 && result.pr_comment_markdown) {
+          await githubAppClient
+            .upsertPrComment(
+              parsed.installationId,
+              parsed.owner,
+              parsed.repoName,
+              parsed.prNumber,
+              result.pr_comment_markdown,
+              GITHUB_SYNC_COMMENT_MARKER,
+            )
+            .catch((err) => logger.warn('github pr comment post failed', { repo: parsed.repo, err }));
+        }
+      } else if (
+        result.mode === 'sync' &&
+        parsed.kind === 'pull_request' &&
+        result.actions.length > 0 &&
+        result.pr_comment_markdown
+      ) {
+        await githubAppClient
+          .upsertPrComment(
+            parsed.installationId,
+            parsed.owner,
+            parsed.repoName,
+            parsed.prNumber,
+            result.pr_comment_markdown,
+            GITHUB_SYNC_COMMENT_MARKER,
+          )
+          .catch((err) => logger.warn('github pr sync comment failed', { repo: parsed.repo, err }));
+      }
+
+      return c.json({ ok: true, ...result });
+    });
+
+    app.post('/webhooks/gitlab', async (c) => {
+      const webhookSecret = config.gitlab?.webhookSecret;
+      if (!webhookSecret || !gitlabClient) {
+        return c.json({ code: 'NOT_FOUND', message: 'GitLab webhook is not configured.' }, 404);
+      }
+      if (!verifyGitLabToken(c.req.header('x-gitlab-token'), webhookSecret)) {
+        return c.json({ code: 'UNAUTHORIZED', message: 'Invalid GitLab webhook token.' }, 401);
+      }
+      let payload: unknown;
+      try {
+        payload = await c.req.json();
+      } catch {
+        return c.json({ code: 'VALIDATION_ERROR', message: 'Invalid JSON payload.' }, 400);
+      }
+      const parsed = parseGitLabWebhookPayload(c.req.header('x-gitlab-event') ?? '', payload);
+      if (!parsed) {
+        return c.json({ ok: true, ignored: true });
+      }
+      const deliveryId = c.req.header('x-gitlab-event-uuid') || undefined;
+      const files =
+        parsed.kind === 'merge_request'
+          ? await gitlabClient.getMergeRequestFiles(parsed.projectId, parsed.mrIid)
+          : await gitlabClient.getCompareFiles(parsed.projectId, parsed.beforeSha, parsed.afterSha);
+
+      const syncPrincipal: AuthPrincipal = {
+        subject: parsed.actor ? `gitlab:${parsed.actor}` : 'gitlab-webhook',
+        clientId: 'gitlab-webhook',
+        scopes: ['knowledge:read', 'knowledge:write'],
+        workspaces: ['*'],
+        authType: 'oauth',
+        actorType: 'agent',
+        proposeOnly: true,
+      };
+      const result = await githubSync.handleEvent(syncPrincipal, {
+        provider: 'gitlab',
+        delivery_id: deliveryId,
+        event: parsed.kind,
+        ...(parsed.kind === 'merge_request'
+          ? {
+              action: parsed.action,
+              merged: parsed.merged,
+              pr_number: parsed.mrIid,
+              pr_title: parsed.mrTitle,
+              pr_url: parsed.mrUrl || undefined,
+              commit_sha: parsed.headSha,
+            }
+          : {
+              commit_sha: parsed.afterSha,
+              pr_title: parsed.commitTitle,
+              commit_url: parsed.commitUrl,
+            }),
+        repo: parsed.repo,
+        branch: parsed.branch,
+        default_branch: parsed.defaultBranch,
+        actor: parsed.actor,
+        files,
+      });
+
+      if (
+        parsed.kind === 'merge_request' &&
+        result.pr_comment_markdown &&
+        ((result.mode === 'pr_check' && result.affected.length > 0) ||
+          (result.mode === 'sync' &&
+            (result.actions.length > 0 || (result.reconciliation?.conflict_ids.length ?? 0) > 0)))
+      ) {
+        await gitlabClient
+          .upsertMrNote(parsed.projectId, parsed.mrIid, result.pr_comment_markdown, GITHUB_SYNC_COMMENT_MARKER)
+          .catch((err) => logger.warn('gitlab mr note post failed', { repo: parsed.repo, err }));
+      }
+
+      return c.json({ ok: true, ...result });
+    });
+  }
+
   if (webDistDir && staticSecurityHeaders) {
     app.get('*', (c) => {
       const reqPath = c.req.path.slice(basePath.length) || '/';
@@ -646,6 +879,7 @@ export async function createDistralApp(
         reqPath === '/api' ||
         reqPath.startsWith('/mcp') ||
         reqPath.startsWith('/oauth/') ||
+        reqPath.startsWith('/webhooks/') ||
         reqPath.startsWith('/.well-known/')
       ) {
         return c.notFound();
@@ -712,6 +946,7 @@ export async function createDistralApp(
     emailNotifier,
     webhooks,
     webhookDispatcher,
+    githubSync,
     events,
     shares,
     reconciliation,

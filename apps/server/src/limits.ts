@@ -13,6 +13,7 @@ export const BODY_LIMITS = {
   mcp: 4 * 1024 * 1024,
   api: 4 * 1024 * 1024,
   oauth: 64 * 1024,
+  webhooks: 2 * 1024 * 1024,
 } as const;
 
 function tooLarge(maxSize: number) {
@@ -34,6 +35,7 @@ export function applyBodyLimits(app: Hono<any>): void {
     ['/mcp', BODY_LIMITS.mcp],
     ['/api', BODY_LIMITS.api],
     ['/oauth', BODY_LIMITS.oauth],
+    ['/webhooks', BODY_LIMITS.webhooks],
   ] as const) {
     const limit = tooLarge(maxSize);
     app.use(prefix, limit);
