@@ -13,6 +13,8 @@ import { loadServerConfig } from '../src/config.js';
  * Boots the current server on data directories written by earlier releases
  * (made with scripts/make-upgrade-fixture.mjs) and checks nothing was lost.
  * Keep fixtures for at least the last two releases.
+ * Fixtures after v0.31.0 are on the upgrade-fixtures branch; CI adds them with
+ * scripts/upgrade-fixtures.sh.
  */
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const releases = fs
