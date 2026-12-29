@@ -521,7 +521,7 @@ describe('OAuth 2.1, OIDC Bridge, PATs & Streamable HTTP MCP Server (ATR-56)', (
     const client = await connectMcpClient(baseUrl, tokJson.access_token);
     const listed = parseToolJson((await client.callTool({ name: 'list_pages', arguments: {} })) as never);
     expect(listed.isError).toBe(false);
-    expect(listed.data.total_pages).toBe(1);
+    expect(listed.data.total_pages).toBe(0); // a new wiki starts empty
   });
 
   it('runs end-to-end multi-agent MCP knowledge handoff with scoped PATs, optimistic concurrency, and conflict reconciliation', async () => {

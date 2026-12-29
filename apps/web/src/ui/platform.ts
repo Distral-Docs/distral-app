@@ -303,6 +303,8 @@ export function flattenTreeFiles(nodes: PageTreeNode[]): FlatPageItem[] {
           status: node.status,
           page_type: node.page_type,
         });
+        // A page with pages under it (see page-tree.ts) comes before them.
+        if (node.children) walk(node.children, currentWorkspace);
       }
     }
   };
