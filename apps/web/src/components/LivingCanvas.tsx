@@ -33,6 +33,7 @@ import {
   X,
   Puzzle,
 } from 'lucide-react';
+import { withBase } from '../ui/base-path';
 import { copyText, type ThemeMode } from '../ui/platform';
 import { useModeCopy } from './DeveloperMode';
 import {
@@ -2787,7 +2788,7 @@ export function LivingCanvas({
               {block.src ? (
                 <div className="space-y-2.5">
                   <img
-                    src={block.src}
+                    src={withBase(block.src)}
                     alt={block.alt || 'Document image'}
                     title={block.title || undefined}
                     width={block.width}
