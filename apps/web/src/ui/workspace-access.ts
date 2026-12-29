@@ -28,9 +28,9 @@ export function sameGrants(a: readonly WorkspaceGrant[], b: readonly WorkspaceGr
   return a.length === b.length && a.every((g) => accessTo(b, g.workspace) === g.access);
 }
 
-/** One line for the list: "All workspaces", "Engineering, Sales", or "Engineering, Sales (read only)". */
+/** One line for the list: "All spaces", "Engineering, Sales", or "Engineering, Sales (read only)". */
 export function describeAccess(grants: readonly WorkspaceGrant[], role: UserRole): string {
-  if (grants.length === 0) return 'All workspaces';
+  if (grants.length === 0) return 'All spaces';
   return grants
     .map((g) => formatSpaceName(g.workspace) + (role !== 'viewer' && g.access === 'read' ? ' (read only)' : ''))
     .join(', ');

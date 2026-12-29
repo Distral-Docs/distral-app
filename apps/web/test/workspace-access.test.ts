@@ -12,7 +12,7 @@ const grants: WorkspaceGrant[] = [
 
 describe('choosing a member’s workspaces', () => {
   it('says in words what they see', () => {
-    expect(describeAccess([], 'editor')).toBe('All workspaces');
+    expect(describeAccess([], 'editor')).toBe('All spaces');
     expect(describeAccess(grants, 'editor')).toBe('Engineering, Handbook (read only)');
     // A viewer only reads anyway, so it isn't said of one workspace.
     expect(describeAccess(grants, 'viewer')).toBe('Engineering, Handbook');

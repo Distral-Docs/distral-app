@@ -37,7 +37,7 @@ export function WorkspaceAccess({
 
   return (
     <fieldset className="space-y-2">
-      <legend className="sr-only">Workspaces</legend>
+      <legend className="sr-only">Spaces</legend>
       <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-[var(--ink-primary)]">
         <label className="inline-flex items-center gap-1.5 cursor-pointer">
           <input
@@ -50,7 +50,7 @@ export function WorkspaceAccess({
             }}
             className="accent-[var(--accent)]"
           />
-          All workspaces, new ones too
+          All spaces, new ones too
         </label>
         <label className="inline-flex items-center gap-1.5 cursor-pointer">
           <input
@@ -100,7 +100,7 @@ export function WorkspaceAccess({
           </ul>
           <div className="flex items-center gap-1.5">
             <input
-              aria-label="Add a workspace that has no pages yet"
+              aria-label="Add a space that has no pages yet"
               value={extra}
               onChange={(e) => setExtra(e.target.value)}
               onKeyDown={(e) => {
@@ -109,7 +109,7 @@ export function WorkspaceAccess({
                 e.preventDefault();
                 addTyped();
               }}
-              placeholder="A workspace that has no pages yet"
+              placeholder="A space that has no pages yet"
               className="flex-1 min-w-0 px-2 py-1 text-xs bg-[var(--bg-canvas)] border border-[var(--border-subtle)] rounded-sm focus:border-[var(--accent)] focus:outline-none"
             />
             <button

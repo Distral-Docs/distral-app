@@ -22,6 +22,19 @@ export interface OidcDiscoveryDoc {
   userinfo_endpoint?: string;
   /** OpenID Connect RP-Initiated Logout 1.0. */
   end_session_endpoint?: string;
+  /**
+   * Distral Cloud's own: where a workspace tells it who was invited and with which role, because
+   * there the provider decides who may open the workspace. Other providers don't have it.
+   */
+  distral_members_endpoint?: string;
+}
+
+/** The sign-in provider didn't accept a member change, or couldn't be asked. `message` is for people. */
+export class MemberSyncError extends Error {
+  constructor(message: string, readonly unreachable = false) {
+    super(message);
+    this.name = 'MemberSyncError';
+  }
 }
 
 export interface OidcBridgeConfig {
@@ -173,6 +186,53 @@ export class OidcBridge {
     }
 
     throw new Error('Upstream OIDC response contained neither verifiable id_token nor userinfo');
+  }
+
+  /** Where member changes go, or null when this provider leaves members to Distral. */
+  private async membersEndpoint(): Promise<string | null> {
+    if (!this.cfg.clientSecret) return null;
+    let doc = await this.getDiscovery();
+    if (!doc.distral_members_endpoint) {
+      // The provider may have gained it since this server started. Invites are rare, so look again.
+      this.discoveryCache = null;
+      doc = await this.getDiscovery().catch(() => (this.discoveryCache = doc));
+    }
+    const endpoint = doc.distral_members_endpoint;
+    // It gets the client secret, so only ever the issuer's own host.
+    return endpoint && new URL(endpoint).origin === new URL(this.cfg.issuerUrl).origin ? endpoint : null;
+  }
+
+  /**
+   * Tells a provider that decides who may sign in here (Distral Cloud) about an invite, a changed
+   * role or a cancelled invite. False when this provider doesn't take member changes. Throws
+   * MemberSyncError when it refuses or can't be reached, so nothing is promised that won't work.
+   */
+  async syncMember(change: { action: 'set'; email: string; role: UserRole; invitedBy?: string } | { action: 'cancel'; email: string }): Promise<boolean> {
+    const unreachable = () => new MemberSyncError('Could not reach the sign-in provider, so nothing was changed. Try again in a minute.', true);
+    let endpoint: string | null;
+    let res: Response;
+    try {
+      endpoint = await this.membersEndpoint();
+      if (!endpoint) return false;
+      const body = new URLSearchParams({ client_id: this.cfg.clientId, client_secret: this.cfg.clientSecret!, action: change.action, email: change.email });
+      if (change.action === 'set') {
+        body.set('role', change.role);
+        if (change.invitedBy) body.set('invited_by', change.invitedBy);
+      }
+      res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+        redirect: 'error',
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch {
+      throw unreachable();
+    }
+    if (res.ok) return true;
+    if (res.status >= 500) throw unreachable();
+    const answer = (await res.json().catch(() => null)) as { message?: unknown } | null;
+    throw new MemberSyncError(typeof answer?.message === 'string' ? answer.message : 'The sign-in provider refused this change.');
   }
 
   /**
