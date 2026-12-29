@@ -78,6 +78,10 @@ describe('ontology over MCP', () => {
     expect(bad.data.code).toBe('ONTOLOGY_VIOLATION');
     expect(bad.data.details.issues[0].allowed).toContain('accepted');
 
+    await client.callTool({
+      name: 'create_page',
+      arguments: { ...common, page_path: 'wiki/index.md', title: 'Home', page_type: 'index', content_markdown: 'Start here.' },
+    });
     const good = json(
       await client.callTool({
         name: 'create_page',

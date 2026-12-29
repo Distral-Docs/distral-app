@@ -311,7 +311,7 @@ describe('Phase 2 MCP Tools & Phase 3 Web/PWA REST API (ATR-58 + ATR-59)', () =>
       method: 'POST',
       headers: apiHeaders,
       body: JSON.stringify({
-        page_path: 'wiki/index.md',
+        page_path: execJson.created[0],
         review_interval_days: 60,
         note: 'Verified during automated Phase 5 check',
       }),
@@ -364,7 +364,7 @@ describe('Phase 2 MCP Tools & Phase 3 Web/PWA REST API (ATR-58 + ATR-59)', () =>
     expect(Buffer.from(await authAsset.arrayBuffer()).equals(pngBytes)).toBe(true);
 
     const exportPageRes = await fetch(
-      `${baseUrl}/api/export/page?path=${encodeURIComponent('wiki/index.md')}`,
+      `${baseUrl}/api/export/page?path=${encodeURIComponent(execJson.created[0]!)}`,
       { headers: { cookie: cookiePair } },
     );
     expect(exportPageRes.status).toBe(200);

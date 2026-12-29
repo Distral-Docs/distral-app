@@ -96,6 +96,7 @@ import {
 import { AppShellSkeleton, ConfirmDialog, DocumentSkeleton } from './components/UiStates';
 import { Toast, type Notice, type NoticeAction, type Notify } from './components/Toast';
 import { extractSpaces, SAMPLE_STARTER_PAGES } from './ui/page-templates';
+import { joinPageFolders } from './ui/page-tree';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { ShareDialog } from './components/ShareDialog';
 import { PageActionsDialog, type PageAction } from './components/PageActionsDialog';
@@ -143,7 +144,7 @@ function classifyError(err: unknown): ErrorKind {
 }
 
 function defaultPagePath(nodes: PageTreeNode[]): string | null {
-  return nodes.some((n) => n.path === 'wiki/index.md') ? 'wiki/index.md' : findFirstFilePath(nodes);
+  return nodes.some((n) => n.path === 'wiki/index.md') ? 'wiki/index.md' : findFirstFilePath(joinPageFolders(nodes));
 }
 
 function currentLocation(): string {
@@ -159,7 +160,7 @@ function headingInUrl(): string {
   }
 }
 
-function findFirstFilePath(nodes: PageTreeNode[]): string | null {
+function findFirstFilePath(nodes: readonly PageTreeNode[]): string | null {
   for (const n of nodes) {
     if (n.type === 'file') return n.path;
     if (n.children) {
@@ -911,7 +912,7 @@ export function App() {
     setPageThreads([]);
   }, [openedPath]);
 
-  const flatPages = useMemo(() => flattenTreeFiles(tree), [tree]);
+  const flatPages = useMemo(() => flattenTreeFiles(joinPageFolders(tree)), [tree]);
   const spaces = useMemo(() => extractSpaces(tree), [tree]);
   const pageTitles = useMemo(
     () => new Map(flatPages.map((item) => [item.path, item.title] as const)),

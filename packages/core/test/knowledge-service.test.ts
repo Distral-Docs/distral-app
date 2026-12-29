@@ -78,13 +78,14 @@ async function setupService(embedder?: EmbeddingProvider) {
 }
 
 describe('KnowledgeService & Git/SQLite Storage Engine (ATR-57)', () => {
-  it('initializes versioned /_schema/ and /wiki/index.md without /raw/ by default', async () => {
+  it('initializes a versioned /_schema/ and no pages or /raw/ by default', async () => {
     const { repoDir, index } = await setupService();
     try {
       await fs.access(path.join(repoDir, '_schema/workspace-policy.yaml'));
       await fs.access(path.join(repoDir, '_schema/taxonomy.yaml'));
       await fs.access(path.join(repoDir, '_schema/page-schema.json'));
-      await fs.access(path.join(repoDir, 'wiki/index.md'));
+      // No page of its own: the web app shows its start screen while the wiki is empty.
+      await expect(fs.access(path.join(repoDir, 'wiki/index.md'))).rejects.toThrow();
       await expect(fs.access(path.join(repoDir, 'raw'))).rejects.toThrow();
     } finally {
       index.close();
@@ -94,6 +95,15 @@ describe('KnowledgeService & Git/SQLite Storage Engine (ATR-57)', () => {
   it('provides immediate read-after-commit search consistency and rebuilds index cleanly', async () => {
     const { index, service } = await setupService();
     try {
+      await service.createPage(adminPrincipal, {
+        page_path: 'wiki/index.md',
+        title: 'Home',
+        page_type: 'index',
+        content_markdown: 'Start here.',
+        actor: 'antigravity',
+        client: 'antigravity',
+        authorization_basis: { mode: 'user_directed', user_intent_summary: 'Make a home page' },
+      });
       const created = await service.createPage(adminPrincipal, {
         page_path: 'wiki/heimdall/oauth-ingress.md',
         title: 'OAuth 2.1 Ingress Architecture',

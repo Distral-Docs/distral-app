@@ -287,8 +287,7 @@ describe('graph and live validation', () => {
       content_markdown: 'See [[default/auth-decision|the decision]] and [[default/missing-page]].',
     });
     const graph = await service.getGraph(agent);
-    // New wikis come with a starter wiki/index.md.
-    expect(graph.nodes.map((n) => n.path).sort()).toEqual(['wiki/default/auth-decision.md', 'wiki/default/token-spec.md', 'wiki/index.md']);
+    expect(graph.nodes.map((n) => n.path).sort()).toEqual(['wiki/default/auth-decision.md', 'wiki/default/token-spec.md']);
     expect(graph.edges).toEqual(
       expect.arrayContaining([
         { source: 'wiki/default/token-spec.md', target: 'wiki/default/auth-decision.md', kind: 'relation', rel: 'implements' },

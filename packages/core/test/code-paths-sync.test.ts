@@ -186,7 +186,7 @@ describe('code_paths and findAffectedPages', () => {
     expect(await f.knowledge.getSyncStatus(f.admin)).toEqual({
       auto_sync_mode: 'direct_when_in_scope',
       mapped_pages: 0,
-      total_pages: 2, // includes seeded wiki/index.md
+      total_pages: 1,
     });
     const dayOne = await f.knowledge.findAffectedPages(f.admin, {
       files: ['apps/api/billing/invoices.ts'],
@@ -210,7 +210,7 @@ describe('code_paths and findAffectedPages', () => {
     expect(await f.knowledge.getSyncStatus(f.admin)).toEqual({
       auto_sync_mode: 'direct_when_in_scope',
       mapped_pages: 1,
-      total_pages: 3, // includes seeded wiki/index.md
+      total_pages: 2,
     });
     const deterministic = await f.knowledge.findAffectedPages(f.admin, {
       files: ['apps/api/billing/invoices.ts'],

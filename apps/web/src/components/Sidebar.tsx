@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
   Code2,
   ChevronDown,
@@ -9,6 +9,7 @@ import {
   KeyRound,
   Puzzle,
   Users,
+  LayoutGrid,
   LockKeyhole,
   LogOut,
   Mic,
@@ -26,7 +27,8 @@ import {
 } from 'lucide-react';
 import type { PageTreeNode } from '../api';
 import { formatPageSlug, formatSpaceName, shortcutLabel, useNativeDialog, type ThemeMode } from '../ui/platform';
-import { modeCopy } from '../ui/mode-copy';
+import { isCloudWorkspace, modeCopy } from '../ui/mode-copy';
+import { joinPageFolders, type SidebarNode } from '../ui/page-tree';
 import { BrandWordmark } from './BrandMark';
 import { usePersonNames } from '../ui/person-names';
 
@@ -38,6 +40,42 @@ export const navRowIdle = 'text-[var(--ink-secondary)] hover:text-[var(--ink-pri
 /** Drag data type for a page dragged in the sidebar. */
 const PAGE_DRAG_TYPE = 'application/x-distral-page';
 
+const rowAction =
+  'space-action touch-visible opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] transition cursor-pointer shrink-0';
+
+/** Lets a page be dropped on a row, to move it into that row's folder. */
+function useRowDrop(onMovePage?: (pagePath: string, dirPath: string) => void) {
+  const [target, setTarget] = useState<string | null>(null);
+  const dropOn = (folder: string) =>
+    onMovePage
+      ? {
+          onDragOver: (e: DragEvent) => {
+            if (!e.dataTransfer.types.includes(PAGE_DRAG_TYPE)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            setTarget(folder);
+          },
+          onDragLeave: () => setTarget((t) => (t === folder ? null : t)),
+          onDrop: (e: DragEvent) => {
+            const pagePath = e.dataTransfer.getData(PAGE_DRAG_TYPE);
+            setTarget(null);
+            if (!pagePath) return;
+            e.preventDefault();
+            // A page can't go into its own folder.
+            if (pagePath.replace(/\.md$/, '') !== folder) onMovePage(pagePath, folder);
+          },
+        }
+      : {};
+  const dropClass = (folder: string) => (target === folder ? 'bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]' : '');
+  return { dropOn, dropClass };
+}
+
+/** The arrow in front of a row that opens. */
+function RowArrow({ closed }: { closed: boolean }) {
+  const Icon = closed ? ChevronRight : ChevronDown;
+  return <Icon className="w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />;
+}
+
 function SpaceBranch({
   nodes,
   activePath,
@@ -48,7 +86,7 @@ function SpaceBranch({
   onMovePage,
   depth = 0,
 }: {
-  nodes: PageTreeNode[];
+  nodes: SidebarNode[];
   activePath: string | null;
   pendingPath?: string | null;
   onSelect: (path: string) => void;
@@ -58,64 +96,55 @@ function SpaceBranch({
   depth?: number;
 }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const toggle = (key: string) => setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
+  const { dropOn, dropClass } = useRowDrop(onMovePage);
+
+  const under = (node: SidebarNode) =>
+    !collapsed[node.path] &&
+    node.children &&
+    node.children.length > 0 && (
+      <div className="mt-0.5">
+        <SpaceBranch
+          nodes={node.children}
+          activePath={activePath}
+          pendingPath={pendingPath}
+          onSelect={onSelect}
+          onNewPageInSpace={onNewPageInSpace}
+          onExportSpace={onExportSpace}
+          onMovePage={onMovePage}
+          depth={depth + 1}
+        />
+      </div>
+    );
 
   return (
     <ul className={depth > 0 ? 'space-y-px pl-4' : 'space-y-px'}>
       {nodes.map((node) => {
+        const isClosed = Boolean(collapsed[node.path]);
         if (node.type === 'dir') {
-          const isClosed = Boolean(collapsed[node.path]);
+          const name = formatSpaceName(node.name);
           return (
             <li key={node.path} className={depth === 0 ? 'pt-2 first:pt-0' : ''}>
               <div
-                onDragOver={
-                  onMovePage
-                    ? (e) => {
-                        if (!e.dataTransfer.types.includes(PAGE_DRAG_TYPE)) return;
-                        e.preventDefault();
-                        e.dataTransfer.dropEffect = 'move';
-                        setDropTarget(node.path);
-                      }
-                    : undefined
-                }
-                onDragLeave={onMovePage ? () => setDropTarget((t) => (t === node.path ? null : t)) : undefined}
-                onDrop={
-                  onMovePage
-                    ? (e) => {
-                        const pagePath = e.dataTransfer.getData(PAGE_DRAG_TYPE);
-                        setDropTarget(null);
-                        if (!pagePath) return;
-                        e.preventDefault();
-                        onMovePage(pagePath, node.path);
-                      }
-                    : undefined
-                }
-                className={`group flex items-center justify-between gap-1 rounded-sm hover:bg-[var(--bg-hover)] pr-1 transition-colors ${
-                  dropTarget === node.path ? 'bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]' : ''
-                }`}
+                {...dropOn(node.path)}
+                className={`group flex items-center justify-between gap-1 rounded-sm hover:bg-[var(--bg-hover)] pr-1 transition-colors ${dropClass(node.path)}`}
               >
                 <button
                   type="button"
                   aria-expanded={!isClosed}
-                  onClick={() =>
-                    setCollapsed((prev) => ({ ...prev, [node.path]: !prev[node.path] }))
-                  }
+                  onClick={() => toggle(node.path)}
                   className="flex-1 min-w-0 flex items-center gap-1.5 py-1.5 px-2 text-sm font-medium text-[var(--ink-primary)] cursor-pointer text-left"
                 >
-                  {isClosed ? (
-                    <ChevronRight className="w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5 text-[var(--ink-faint)] shrink-0" aria-hidden="true" />
-                  )}
-                  <span className="truncate">{formatSpaceName(node.name)}</span>
+                  <RowArrow closed={isClosed} />
+                  <span className="truncate">{name}</span>
                 </button>
                 {depth === 0 && onExportSpace && (
                   <button
                     type="button"
                     onClick={() => onExportSpace(node.name)}
-                    title={`Export ${formatSpaceName(node.name)} as ZIP`}
-                    aria-label={`Export ${formatSpaceName(node.name)} as ZIP`}
-                    className="space-action touch-visible opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] transition cursor-pointer shrink-0"
+                    title={`Export ${name} as ZIP`}
+                    aria-label={`Export ${name} as ZIP`}
+                    className={rowAction}
                   >
                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -124,58 +153,78 @@ function SpaceBranch({
                   <button
                     type="button"
                     onClick={() => onNewPageInSpace(node.path)}
-                    title={`New document in ${formatSpaceName(node.name)}`}
-                    aria-label={`New document in ${formatSpaceName(node.name)}`}
-                    className="space-action touch-visible opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] transition cursor-pointer shrink-0"
+                    title={`New document in ${name}`}
+                    aria-label={`New document in ${name}`}
+                    className={rowAction}
                   >
                     <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 )}
               </div>
-              {!isClosed && node.children && node.children.length > 0 && (
-                <div className="mt-0.5">
-                  <SpaceBranch
-                    nodes={node.children}
-                    activePath={activePath}
-                    pendingPath={pendingPath}
-                    onSelect={onSelect}
-                    onNewPageInSpace={onNewPageInSpace}
-                    onExportSpace={onExportSpace}
-                    onMovePage={onMovePage}
-                    depth={depth + 1}
-                  />
-                </div>
-              )}
+              {under(node)}
             </li>
           );
         }
 
         const isActive = activePath === node.path;
+        const title = node.title || formatSpaceName(formatPageSlug(node.path));
+        const folder = node.folderPath;
+        const opens = Boolean(folder && node.children && node.children.length > 0);
         return (
           <li key={node.path}>
-            <button
-              type="button"
-              onClick={() => onSelect(node.path)}
-              draggable={Boolean(onMovePage)}
-              onDragStart={(e) => {
-                e.dataTransfer.setData(PAGE_DRAG_TYPE, node.path);
-                e.dataTransfer.effectAllowed = 'move';
-              }}
-              aria-current={isActive ? 'page' : undefined}
-              aria-busy={node.path === pendingPath || undefined}
-              className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-sm text-sm text-left transition-colors aria-busy:text-[var(--accent)] cursor-pointer ${
-                isActive
-                  ? 'lit-here bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]'
-              }`}
+            <div
+              {...(folder ? dropOn(folder) : {})}
+              className={`group flex items-center rounded-sm transition-colors ${folder ? 'pr-1' : ''} ${
+                isActive ? 'lit-here bg-[var(--bg-active)]' : 'hover:bg-[var(--bg-hover)]'
+              } ${folder ? dropClass(folder) : ''}`}
             >
-                <span className="truncate">
-                  {node.title || formatSpaceName(formatPageSlug(node.path))}
-                </span>
-              {node.status === 'superseded' && (
-                <span className="shrink-0 text-2xs text-[var(--ink-muted)]">Old</span>
+              {opens && (
+                <button
+                  type="button"
+                  aria-expanded={!isClosed}
+                  aria-label={`Pages under ${title}`}
+                  onClick={() => toggle(node.path)}
+                  className="shrink-0 self-stretch flex items-center pl-2 pr-1.5 rounded-sm cursor-pointer"
+                >
+                  <RowArrow closed={isClosed} />
+                </button>
               )}
-            </button>
+              <button
+                type="button"
+                onClick={() => onSelect(node.path)}
+                draggable={Boolean(onMovePage)}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(PAGE_DRAG_TYPE, node.path);
+                  e.dataTransfer.effectAllowed = 'move';
+                }}
+                aria-current={isActive ? 'page' : undefined}
+                aria-busy={node.path === pendingPath || undefined}
+                className={`flex-1 min-w-0 flex items-center justify-between gap-2 py-1.5 rounded-sm text-sm text-left transition-colors aria-busy:text-[var(--accent)] cursor-pointer ${
+                  opens ? 'pr-1' : 'px-2.5'
+                } ${
+                  isActive
+                    ? 'text-[var(--ink-primary)] font-medium'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                }`}
+              >
+                <span className="truncate">{title}</span>
+                {node.status === 'superseded' && (
+                  <span className="shrink-0 text-2xs text-[var(--ink-muted)]">Old</span>
+                )}
+              </button>
+              {folder && onNewPageInSpace && (
+                <button
+                  type="button"
+                  onClick={() => onNewPageInSpace(folder)}
+                  title={`New page under ${title}`}
+                  aria-label={`New page under ${title}`}
+                  className={rowAction}
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            {opens && under(node)}
           </li>
         );
       })}
@@ -323,6 +372,12 @@ function AccountMenu({
         aria-label="Workspace and account"
         className="absolute z-40 bottom-full inset-x-0 mb-1.5 p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--shadow-dialog)]"
       >
+        {isCloudWorkspace() && (
+          <a href="/" className={menuRow}>
+            <LayoutGrid className={menuIcon} strokeWidth={1.75} aria-hidden="true" />
+            Your workspaces
+          </a>
+        )}
         {onOpenMembers && (
           <button type="button" onClick={fromMenu(onOpenMembers)} className={menuRow}>
             <Users className={menuIcon} strokeWidth={1.75} aria-hidden="true" />
@@ -341,7 +396,7 @@ function AccountMenu({
             Trash
           </button>
         )}
-        {(onOpenMembers || onOpenExtensions || onOpenTrash) && (
+        {(onOpenMembers || onOpenExtensions || onOpenTrash || isCloudWorkspace()) && (
           <div className="my-1.5 mx-2.5 border-t border-[var(--border-subtle)]" />
         )}
         {onToggleDeveloperMode && (
@@ -505,7 +560,10 @@ export function Sidebar({
   subject: string;
 }) {
   // The root index page is the home page, reached from the logo; it isn't a space.
-  const spaces = tree.filter((node) => !(node.type === 'file' && node.path === ROOT_INDEX_PATH));
+  const spaces = useMemo(
+    () => joinPageFolders(tree).filter((node) => !(node.type === 'file' && node.path === ROOT_INDEX_PATH)),
+    [tree],
+  );
   const mobileDialogRef = useRef<HTMLDialogElement>(null);
   // A native modal <dialog> gives the phone drawer Escape-to-close, a backdrop tap,
   // focus moved into it, and the page behind made inert for screen readers.

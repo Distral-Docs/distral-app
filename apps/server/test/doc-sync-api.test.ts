@@ -135,7 +135,7 @@ describe('doc sync REST API and MCP find_affected_pages', () => {
     expect(await policyRes.json()).toEqual({
       auto_sync_mode: 'direct_when_in_scope',
       mapped_pages: 1,
-      total_pages: 2, // includes seeded wiki/index.md
+      total_pages: 1,
     });
 
     const forbiddenAdmin = await app.app.request('/api/admin/sync-policy', {

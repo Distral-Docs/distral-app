@@ -384,46 +384,16 @@ export class GitKnowledgeStore {
         }
       }
 
-      const indexPath = 'wiki/index.md';
-      if (!(await this.pathExists(this.resolveSafePath(indexPath)))) {
-        const indexMarkdown = serializeCanonicalMarkdown(
-          {
-            id: 'dst_wiki_index',
-            title: 'Distral Knowledge Base',
-            workspace: 'default',
-            page_type: 'index',
-            status: 'active',
-            tags: ['index'],
-            created_at: now,
-            updated_at: now,
-            sources: [],
-            related: [],
-            code_paths: [],
-            supersedes: [],
-            superseded_by: null,
-            superseded_decisions: [],
-            properties: {},
-            relations: [],
-            last_modified_by: {
-              actor: 'system',
-              client: 'distral-bootstrap',
-            },
-          },
-          '# Distral Knowledge Base\n\nCanonical project knowledge pages live under `wiki/<workspace>/`.\n',
-        );
-        bootstrapFiles.push({ relPath: indexPath, content: indexMarkdown });
-      }
-
       if (bootstrapFiles.length > 0) {
         const onlySchemaUpgrade = upgradedPageSchema && bootstrapFiles.length === 1;
         const result = await this.commitFilesInternal(bootstrapFiles, {
           operation: 'init',
           summary: onlySchemaUpgrade
             ? 'Add newer frontmatter fields to _schema/page-schema.json'
-            : 'Initialize canonical Distral repository schema and wiki index',
+            : 'Initialize canonical Distral repository schema',
           actor: 'system',
           client: 'distral-bootstrap',
-          pageIds: ['dst_wiki_index'],
+          pageIds: [],
         });
         return { headSha: result.commitSha };
       }
