@@ -366,7 +366,9 @@ export function PageEditor({
   // Only Save writes to Git; Discard draft throws the draft away.
   const liveDraft = mode === 'edit' && liveEditor.active && liveEditor.canEdit;
   const detailsUnsaved = liveDraft && detailsChanged(fields, initialFields);
-  const losesOnLeave: UnsavedEdits = !dirty ? false : !liveDraft ? 'all' : detailsUnsaved ? 'details' : false;
+  // Cut off from the server, the newest typing is only in this tab.
+  const cutOff = liveDraft && !live.connected;
+  const losesOnLeave: UnsavedEdits = !dirty ? false : !liveDraft || cutOff ? 'all' : detailsUnsaved ? 'details' : false;
   useEffect(() => {
     onDirtyChange?.(losesOnLeave);
   }, [losesOnLeave, onDirtyChange]);
@@ -762,6 +764,8 @@ export function PageEditor({
   const stats = wordStats(content);
   const saveState = saving
     ? 'Saving…'
+    : cutOff
+    ? 'Reconnecting…'
     : liveDraft && dirty
       ? detailsUnsaved
         ? 'Details not saved yet'
