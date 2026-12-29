@@ -116,6 +116,41 @@ describe('telling the sign-in provider about members', () => {
     expect(elsewhere.heard).toEqual([]);
   });
 
+  it('says when someone is deactivated, and invites them again when they are restored', async () => {
+    const provider = cloud();
+    const { call, users } = await boot(provider);
+    const bo = users.create({ subject: 'bo@example.org', email: 'bo@example.org', role: 'viewer', status: 'active' });
+    const off = await call('PATCH', `/${bo.id}`, { status: 'deactivated' });
+    expect(off.body).toMatchObject({ user: { status: 'deactivated' } });
+    expect(off.body.notice).toBeUndefined();
+    expect((await call('PATCH', `/${bo.id}`, { status: 'active' })).body).toMatchObject({ user: { status: 'active' }, rejoin: true });
+    expect(provider.heard.map((h) => [h.action, h.email, h.role])).toEqual([
+      ['remove', 'bo@example.org', undefined], ['set', 'bo@example.org', 'viewer'],
+    ]);
+  });
+
+  it('shuts someone out even when the provider can’t be told, but not its owner', async () => {
+    let answer = () => new Response('bad gateway', { status: 502 });
+    const { call, users } = await boot(cloud(() => answer()));
+    const add = (name: string, role: 'viewer' | 'owner' = 'viewer') =>
+      users.create({ subject: `${name}@example.org`, email: `${name}@example.org`, role, status: 'active' });
+    const down = await call('PATCH', `/${add('bo').id}`, { status: 'deactivated' });
+    expect(down).toMatchObject({ status: 200, body: { user: { status: 'deactivated' } } });
+    expect(down.body.notice).toContain('couldn’t be told');
+    // Restoring needs the provider, because it decides who gets in.
+    expect((await call('PATCH', `/${users.findByEmail('bo@example.org')!.id}`, { status: 'active' })).status).toBe(502);
+
+    answer = () => Response.json({ error: 'invalid_request', message: 'Unknown role or action.' }, { status: 400 });
+    const older = await call('PATCH', `/${add('mia').id}`, { status: 'deactivated' });
+    expect(older.body.user.status).toBe('deactivated');
+    expect(older.body.notice).toBeUndefined();
+
+    answer = () => Response.json({ error: 'last_owner', message: 'They own it.' }, { status: 409 });
+    const owner = add('lee', 'owner');
+    expect(await call('PATCH', `/${owner.id}`, { status: 'deactivated' })).toMatchObject({ status: 409, body: { message: 'They own it.' } });
+    expect(users.findById(owner.id)!.status).toBe('active');
+  });
+
   it('only cancels invites that are still open', async () => {
     const { call, users } = await boot(cloud());
     const ana = users.findByEmail('ana@example.org')!;

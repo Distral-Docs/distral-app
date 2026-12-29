@@ -1747,6 +1747,24 @@ export function createWebApiRoutes(deps: {
       if (body.role && body.role !== target.role && target.email && target.status !== 'deactivated') {
         await syncMember({ action: 'set', email: target.email, role: body.role });
       }
+      let notice: string | undefined;
+      if (body.status === 'deactivated' && target.status !== 'deactivated' && target.email) {
+        try {
+          await syncMember({ action: 'remove', email: target.email });
+        } catch (err) {
+          if (!(err instanceof MemberSyncError) || err.code === 'last_owner') throw err;
+          // Shutting someone out must work even when the provider can't be told. One that doesn't know
+          // `remove` yet (`invalid_request`) keeps them as a member, as it did before.
+          if (err.code !== 'invalid_request') {
+            notice = `They can’t open this server any more, but ${config.oidc?.providerName ?? 'the sign-in provider'} couldn’t be told. Restore and deactivate them again later.`;
+          }
+        }
+      }
+      let rejoin = false;
+      if (body.status === 'active' && target.status === 'deactivated' && target.email) {
+        const invitedBy = actor.userId ? authStore.users.findById(actor.userId)?.email : undefined;
+        rejoin = await syncMember({ action: 'set', email: target.email, role: body.role ?? target.role, ...(invitedBy ? { invitedBy } : {}) });
+      }
       authStore.users.update(target.id, {
         role: body.role,
         display_name: body.display_name,
@@ -1758,7 +1776,8 @@ export function createWebApiRoutes(deps: {
         authStore.revokeWebSessionsForSubject(target.subject);
         authStore.revokePatsForSubject(target.subject);
       }
-      return c.json({ user: authStore.users.findById(target.id) });
+      // `rejoin`: they were invited again and get in once they accept. `notice`: something the admin should know.
+      return c.json({ user: authStore.users.findById(target.id), ...(rejoin ? { rejoin } : {}), ...(notice ? { notice } : {}) });
     } catch (err) {
       return userAdminError(c, err);
     }

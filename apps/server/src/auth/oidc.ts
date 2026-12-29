@@ -31,7 +31,8 @@ export interface OidcDiscoveryDoc {
 
 /** The sign-in provider didn't accept a member change, or couldn't be asked. `message` is for people. */
 export class MemberSyncError extends Error {
-  constructor(message: string, readonly unreachable = false) {
+  /** `code`: the provider's own word for why it refused, such as `last_owner`. */
+  constructor(message: string, readonly unreachable = false, readonly code?: string) {
     super(message);
     this.name = 'MemberSyncError';
   }
@@ -204,10 +205,10 @@ export class OidcBridge {
 
   /**
    * Tells a provider that decides who may sign in here (Distral Cloud) about an invite, a changed
-   * role or a cancelled invite. False when this provider doesn't take member changes. Throws
+   * role, a cancelled invite or someone who was removed. False when this provider doesn't take member changes. Throws
    * MemberSyncError when it refuses or can't be reached, so nothing is promised that won't work.
    */
-  async syncMember(change: { action: 'set'; email: string; role: UserRole; invitedBy?: string } | { action: 'cancel'; email: string }): Promise<boolean> {
+  async syncMember(change: { action: 'set'; email: string; role: UserRole; invitedBy?: string } | { action: 'cancel' | 'remove'; email: string }): Promise<boolean> {
     const unreachable = () => new MemberSyncError('Could not reach the sign-in provider, so nothing was changed. Try again in a minute.', true);
     let endpoint: string | null;
     let res: Response;
@@ -231,8 +232,12 @@ export class OidcBridge {
     }
     if (res.ok) return true;
     if (res.status >= 500) throw unreachable();
-    const answer = (await res.json().catch(() => null)) as { message?: unknown } | null;
-    throw new MemberSyncError(typeof answer?.message === 'string' ? answer.message : 'The sign-in provider refused this change.');
+    const answer = (await res.json().catch(() => null)) as { message?: unknown; error?: unknown } | null;
+    throw new MemberSyncError(
+      typeof answer?.message === 'string' ? answer.message : 'The sign-in provider refused this change.',
+      false,
+      typeof answer?.error === 'string' ? answer.error : undefined,
+    );
   }
 
   /**

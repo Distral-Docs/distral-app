@@ -1321,7 +1321,7 @@ export const api = {
     id: string,
     body: { role?: UserRole; status?: 'active' | 'deactivated'; display_name?: string; grants?: WorkspaceGrant[] },
   ) =>
-    apiFetch<{ user: DistralUser }>(`/api/admin/users/${encodeURIComponent(id)}`, {
+    apiFetch<{ user: DistralUser; rejoin?: boolean; notice?: string }>(`/api/admin/users/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),

@@ -107,6 +107,16 @@ export function UsersModal({
     setInviteLimits(false);
   }
 
+  async function setActive(u: DistralUser, active: boolean) {
+    let answer: Awaited<ReturnType<typeof api.updateUser>> | undefined;
+    setInvited(null);
+    const done = active ? 'Member restored' : 'Member deactivated';
+    if (!(await run(async () => (answer = await api.updateUser(u.id, { status: active ? 'active' : 'deactivated' })), done))) return;
+    // On Distral Cloud they left the workspace, so they need the link to come back.
+    if (answer?.rejoin && u.email) setInvited(u.email);
+    if (answer?.notice) setError(answer.notice);
+  }
+
   async function copyLink() {
     onNotify?.((await copyText(link)) ? 'Link copied' : `Could not copy. The link is ${link}`);
   }
@@ -301,12 +311,7 @@ export function UsersModal({
                     {manageable && u.status !== 'invited' && (
                       <button
                         type="button"
-                        onClick={() =>
-                          run(
-                            () => api.updateUser(u.id, { status: u.status === 'deactivated' ? 'active' : 'deactivated' }),
-                            u.status === 'deactivated' ? 'Member restored' : 'Member deactivated',
-                          )
-                        }
+                        onClick={() => void setActive(u, u.status === 'deactivated')}
                         className="px-2.5 py-1 rounded-sm border border-[var(--border-subtle)] hover:border-[var(--border-default)] text-[var(--ink-secondary)] cursor-pointer"
                       >
                         {u.status === 'deactivated' ? 'Restore' : 'Deactivate'}
