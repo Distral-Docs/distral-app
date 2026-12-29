@@ -10,6 +10,7 @@
  * address) are kept on the marks, so a sentence edited in the middle keeps its own style.
  */
 import { Marked, type Tokens } from 'marked';
+import { withBase } from './base-path';
 import { highlightExtension } from './markdown-render';
 import { Fragment, Schema, type Mark, type Node as PMNode } from 'prosemirror-model';
 
@@ -38,7 +39,7 @@ export const inlineSchema = new Schema({
       atom: true,
       draggable: false,
       attrs: { src: { default: '' }, alt: { default: '' }, raw: { default: '' } },
-      toDOM: (node) => ['img', { src: node.attrs.src as string, alt: node.attrs.alt as string, class: 'rt-inline-image' }],
+      toDOM: (node) => ['img', { src: withBase(node.attrs.src as string), alt: node.attrs.alt as string, class: 'rt-inline-image' }],
       leafText: (node) => node.attrs.raw as string,
     },
     /** `[[path]]` without a label of its own: shown as the page's title, kept as written. */
