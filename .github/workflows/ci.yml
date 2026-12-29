@@ -116,6 +116,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Get the upgrade fixtures of recent releases
+        run: scripts/upgrade-fixtures.sh fetch
+
       - name: Test
         run: npm test
         env:

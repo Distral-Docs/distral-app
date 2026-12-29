@@ -45,7 +45,7 @@ Self-hosters who want predictable upgrades should pin `:X.Y` (patches only) or `
 4. The **Release** workflow then:
    - waits for CI's `:sha-<commit>` image of the release commit;
    - tags it `:X.Y.Z` (plus `:X.Y` and `:latest` for stable releases);
-   - opens a `test: add upgrade fixture for vX.Y.Z` pull request. It holds the data directory that this release writes, so the upgrade test checks that every later release can still open it. Merge it.
+   - saves the data directory that this release writes to the `upgrade-fixtures` branch, after checking that `main` can open it. CI copies that branch's fixtures in before the upgrade test, so every later change is checked against this release. Keep the branch; nothing needs merging. To run the test locally with every fixture, run `scripts/upgrade-fixtures.sh fetch` first.
 
 To re-run a promotion by hand (for example after a registry outage), run the **Release** workflow from the Actions tab with the tag.
 
