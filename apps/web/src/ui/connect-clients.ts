@@ -37,6 +37,8 @@ export interface ClientSetup {
   snippetLabel: string;
   snippet: string;
   note: string;
+  /** The note in Simple mode: what to do, without the protocol. */
+  simpleNote?: string;
 }
 
 export const SERVER_NAME = 'distral';
@@ -51,6 +53,9 @@ export const FEATURED_CLIENT_IDS: readonly ClientId[] = [
   'codex',
 ];
 
+/** The same six in Simple mode, with the assistants people chat with first. */
+export const SIMPLE_CLIENT_IDS: readonly ClientId[] = ['claude', 'chatgpt', 'claude-code', 'cursor', 'codex', 'vscode'];
+
 /** Short 2-4 word hints rendered under client names in the Connect modal. */
 export const CLIENT_TAGLINES: Record<ClientId, string> = {
   'claude-code': 'Terminal CLI',
@@ -64,7 +69,7 @@ export const CLIENT_TAGLINES: Record<ClientId, string> = {
   windsurf: 'Cascade MCP',
   warp: 'Agent MCP',
   claude: 'Web & desktop',
-  chatgpt: 'Custom MCP app',
+  chatgpt: 'Web & desktop',
   gemini: 'Enterprise & web',
   'microsoft-copilot': 'Copilot Studio',
   perplexity: 'Remote MCP',
@@ -290,6 +295,7 @@ export function clientSetups(mcpUrl: string, token?: string): ClientSetup[] {
       snippetLabel: 'Connector URL',
       snippet: mcpUrl,
       note: 'Add a custom connector in Claude (web/desktop) and paste this URL. Signs in with OAuth 2.1. Requires public HTTPS.',
+      simpleNote: 'In Claude, open Settings → Connectors, add a custom connector and paste this address. Then sign in when Claude asks.',
     },
     {
       id: 'chatgpt',
@@ -298,6 +304,7 @@ export function clientSetups(mcpUrl: string, token?: string): ClientSetup[] {
       snippetLabel: 'Connector URL',
       snippet: mcpUrl,
       note: 'Add a custom MCP connector in ChatGPT and paste this URL. Signs in with OAuth 2.1 (PKCE S256 + RFC 9207 iss). Requires public HTTPS.',
+      simpleNote: 'In ChatGPT, open Settings → Apps or Plugins, add a custom MCP server and paste this address. Then sign in when it asks.',
     },
     {
       id: 'gemini',
