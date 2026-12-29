@@ -20,6 +20,7 @@ import { api, ApiError, type AutoSyncMode, type PatMetadata } from '../api';
 import {
   CLIENT_TAGLINES,
   FEATURED_CLIENT_IDS,
+  SIMPLE_CLIENT_IDS,
   clientSetups,
   filterClientSetups,
   githubSyncSnippets,
@@ -55,6 +56,7 @@ export function TokensModal({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const copy = useModeCopy();
+  const featuredIds = copy.mode === 'simple' ? SIMPLE_CLIENT_IDS : FEATURED_CLIENT_IDS;
   const [activeTab, setActiveTab] = useState<ConnectTab>('clients');
   const [tokens, setTokens] = useState<PatMetadata[]>([]);
   const [label, setLabel] = useState('claude-code');
@@ -255,10 +257,10 @@ export function TokensModal({
   );
   const featuredSetups = useMemo(
     () =>
-      FEATURED_CLIENT_IDS.map((id) => setups.find((s) => s.id === id)).filter(
+      featuredIds.map((id) => setups.find((s) => s.id === id)).filter(
         (s): s is NonNullable<typeof s> => Boolean(s),
       ),
-    [setups],
+    [setups, featuredIds],
   );
   const visibleSetups = useMemo(
     () => (showAllClients || clientQuery.trim() ? filterClientSetups(setups, clientQuery) : featuredSetups),
@@ -268,30 +270,35 @@ export function TokensModal({
   const activeTokenCount = tokens.filter((t) => !t.revoked_at).length;
 
   const tabs: Array<{ id: ConnectTab; label: string; icon: typeof Sparkles; badge?: number }> = [
-    { id: 'clients', label: 'AI Clients', icon: Sparkles },
-    { id: 'git-sync', label: 'Git & CI Sync', icon: GitBranch },
+    { id: 'clients', label: copy.connectTabs.clients, icon: Sparkles },
+    { id: 'git-sync', label: copy.connectTabs.sync, icon: GitBranch },
     ...(isAdmin
       ? [
           {
             id: 'tokens' as const,
-            label: 'Tokens & OAuth',
+            label: copy.connectTabs.tokens,
             icon: KeyRound,
             ...(activeTokenCount > 0 ? { badge: activeTokenCount } : {}),
           },
-          { id: 'webhooks' as const, label: 'Webhooks & Tools', icon: Webhook },
+          { id: 'webhooks' as const, label: copy.connectTabs.webhooks, icon: Webhook },
         ]
       : []),
   ];
 
-  const isSelectedFeatured = FEATURED_CLIENT_IDS.includes(setup.id);
+  const isSelectedFeatured = featuredIds.includes(setup.id);
+  // Assistants take the address itself, which the box under the list already shows.
+  const addressIsSetup = setup.snippet === mcpEndpoint;
+  const simpleNote = copy.mode === 'simple' ? setup.simpleNote : undefined;
   const clientNote = readOnlyDemo
     ? 'Read-only preview: connect without signing in to explore 9 read-only MCP tools.'
-    : !isAdmin
-      ? setup.note.replace(
-          'Create a token below instead for headless or CI use.',
-          'For headless or CI use, ask an admin for an access token.',
-        )
-      : setup.note;
+    : simpleNote
+      ? simpleNote
+      : !isAdmin
+        ? setup.note.replace(
+            'Create a token below instead for headless or CI use.',
+            'For headless or CI use, ask an admin for an access token.',
+          )
+        : setup.note;
 
   return (
     <dialog
@@ -371,9 +378,9 @@ export function TokensModal({
         {(activeTab === 'clients' || readOnlyDemo) && (
           <div className="space-y-4">
             {/* Compact 1-row MCP URL bar */}
-            <div className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
+            {!addressIsSetup && <div className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)]">
               <span className="text-2xs font-semibold uppercase tracking-wide text-[var(--ink-muted)] shrink-0">
-                MCP URL
+                {copy.addressLabel}
               </span>
               <code className="flex-1 min-w-0 truncate select-all font-mono text-xs text-[var(--accent)]">
                 {mcpEndpoint}
@@ -395,7 +402,7 @@ export function TokensModal({
                   </>
                 )}
               </button>
-            </div>
+            </div>}
 
             {/* Featured client grid + expandable full directory */}
             <section aria-labelledby="connect-client-title" className="space-y-2.5">
@@ -488,7 +495,7 @@ export function TokensModal({
                 <div className="min-w-0 flex items-center gap-2">
                   <ClientBrandBadge clientId={setup.id} size="sm" />
                   <span className="font-semibold text-xs text-[var(--ink-primary)]">{setup.label}</span>
-                  <span className="text-2xs font-mono text-[var(--ink-muted)] truncate">{setup.snippetLabel}</span>
+                  <span className="text-2xs font-mono text-[var(--ink-muted)] truncate">{addressIsSetup ? copy.addressLabel : setup.snippetLabel}</span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   {setup.installUrl && (
@@ -528,7 +535,7 @@ export function TokensModal({
 
             {/* Compact single-row verify & voice handoff bar */}
             <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-2xs text-[var(--ink-muted)]">
-              <span>Test once connected, or copy optional voice handoff instructions.</span>
+              <span>{copy.tryItLabel}</span>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
