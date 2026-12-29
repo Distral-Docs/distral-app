@@ -76,6 +76,40 @@ describe('BASE_URL with a path', () => {
     expect(mcp.headers.get('www-authenticate')).toContain(`${ORIGIN}/w/acme/.well-known/oauth-protected-resource`);
   });
 
+  it('serves uploaded pictures under the prefix', async () => {
+    const app = await boot();
+    const login = await get(app, '/w/acme/api/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'admin-password' }),
+    });
+    expect(login.status).toBe(200);
+    const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+    const { csrf_token: csrf } = (await login.json()) as { csrf_token: string };
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const form = new FormData();
+    form.set('file', new File([png], 'floor plan.png', { type: 'image/png' }));
+    const upload = await get(app, '/w/acme/api/assets', {
+      method: 'POST',
+      headers: { cookie, 'x-csrf-token': csrf, origin: ORIGIN },
+      body: form,
+    });
+    expect(upload.status).toBe(201);
+    const { asset_path: assetPath } = (await upload.json()) as { asset_path: string };
+    expect(assetPath).toMatch(/^assets\//);
+
+    const picture = await get(app, `/w/acme/api/${assetPath}`, { headers: { cookie } });
+    expect(picture.status).toBe(200);
+    expect(picture.headers.get('content-type')).toBe('image/png');
+    expect(Buffer.from(await picture.arrayBuffer()).equals(png)).toBe(true);
+    // Signing in is still needed, and a path outside assets/ is still refused.
+    expect((await get(app, `/w/acme/api/${assetPath}`)).status).toBe(401);
+    expect((await get(app, '/w/acme/api/assets/..%2F..%2Fwiki%2Findex.md', { headers: { cookie } })).status).toBe(400);
+  });
+
   it('publishes OAuth metadata for its path issuer, at both well-known locations', async () => {
     const app = await boot();
     for (const p of ['/.well-known/oauth-authorization-server/w/acme', '/w/acme/.well-known/oauth-authorization-server']) {
