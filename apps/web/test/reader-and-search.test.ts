@@ -65,6 +65,7 @@ describe('search results', () => {
     expect(body('> [!TIP]\n> Ask *early*')).toBe('Ask early');
     expect(body('| Item | Cost |\n| --- | ---: |\n| Film | 40 |')).toBe('Item · Cost Film · 40');
     expect(body('![A cat](assets/default/cat.png) See [[default/cats|Cats]]')).toBe('A cat See Cats');
+    expect(body('Before <!-- a note\nover two lines --> after')).toBe('Before after');
     // Not Markdown, so it stays.
     expect(body('2 * 3 * 4 and snake_case_name and a - b')).toBe('2 * 3 * 4 and snake_case_name and a - b');
   });

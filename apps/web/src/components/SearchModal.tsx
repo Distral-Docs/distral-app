@@ -35,7 +35,8 @@ function cleanSnippetText(snippet: string): string {
     // Table rules, then the bars between cells.
     .replace(/^[ \t]*\|?[ \t:|-]*-{3,}[ \t:|-]*$/gm, ' ')
     .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_m, cells: string) => cells.replace(/\s*\|\s*/g, ' · ').trim())
-    .replace(/<!--.*?-->|<\/?(?:details|summary|br)\b[^>]*>/gi, ' ')
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+    .replace(/<\/?(?:details|summary|br)\b[^>]*>/gi, ' ')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/(^|[^\]])\[([^\]]+)\]\([^)\s]+(?:\s+"[^"]*")?\)/g, '$1$2')
     .replace(/(\*\*|__)(?=\S)(.+?)\1/g, '$2')
