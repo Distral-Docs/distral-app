@@ -6,7 +6,7 @@ import { createDistralApp, type DistralAppInstance } from '../../server/src/app.
 import { loadServerConfig } from '../../server/src/config.js';
 import { createPat } from '../../server/src/auth/tokens.js';
 import { LivePageConnection, type LiveTransport } from '../src/live/connection';
-import { LiveDocSync, textSplice } from '../src/live/live-doc';
+import { LiveDocSync, mergeText, textSplice } from '../src/live/live-doc';
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -208,6 +208,103 @@ describe('the browser side of live documents', () => {
     expect(a.live.epoch).not.toBe(firstEpoch);
     await until(() => app.liveDocs.get(page.page_id)?.snapshot().body === 'Kept. First line.\n');
     expect(a.live.text.toString()).toBe('Kept. First line.\n');
+  });
+
+  it('keeps typing the server had taken but lost when it stopped', async () => {
+    const app = await boot();
+    const ada = person(app, 'ada@example.com');
+    const page = await createPage(app, ada);
+    const a = editor(app, ada, page.page_id);
+    await until(() => a.live.synced);
+    a.live.text.insert(0, 'Taken, then lost. ');
+    a.live.meta.set('title', 'Better notes');
+    await a.conn.flush();
+    expect(a.conn.pending).toBe(false);
+    expect(app.liveDocs.get(page.page_id)!.snapshot().body).toBe('Taken, then lost. First line.\n');
+
+    const room = app.liveDocs.get(page.page_id)!;
+    (app.liveDocs as any).rooms.delete(page.page_id);
+    room.dispose();
+    await fs.rm(path.join((app as DistralAppInstance & { dataDir: string }).dataDir, 'live'), { recursive: true, force: true });
+    a.conn.reconnect();
+    await until(() => app.liveDocs.get(page.page_id)?.snapshot().body === 'Taken, then lost. First line.\n');
+    expect(app.liveDocs.get(page.page_id)!.snapshot().meta.title).toBe('Better notes');
+  });
+
+  it('doesn’t bring back an older copy of the page when nothing was typed here', async () => {
+    const app = await boot();
+    const ada = person(app, 'ada@example.com');
+    const page = await createPage(app, ada);
+    const a = editor(app, ada, page.page_id);
+    await until(() => a.live.synced);
+    const room = app.liveDocs.get(page.page_id)!;
+    (app.liveDocs as any).rooms.delete(page.page_id);
+    room.dispose();
+    const now = (await (await app.app.request('/api/page?path=wiki/eng/notes.md', { headers: ada })).json()) as { revision: string };
+    const saved = await app.app.request('/api/page', {
+      method: 'PUT',
+      headers: { ...ada, 'content-type': 'application/json' },
+      body: JSON.stringify({ page_path: 'wiki/eng/notes.md', title: 'Notes', content_markdown: '# Notes\n\nSaved elsewhere.\n', expected_revision: now.revision }),
+    });
+    expect(saved.status).toBe(200);
+    a.conn.reconnect();
+    await until(() => a.live.synced && a.live.text.toString() === 'Saved elsewhere.\n');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(app.liveDocs.get(page.page_id)!.snapshot().body).toBe('Saved elsewhere.\n');
+  });
+
+  it('opens the stream again after the server answered with an error, and a save waits for it', async () => {
+    const app = await boot();
+    const ada = person(app, 'ada@example.com');
+    const page = await createPage(app, ada);
+    const real = transportFor(app, ada);
+    let down = false;
+    let opened = 0;
+    let drop: (ended?: boolean) => void = () => undefined;
+    const flaky: LiveTransport = {
+      open(url, onEvent, onError) {
+        opened++;
+        if (down) {
+          // What EventSource does with a 503: one error, and it never tries again.
+          queueMicrotask(() => onError(true));
+          return { close: () => undefined };
+        }
+        drop = onError;
+        return real.open(url, onEvent, onError);
+      },
+      async post(url, body) {
+        if (down) return { status: 503, json: async () => ({}) };
+        return real.post(url, body);
+      },
+    };
+    const conn = new LivePageConnection(page.page_id, { state: 'editing', doc: true, transport: flaky });
+    const live = new LiveDocSync(conn);
+    conn.open();
+    cleanups.push(() => {
+      live.destroy();
+      conn.close();
+    });
+    await until(() => live.synced);
+    down = true;
+    drop(true);
+    live.text.insert(0, 'Typed while asleep. ');
+    const saving = conn.action('save');
+    await until(() => opened >= 3, 6000);
+    down = false;
+    expect((await saving).status).toBe(200);
+    const git = (await (await app.app.request('/api/page?path=wiki/eng/notes.md', { headers: ada })).json()) as { content_markdown: string };
+    expect(git.content_markdown).toBe('# Notes\n\nTyped while asleep. First line.\n');
+  }, 20000);
+
+  it('keeps both sides when the page changed here and there', () => {
+    const base = 'one two three';
+    expect(mergeText(base, base, 'theirs')).toBe('theirs');
+    expect(mergeText(base, 'mine', base)).toBe('mine');
+    expect(mergeText(base, 'zero one two three', 'one two three four')).toBe('zero one two three four');
+    expect(mergeText(base, 'one two three four', 'zero one two three')).toBe('zero one two three four');
+    expect(mergeText(base, 'one 2 three', 'one TWO three')).toBe('one TWO2 three');
+    expect(mergeText('a', 'a typed more', 'a typed')).toBe('a typed more');
+    expect(mergeText('a', 'a typed', 'a typed more')).toBe('a typed more');
   });
 
   it('lets a viewer watch but not change the text', async () => {

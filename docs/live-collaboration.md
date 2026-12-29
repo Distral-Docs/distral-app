@@ -38,6 +38,12 @@ The same stream, opened with `&doc=1`, also carries the page's live document, so
 a page edits one shared copy. It uses [Yjs](https://yjs.dev), an open-source (MIT) library for
 merging edits made at the same moment; it runs inside Distral, with no outside service.
 
+When the stream ends with an error, as while a Distral Cloud workspace wakes up, the page opens a new
+one after 1 second, then less often, up to every 15 seconds; a hidden tab waits until someone looks
+at it. The editor says **Reconnecting…**, keeps what is typed, and a save waits for the connection.
+If the server comes back without the latest edits, the browser puts in what was typed since the
+last save.
+
 - The live document holds the page's Markdown body (without its `# Title` line, which the editor
   shows as the title field) and the title, type, status and tags.
 - Edits go up as `POST /api/live/pages/<page id>/doc` with Yjs messages, batched every 150 ms,
