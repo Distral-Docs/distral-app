@@ -525,44 +525,50 @@ export function LivingCanvas({
     setFocusTick((n) => n + 1);
   };
 
-  useEffect(() => {
+  /** Puts the caret where an edit left it. False while that field isn't on the page yet. */
+  const focusNow = (target: FocusTarget): boolean => {
+    const container = document.querySelector<HTMLElement>(`[data-block-id="${target.blockId}"]`);
+    if (!container) return false;
+    let el: HTMLElement | null = null;
+    if (target.itemIndex !== undefined) {
+      el = container.querySelector<HTMLElement>(`[data-item-index="${target.itemIndex}"] [data-field]`);
+    } else if (target.cell) {
+      el = container.querySelector<HTMLElement>(`[data-cell="${target.cell.row}:${target.cell.col}"]`);
+    }
+    el ??=
+      container.querySelector<HTMLElement>('[data-primary-field]') ??
+      container.querySelector<HTMLElement>('[data-rich-field]') ??
+      container.querySelector<HTMLTextAreaElement>('textarea') ??
+      container.querySelector<HTMLInputElement>('input[type="text"]');
+    if (!el) return false;
+    const rich = (el as RichFocusTarget).__richFocus;
+    if (rich) {
+      rich(target.offset === undefined ? 'end' : target.offset);
+      return true;
+    }
+    if (!(el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) {
+      el.focus();
+      return true;
+    }
+    const field: TextField = el;
+    field.focus();
+    const len = field.value.length;
+    const at = target.offset === undefined || target.offset === 'end' ? len : Math.min(target.offset, len);
+    try {
+      field.setSelectionRange(at, at);
+    } catch {
+      // Some inputs don't take a selection; focus alone is enough there.
+    }
+    return true;
+  };
+
+  // A layout effect, so the caret has moved before the next key arrives. A frame later, someone
+  // typing on after Enter would have had their first letters put in the block they just left.
+  useLayoutEffect(() => {
     const target = pendingFocusRef.current;
     if (!target) return;
     pendingFocusRef.current = null;
-    requestAnimationFrame(() => {
-      const container = document.querySelector<HTMLElement>(`[data-block-id="${target.blockId}"]`);
-      if (!container) return;
-      let el: HTMLElement | null = null;
-      if (target.itemIndex !== undefined) {
-        el = container.querySelector<HTMLElement>(`[data-item-index="${target.itemIndex}"] [data-field]`);
-      } else if (target.cell) {
-        el = container.querySelector<HTMLElement>(`[data-cell="${target.cell.row}:${target.cell.col}"]`);
-      }
-      el ??=
-        container.querySelector<HTMLElement>('[data-primary-field]') ??
-        container.querySelector<HTMLElement>('[data-rich-field]') ??
-        container.querySelector<HTMLTextAreaElement>('textarea') ??
-        container.querySelector<HTMLInputElement>('input[type="text"]');
-      if (!el) return;
-      const rich = (el as RichFocusTarget).__richFocus;
-      if (rich) {
-        rich(target.offset === undefined ? 'end' : target.offset);
-        return;
-      }
-      if (!(el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) {
-        el.focus();
-        return;
-      }
-      const field: TextField = el;
-      field.focus();
-      const len = field.value.length;
-      const at = target.offset === undefined || target.offset === 'end' ? len : Math.min(target.offset, len);
-      try {
-        field.setSelectionRange(at, at);
-      } catch {
-        // Some inputs don't take a selection; focus alone is enough there.
-      }
-    });
+    if (!focusNow(target)) requestAnimationFrame(() => focusNow(target));
   }, [blocks, focusTick]);
 
   const handleImageFileForBlock = async (blockId: string | null, file: File) => {

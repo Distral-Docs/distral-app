@@ -61,4 +61,21 @@ test.describe('live editing', () => {
     await one.close();
     await two.close();
   });
+
+  test('typing on without a pause after Enter lands in the new block', async ({ page }) => {
+    await signInApi(page.request);
+    await page.goto('/new');
+    await page.getByLabel('Page title').fill(`Fast ${RUN}`);
+    await page.getByLabel('Page title').press('Enter');
+    // Everything below arrives as fast as the browser takes it: quicker than people, but a slow
+    // computer or a long page makes the same gap.
+    const lines = ['Hello there.', '## This week', '- first', 'second', '', '[] a to-do', 'another', '', 'Last line'];
+    for (const [i, line] of lines.entries()) {
+      if (i > 0) await page.keyboard.press('Enter');
+      await page.keyboard.type(line);
+    }
+    expect((await markdownOf(page)).trim()).toBe(
+      ['Hello there.', '## This week', '- first\n- second', '- [ ] a to-do\n- [ ] another', 'Last line'].join('\n\n'),
+    );
+  });
 });
