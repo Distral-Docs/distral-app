@@ -305,6 +305,17 @@ export function PageProblemPanel({
 const startRow =
   'w-full px-3 -mx-3 box-content py-3.5 flex flex-col sm:flex-row sm:items-baseline gap-x-6 gap-y-0.5 text-left rounded-sm hover:bg-[var(--bg-hover)] transition-colors cursor-pointer';
 
+function StartRow({ title, detail, onClick }: { title: string; detail: string; onClick: () => void }) {
+  return (
+    <li>
+      <button type="button" onClick={onClick} className={startRow}>
+        <span className="text-sm font-medium text-[var(--ink-primary)] sm:w-52 shrink-0">{title}</span>
+        <span className="text-sm text-[var(--ink-muted)]">{detail}</span>
+      </button>
+    </li>
+  );
+}
+
 function StartOption({ title, detail, children }: { title: string; detail: string; children: ReactNode }) {
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
@@ -317,7 +328,7 @@ function StartOption({ title, detail, children }: { title: string; detail: strin
   );
 }
 
-/** Reader state for a brand-new wiki with no pages — value-first templates before setup. */
+/** What a brand-new wiki opens on: bring docs over, or write the first page. */
 export function EmptyWikiPanel({
   onCreate,
   onCreateWithTemplate,
@@ -370,61 +381,48 @@ export function EmptyWikiPanel({
           Start your workspace
         </h1>
         <p className="mt-2 text-sm text-[var(--ink-secondary)] max-w-[540px] leading-relaxed">
-          Pick a starting point for your first page. You can change everything later.
+          Bring your docs with you, or write the first page.
         </p>
       </div>
 
       <ul className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+        <StartRow
+          title="Import your docs"
+          detail="From Notion, Confluence, Google Docs, Obsidian or Markdown files"
+          onClick={onImport}
+        />
+        <StartRow title="Blank page" detail="Start writing" onClick={() => startTemplate(undefined)} />
         {featuredTemplates.map((tpl) => (
-          <li key={tpl.id}>
-            <button type="button" onClick={() => startTemplate(tpl.id)} className={startRow}>
-              <span className="text-sm font-medium text-[var(--ink-primary)] sm:w-52 shrink-0">{tpl.label}</span>
-              <span className="text-sm text-[var(--ink-muted)]">{tpl.description}</span>
-            </button>
-          </li>
+          <StartRow key={tpl.id} title={tpl.label} detail={tpl.description} onClick={() => startTemplate(tpl.id)} />
         ))}
-        <li>
-          <button type="button" onClick={() => startTemplate(undefined)} className={startRow}>
-            <span className="text-sm font-medium text-[var(--ink-primary)] sm:w-52 shrink-0">Blank page</span>
-            <span className="text-sm text-[var(--ink-muted)]">Start writing and structure it yourself.</span>
-          </button>
-        </li>
       </ul>
 
-      <div>
-        <h2 className="text-base font-semibold text-[var(--ink-primary)]">Or bring something in</h2>
-        <ul className="mt-3 space-y-5">
-          {onLoadSample && (
-            <StartOption title="Try sample docs" detail="Adds three linked pages, so you can try reading, linking, and the graph.">
-              <button
-                type="button"
-                disabled={loadingSample}
-                onClick={async () => {
-                  setLoadingSample(true);
-                  try {
-                    await onLoadSample();
-                  } finally {
-                    setLoadingSample(false);
-                  }
-                }}
-                className={`${secondaryButton} disabled:opacity-60`}
-              >
-                {loadingSample ? 'Loading samples…' : 'Load sample space'}
-              </button>
-            </StartOption>
-          )}
-          <StartOption title="Import docs" detail="Markdown, HTML, or an export from another wiki.">
-            <button type="button" onClick={onImport} className={secondaryButton}>
-              Import documents
+      <ul className="space-y-5">
+        {onLoadSample && (
+          <StartOption title="Look around first" detail="Adds three linked sample pages. Delete them whenever you like.">
+            <button
+              type="button"
+              disabled={loadingSample}
+              onClick={async () => {
+                setLoadingSample(true);
+                try {
+                  await onLoadSample();
+                } finally {
+                  setLoadingSample(false);
+                }
+              }}
+              className={`${secondaryButton} disabled:opacity-60`}
+            >
+              {loadingSample ? 'Adding samples…' : 'Add sample pages'}
             </button>
           </StartOption>
-          <StartOption title="Connect AI" detail="Let Claude, ChatGPT, or a coding agent read and write these pages.">
-            <button type="button" onClick={onConnect} className={secondaryButton}>
-              Connect assistant
-            </button>
-          </StartOption>
-        </ul>
-      </div>
+        )}
+        <StartOption title="Use it from your AI assistant" detail="Claude, ChatGPT and coding agents can read and write these pages.">
+          <button type="button" onClick={onConnect} className={secondaryButton}>
+            Connect AI
+          </button>
+        </StartOption>
+      </ul>
     </section>
   );
 }

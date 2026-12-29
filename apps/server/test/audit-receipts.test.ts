@@ -97,6 +97,22 @@ describe('MCP hash-chained audit receipts and GET /api/audit/verify', () => {
     expect(searchRes.isError).toBe(false);
     expect(searchRes.data.audit_receipt.seq).toBeGreaterThan(listRes.data.audit_receipt.seq);
 
+    const createRes = parseToolJson(
+      (await client.callTool({
+        name: 'create_page',
+        arguments: {
+          page_path: 'wiki/index.md',
+          title: 'Home',
+          page_type: 'index',
+          content_markdown: 'Start here.',
+          actor: 'reader-agent',
+          client: 'audit-test',
+          authorization_basis: { mode: 'user_directed', user_intent_summary: 'Make a home page' },
+        },
+      })) as any,
+    );
+    expect(createRes.isError).toBe(false);
+
     const readRes = parseToolJson(
       (await client.callTool({
         name: 'read_page',

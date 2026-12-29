@@ -45,7 +45,7 @@ describe('state panels', () => {
     expect(renderProblem({ kind: 'failed', target: 'wiki/a.md' })).toContain('didn’t load');
   });
 
-  it('gives an empty wiki value-first templates and starter options', () => {
+  it('offers a new wiki an import first, then a page, templates and samples', () => {
     const html = renderToStaticMarkup(
       createElement(EmptyWikiPanel, {
         onCreateWithTemplate: noop,
@@ -57,9 +57,10 @@ describe('state panels', () => {
     expect(html).toContain('Start your workspace');
     expect(html).toContain('Project Overview');
     expect(html).toContain('Blank page');
-    expect(html).toContain('Load sample space');
-    expect(html).toContain('Import documents');
-    expect(html).toContain('Connect assistant');
+    expect(html).toContain('From Notion, Confluence');
+    expect(html.indexOf('Import your docs')).toBeLessThan(html.indexOf('Blank page'));
+    expect(html).toContain('Add sample pages');
+    expect(html).toContain('Connect AI');
     expect(html.match(/<li/g)).toHaveLength(7);
   });
 
