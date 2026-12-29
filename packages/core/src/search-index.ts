@@ -285,7 +285,8 @@ function cosineSimilarity(a: number[], b: Float32Array): number {
 }
 
 function makeSnippet(text: string, query: string): string {
-  const collapsed = text.replace(/\s+/g, ' ').trim();
+  // Line breaks stay, so a reader can still tell list items and headings apart.
+  const collapsed = text.replace(/[^\S\n]+/g, ' ').replace(/ ?\n[ \n]*/g, '\n').trim();
   if (collapsed.length <= 240) return collapsed;
   const { words, fragments } = searchTerms(query);
   const terms = [...words.filter((t) => t.length >= 2), ...fragments];

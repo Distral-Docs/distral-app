@@ -61,7 +61,7 @@ describe('search results', () => {
   it('show the words of a page, not its Markdown', () => {
     const body = (snippet: string) => snippetBody({ title: 'T', heading_path: 'T', snippet }).replace(/\s+/g, ' ');
     expect(body('**Budget:** see [the sheet](https://example.com/a) and `npm test`')).toBe('Budget: see the sheet and npm test');
-    expect(body('- [ ] Send the invoice\n- [x] Pick photos')).toBe('Send the invoice Pick photos');
+    expect(body('- [ ] Send the invoice\n- [x] Pick photos')).toBe('Send the invoice · Pick photos');
     expect(body('> [!TIP]\n> Ask *early*')).toBe('Ask early');
     expect(body('| Item | Cost |\n| --- | ---: |\n| Film | 40 |')).toBe('Item · Cost Film · 40');
     expect(body('![A cat](assets/default/cat.png) See [[default/cats|Cats]]')).toBe('A cat See Cats');

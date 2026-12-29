@@ -31,7 +31,7 @@ function cleanSnippetText(snippet: string): string {
     // Marks at the start of a line: headings, quotes, callouts, list bullets and to-do boxes.
     .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
     .replace(/^[ \t]*(?:>[ \t]?)+(?:\[!\w+\][+-]?[ \t]*)?/gm, '')
-    .replace(/^[ \t]*[-*+][ \t]+(?:\[[ xX]\][ \t]+)?/gm, '')
+    .replace(/^[ \t]*[-*+][ \t]+(?:\[[ xX]\][ \t]+)?/gm, '· ')
     // Table rules, then the bars between cells.
     .replace(/^[ \t]*\|?[ \t:|-]*-{3,}[ \t:|-]*$/gm, ' ')
     .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_m, cells: string) => cells.replace(/\s*\|\s*/g, ' · ').trim())
@@ -49,11 +49,11 @@ function cleanSnippetText(snippet: string): string {
 
 /** The snippet without the page's title or heading in front, which the result already shows above it. */
 export function snippetBody(hit: Pick<SearchHit, 'title' | 'heading_path' | 'snippet'>): string {
-  let text = cleanSnippetText(hit.snippet).trim();
+  let text = cleanSnippetText(hit.snippet).replace(/^[\s·]+/, '').trim();
   const heading = hit.heading_path.split(' > ').pop() ?? '';
   for (const lead of [hit.title, heading]) {
     const rest = text.slice(lead.length);
-    if (lead && text.startsWith(lead) && /^\s+\S/.test(rest)) text = rest.trim();
+    if (lead && text.startsWith(lead) && /^\s+\S/.test(rest)) text = rest.replace(/^[\s·]+/, '');
   }
   return text;
 }
