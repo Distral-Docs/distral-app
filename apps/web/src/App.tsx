@@ -620,7 +620,7 @@ export function App() {
     let title = base;
     if (view === 'activity') title = `Review & Activity · ${base}`;
     else if (view === 'reconciliation') title = `Facts & Reconciliation · ${base}`;
-    else if (view === 'import') title = `Import & Triage · ${base}`;
+    else if (view === 'import') title = `Import · ${base}`;
     else if (view === 'graph') title = `Knowledge Graph · ${base}`;
     else if (view === 'editor')
       title =

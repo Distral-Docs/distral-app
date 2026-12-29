@@ -201,7 +201,7 @@ describe('Notion by API token', () => {
     expect(home.body).toContain('- Laptop\n  - Install Node\n- Accounts');
     expect(home.body).toContain('1. Clone\n2. Build');
     expect(home.body).toContain('- [x] Say hello');
-    expect(home.body).toContain('> 💡 Ask in #help');
+    expect(home.body).toContain('> [!tip]\n> Ask in #help');
     expect(home.body).toContain('```javascript\nconst x = 1;\nconsole.log(x);\n```');
     expect(home.body).toContain('![Architecture](distral-import:asset:');
     expect(home.body).toContain('![](https://cdn.example.com/logo.png)');

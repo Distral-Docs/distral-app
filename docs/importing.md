@@ -117,7 +117,7 @@ Notion splits into `Part-1.zip`, `Part-2.zip` inside one ZIP are opened too.
   `Created time` and `Last edited time` the original dates, and
   `Last edited by` / `Created by` the original author. Relations show the
   related pages' names.
-- **Callouts** become quotes; images in the page are uploaded.
+- **Callouts** become callouts (💡 a tip, ⚠️ a warning, anything else a note); images in the page are uploaded.
 - Notion's comments, page history, synced blocks and database views other than
   the table aren't in the export, so they can't come along.
 

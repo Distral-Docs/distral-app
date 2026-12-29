@@ -590,7 +590,7 @@ export function Sidebar({
         />
         <NavItem icon={Network} label="Knowledge Graph" active={view === 'graph'} onClick={onOpenGraph} />
         {onOpenImport && (
-          <NavItem icon={Upload} label="Import & Triage" active={view === 'import'} onClick={onOpenImport} />
+          <NavItem icon={Upload} label="Import" active={view === 'import'} onClick={onOpenImport} />
         )}
         {onOpenVoiceCapture && (
           <NavItem
