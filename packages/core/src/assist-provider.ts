@@ -1,4 +1,4 @@
-import { trimCharEnd, type LlmAssistProviderName, type ProviderMetadata } from '@distral/shared';
+import { trimCharEnd, validateHumanLocksPreserved, type LlmAssistProviderName, type ProviderMetadata } from '@distral/shared';
 
 export interface LlmAssistConfig {
   enabled: boolean;
@@ -13,6 +13,14 @@ export interface LlmAssistSuggestion {
   proposed_markdown: string;
   summary: string;
   derived_mermaid_diagram?: string;
+  provider_metadata: ProviderMetadata;
+}
+
+export interface LlmDocUpdateDraft {
+  needs_update: boolean;
+  proposed_markdown?: string;
+  summary: string;
+  lock_violation?: boolean;
   provider_metadata: ProviderMetadata;
 }
 
@@ -135,6 +143,140 @@ export class LlmAssistProvider {
         ? { derived_mermaid_diagram: parsed.derived_mermaid_diagram.trim() }
         : {}),
       provider_metadata: this.getMetadata(),
+    };
+  }
+
+  /**
+   * Drafts a reviewable Markdown documentation update from repository/config diffs without
+   * touching Git. Preserves locked blocks strictly; if the model alters any locked block, the
+   * draft is rejected so callers can fall back cleanly to deterministic notification.
+   */
+  async draftDocUpdateFromDiff(params: {
+    pagePath: string;
+    pageTitle: string;
+    currentMarkdown: string;
+    repo: string;
+    refLabel: string;
+    commitTitle?: string;
+    changedFiles: Array<{ path: string; status?: string; patch?: string }>;
+    ontologyContext?: {
+      pageType: string;
+      properties?: Record<string, unknown>;
+      relations?: Array<{ rel: string; to: string }>;
+      requiredSections?: string[];
+      viaOntologyRelation?: { relation: string; viaPage: string };
+      detectedConflicts?: string[];
+    };
+  }): Promise<LlmDocUpdateDraft> {
+    if (!this.isEnabled()) {
+      throw new Error(
+        'Server-side LLM assistance is disabled. Configure LLM_ASSIST_ENABLED=true, LLM_ASSIST_PROVIDER, and LLM_ASSIST_MODEL.',
+      );
+    }
+
+    const cap = Math.max(2000, this.config.maxInputChars);
+    const clip = (s: string, limit: number) =>
+      s.length > limit ? `${s.slice(0, limit)}\n...[truncated to ${limit} chars]` : s;
+
+    const docLimit = Math.floor(cap * 0.55);
+    const diffLimit = Math.floor(cap * 0.4);
+    const diffText = params.changedFiles
+      .map((f) => {
+        const header = `File: ${f.path}${f.status ? ` (${f.status})` : ''}`;
+        return f.patch ? `${header}\n${f.patch}` : header;
+      })
+      .join('\n\n');
+
+    const ont = params.ontologyContext;
+    const ontologyLines: string[] = [];
+    if (ont) {
+      ontologyLines.push(`=== ONTOLOGY CONTEXT ===`);
+      ontologyLines.push(`Page type: ${ont.pageType}`);
+      if (ont.properties && Object.keys(ont.properties).length > 0) {
+        ontologyLines.push(`Properties: ${JSON.stringify(ont.properties)}`);
+      }
+      if (ont.relations && ont.relations.length > 0) {
+        ontologyLines.push(`Relations: ${ont.relations.map((r) => `${r.rel} -> ${r.to}`).join(', ')}`);
+      }
+      if (ont.requiredSections && ont.requiredSections.length > 0) {
+        ontologyLines.push(`Required headings (MUST be preserved): ${ont.requiredSections.join(', ')}`);
+      }
+      if (ont.viaOntologyRelation) {
+        ontologyLines.push(
+          `Impact source: indirectly affected via "${ont.viaOntologyRelation.relation}" -> "${ont.viaOntologyRelation.viaPage}". Update ONLY references or dependencies impacted by that upstream change.`,
+        );
+      }
+      if (ont.detectedConflicts && ont.detectedConflicts.length > 0) {
+        ontologyLines.push(`Detected reconciliation conflicts (reconcile explicitly):`);
+        for (const conflict of ont.detectedConflicts) {
+          ontologyLines.push(`- ${conflict}`);
+        }
+      }
+    }
+
+    const prompt = [
+      `You are updating a Distral Docs Markdown page ("${params.pageTitle}" at "${params.pagePath}") in response to a change (${params.refLabel} in ${params.repo}).`,
+      params.commitTitle ? `Change title: ${params.commitTitle}` : '',
+      'Rules:',
+      '- Update ONLY sections factually affected by the provided repository/config changes. Never invent facts not present in the diff or existing document.',
+      '- If the diff does not require any documentation change, set "needs_update" to false.',
+      '- Preserve every <!-- distral:lock --> ... <!-- /distral:lock --> and <!-- human:lock --> ... <!-- /human:lock --> block verbatim.',
+      '- Return STRICT JSON with keys: "needs_update" (boolean), "proposed_markdown" (string), and "summary" (string).',
+      ontologyLines.length > 0 ? `\n${ontologyLines.join('\n')}` : '',
+      '',
+      `=== CURRENT DOCUMENT ===\n${clip(params.currentMarkdown, docLimit)}`,
+      '',
+      `=== CHANGED FILES & DIFFS ===\n${clip(diffText, diffLimit)}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const rawText = await this.callProvider(prompt);
+    const provider_metadata = this.getMetadata();
+    let parsed: {
+      needs_update?: boolean;
+      proposed_markdown?: string;
+      summary?: string;
+    };
+    try {
+      parsed = JSON.parse(stripJsonFences(rawText)) as typeof parsed;
+    } catch {
+      return {
+        needs_update: false,
+        summary: 'No documentation update required',
+        provider_metadata,
+      };
+    }
+
+    const summary =
+      typeof parsed.summary === 'string' && parsed.summary.trim()
+        ? parsed.summary.trim()
+        : 'No documentation update required';
+
+    if (parsed.needs_update === false || typeof parsed.proposed_markdown !== 'string') {
+      return { needs_update: false, summary, provider_metadata };
+    }
+
+    const proposedMarkdown = parsed.proposed_markdown.trim();
+    if (!proposedMarkdown || proposedMarkdown === params.currentMarkdown.trim()) {
+      return { needs_update: false, summary, provider_metadata };
+    }
+
+    const lockCheck = validateHumanLocksPreserved(params.currentMarkdown, proposedMarkdown);
+    if (!lockCheck.valid) {
+      return {
+        needs_update: false,
+        lock_violation: true,
+        summary: 'LLM draft modified a locked block; falling back to deterministic sync',
+        provider_metadata,
+      };
+    }
+
+    return {
+      needs_update: true,
+      proposed_markdown: proposedMarkdown,
+      summary: summary === 'No documentation update required' ? `Updated ${params.pagePath} from ${params.refLabel}` : summary,
+      provider_metadata,
     };
   }
 

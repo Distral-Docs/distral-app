@@ -2926,6 +2926,7 @@ export class KnowledgeService {
       workspace?: string;
       limit?: number;
       include_search_fallback?: boolean | 'auto';
+      include_ontology_relations?: boolean;
     },
   ): Promise<{
     auto_sync_mode: AutoSyncMode;
@@ -2939,9 +2940,11 @@ export class KnowledgeService {
       workspace: string;
       page_type: string;
       revision: string;
-      matched_by: 'code_path' | 'search';
+      matched_by: 'code_path' | 'ontology_relation' | 'search';
       matched_patterns: string[];
       matched_files: string[];
+      relation?: string;
+      via_page?: string;
     }>;
   }> {
     this.policy.assertScope(principal, 'knowledge:read');
@@ -3011,10 +3014,47 @@ export class KnowledgeService {
       workspace: string;
       page_type: string;
       revision: string;
-      matched_by: 'code_path' | 'search';
+      matched_by: 'code_path' | 'ontology_relation' | 'search';
       matched_patterns: string[];
       matched_files: string[];
+      relation?: string;
+      via_page?: string;
     }> = exactMatches.map(({ updated_at: _u, ...rest }) => rest);
+
+    // Pass 1.5: 1-hop typed ontology relation blast radius (incoming `rel:*` links).
+    if (input.include_ontology_relations !== false && exactMatches.length > 0 && affected.length < limit) {
+      const activeByPath = new Map(
+        this.index
+          .listIndexedPages(principal.workspaces)
+          .filter((p) => p.status === 'active' && (!input.workspace || p.workspace === input.workspace))
+          .map((p) => [p.path, p]),
+      );
+      for (const origin of exactMatches) {
+        if (affected.length >= limit) break;
+        const backlinks = this.index.getBacklinks(origin.page_path, origin.page_id);
+        for (const link of backlinks) {
+          if (!link.link_type.startsWith('rel:')) continue;
+          if (seen.has(link.source_path)) continue;
+          const target = activeByPath.get(link.source_path);
+          if (!target) continue;
+          seen.add(target.path);
+          affected.push({
+            page_path: target.path,
+            page_id: target.page_id,
+            title: target.title,
+            workspace: target.workspace,
+            page_type: target.page_type,
+            revision: target.revision,
+            matched_by: 'ontology_relation',
+            matched_patterns: [],
+            matched_files: origin.matched_files,
+            relation: link.link_type.slice(4),
+            via_page: origin.page_path,
+          });
+          if (affected.length >= limit) break;
+        }
+      }
+    }
 
     const shouldFallback =
       input.include_search_fallback === 'auto'

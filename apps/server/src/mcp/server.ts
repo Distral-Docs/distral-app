@@ -614,6 +614,10 @@ export function createDistralMcpServer(deps: {
           .boolean()
           .optional()
           .describe('Fall back to hybrid search when fewer than limit pages match code_paths (default true)'),
+        include_ontology_relations: z
+          .boolean()
+          .optional()
+          .describe('Follow 1-hop typed ontology relation backlinks from matched pages (default true)'),
       },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },

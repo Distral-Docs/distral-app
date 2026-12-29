@@ -63,6 +63,7 @@ import { checkUnsubscribeToken, type EmailNotifier } from '../email/notifier.js'
 import { webhookView, type WebhookDispatcher } from '../webhooks/dispatcher.js';
 import { WebhookUrlError } from '../webhooks/safe-post.js';
 import { createLiveRoutes, type LiveDeps } from '../live/routes.js';
+import { ChangeSyncEventSchema, CiSyncEventSchema, type GitHubSyncService } from '../github/sync-service.js';
 import { COMMUNITY_FEATURES, describeFeatures, EXTENSION_EVENT_TYPES, ExtensionEventTypeSchema, type FeatureSet } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import { ADMIN_CLIENT_PREFIX, type AuthStore } from '../auth/store.js';
@@ -284,7 +285,7 @@ async function resolveCredential(
 }
 
 /** Reachable without being signed in. */
-const PUBLIC_AUTH_PATHS = new Set(['/api/auth/me', '/api/auth/setup', '/api/auth/login', '/api/auth/logout']);
+const PUBLIC_AUTH_PATHS = new Set(['/api/auth/me', '/api/auth/setup', '/api/auth/login', '/api/auth/logout', '/api/sync/github-event', '/api/sync/change-event']);
 
 function limitParam(c: Context, fallback: number): number {
   const limit = Number.parseInt(c.req.query('limit') ?? '', 10);
@@ -372,7 +373,9 @@ export function createWebApiRoutes(deps: {
   /** Whether Distral Connect (mcp.distral.app) may link to this server. */
   relayPolicy?: ConnectRelayPolicy;
   /** With AUTH_MODE=oidc: signing out also ends the provider's session, where it supports that. */
-  oidcBridge?: Partial<Pick<OidcBridge, 'buildLogoutUrl'>>;
+  oidcBridge?: Partial<Pick<OidcBridge, 'buildLogoutUrl' | 'verifySyncToken'>>;
+  /** Native GitHub App sync engine (POST /api/sync/github-event). */
+  githubSync?: GitHubSyncService;
   /** Read-only share links; the public side is served under /s by share-routes.ts. */
   shares?: PageShareService;
   /** Imports of whole exports from other tools (docs/importing.md). */
@@ -1554,9 +1557,69 @@ export function createWebApiRoutes(deps: {
           workspace: z.string().min(1).max(64).optional(),
           limit: z.number().int().min(1).max(25).optional(),
           include_search_fallback: z.union([z.boolean(), z.literal('auto')]).optional(),
+          include_ontology_relations: z.boolean().optional(),
         })
         .parse(await c.req.json());
       const result = await knowledge.findAffectedPages(getPrincipal(c), body);
+      return c.json(result);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  async function handleChangeEventRequest(c: Context) {
+    try {
+      if (!deps.githubSync) {
+        return c.json({ code: 'NOT_FOUND', message: 'Change sync is not enabled on this server.' }, 404);
+      }
+      let principal: AuthPrincipal | null = await currentPrincipal(c);
+      if (principal) {
+        knowledge.policy.assertScope(principal, 'knowledge:read');
+        knowledge.policy.assertScope(principal, 'knowledge:write');
+      } else {
+        const authHeader = c.req.header('authorization') ?? '';
+        const bearerMatch = /^bearer\s+(\S+)$/i.exec(authHeader.trim());
+        const verified =
+          bearerMatch && deps.oidcBridge?.verifySyncToken
+            ? await deps.oidcBridge.verifySyncToken(bearerMatch[1]!)
+            : null;
+        if (!verified) {
+          return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
+        }
+        principal = {
+          subject: verified.subject,
+          clientId: 'github-app',
+          scopes: ['knowledge:read', 'knowledge:write'],
+          workspaces: ['*'],
+          authType: 'oauth',
+          actorType: 'agent',
+          proposeOnly: true,
+        };
+      }
+      const body = ChangeSyncEventSchema.parse(await c.req.json());
+      const result = await deps.githubSync.handleEvent(principal, body);
+      return c.json(result);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  }
+
+  app.post('/sync/github-event', handleChangeEventRequest);
+  app.post('/sync/change-event', handleChangeEventRequest);
+
+  app.post('/sync/ci-event', async (c) => {
+    try {
+      if (!deps.githubSync) {
+        return c.json({ code: 'NOT_FOUND', message: 'CI sync is not enabled on this server.' }, 404);
+      }
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      knowledge.policy.assertScope(principal, 'knowledge:write');
+      const body = CiSyncEventSchema.parse(await c.req.json());
+      const result = await deps.githubSync.handleEvent(principal, {
+        ...body,
+        event: body.event ?? (body.ci.environment ? 'ci_deploy' : 'ci_build'),
+      });
       return c.json(result);
     } catch (err) {
       return handleApiError(c, err);

@@ -174,4 +174,31 @@ export class OidcBridge {
 
     throw new Error('Upstream OIDC response contained neither verifiable id_token nor userinfo');
   }
+
+  /**
+   * Verifies a short-lived sync token minted by the upstream OIDC provider (e.g. Distral Cloud
+   * forwarding a GitHub App webhook to a tenant workspace).
+   */
+  async verifySyncToken(token: string): Promise<{ subject: string; workspace?: string } | null> {
+    try {
+      const doc = await this.getDiscovery();
+      if (!this.jwksCache) return null;
+      const { payload } = await jwtVerify(token, this.jwksCache, {
+        issuer: doc.issuer,
+        audience: this.cfg.clientId,
+        typ: 'distral-sync+jwt',
+      });
+      if (payload.scope !== 'github_sync' || typeof payload.sub !== 'string' || !payload.sub) {
+        return null;
+      }
+      return {
+        subject: payload.sub,
+        ...(typeof payload.distral_workspace === 'string'
+          ? { workspace: payload.distral_workspace }
+          : {}),
+      };
+    } catch {
+      return null;
+    }
+  }
 }

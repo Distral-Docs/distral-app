@@ -104,6 +104,13 @@ const EnvSchema = z.object({
   EMAIL_DIGEST_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(8),
   WEBHOOKS_ALLOW_PRIVATE_NETWORKS: z.enum(['true', 'false']).default('false'),
   WEBHOOKS_PAUSED: z.enum(['true', 'false']).default('false'),
+  GITHUB_APP_ID: z.string().regex(/^\d+$/, 'GITHUB_APP_ID must be a numeric GitHub App ID').optional(),
+  GITHUB_APP_PRIVATE_KEY: z.string().min(1).optional(),
+  GITHUB_APP_PRIVATE_KEY_FILE: z.string().min(1).optional(),
+  GITHUB_APP_WEBHOOK_SECRET: z.string().min(16, 'GITHUB_APP_WEBHOOK_SECRET must be at least 16 characters').optional(),
+  GITLAB_BASE_URL: z.string().url().default('https://gitlab.com'),
+  GITLAB_ACCESS_TOKEN: z.string().min(1).optional(),
+  GITLAB_WEBHOOK_SECRET: z.string().min(16, 'GITLAB_WEBHOOK_SECRET must be at least 16 characters').optional(),
   CONNECT_RELAY_ORIGINS: z.string().default('https://mcp.distral.app'),
   OPENAI_APPS_CHALLENGE: z
     .string()
@@ -208,6 +215,18 @@ export interface ServerConfig {
     /** Send and queue nothing (restore drills, staging copies of a live server). */
     paused: boolean;
   };
+  /** Optional self-hosted GitHub App webhook integration (see docs/github-app.md). */
+  githubApp?: {
+    appId: string;
+    privateKeyPem: string;
+    webhookSecret: string;
+  };
+  /** Optional GitLab Cloud or self-hosted webhook integration (see docs/scm-ci-sync.md). */
+  gitlab?: {
+    baseUrl: string;
+    accessToken: string;
+    webhookSecret: string;
+  };
 }
 
 /**
@@ -292,6 +311,48 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
   }
   const emailFrom = parsed.EMAIL_FROM ?? `Distral <notifications@${new URL(baseUrl).hostname}>`;
 
+  let githubApp: ServerConfig['githubApp'];
+  const hasAnyGitHubApp = Boolean(
+    parsed.GITHUB_APP_ID ||
+      parsed.GITHUB_APP_PRIVATE_KEY ||
+      parsed.GITHUB_APP_PRIVATE_KEY_FILE ||
+      parsed.GITHUB_APP_WEBHOOK_SECRET,
+  );
+  if (hasAnyGitHubApp) {
+    if (!parsed.GITHUB_APP_ID || !parsed.GITHUB_APP_WEBHOOK_SECRET) {
+      throw new Error(
+        'Self-hosted GitHub App requires GITHUB_APP_ID, GITHUB_APP_WEBHOOK_SECRET, and GITHUB_APP_PRIVATE_KEY (or GITHUB_APP_PRIVATE_KEY_FILE).',
+      );
+    }
+    const privateKeyPem = parsed.GITHUB_APP_PRIVATE_KEY
+      ? parsed.GITHUB_APP_PRIVATE_KEY.replace(/\\n/g, '\n')
+      : parsed.GITHUB_APP_PRIVATE_KEY_FILE
+        ? fs.readFileSync(path.resolve(parsed.GITHUB_APP_PRIVATE_KEY_FILE), 'utf8')
+        : '';
+    if (!privateKeyPem.trim()) {
+      throw new Error(
+        'Self-hosted GitHub App requires GITHUB_APP_PRIVATE_KEY or GITHUB_APP_PRIVATE_KEY_FILE.',
+      );
+    }
+    githubApp = {
+      appId: parsed.GITHUB_APP_ID,
+      privateKeyPem,
+      webhookSecret: parsed.GITHUB_APP_WEBHOOK_SECRET,
+    };
+  }
+
+  let gitlab: ServerConfig['gitlab'];
+  if (Boolean(parsed.GITLAB_ACCESS_TOKEN) !== Boolean(parsed.GITLAB_WEBHOOK_SECRET)) {
+    throw new Error('GitLab sync requires both GITLAB_ACCESS_TOKEN and GITLAB_WEBHOOK_SECRET.');
+  }
+  if (parsed.GITLAB_ACCESS_TOKEN && parsed.GITLAB_WEBHOOK_SECRET) {
+    gitlab = {
+      baseUrl: trimCharEnd(parsed.GITLAB_BASE_URL, '/'),
+      accessToken: parsed.GITLAB_ACCESS_TOKEN,
+      webhookSecret: parsed.GITLAB_WEBHOOK_SECRET,
+    };
+  }
+
   return {
     port: parsed.PORT,
     host: parsed.HOST,
@@ -348,6 +409,8 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       digestHourUtc: parsed.EMAIL_DIGEST_HOUR_UTC,
     },
     webhooks: { allowPrivateNetworks: parsed.WEBHOOKS_ALLOW_PRIVATE_NETWORKS === 'true', paused: parsed.WEBHOOKS_PAUSED === 'true' },
+    ...(githubApp ? { githubApp } : {}),
+    ...(gitlab ? { gitlab } : {}),
     connectRelay: {
       mode: parsed.CONNECT_RELAY,
       origins: parsed.CONNECT_RELAY_ORIGINS.split(',')

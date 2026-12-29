@@ -219,4 +219,67 @@ describe('code_paths and findAffectedPages', () => {
     expect(deterministic.mapped_pages_count).toBe(1);
     expect(deterministic.affected).toEqual([]);
   });
+
+  it('expands 1-hop typed ontology relation backlinks and respects flags/status/workspace', async () => {
+    const f = await makeFixture();
+    closers.push(f.close);
+
+    await f.knowledge.createPage(f.admin, {
+      page_path: 'wiki/default/auth.md',
+      title: 'Auth Service',
+      page_type: 'architecture',
+      content_markdown: '# Auth Service\n\nCore JWT authentication.',
+      code_paths: ['acme/api:src/auth/**'],
+      actor: 'admin@test',
+      client: 'test',
+      authorization_basis: { mode: 'user_directed', user_intent_summary: 'Seed auth' },
+    });
+    await f.knowledge.createPage(f.admin, {
+      page_path: 'wiki/default/runbook.md',
+      title: 'Auth Runbook',
+      page_type: 'runbook',
+      content_markdown: '# Auth Runbook\n\nOperational steps for auth.',
+      relations: [{ rel: 'depends_on', to: 'wiki/default/auth.md' }],
+      actor: 'admin@test',
+      client: 'test',
+      authorization_basis: { mode: 'user_directed', user_intent_summary: 'Seed runbook' },
+    });
+    await f.knowledge.createPage(f.admin, {
+      page_path: 'wiki/default/archived-runbook.md',
+      title: 'Old Auth Runbook',
+      page_type: 'runbook',
+      status: 'archived',
+      content_markdown: '# Old Auth Runbook\n\nDeprecated.',
+      relations: [{ rel: 'depends_on', to: 'wiki/default/auth.md' }],
+      actor: 'admin@test',
+      client: 'test',
+      authorization_basis: { mode: 'user_directed', user_intent_summary: 'Seed archived runbook' },
+    });
+
+    const expanded = await f.knowledge.findAffectedPages(f.admin, {
+      repo: 'acme/api',
+      files: ['src/auth/jwt.ts'],
+      include_search_fallback: false,
+    });
+    expect(expanded.affected).toHaveLength(2);
+    expect(expanded.affected[0]).toMatchObject({
+      page_path: 'wiki/default/auth.md',
+      matched_by: 'code_path',
+    });
+    expect(expanded.affected[1]).toMatchObject({
+      page_path: 'wiki/default/runbook.md',
+      matched_by: 'ontology_relation',
+      relation: 'depends_on',
+      via_page: 'wiki/default/auth.md',
+      matched_files: ['src/auth/jwt.ts'],
+    });
+
+    const disabled = await f.knowledge.findAffectedPages(f.admin, {
+      repo: 'acme/api',
+      files: ['src/auth/jwt.ts'],
+      include_search_fallback: false,
+      include_ontology_relations: false,
+    });
+    expect(disabled.affected.map((p) => p.page_path)).toEqual(['wiki/default/auth.md']);
+  });
 });
