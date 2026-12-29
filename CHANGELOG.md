@@ -5,6 +5,18 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.31.0](https://github.com/Distral-Docs/distral-app/compare/v0.30.0...v0.31.0) (2026-12-29)
+
+
+### Features
+
+* ontology-level GitHub/GitLab/Jenkins doc sync and streamlined Connect & Extensions UI ([#287](https://github.com/Distral-Docs/distral-app/issues/287)) ([1992993](https://github.com/Distral-Docs/distral-app/commit/19929932d75bd0eb4a928b945b54970e370ac51b25e601a45217dc8ef9f2daa6))
+
+
+### Bug fixes
+
+* **web:** ask the server when opening a workspace's own address, and say when an account can't open it ([#286](https://github.com/Distral-Docs/distral-app/issues/286)) ([dd59121](https://github.com/Distral-Docs/distral-app/commit/dd591211018c664b642cb07ee4e20e94ba797b8c45ab142eef2bd2f7a6a4e7ec))
+
 ## [0.30.0](https://github.com/Distral-Docs/distral-app/compare/v0.29.0...v0.30.0) (2026-12-28)
 
 
