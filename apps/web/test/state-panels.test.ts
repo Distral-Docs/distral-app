@@ -92,6 +92,16 @@ describe('state panels', () => {
     expect(html).not.toContain('restarting it usually clears this');
   });
 
+  it('sends an account that can’t open a Cloud workspace to its own, instead of offering a retry', () => {
+    const html = renderToStaticMarkup(
+      createElement(ServerUnreachable, { kind: 'no_access', cloudWorkspace: true, onRetry: noop }),
+    );
+    expect(html).toContain('Workspace not found');
+    expect(html).toContain('href="/"');
+    expect(html).toContain('Your workspaces');
+    expect(html).not.toContain('Try again');
+  });
+
   it('uses Cloud-aware wording on failed Cloud boot while keeping self-hosted wording', () => {
     const cloudHtml = renderToStaticMarkup(
       createElement(ServerUnreachable, { kind: 'failed', cloudWorkspace: true, onRetry: noop }),

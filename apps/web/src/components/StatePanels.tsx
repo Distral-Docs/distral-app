@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { FileQuestion, Plus, RefreshCw, Search, ShieldAlert, WifiOff } from 'lucide-react';
 import { BrandKnotWaiting, BrandMark } from './BrandMark';
+import type { BootErrorState } from '../ui/boot-error';
 import { PAGE_TEMPLATES } from '../ui/page-templates';
 
 export type ProblemKind = 'not_found' | 'forbidden' | 'offline' | 'failed' | 'bad_url';
@@ -64,8 +65,9 @@ function Panel({
 }
 
 /**
- * Full-screen state when the first request to the server fails or a Cloud workspace is waking. The
- * waiting words match Distral Cloud's own page (distral-cloud, apps/control-plane/src/wait-page.ts).
+ * Full-screen state when the first request to the server fails, a Cloud workspace is waking, or this
+ * account can't open it. The Cloud words match Distral Cloud's own pages (distral-cloud,
+ * apps/control-plane/src/wait-page.ts and router.ts).
  */
 export function ServerUnreachable({
   kind,
@@ -73,13 +75,14 @@ export function ServerUnreachable({
   cloudWorkspace = false,
   onRetry,
 }: {
-  kind: 'offline' | 'failed' | 'waking';
+  kind: BootErrorState['kind'];
   retryAfterSeconds?: number;
   cloudWorkspace?: boolean;
   onRetry: () => void | Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const waking = kind === 'waking';
+  const noAccess = kind === 'no_access';
 
   useEffect(() => {
     if (!waking) return;
@@ -132,16 +135,20 @@ export function ServerUnreachable({
   const title =
     kind === 'offline'
       ? 'Can’t reach your Distral server'
-      : cloudWorkspace
-        ? 'We couldn’t open this workspace'
-        : 'Your Distral server returned an error';
+      : noAccess
+        ? 'Workspace not found'
+        : cloudWorkspace
+          ? 'We couldn’t open this workspace'
+          : 'Your Distral server returned an error';
 
   const body =
     kind === 'offline'
       ? 'Check your connection, or check that the server is running. Your wiki is safe in its Git folder either way.'
-      : cloudWorkspace
-        ? 'Try again in a minute. If it still doesn’t open, email support@distral.app.'
-        : 'The server is up but couldn’t answer. Its logs say why; restarting it usually clears this.';
+      : noAccess
+        ? 'There is no workspace at this address, or you don’t have access to it.'
+        : cloudWorkspace
+          ? 'Try again in a minute. If it still doesn’t open, email support@distral.app.'
+          : 'The server is up but couldn’t answer. Its logs say why; restarting it usually clears this.';
 
   return (
     <div className="min-h-screen auth-backdrop flex items-center justify-center p-6">
@@ -156,15 +163,21 @@ export function ServerUnreachable({
         <p className="text-sm leading-relaxed text-[var(--ink-secondary)]">
           {body}
         </p>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void retry()}
-          className={`${primaryButton} disabled:opacity-60`}
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} aria-hidden="true" />
-          {busy ? 'Trying again…' : 'Try again'}
-        </button>
+        {noAccess ? (
+          <a href="/" className={primaryButton}>
+            Your workspaces
+          </a>
+        ) : (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void retry()}
+            className={`${primaryButton} disabled:opacity-60`}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} aria-hidden="true" />
+            {busy ? 'Trying again…' : 'Try again'}
+          </button>
+        )}
       </div>
     </div>
   );

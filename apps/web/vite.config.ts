@@ -50,6 +50,10 @@ export default defineConfig({
         // server pages only reloaded the app once the worker was installed. Offline navigation is
         // handled by the NetworkFirst route's precacheFallback instead.
         navigateFallback: null,
+        // Workbox otherwise also answers the app's own address (/w/acme/) from the precached index.html
+        // without asking the server, so nobody there could be sent to sign in, or told that their account
+        // can't open this workspace.
+        directoryIndex: null,
         // index.html is precached so the installed app opens offline, on any page.
         globPatterns: ['**/*.{html,js,css,svg,png,woff2,webmanifest}'],
         // Large chunks that only some diagrams load (e.g. the 1.5 MB ELK layout engine) are not
