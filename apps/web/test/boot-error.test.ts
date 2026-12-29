@@ -27,6 +27,12 @@ describe('classifyBootError', () => {
     expect(classifyBootError(err, { cloudWorkspace: false })).toEqual({ kind: 'failed' });
   });
 
+  it('treats 404 as a workspace this account can’t open, only on Cloud', () => {
+    const err = new ApiError(404, { message: 'Not found' });
+    expect(classifyBootError(err, { cloudWorkspace: true })).toEqual({ kind: 'no_access' });
+    expect(classifyBootError(err, { cloudWorkspace: false })).toEqual({ kind: 'failed' });
+  });
+
   it('treats TypeError as offline', () => {
     expect(classifyBootError(new TypeError('Failed to fetch'), { cloudWorkspace: true })).toEqual({
       kind: 'offline',

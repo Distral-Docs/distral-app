@@ -25,6 +25,12 @@ describe.skipIf(!built)('installed app service worker', () => {
     expect(sw).not.toContain('NavigationRoute');
   });
 
+  it('asks the server for the app’s own address too, not only for pages below it', () => {
+    // Otherwise /w/<name>/ always opens the precached app, and the Cloud router can't send people to
+    // sign in or tell them that their account can't open this workspace.
+    expect(sw).toContain('directoryIndex:null');
+  });
+
   it('registers the worker relative to the base path, never at the host root', () => {
     const register = fs.readFileSync(path.join(dist, 'registerSW.js'), 'utf8');
     expect(register).toContain("register('./sw.js', { scope: './' })");
