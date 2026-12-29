@@ -1093,7 +1093,8 @@ export function createWebApiRoutes(deps: {
 
   app.get('/assets/*', async (c) => {
     try {
-      const rawRel = decodeURIComponent(c.req.path.replace(/^\/api\//, ''));
+      // The path carries the base path too, on a server that lives under one (`/w/acme/api/assets/…`).
+      const rawRel = decodeURIComponent(c.req.path.slice(`${config.basePath}/api/`.length));
       const res = await knowledge.readAsset(getPrincipal(c), rawRel);
       return new Response(new Uint8Array(res.buffer), {
         status: 200,
