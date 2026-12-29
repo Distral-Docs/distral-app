@@ -1,4 +1,5 @@
 import { ApiClient, ImportApiError, type FetchLike } from './http.js';
+import { calloutMarkdown } from '../callout.js';
 import { SnapshotBuilder, snapshotFileLink, snapshotPageLink } from './snapshot.js';
 
 /**
@@ -308,8 +309,9 @@ async function renderBlock(block: Block, ctx: RenderContext, indent: string, num
     case 'callout': {
       const icon = block.type === 'callout' ? (d.icon as { emoji?: string } | undefined)?.emoji : undefined;
       const kids = await children(block, ctx, '');
-      const inner = [`${icon ? `${icon} ` : ''}${rt()}`, kids].filter(Boolean).join('\n\n');
-      return inner
+      const text = [`${icon ? `${icon} ` : ''}${rt()}`, kids].filter(Boolean).join('\n\n');
+      if (block.type === 'callout') return calloutMarkdown(text).split('\n').map((l) => indent + l).join('\n');
+      return text
         .split('\n')
         .map((l) => `${indent}>${l ? ` ${l}` : ''}`)
         .join('\n');

@@ -251,7 +251,7 @@ export function SearchModal({
             {
               kind: 'action' as const,
               id: 'import-triage',
-              label: 'Import & Triage documents',
+              label: 'Import pages',
               hint: 'Add pages',
               icon: 'import' as const,
               run: () => {

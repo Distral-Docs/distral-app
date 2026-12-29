@@ -18,6 +18,7 @@ import {
 } from '../model.js';
 import { findAll, findElement, hasClass } from '../html-dom.js';
 import { decodeLinkTarget, isExternalLink, replaceMarkdownLinks, transformProse } from '../markdown-scan.js';
+import { calloutMarkdown } from '../callout.js';
 import { isQuietlyIgnored } from '../plan.js';
 import { basename, dirname, extname, resolveRelative, SourceTree, stripExtension } from '../source-tree.js';
 
@@ -294,14 +295,10 @@ export function readNotionExport(input: SourceTree): ImportedExport {
   return { source: 'notion', sourceLabel: 'Notion', pages, files: tree, consumed: [...csvPaths], issues };
 }
 
-/** Notion writes callouts as `<aside>` blocks inside Markdown; they become quotes. */
+/** Notion writes callouts as `<aside>` blocks inside Markdown. What follows one stays outside it. */
 function convertAsides(markdown: string): string {
-  return markdown.replace(/^<aside>\s*\n([\s\S]*?)\n<\/aside>\s*$/gm, (_m, inner: string) =>
-    inner
-      .trim()
-      .split('\n')
-      .map((l) => (l.trim() ? `> ${l}` : '>'))
-      .join('\n'),
+  return markdown.replace(/^<aside>[ \t]*\n([\s\S]*?)\n<\/aside>[ \t]*$(?:\n(?=[^\n]))?/gm, (match, inner: string) =>
+    calloutMarkdown(inner) + (match.endsWith('\n') ? '\n\n' : ''),
   );
 }
 

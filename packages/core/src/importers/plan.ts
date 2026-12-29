@@ -244,7 +244,8 @@ export function planImport(exp: ImportedExport, options: PlanOptions): ImportPla
       title: page.title.slice(0, 200),
       body: body.trim(),
       assetKeys: [...assetKeys],
-      pageType: page.pageType ?? inferPageType(page.title, page.body),
+      // From the title alone: a word in the text, such as a meeting's "decision", says little about the page.
+      pageType: page.pageType ?? inferPageType(page.title, ''),
       tags,
       ...(page.createdAt ? { createdAt: page.createdAt } : {}),
       ...(page.updatedAt ? { updatedAt: page.updatedAt } : {}),

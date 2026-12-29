@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, FileArchive, KeyRound, Loader2, RotateCcw } from 'lucide-react';
 import { api, ApiError, type ImportPlanPage, type ImportSession, type ImportSourceInfo } from '../api';
 import { groupImportSources } from '../ui/extension-logic';
+import { formatSpaceName } from '../ui/platform';
 
 /**
  * Imports a whole export from another tool (a Notion workspace, an Obsidian
@@ -37,6 +38,11 @@ function plural(n: number, one: string, many = `${one}s`): string {
 /** A source path for people: Notion's 32-character ids left out. */
 function shortPath(path: string): string {
   return path.replace(/ [0-9a-f]{32}(?=[/.]|$)/gi, '').replace(/_all(?=\.csv$)/, '');
+}
+
+/** Where a page goes, for people: `wiki/eng/home/setup.md` is in "Eng / Home". */
+export function placeOf(path: string): string {
+  return path.replace(/^wiki\//, '').split('/').slice(0, -1).map(formatSpaceName).join(' / ');
 }
 
 function ProgressBar({ value, max, label }: { value: number; max: number; label: string }) {
@@ -261,8 +267,8 @@ export function ExportImport({
           Import from another tool
         </h2>
         <p className="mt-1 max-w-[70ch] text-sm text-[var(--ink-muted)]">
-          Bring over a Notion workspace, a Confluence space, Google Docs, an Obsidian vault or a docs site. The page tree, links between
-          pages and images come along. You see everything before anything is created.
+          Bring over a Notion workspace, a Confluence space, Google Docs, an Obsidian vault or a docs site, with its page tree, links and
+          images.
         </p>
       </div>
 
@@ -337,8 +343,9 @@ export function ExportImport({
               />
             </label>
           </div>
-          {method === 'zip' && source !== 'auto' && (
-            <p className="text-xs text-[var(--ink-muted)]">{sources.find((s) => s.id === source)?.hint}</p>
+          {method === 'zip' && (
+            // Until they pick a tool: how to get the export most people come with.
+            <p className="text-xs text-[var(--ink-muted)]">{sources.find((s) => s.id === (source === 'auto' ? 'notion' : source))?.hint}</p>
           )}
 
           {method !== 'zip' && (
@@ -486,7 +493,7 @@ export function ExportImport({
                 <div className="text-sm font-semibold text-[var(--ink-primary)]">
                   {stage === 'done'
                     ? `Imported ${plural(session?.created.length ?? 0, 'page')} from ${report.sourceLabel}`
-                    : `${report.sourceLabel}${session?.source === 'api-snapshot' ? '' : ' export'}, into “${report.workspace}”`}
+                    : `${report.sourceLabel}${session?.source === 'api-snapshot' ? '' : ' export'}, into ${formatSpaceName(report.workspace)}`}
                 </div>
                 <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
                   {stage === 'planned' ? 'Nothing has been created yet.' : stage === 'running' ? 'Creating pages…' : session?.filename}
@@ -500,6 +507,15 @@ export function ExportImport({
                     className="px-4 py-2 rounded-sm text-xs font-medium btn-lit cursor-pointer transition"
                   >
                     Import {plural(report.pages, 'page')}
+                  </button>
+                )}
+                {stage === 'done' && session?.created[0] && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenPage((pages.find((p) => session.created.includes(p.path)) ?? { path: session.created[0]! }).path)}
+                    className="px-4 py-2 rounded-sm text-xs font-medium btn-lit cursor-pointer transition"
+                  >
+                    Open your pages
                   </button>
                 )}
                 {stage !== 'running' && (
@@ -566,7 +582,7 @@ export function ExportImport({
                     ) : (
                       <span className="font-medium text-[var(--ink-primary)]">{p.title}</span>
                     )}
-                    <div className="font-mono text-[11px] text-[var(--ink-muted)] truncate">{p.path}</div>
+                    <div className="text-[11px] text-[var(--ink-muted)] truncate">{placeOf(p.path)}</div>
                   </div>
                   {stage === 'done' ? (
                     <CheckCircle2 className="w-3.5 h-3.5 text-[var(--status-green)] shrink-0" aria-label="Created" />
