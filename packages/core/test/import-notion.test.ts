@@ -37,6 +37,8 @@ async function notionMarkdownExport(): Promise<Buffer> {
         '💡 Read the onboarding guide first.',
         '</aside>',
         '',
+        'The decision log is below.',
+        '',
         `[Onboarding](${enc(root)}/${enc(`Onboarding ${ID.onboarding}`)}.md)`,
         '',
         `[Projects](${enc(root)}/${enc(`Projects ${ID.projects}`)}.csv)`,
@@ -94,12 +96,13 @@ describe('Notion import (Markdown & CSV)', () => {
     ]);
   });
 
-  it('rewrites relative links, notion.so links and database links; keeps callouts as quotes', async () => {
+  it('rewrites relative links, notion.so links and database links; keeps callouts', async () => {
     const { tree } = sourceTreeFromZip(await notionMarkdownExport());
     const plan = planImport(await readExport(tree), { workspace: 'eng' });
     const page = (title: string) => plan.pages.find((p) => p.title === title)!;
     const home = page('Engineering Wiki').body;
-    expect(home).toContain('> 💡 Read the onboarding guide first.');
+    expect(home).toContain('> [!tip]\n> Read the onboarding guide first.\n\nThe decision log is below.\n');
+    expect(page('Engineering Wiki').pageType).toBe('note'); // not a decision
     expect(home).toContain('[[wiki/eng/engineering-wiki/onboarding.md|Onboarding]]');
     expect(home).toContain('[[wiki/eng/engineering-wiki/projects.md|Projects]]');
     expect(home).toContain('See [[wiki/eng/engineering-wiki/runbook.md|Runbook]], [Gone](https://www.notion.so/Gone-ffffffffffffffffffffffffffffffff) and [external](https://example.com).');
@@ -109,6 +112,20 @@ describe('Notion import (Markdown & CSV)', () => {
     expect(onboarding.body).toContain('handbook *(Attachment not imported: handbook.pdf)*');
     expect(onboarding.body).toContain('[[wiki/eng/engineering-wiki/onboarding/laptop-setup.md|Laptop setup]]');
     expect(onboarding.assetKeys).toHaveLength(1);
+  });
+
+  it('keeps what comes after a callout out of it, with or without a blank line', async () => {
+    const zip = await buildZipArchive([
+      {
+        name: `Notes ${ID.runbook}.md`,
+        data: Buffer.from('# Notes\n\n<aside>\n⚠️ **Careful**\n\nTwo lines.\n\n</aside>\nRight after.\n\n<aside>\n🎉 We shipped\n</aside>\n\n<aside>\n💡 Second\n</aside>\n\nLast.\n'),
+      },
+    ]);
+    const { tree } = sourceTreeFromZip(zip);
+    const [notes] = planImport(await readExport(tree), { workspace: 'eng' }).pages;
+    expect(notes!.body).toBe(
+      ['> [!warning]\n> **Careful**\n>\n> Two lines.', 'Right after.', '> [!note]\n> 🎉 We shipped', '> [!tip]\n> Second', 'Last.'].join('\n\n'),
+    );
   });
 
   it('turns database rows into properties, tags and dates, and the database into a table', async () => {
