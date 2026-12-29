@@ -180,7 +180,7 @@ export interface DistralAppOptions {
   /** Replaces the HTTPS fetch of client metadata documents (tests). */
   clientMetadataFetcher?: ClientMetadataFetcher;
   /** Replaces the upstream OIDC provider (tests). */
-  oidcBridge?: Pick<OidcBridge, 'buildAuthorizationUrl' | 'exchangeCode'> & Partial<Pick<OidcBridge, 'buildLogoutUrl' | 'verifySyncToken'>>;
+  oidcBridge?: Pick<OidcBridge, 'buildAuthorizationUrl' | 'exchangeCode'> & Partial<Pick<OidcBridge, 'buildLogoutUrl' | 'verifySyncToken' | 'syncMember'>>;
   /** Replaces the GitHub App API client for self-hosted /webhooks/github (tests). */
   githubAppClient?: GitHubAppClient;
   /** Replaces the GitLab API client for /webhooks/gitlab (tests). */
