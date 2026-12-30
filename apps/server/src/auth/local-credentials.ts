@@ -62,7 +62,7 @@ function validateUsername(raw: string): { ok: true; value: string } | { ok: fals
   return { ok: true, value: trimmed };
 }
 
-function validatePassword(raw: string): { ok: true } | { ok: false; message: string } {
+export function validatePassword(raw: string): { ok: true } | { ok: false; message: string } {
   if (raw.length < 8) {
     return { ok: false, message: 'Password must be at least 8 characters.' };
   }

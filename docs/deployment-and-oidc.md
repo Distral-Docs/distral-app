@@ -36,6 +36,8 @@ From a checkout of this repository, `./install.sh` does the same in the checkout
 
 **First-run setup.** Creating the admin account always needs the token in the setup link, so nobody else who can reach the port can claim a new server. Lost the link? `docker compose logs` shows it as `setup_url`; a restart makes a new one. Setting `LOCAL_ADMIN_PASSWORD` skips browser setup.
 
+**Adding people.** Open **Members** in the account menu, pick a username and a first password for the person, and send them both with your server's address. Distral sends no email. They choose their own password the first time they sign in, and use that login to connect Claude, ChatGPT and other AI tools too. If they forget it, **Reset password** gives them a new first password. To let people sign in with accounts they already have, [connect a sign-in provider](#2-upstream-oidc-bridge-authentik-zitadel-google) instead.
+
 **Who can reach the port.** `DISTRAL_BIND` in `.env` sets the address Docker publishes the port on:
 
 | `DISTRAL_BIND` | Reachable from |
@@ -49,7 +51,7 @@ Persistent state is stored inside the `distral_data` Docker volume mounted at `/
 - `/data/repo`: Canonical Git repository (`_schema/`, `wiki/`, optional `raw/`)
 - `/data/index.db`: SQLite FTS5 search index. Rebuildable from `/data/repo`; safe to delete.
 - `/data/state.db`: Audit log, review proposals, page comments, share links, and canonical reconciliation records (`rec_*`). **Not rebuildable: back it up.**
-- `/data/auth.db`: OAuth 2.1 clients, refresh tokens, and hashed Personal Access Tokens (`dst_pat_...`)
+- `/data/auth.db`: People and their hashed passwords, OAuth 2.1 clients, refresh tokens, and hashed Personal Access Tokens (`dst_pat_...`). **Not rebuildable: back it up.**
 - `/data/.jwt-secret` and `/data/.local-admin-password`: Auto-generated secrets if not provided via env
 
 ---
@@ -72,22 +74,21 @@ To delegate user login to an upstream OIDC Identity Provider instead of local cr
    OIDC_SCOPES=openid profile email
    # Who may sign in. Required: without one of these the server refuses to start,
    # because otherwise every account at the provider (every Google user, say) could open your wiki.
+   # People named here get in as members. People in an allowed domain also need an invite.
    OIDC_ALLOWED_EMAILS=you@example.com
    OIDC_ALLOWED_DOMAINS=example.com
    # Optional: the name on the sign-in button ("Continue with Acme SSO").
    # Defaults to a known provider name (Google, Microsoft, Okta…) or the issuer's host name.
    OIDC_PROVIDER_NAME=Acme SSO
-   # Optional: who is an owner, and what role everyone else gets the first time they sign in.
+   # Who runs the server. Put your own email here before you first sign in this way.
    DISTRAL_OWNER_EMAILS=you@example.com
-   DISTRAL_DEFAULT_ROLE=editor
-   # Optional: an ID token claim that carries each person's role (owner, admin, editor or viewer).
-   # When set and present, it decides the role at every sign-in. Distral Cloud sends distral_role.
-   OIDC_ROLE_CLAIM=distral_role
    ```
    `OIDC_ALLOW_ANY_USER=true` turns the allowlist off. Use it only when the provider itself limits who can sign in (a company Authentik or ZITADEL tenant, say). Accounts whose provider reports `email_verified: false` are always refused.
 3. Restart with `docker compose up -d`.
 
-**People** sign in to the web app with **Continue with <provider>** on the sign-in screen. The same callback URL serves both people and chatbots. The first time someone signs in, Distral creates their user: the first person (or anyone in `DISTRAL_OWNER_EMAILS`) becomes an owner, people with a pending invite get the invited role, and everyone else gets `DISTRAL_DEFAULT_ROLE`. With `OIDC_ROLE_CLAIM` set, a valid role in that claim of the verified ID token wins over all of these, and it is applied again at every sign-in, so roles changed at the provider (Distral Cloud's members page, say) don't drift from Distral's; a missing or unknown value leaves the role alone. Owners and admins manage members under **Members** in the account menu. An invite sends no email: Members shows the link to pass on. A provider that decides itself who may sign in can publish `distral_members_endpoint` in its discovery document, as Distral Cloud does; Distral then posts invites, role changes, cancelled invites and deactivated members there (with the client id and secret, only on the issuer's own host), and changes nothing if it refuses. Deactivating someone still works when the provider can't be reached, and Members says so. Signing in with an access token is still offered as a fallback, and a session opened that way has only that token's rights.
+Usernames and passwords made under **Members** stop working in this mode. Someone whose username is the email address they have at the provider keeps their account. Invite everyone else by email, and deactivate their old account.
+
+**People** sign in to the web app with **Continue with <provider>** on the sign-in screen. The same callback URL serves both people and chatbots. The first time someone signs in, Distral creates their user: the first person (or anyone in `DISTRAL_OWNER_EMAILS`) becomes an owner, and people you invited or named in `OIDC_ALLOWED_EMAILS` become members, who can read and edit everything. Anyone else is asked to get an invite. Owners manage members under **Members** in the account menu. An invite sends no email: Members shows the link to pass on. A provider that decides itself who may sign in can publish `distral_members_endpoint` in its discovery document, as Distral Cloud does; Distral then posts invites, role changes, cancelled invites and deactivated members there (with the client id and secret, only on the issuer's own host), and changes nothing if it refuses. Deactivating someone still works when the provider can't be reached, and Members says so. On Distral Cloud, `OIDC_ROLE_CLAIM` names the ID token claim that carries each person's role (owner, admin, editor or viewer). It is applied at every sign-in, so roles changed on Cloud's members page don't drift from Distral's. Community ignores it, and `DISTRAL_DEFAULT_ROLE` too, except that `viewer` there keeps people named in `OIDC_ALLOWED_EMAILS` out until you invite them. Signing in with an access token is still offered as a fallback, and a session opened that way has only that token's rights.
 
 **Chatbots** (Claude, ChatGPT) go through the same provider. After the provider signs someone in, Distral shows its own consent page naming the app that asked and the site the approval will be sent to, and issues nothing until they press **Allow**. Signing in to the provider proves who someone is; the consent page is where they say they meant to connect that app.
 
@@ -168,7 +169,7 @@ Back up these items. Together they are everything Distral keeps:
 | `/data/repo` | Canonical pages, schema, history (Git) | No |
 | `/data/state.db` | Audit log, review proposals, page comments, share links, reconciliation graph (`rec_*`) | No |
 | `/data/evidence` | Optional content-addressed JSON blobs for reconciliation observations > 64 KiB | No (when present) |
-| `/data/auth.db` | OAuth clients, refresh tokens, hashed access tokens | No (users would reconnect and re-create tokens) |
+| `/data/auth.db` | People and their hashed passwords, OAuth clients, refresh tokens, hashed access tokens | No (you would add everyone again, and they would reconnect their AI tools) |
 | `/data/.jwt-secret` | Signing key, when `JWT_SECRET` is not set | No (everyone would sign in again) |
 | `/data/.local-admin-password` | Admin password, when `LOCAL_ADMIN_PASSWORD` is not set | No (a new one is generated) |
 

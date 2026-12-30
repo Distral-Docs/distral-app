@@ -12,7 +12,7 @@ export interface WorkspaceGrant {
 
 export interface UserRecord {
   id: string;
-  /** The identity this user signs in with: the local username, or the OIDC email (or `sub`). Null until an invite is accepted. */
+  /** The identity this user signs in with: their username on this server, or the OIDC email (or `sub`). Null until an invite is accepted. */
   subject: string | null;
   email: string | null;
   display_name: string | null;
@@ -124,6 +124,31 @@ export class UserStore {
         .run(...fields.map(([, v]) => v as string | null), id);
     }
     return this.findById(id)!;
+  }
+
+  /** The scrypt hash of a member's password, for sign-in without a provider. Null when they have none. */
+  getPassword(userId: string): { hash: string; mustChange: boolean } | null {
+    const row = this.db.prepare('SELECT password_hash, must_change FROM user_passwords WHERE user_id = ?').get(userId) as
+      | { password_hash: string; must_change: number }
+      | undefined;
+    return row ? { hash: String(row.password_hash), mustChange: Number(row.must_change) === 1 } : null;
+  }
+
+  /** `mustChange` marks a password someone else picked: its owner replaces it when they sign in. */
+  setPassword(userId: string, hash: string, mustChange: boolean): void {
+    this.db
+      .prepare(
+        `INSERT INTO user_passwords (user_id, password_hash, must_change, reset_at, updated_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET password_hash = excluded.password_hash, must_change = excluded.must_change,
+           reset_at = COALESCE(excluded.reset_at, reset_at), updated_at = excluded.updated_at`,
+      )
+      .run(userId, hash, mustChange ? 1 : 0, mustChange ? Date.now() : null, new Date().toISOString());
+  }
+
+  /** When someone else last set this member's password (epoch ms), or null. */
+  passwordResetAt(userId: string): number | null {
+    const row = this.db.prepare('SELECT reset_at FROM user_passwords WHERE user_id = ?').get(userId) as { reset_at: number | null } | undefined;
+    return row?.reset_at == null ? null : Number(row.reset_at);
   }
 
   /** Forgets someone who never signed in. People who have are deactivated instead. */

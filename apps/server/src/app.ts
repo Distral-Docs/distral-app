@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { COMMUNITY_FEATURES, DistralError, type AuthPrincipal, type FeatureSet } from '@distral/shared';
+import { DistralError, type AuthPrincipal, type FeatureSet } from '@distral/shared';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Hono, type Context } from 'hono';
@@ -34,9 +34,11 @@ import {
   openStateDb,
 } from '@distral/core';
 import type { ServerConfig } from './config.js';
+import { featuresFor } from './features.js';
 import { DISTRAL_COMMIT, DISTRAL_VERSION } from './version.js';
 import { AuthStore } from './auth/store.js';
 import { LocalCredentials } from './auth/local-credentials.js';
+import { MemberAccounts } from './auth/member-accounts.js';
 import { OidcBridge } from './auth/oidc.js';
 import { ClientMetadataResolver, type ClientMetadataFetcher } from './auth/client-metadata.js';
 import { createOAuthRoutes } from './auth/routes.js';
@@ -136,10 +138,13 @@ const MIME_TYPES: Record<string, string> = {
  * at the root of a host and under a prefix such as /w/acme: `<base href>` decides where its
  * scripts, icons, manifest and service worker load from, and the meta tag tells the app which part
  * of the address is the prefix. The service worker precaches what this returns, so offline pages
- * get the same base.
+ * get the same base. With `baseUrl` (BASE_URL) it also learns the server's public address, which
+ * it shows people to pass on: the address bar can hold another one, such as localhost.
  */
-export function prepareIndexHtml(html: string, basePath: string): string {
-  const tags = `<base href="${basePath}/" />\n    <meta name="distral-base-path" content="${basePath}" />`;
+export function prepareIndexHtml(html: string, basePath: string, baseUrl?: string): string {
+  const tags = `<base href="${basePath}/" />\n    <meta name="distral-base-path" content="${basePath}" />${
+    baseUrl ? `\n    <meta name="distral-public-url" content="${new URL(baseUrl).origin}${basePath}" />` : ''
+  }`;
   return html.replace(/<head>/i, `<head>\n    ${tags}`);
 }
 
@@ -180,15 +185,15 @@ export interface DistralAppOptions {
   /** Replaces the HTTPS fetch of client metadata documents (tests). */
   clientMetadataFetcher?: ClientMetadataFetcher;
   /** Replaces the upstream OIDC provider (tests). */
-  oidcBridge?: Pick<OidcBridge, 'buildAuthorizationUrl' | 'exchangeCode'> & Partial<Pick<OidcBridge, 'buildLogoutUrl' | 'verifySyncToken' | 'syncMember'>>;
+  oidcBridge?: Pick<OidcBridge, 'buildAuthorizationUrl' | 'exchangeCode'> & Partial<Pick<OidcBridge, 'buildLogoutUrl' | 'verifySyncToken' | 'syncMember' | 'emailsInvites'>>;
   /** Replaces the GitHub App API client for self-hosted /webhooks/github (tests). */
   githubAppClient?: GitHubAppClient;
   /** Replaces the GitLab API client for /webhooks/gitlab (tests). */
   gitlabClient?: GitLabClient;
   /**
-   * The edition and paid features to run with. Community builds leave this
-   * out and get `COMMUNITY_FEATURES`; an Enterprise or Cloud build passes the
-   * set its license allows.
+   * The edition and paid features to run with. Left out, `featuresFor` works
+   * them out: a Cloud workspace gets Cloud's, every other server Community's.
+   * An Enterprise build passes the set its license allows.
    */
   features?: FeatureSet;
   /** Interval for SSE keepalive comments on listening GET /mcp streams (tests shorten it). */
@@ -207,7 +212,7 @@ export async function createDistralApp(
   config: ServerConfig,
   options: DistralAppOptions = {},
 ): Promise<DistralAppInstance> {
-  const features = options.features ?? COMMUNITY_FEATURES;
+  const features = options.features ?? featuresFor(config);
   const gitStore = new GitKnowledgeStore(config.repoDir);
   const searchIndex = new SqliteSearchIndex(config.indexDbPath);
   // The search index is rebuildable from Git; the audit log, proposals and
@@ -415,6 +420,7 @@ export async function createDistralApp(
   const authStore = new AuthStore(config.authDbPath);
   authStore.init();
   const localCredentials = new LocalCredentials({ config, authStore });
+  const memberAccounts = new MemberAccounts({ config, store: authStore, builtIn: localCredentials });
   wireCommentNotifications({ comments, notifications, authStore, watches, reviews });
   wirePageWatching({ audit: auditStore, watches, notifications, authStore });
   wireProposalReviews({ proposals, reviews, watches, notifications, authStore });
@@ -574,10 +580,12 @@ export async function createDistralApp(
         config,
         store: authStore,
         localCredentials,
+        memberAccounts,
         oidcBridge,
         failedPasswords: failedSignIns,
         clientMetadata: new ClientMetadataResolver(options.clientMetadataFetcher),
-        completeWebSignIn: createWebSignInCompleter({ config, authStore }),
+        completeWebSignIn: createWebSignInCompleter({ config, authStore, features }),
+        features,
         relayPolicy,
       }),
     );
@@ -621,6 +629,7 @@ export async function createDistralApp(
       config,
       authStore,
       localCredentials,
+      memberAccounts,
       knowledge,
       proposals,
       comments,
@@ -657,7 +666,7 @@ export async function createDistralApp(
   const indexScriptHashes = webDistDir ? inlineScriptHashes(fs.readFileSync(path.join(webDistDir, 'index.html'), 'utf8')) : [];
   const staticSecurityHeaders = webDistDir ? webStaticSecurityHeaders(buildWebCsp(indexScriptHashes)) : null;
   const indexHtml = webDistDir
-    ? prepareIndexHtml(fs.readFileSync(path.join(webDistDir, 'index.html'), 'utf8'), basePath)
+    ? prepareIndexHtml(fs.readFileSync(path.join(webDistDir, 'index.html'), 'utf8'), basePath, config.baseUrl)
     : null;
   const htmlResponse = (status: 200 | 404 = 200) =>
     new Response(indexHtml ?? '', {

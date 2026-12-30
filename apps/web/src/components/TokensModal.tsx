@@ -1,4 +1,4 @@
-import { BASE_PATH } from '../ui/base-path';
+import { publicUrl } from '../ui/base-path';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import {
   Check,
@@ -228,8 +228,7 @@ export function TokensModal({
     onNotify?.('Search index rebuilt');
   }
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const serverBaseUrl = `${origin}${BASE_PATH}`;
+  const serverBaseUrl = publicUrl();
   const mcpEndpoint = `${serverBaseUrl}/mcp`;
   const githubWebhookUrl = `${serverBaseUrl}/webhooks/github`;
   const gitlabWebhookUrl = `${serverBaseUrl}/webhooks/gitlab`;

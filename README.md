@@ -47,8 +47,8 @@ Setup for [Cursor](docs/client-compatibility.md#cursor), [VS Code](docs/client-c
 
 ## Editions
 
-- **Community:** everything here outside `ee/`. Free, Apache-2.0.
-- **[Cloud](https://cloud.distral.app):** we run it for you. Invite-only beta; ask at support@distral.app.
+- **Community:** everything here outside `ee/`. Free, Apache-2.0. An owner runs it, and members read and edit everything.
+- **[Cloud](https://cloud.distral.app):** we run it for you, and you choose each person's role and spaces. Invite-only beta; ask at support@distral.app.
 - **Enterprise:** SCIM, enforced single sign-on and audit export. In development, under a [commercial license](ee/README.md).
 
 ## More

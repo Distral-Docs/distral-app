@@ -38,7 +38,10 @@ export function LoginScreen({
   // With a provider, people sign in there; the token form is a fallback for agents and admins.
   const [showTokenForm, setShowTokenForm] = useState(!oidc);
   const [initialError] = useState(takeSignInError);
-  const [username, setUsername] = useState('admin');
+  const [username, setUsername] = useState(setupRequired ? 'admin' : '');
+  /** They signed in with the first password they were given, and now pick their own. */
+  const [choosing, setChoosing] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [setupToken, setSetupToken] = useState(readSetupToken);
@@ -84,15 +87,23 @@ export function LoginScreen({
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    if (choosing && newPassword !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
     setBusy(true);
     try {
       if (mode === 'password') {
-        await api.login({ username, password });
+        await api.login({ username, password, ...(choosing ? { new_password: newPassword } : {}) });
       } else {
         await api.login({ pat });
       }
       onLoggedIn();
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'PASSWORD_CHANGE_REQUIRED') {
+        setChoosing(true);
+        return;
+      }
       setError(
         err instanceof ApiError
           ? err.message
@@ -219,6 +230,83 @@ export function LoginScreen({
                 className="w-full py-2.5 px-4 text-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-sm shadow-[var(--shadow-xs)] flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <span>{busy ? 'Creating account…' : 'Create account'}</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (choosing) {
+    return (
+      <div className="min-h-screen auth-backdrop flex items-center justify-center p-6">
+        <div className="w-full max-w-[400px] bg-[var(--bg-card)] auth-card border border-[var(--border-subtle)] rounded-lg shadow-[var(--shadow-dialog)]">
+          <div className="p-7 sm:p-8 space-y-6">
+            <div className="space-y-3 text-center">
+              <div className="flex justify-center">
+                <BrandWordmark markClassName="w-11 h-11" textClassName="text-xl" />
+              </div>
+              <div>
+                <h1 className="doc-headline text-xl font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">
+                  Choose your password
+                </h1>
+                <p className="mt-1 text-sm text-[var(--ink-muted)]">It replaces the one you were given</p>
+              </div>
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 px-3 py-2.5 rounded-sm text-xs text-[var(--status-red)] bg-[var(--status-red-bg)] border border-[var(--status-red-border)]"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <form onSubmit={submit} className="space-y-4">
+              {/* Lets a password manager save the new password under the right name. */}
+              <input type="text" name="username" value={username} readOnly hidden autoComplete="username" />
+              <div>
+                <label htmlFor="choose-password" className="block text-xs font-medium text-[var(--ink-secondary)] mb-1.5">
+                  New password
+                </label>
+                <input
+                  id="choose-password"
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  required
+                  autoFocus
+                  minLength={8}
+                  autoComplete="new-password"
+                  placeholder="At least 8 characters"
+                  className="w-full px-3 py-2 text-sm bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
+                />
+              </div>
+              <div>
+                <label htmlFor="choose-confirm" className="block text-xs font-medium text-[var(--ink-secondary)] mb-1.5">
+                  Confirm password
+                </label>
+                <input
+                  id="choose-confirm"
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  className="w-full px-3 py-2 text-sm bg-[var(--bg-canvas)] text-[var(--ink-primary)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none transition"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full py-2.5 px-4 text-sm font-medium text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 rounded-sm shadow-[var(--shadow-xs)] flex items-center justify-center gap-2 transition cursor-pointer"
+              >
+                <span>{busy ? 'Saving…' : 'Save and sign in'}</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </form>
