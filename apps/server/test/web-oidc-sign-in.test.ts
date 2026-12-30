@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDistralApp, type DistralAppInstance } from '../src/app.js';
 import { loadServerConfig } from '../src/config.js';
+import { CLOUD_FEATURES } from '../src/features.js';
 import type { OidcBridge } from '../src/auth/oidc.js';
 
 type Identity = { subject: string; email?: string; emailVerified?: boolean; name?: string };
@@ -39,7 +40,7 @@ async function boot(next: { identity: Identity; endSession?: boolean }, extraEnv
       OIDC_ALLOWED_DOMAINS: 'example.org',
       ...extraEnv,
     }),
-    { oidcBridge: fakeIdp(next) },
+    { oidcBridge: fakeIdp(next), features: CLOUD_FEATURES },
   );
   cleanups.push(() => app.close());
   return app;

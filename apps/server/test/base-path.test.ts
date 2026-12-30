@@ -142,6 +142,7 @@ describe('BASE_URL with a path', () => {
       const html = await res.text();
       expect(html, p).toContain('<base href="/w/acme/" />');
       expect(html, p).toContain('<meta name="distral-base-path" content="/w/acme" />');
+      expect(html, p).toContain(`<meta name="distral-public-url" content="${ORIGIN}/w/acme" />`);
     }
     expect((await get(app, '/w/acme/assets/app.js')).status).toBe(200);
     const sw = await get(app, '/w/acme/sw.js');
@@ -197,6 +198,9 @@ describe('BASE_URL with a path', () => {
     const html = await res.text();
     expect(html).toContain('<base href="/" />');
     expect(html).toContain('<meta name="distral-base-path" content="" />');
+    // The address to pass on comes from BASE_URL, not from the address this page was opened at.
+    const local = await (await app.app.request('http://127.0.0.1:3333/')).text();
+    expect(local).toContain('<meta name="distral-public-url" content="https://wiki.example.test" />');
     expect((await app.app.request('https://wiki.example.test/.well-known/oauth-authorization-server')).status).toBe(200);
   });
 

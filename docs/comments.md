@@ -24,7 +24,7 @@ drawer.
   are marked as edited.
 - The author, or an admin, can **delete** a comment. Deleting the comment that starts a thread
   deletes its replies too.
-- Viewers can read comments but not add them.
+- On Distral Cloud, viewers can read comments but not add them.
 
 Comments live in `state.db` (table `page_comments`), not in Git, and follow their page when it
 moves.

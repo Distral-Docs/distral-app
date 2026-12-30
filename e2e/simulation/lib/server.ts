@@ -53,7 +53,7 @@ export class ThrowawayServer {
   }
 
   private async boot(): Promise<void> {
-    const child = spawn(process.execPath, [path.join(REPO_ROOT, 'apps/server/dist/index.js')], {
+    const child = spawn(process.execPath, [path.join(REPO_ROOT, 'e2e/simulation/lib/cloud-server.mjs')], {
       env: this.env,
       stdio: ['ignore', 'pipe', 'pipe'],
     });

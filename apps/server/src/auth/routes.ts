@@ -2,10 +2,11 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { z } from 'zod';
-import { ScopeSchema, type Scope, type UserRole } from '@distral/shared';
+import { COMMUNITY_FEATURES, ScopeSchema, type FeatureSet, type Scope, type UserRole } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import { ClientMetadataResolver, isMetadataClientId } from './client-metadata.js';
 import type { LocalCredentials } from './local-credentials.js';
+import type { MemberAccounts } from './member-accounts.js';
 import type { OidcBridge } from './oidc.js';
 
 export type OidcIdentity = { subject: string; email?: string; emailVerified?: boolean; name?: string; role?: UserRole };
@@ -41,7 +42,7 @@ import { RELAY_REFUSED_MESSAGE, type ConnectRelayPolicy } from './connect-relay.
 import { clientIp, createFailedSignInCounter, WindowCounter } from './rate-limit.js';
 import { trimCharEnd } from '@distral/shared';
 import { parseToolsetSpec } from '../mcp/toolsets.js';
-import { ROLE_SCOPES, SignInRefusedError, userForSignIn } from './users.js';
+import { ROLE_SCOPES, signInOptions, SignInRefusedError, userForSignIn } from './users.js';
 import { escapeHtml, ICONS, linkStrip, renderAuthPage, renderMessagePage, withAuthTheme } from './auth-page.js';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
@@ -283,8 +284,13 @@ export function renderLocalAuthorizePage(params: AppSide & {
   scopes: Scope[];
   resource: string;
   errorMessage?: string;
+  /** Set when someone signs in with the first password they were given: they replace it here. */
+  choosePasswordFor?: string;
+  /** `errorMessage` only says what comes next. */
+  notice?: boolean;
 }): string {
   const target = redirectHostLabel(params.redirectUri);
+  const choosing = params.choosePasswordFor;
   return renderAuthPage({
     title: `Authorize ${params.clientName}`,
     assetBase: params.basePath,
@@ -292,7 +298,7 @@ export function renderLocalAuthorizePage(params: AppSide & {
 ${appIntro(params, target, params.server, params.basePath)}
 <p class="section">It will be able to</p>
 ${scopeList(params.scopes)}
-${params.errorMessage ? `<p class="alert" role="alert">${ICONS.alert}<span>${escapeHtml(params.errorMessage)}</span></p>` : ''}
+${params.errorMessage && params.notice ? `<p class="section" role="status">${escapeHtml(params.errorMessage)}</p>` : params.errorMessage ? `<p class="alert" role="alert">${ICONS.alert}<span>${escapeHtml(params.errorMessage)}</span></p>` : ''}
 <form method="POST" action="${escapeHtml(params.basePath)}/oauth/authorize">
   <input type="hidden" name="client_id" value="${escapeHtml(params.clientId)}" />
   <input type="hidden" name="redirect_uri" value="${escapeHtml(params.redirectUri)}" />
@@ -301,9 +307,10 @@ ${params.errorMessage ? `<p class="alert" role="alert">${ICONS.alert}<span>${esc
   <input type="hidden" name="code_challenge_method" value="${escapeHtml(params.codeChallengeMethod)}" />
   <input type="hidden" name="scope" value="${escapeHtml(params.scopes.join(' '))}" />
   <input type="hidden" name="resource" value="${escapeHtml(params.resource)}" />
-  <div class="field"><label for="username">Username</label><input id="username" type="text" name="username" required autocomplete="username" autofocus /></div>
-  <div class="field"><label for="password">Password</label><input id="password" type="password" name="password" required autocomplete="current-password" /></div>
-  <div class="field-end"><button type="submit" class="btn">Approve &amp; Continue</button></div>
+  <div class="field"><label for="username">Username</label><input id="username" type="text" name="username" required autocomplete="username"${choosing === undefined ? ' autofocus' : ` value="${escapeHtml(choosing)}"`} /></div>
+  <div class="field"><label for="password">${choosing === undefined ? 'Password' : 'The password you were given'}</label><input id="password" type="password" name="password" required autocomplete="current-password"${choosing === undefined ? '' : ' autofocus'} /></div>
+${choosing === undefined ? '' : `  <div class="field"><label for="new_password">Your own password</label><input id="new_password" type="password" name="new_password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters" /></div>
+`}  <div class="field-end"><button type="submit" class="btn">Approve &amp; Continue</button></div>
 </form>
 ${redirectNotice(target)}`,
   });
@@ -313,6 +320,7 @@ export function createOAuthRoutes(deps: {
   config: ServerConfig;
   store: AuthStore;
   localCredentials: LocalCredentials;
+  memberAccounts: MemberAccounts;
   oidcBridge?: OidcBridge;
   /** Shared with the web login so both count toward the same limit. */
   failedPasswords?: WindowCounter;
@@ -320,10 +328,12 @@ export function createOAuthRoutes(deps: {
   clientMetadata?: ClientMetadataResolver;
   /** Finishes a person's sign-in to the web app after the provider sends them back (sets the session cookie). */
   completeWebSignIn?: (c: Context, identity: OidcIdentity, returnTo: string) => Promise<Response>;
+  /** The edition and paid features this server runs with. Community by default. */
+  features?: FeatureSet;
   /** Whether Distral Connect (mcp.distral.app) may link to this server. */
   relayPolicy?: ConnectRelayPolicy;
 }): Hono {
-  const { config, store, localCredentials, oidcBridge } = deps;
+  const { config, store, localCredentials, memberAccounts, oidcBridge } = deps;
   const relayRefuses = (client: { redirect_uris: string[] } | null | undefined) => deps.relayPolicy?.refuses(client) ?? false;
   const clientMetadata = deps.clientMetadata ?? new ClientMetadataResolver();
   const app = new Hono();
@@ -740,10 +750,28 @@ export function createOAuthRoutes(deps: {
     }
     const username = asStrings.username ?? '';
     const password = asStrings.password ?? '';
-    const validUser = localCredentials.verify(username, password);
+    let subject = username;
+    let problem: { message: string; choosing: boolean; notice?: boolean } | null = null;
+    if (memberAccounts.isBuiltIn(username)) {
+      if (!localCredentials.verify(username, password)) problem = { message: 'Invalid username or password', choosing: false };
+      if (problem) failedPasswords.add(ip);
+    } else {
+      const result = memberAccounts.signIn(username, password, asStrings.new_password);
+      if (result.ok) {
+        subject = result.user.subject!;
+        store.users.recordSignIn(result.user.id);
+      } else {
+        if (result.code === 'INVALID') failedPasswords.add(ip);
+        const choosing = result.code === 'CHOOSE_PASSWORD' || result.code === 'BAD_NEW_PASSWORD' || (result.code === 'INVALID' && asStrings.new_password !== undefined);
+        problem = {
+          choosing,
+          notice: result.code === 'CHOOSE_PASSWORD',
+          message: result.code === 'CHOOSE_PASSWORD' ? 'Choose your own password to finish. Enter the one you were given once more.' : result.message,
+        };
+      }
+    }
 
-    if (!validUser) {
-      failedPasswords.add(ip);
+    if (problem) {
       return authHtml(c,
         renderLocalAuthorizePage({
           basePath: config.basePath,
@@ -757,7 +785,8 @@ export function createOAuthRoutes(deps: {
           codeChallengeMethod: 'S256',
           scopes: validated.scopes,
           resource: validated.resource,
-          errorMessage: 'Invalid username or password',
+          errorMessage: problem.message,
+          ...(problem.choosing ? { choosePasswordFor: username, notice: problem.notice } : {}),
         }),
         401,
       );
@@ -766,7 +795,7 @@ export function createOAuthRoutes(deps: {
     const redirectUrl = issueCodeRedirect({
       clientId: validated.client.client_id,
       redirectUri: validated.redirectUri,
-      subject: username,
+      subject,
       scopes: validated.scopes,
       codeChallenge: validated.codeChallenge,
       resource: validated.resource,
@@ -860,7 +889,7 @@ export function createOAuthRoutes(deps: {
         user = userForSignIn(
           store,
           { ...identity, displayName: identity.name },
-          { defaultRole: config.defaultRole, ownerEmails: config.ownerEmails },
+          signInOptions(config, deps.features ?? COMMUNITY_FEATURES),
         );
       } catch (err) {
         if (err instanceof SignInRefusedError) {
@@ -877,7 +906,7 @@ export function createOAuthRoutes(deps: {
         clientId: pending.client_id,
         clientName: client.client_name,
         redirectUri: pending.redirect_uri,
-        subject: identity.subject,
+        subject: user.subject!,
         scopes: grantedScopes,
         codeChallenge: pending.client_code_challenge,
         resource: pending.resource,

@@ -64,14 +64,16 @@ import { webhookView, type WebhookDispatcher } from '../webhooks/dispatcher.js';
 import { WebhookUrlError } from '../webhooks/safe-post.js';
 import { createLiveRoutes, type LiveDeps } from '../live/routes.js';
 import { ChangeSyncEventSchema, CiSyncEventSchema, type GitHubSyncService } from '../github/sync-service.js';
-import { COMMUNITY_FEATURES, describeFeatures, EXTENSION_EVENT_TYPES, ExtensionEventTypeSchema, type FeatureSet } from '@distral/shared';
+import { COMMUNITY_FEATURES, describeFeatures, EXTENSION_EVENT_TYPES, ExtensionEventTypeSchema, requireFeature, type FeatureSet, type UserRole } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
+import type { WorkspaceGrant } from '../auth/user-store.js';
 import { ADMIN_CLIENT_PREFIX, type AuthStore } from '../auth/store.js';
 import type { LocalCredentials } from '../auth/local-credentials.js';
+import type { MemberAccounts } from '../auth/member-accounts.js';
 import type { ConnectRelayPolicy } from '../auth/connect-relay.js';
 import { clientIp, createFailedSignInCounter, type WindowCounter } from '../auth/rate-limit.js';
 import { createPat, dropIfClientDeleted, dropIfExtensionOff, hashToken, isPatActive, safeEqualStrings, verifyAccessToken, verifyPat } from '../auth/tokens.js';
-import { applyUserAccess, assertCanManage, ensureLocalAdminUser, ROLE_RANK, ROLE_SCOPES, SignInRefusedError, UserAdminError, userForSignIn } from '../auth/users.js';
+import { applyUserAccess, assertCanManage, ensureLocalAdminUser, ROLE_RANK, ROLE_SCOPES, signInOptions, SignInRefusedError, UserAdminError, userForSignIn } from '../auth/users.js';
 import { isAllowedRedirectUri, redirectWithSignInError, type OidcIdentity } from '../auth/routes.js';
 
 const DEMO_WEB_PRINCIPAL: AuthPrincipal = {
@@ -246,6 +248,21 @@ function localAdminPrincipal(username: string): AuthPrincipal {
   };
 }
 
+/**
+ * A person's own session. It may hold every scope: each request cuts it down to the user's role at
+ * that moment, so a promotion or demotion applies without signing in again.
+ */
+function personPrincipal(subject: string): AuthPrincipal {
+  return {
+    subject,
+    clientId: 'distral-web-ui',
+    scopes: [...ROLE_SCOPES.owner],
+    workspaces: ['*'],
+    authType: 'oauth',
+    actorType: 'human',
+  };
+}
+
 async function resolveWebPrincipal(
   c: Context,
   config: ServerConfig,
@@ -285,6 +302,14 @@ async function resolveCredential(
 }
 
 /** Reachable without being signed in. */
+const SIGN_IN_ERRORS = {
+  INVALID: ['UNAUTHORIZED', 401],
+  LOCKED: ['RATE_LIMITED', 429],
+  DEACTIVATED: ['FORBIDDEN', 403],
+  CHOOSE_PASSWORD: ['PASSWORD_CHANGE_REQUIRED', 403],
+  BAD_NEW_PASSWORD: ['VALIDATION_ERROR', 400],
+} as const;
+
 const PUBLIC_AUTH_PATHS = new Set(['/api/auth/me', '/api/auth/setup', '/api/auth/login', '/api/auth/logout', '/api/sync/github-event', '/api/sync/change-event']);
 
 function limitParam(c: Context, fallback: number): number {
@@ -309,8 +334,8 @@ function handleApiError(c: Context, err: unknown) {
  * user (accepting an invite), opens a session with their role's rights, and
  * sends them back to the page they started from.
  */
-export function createWebSignInCompleter(deps: { config: ServerConfig; authStore: AuthStore }) {
-  const { config, authStore } = deps;
+export function createWebSignInCompleter(deps: { config: ServerConfig; authStore: AuthStore; features?: FeatureSet }) {
+  const { config, authStore, features = COMMUNITY_FEATURES } = deps;
   return async (c: Context, identity: OidcIdentity, returnTo: string): Promise<Response> => {
     let user;
     try {
@@ -323,23 +348,13 @@ export function createWebSignInCompleter(deps: { config: ServerConfig; authStore
           displayName: identity.name,
           role: identity.role,
         },
-        { defaultRole: config.defaultRole, ownerEmails: config.ownerEmails },
+        signInOptions(config, features),
       );
     } catch (err) {
       if (err instanceof SignInRefusedError) return redirectWithSignInError(c, err.message, config.basePath);
       throw err;
     }
-    const principal: AuthPrincipal = {
-      subject: user.subject!,
-      clientId: 'distral-web-ui',
-      // The session may hold every scope: each request cuts it down to the user's role at that
-      // moment, so a promotion or demotion applies without signing in again.
-      scopes: [...ROLE_SCOPES.owner],
-      workspaces: ['*'],
-      authType: 'oauth',
-      actorType: 'human',
-    };
-    const { jwt, maxAge } = await mintSessionCookie(config, authStore, { principal });
+    const { jwt, maxAge } = await mintSessionCookie(config, authStore, { principal: personPrincipal(user.subject!) });
     setCookie(c, SESSION_COOKIE_NAME, jwt, {
       httpOnly: true,
       sameSite: 'Lax',
@@ -355,6 +370,8 @@ export function createWebApiRoutes(deps: {
   config: ServerConfig;
   authStore: AuthStore;
   localCredentials: LocalCredentials;
+  /** People the owner added with a username and password. */
+  memberAccounts: MemberAccounts;
   knowledge: KnowledgeService;
   proposals: ProposalService;
   comments: CommentService;
@@ -373,7 +390,7 @@ export function createWebApiRoutes(deps: {
   /** Whether Distral Connect (mcp.distral.app) may link to this server. */
   relayPolicy?: ConnectRelayPolicy;
   /** With AUTH_MODE=oidc: signing out also ends the provider's session, where it supports that. */
-  oidcBridge?: Partial<Pick<OidcBridge, 'buildLogoutUrl' | 'verifySyncToken' | 'syncMember'>>;
+  oidcBridge?: Partial<Pick<OidcBridge, 'buildLogoutUrl' | 'verifySyncToken' | 'syncMember' | 'emailsInvites'>>;
   /** Native GitHub App sync engine (POST /api/sync/github-event). */
   githubSync?: GitHubSyncService;
   /** Read-only share links; the public side is served under /s by share-routes.ts. */
@@ -396,7 +413,7 @@ export function createWebApiRoutes(deps: {
   live?: Pick<LiveDeps, 'presence' | 'events' | 'docs' | 'keepaliveMs'>;
 }): Hono {
   const isExtensionEnabled = deps.extensions ? (id: string) => deps.extensions!.isEnabled(id) : undefined;
-  const { config, authStore, localCredentials, knowledge, proposals, comments, notifications, watches, reviews, emails, emailNotifier, webhooks, webhookDispatcher, assist } = deps;
+  const { config, authStore, localCredentials, memberAccounts, knowledge, proposals, comments, notifications, watches, reviews, emails, emailNotifier, webhooks, webhookDispatcher, assist } = deps;
   const failedSignIns = deps.failedSignIns ?? createFailedSignInCounter();
   const app = new Hono();
   const isSecure = config.baseUrl.startsWith('https://');
@@ -422,7 +439,7 @@ export function createWebApiRoutes(deps: {
             : true;
         if (!allowed) {
           return c.json(
-            { code: 'CSRF_REJECTED', message: 'Cross-origin browser mutation refused.' },
+            { code: 'CSRF_REJECTED', message: `Open Distral at ${config.baseUrl} instead. To use this address, set BASE_URL to it and restart the server.` },
             403,
           );
         }
@@ -454,7 +471,7 @@ export function createWebApiRoutes(deps: {
       auth_mode: config.authMode,
       setup_required: setupRequired,
       setup_token_required: localCredentials.isSetupTokenRequired(),
-      ...(principal && config.authMode === 'local' ? { local_password_managed_by: localCredentials.getManagedBy() } : {}),
+      ...passwordOwner(principal),
       ...(config.oidc ? { oidc: { provider_name: config.oidc.providerName, start_url: `${config.basePath}/oauth/web/start` } } : {}),
       ...(principal ? { principal } : {}),
       llm_assist: {
@@ -465,6 +482,16 @@ export function createWebApiRoutes(deps: {
       },
     });
   });
+
+  /** Who keeps the signed-in person's password, so the app knows whether they can change it here. */
+  function passwordOwner(principal: AuthPrincipal | null) {
+    if (!principal || !memberAccounts.enabled) return {};
+    if (principal.scopes.includes('admin') && memberAccounts.isBuiltIn(principal.subject)) {
+      return { local_password_managed_by: localCredentials.getManagedBy() };
+    }
+    const user = principal.userId ? authStore.users.findById(principal.userId) : null;
+    return user && memberAccounts.signInMethod(user) === 'password' ? { local_password_managed_by: 'db' as const } : {};
+  }
 
   /** Who the request acts as right now; null once their access has ended. */
   async function currentPrincipal(c: Context): Promise<AuthPrincipal | null> {
@@ -550,6 +577,8 @@ export function createWebApiRoutes(deps: {
     const body = (await c.req.json().catch(() => ({}))) as {
       username?: string;
       password?: string;
+      /** Replaces the first password someone was given. */
+      new_password?: string;
       pat?: string;
     };
 
@@ -608,6 +637,25 @@ export function createWebApiRoutes(deps: {
 
     const username = body.username ?? '';
     const password = body.password ?? '';
+    if (!memberAccounts.isBuiltIn(username)) {
+      const result = memberAccounts.signIn(username, password, body.new_password);
+      if (!result.ok) {
+        if (result.code === 'INVALID') failedSignIns.add(ip);
+        const [code, status] = SIGN_IN_ERRORS[result.code];
+        return c.json({ code, message: result.message }, status);
+      }
+      authStore.users.recordSignIn(result.user.id);
+      const principal = personPrincipal(result.user.subject!);
+      const { jwt, maxAge } = await mintSessionCookie(config, authStore, { principal });
+      setCookie(c, SESSION_COOKIE_NAME, jwt, {
+        httpOnly: true,
+        sameSite: 'Lax',
+        secure: isSecure,
+        path: config.basePath || '/',
+        maxAge,
+      });
+      return c.json({ authenticated: true, principal: applyUserAccess(principal, authStore) });
+    }
     if (!localCredentials.verify(username, password)) {
       failedSignIns.add(ip);
       return c.json({ code: 'UNAUTHORIZED', message: 'Invalid username or password' }, 401);
@@ -753,8 +801,10 @@ export function createWebApiRoutes(deps: {
       );
     }
     const principal = getPrincipal(c);
-    if (!principal.scopes.includes('admin')) {
-      return c.json({ code: 'FORBIDDEN', message: 'Only admins can change the local admin password.' }, 403);
+    const builtIn = memberAccounts.isBuiltIn(principal.subject);
+    const member = !builtIn && principal.userId ? authStore.users.findById(principal.userId) : null;
+    if (builtIn ? !principal.scopes.includes('admin') : !member || memberAccounts.signInMethod(member) !== 'password') {
+      return c.json({ code: 'FORBIDDEN', message: 'You don’t have a password on this server to change.' }, 403);
     }
     const ip = clientIp(c);
     if (failedSignIns.blocked(ip)) {
@@ -769,11 +819,26 @@ export function createWebApiRoutes(deps: {
       current_password?: string;
       new_password?: string;
     };
-    const result = localCredentials.changePassword({
-      currentPassword: typeof body.current_password === 'string' ? body.current_password : '',
-      newPassword: typeof body.new_password === 'string' ? body.new_password : '',
-      actor: principal.subject,
-    });
+    const currentPassword = typeof body.current_password === 'string' ? body.current_password : '';
+    const newPassword = typeof body.new_password === 'string' ? body.new_password : '';
+    if (member) {
+      const problem = memberAccounts.changeOwnPassword(member, currentPassword, newPassword);
+      if (problem) {
+        if (problem.code === 'INVALID_PASSWORD') failedSignIns.add(ip);
+        return c.json(problem, problem.code === 'INVALID_PASSWORD' ? 401 : 400);
+      }
+      authStore.revokeWebSessionsForSubject(principal.subject);
+      const { jwt, maxAge } = await mintSessionCookie(config, authStore, { principal: personPrincipal(principal.subject) });
+      setCookie(c, SESSION_COOKIE_NAME, jwt, {
+        httpOnly: true,
+        sameSite: 'Lax',
+        secure: isSecure,
+        path: config.basePath || '/',
+        maxAge,
+      });
+      return c.json({ ok: true });
+    }
+    const result = localCredentials.changePassword({ currentPassword, newPassword, actor: principal.subject });
     if (!result.ok) {
       if (result.code === 'INVALID_PASSWORD') failedSignIns.add(ip);
       return c.json({ code: result.code, message: result.message }, result.status);
@@ -1666,10 +1731,18 @@ export function createWebApiRoutes(deps: {
 
   // ---- Users and roles -------------------------------------------------------------
   const GrantSchema = z.object({ workspace: z.string().min(1), access: z.enum(['read', 'write']) });
+  /**
+   * Community has owners and members, who read and edit every space. Any other role, and limiting
+   * someone to some spaces, needs `member_roles`. Someone who has either already keeps it until
+   * an owner makes them a member.
+   */
+  const assertMayAssign = (role?: UserRole, grants?: WorkspaceGrant[]) => {
+    if ((role && role !== 'editor') || grants?.length) requireFeature(deps.features ?? COMMUNITY_FEATURES, 'member_roles');
+  };
   const userAdminError = (c: Context, err: unknown) => {
     if (err instanceof UserAdminError) {
-      const status = err.code === 'NOT_FOUND' ? 404 : err.code === 'CONFLICT' ? 409 : 403;
-      return c.json({ code: err.code, message: err.message }, status);
+      const status = { NOT_FOUND: 404, CONFLICT: 409, INVALID: 400, FORBIDDEN: 403, LAST_OWNER: 403 }[err.code] as 400 | 403 | 404 | 409;
+      return c.json({ code: err.code === 'INVALID' ? 'VALIDATION_ERROR' : err.code, message: err.message }, status);
     }
     if (err instanceof MemberSyncError) {
       return c.json({ code: err.unreachable ? 'PROVIDER_UNREACHABLE' : 'PROVIDER_REFUSED', message: err.message }, err.unreachable ? 502 : 409);
@@ -1680,36 +1753,65 @@ export function createWebApiRoutes(deps: {
    * On Distral Cloud the provider decides who may open the workspace and with which role, so it hears
    * of a change first: if it says no, nothing changes here either. A no-op everywhere else.
    */
-  const syncMember: OidcBridge['syncMember'] = async (change) => (await deps.oidcBridge?.syncMember?.(change)) ?? false;
+  const syncMember: OidcBridge['syncMember'] = async (change) => (await deps.oidcBridge?.syncMember?.(change)) ?? null;
 
-  app.get('/admin/users', (c) => {
+  app.get('/admin/users', async (c) => {
     try {
       knowledge.policy.assertScope(getPrincipal(c), 'admin');
-      return c.json({ users: authStore.users.list() });
+      // Without a sign-in provider there is nothing to accept an invite with, so people are added with a password.
+      if (!memberAccounts.enabled) {
+        const emails = (await deps.oidcBridge?.emailsInvites?.()) ?? false;
+        return c.json({ users: authStore.users.list(), added_by: 'email', emails_invites: emails });
+      }
+      const users = authStore.users.list().map((u) => ({ ...u, sign_in: memberAccounts.signInMethod(u) }));
+      return c.json({ users, added_by: 'password' });
     } catch (err) {
       return userAdminError(c, err);
     }
   });
 
-  /** Invite someone by email. They become active the first time they sign in with that email. */
+  /**
+   * Add someone. With a sign-in provider that is an invite by email: they become active the first time
+   * they sign in with it. Without one, the owner picks their username and first password.
+   */
   app.post('/admin/users', async (c) => {
     try {
       const actor = getPrincipal(c);
       knowledge.policy.assertScope(actor, 'admin');
       const body = z
         .object({
-          email: z.string().email(),
-          role: UserRoleSchema,
-          display_name: z.string().min(1).max(120).optional(),
+          email: z.string().email().optional(),
+          username: z.string().max(200).optional(),
+          password: z.string().max(1000).optional(),
+          role: UserRoleSchema.default('editor'),
+          display_name: z.string().trim().min(1).max(120).optional(),
           grants: z.array(GrantSchema).max(200).optional(),
         })
         .parse(await c.req.json());
       assertCanManage(authStore, actor, null, { role: body.role });
+      assertMayAssign(body.role, body.grants);
+      if (memberAccounts.enabled) {
+        if (body.username === undefined || body.password === undefined) {
+          throw new UserAdminError('INVALID', 'Pick a username and a first password for them. This server has no sign-in provider, so an email invite can’t be accepted.');
+        }
+        const user = memberAccounts.create({
+          username: body.username,
+          password: body.password,
+          displayName: body.display_name,
+          role: body.role,
+          addedBy: actor.userId ?? actor.subject,
+        });
+        if (body.grants) authStore.users.setGrants(user.id, body.grants);
+        return c.json({ user: { ...authStore.users.findById(user.id)!, sign_in: memberAccounts.signInMethod(user) } }, 201);
+      }
+      if (!body.email) {
+        throw new UserAdminError('INVALID', `Invite them by email. People sign in to this server with ${config.oidc?.providerName ?? 'its sign-in provider'}.`);
+      }
       if (authStore.users.findByEmail(body.email)) {
         throw new UserAdminError('CONFLICT', `A user with the email ${body.email} already exists.`);
       }
       const invitedBy = actor.userId ? authStore.users.findById(actor.userId)?.email : undefined;
-      await syncMember({ action: 'set', email: body.email.toLowerCase(), role: body.role, ...(invitedBy ? { invitedBy } : {}) });
+      const told = await syncMember({ action: 'set', email: body.email.toLowerCase(), role: body.role, ...(invitedBy ? { invitedBy } : {}) });
       const user = authStore.users.create({
         subject: null,
         email: body.email.toLowerCase(),
@@ -1719,7 +1821,25 @@ export function createWebApiRoutes(deps: {
         invited_by: actor.userId ?? actor.subject,
       });
       if (body.grants) authStore.users.setGrants(user.id, body.grants);
-      return c.json({ user: authStore.users.findById(user.id) }, 201);
+      // `emailed`: the provider wrote to them. Otherwise the person who invited them passes the link on.
+      return c.json({ user: authStore.users.findById(user.id), emailed: told?.emailed ?? false }, 201);
+    } catch (err) {
+      return userAdminError(c, err);
+    }
+  });
+
+  /** Give a member a new first password after they forgot theirs. Ends their sessions and disconnects their AI tools. */
+  app.post('/admin/users/:id/password', async (c) => {
+    try {
+      const actor = getPrincipal(c);
+      knowledge.policy.assertScope(actor, 'admin');
+      const { password } = z.object({ password: z.string().max(1000) }).parse(await c.req.json());
+      const target = authStore.users.findById(c.req.param('id'));
+      if (!target) throw new UserAdminError('NOT_FOUND', 'No such user.');
+      assertCanManage(authStore, actor, target, {});
+      if (!memberAccounts.enabled) throw new UserAdminError('CONFLICT', 'People sign in to this server with its sign-in provider, which keeps their passwords.');
+      memberAccounts.setTemporaryPassword(target, password);
+      return c.json({ user: { ...target, sign_in: memberAccounts.signInMethod(target) } });
     } catch (err) {
       return userAdminError(c, err);
     }
@@ -1741,6 +1861,7 @@ export function createWebApiRoutes(deps: {
       const target = authStore.users.findById(c.req.param('id'));
       if (!target) throw new UserAdminError('NOT_FOUND', 'No such user.');
       assertCanManage(authStore, actor, target, { role: body.role, status: body.status });
+      assertMayAssign(body.role === target.role ? undefined : body.role, body.grants);
       if (body.status === 'active' && target.status === 'invited') {
         throw new UserAdminError('CONFLICT', 'An invited user becomes active when they first sign in.');
       }
@@ -1761,9 +1882,12 @@ export function createWebApiRoutes(deps: {
         }
       }
       let rejoin = false;
+      let emailed = false;
       if (body.status === 'active' && target.status === 'deactivated' && target.email) {
         const invitedBy = actor.userId ? authStore.users.findById(actor.userId)?.email : undefined;
-        rejoin = await syncMember({ action: 'set', email: target.email, role: body.role ?? target.role, ...(invitedBy ? { invitedBy } : {}) });
+        const told = await syncMember({ action: 'set', email: target.email, role: body.role ?? target.role, ...(invitedBy ? { invitedBy } : {}) });
+        rejoin = told !== null;
+        emailed = told?.emailed ?? false;
       }
       authStore.users.update(target.id, {
         role: body.role,
@@ -1777,7 +1901,7 @@ export function createWebApiRoutes(deps: {
         authStore.revokePatsForSubject(target.subject);
       }
       // `rejoin`: they were invited again and get in once they accept. `notice`: something the admin should know.
-      return c.json({ user: authStore.users.findById(target.id), ...(rejoin ? { rejoin } : {}), ...(notice ? { notice } : {}) });
+      return c.json({ user: authStore.users.findById(target.id), ...(rejoin ? { rejoin, emailed } : {}), ...(notice ? { notice } : {}) });
     } catch (err) {
       return userAdminError(c, err);
     }
@@ -1799,7 +1923,7 @@ export function createWebApiRoutes(deps: {
     }
   });
 
-  /** Tell the sign-in provider about an invite again, for one made before it kept invites. */
+  /** Tell the sign-in provider about an invite again: `resend` has it email them again. */
   app.post('/admin/users/:id/invite', async (c) => {
     try {
       const actor = getPrincipal(c);
@@ -1809,8 +1933,9 @@ export function createWebApiRoutes(deps: {
       assertCanManage(authStore, actor, target, {});
       if (target.status !== 'invited' || !target.email) throw new UserAdminError('CONFLICT', 'They have already joined.');
       const invitedBy = actor.userId ? authStore.users.findById(actor.userId)?.email : undefined;
-      await syncMember({ action: 'set', email: target.email, role: target.role, ...(invitedBy ? { invitedBy } : {}) });
-      return c.json({ user: target });
+      const { resend } = z.object({ resend: z.boolean().default(false) }).parse(await c.req.json().catch(() => ({})));
+      const told = await syncMember({ action: 'set', email: target.email, role: target.role, ...(invitedBy ? { invitedBy } : {}), ...(resend ? { resend } : {}) });
+      return c.json({ user: target, emailed: told?.emailed ?? false });
     } catch (err) {
       return userAdminError(c, err);
     }

@@ -27,6 +27,8 @@ export interface OidcDiscoveryDoc {
    * there the provider decides who may open the workspace. Other providers don't have it.
    */
   distral_members_endpoint?: string;
+  /** The provider emails the people it hears about there. */
+  distral_emails_invites?: boolean;
 }
 
 /** The sign-in provider didn't accept a member change, or couldn't be asked. `message` is for people. */
@@ -203,22 +205,29 @@ export class OidcBridge {
     return endpoint && new URL(endpoint).origin === new URL(this.cfg.issuerUrl).origin ? endpoint : null;
   }
 
+  /** Whether the provider emails the people invited here, as Distral Cloud does once it can send email. */
+  async emailsInvites(): Promise<boolean> {
+    return (await this.getDiscovery().catch(() => null))?.distral_emails_invites === true;
+  }
+
   /**
    * Tells a provider that decides who may sign in here (Distral Cloud) about an invite, a changed
-   * role, a cancelled invite or someone who was removed. False when this provider doesn't take member changes. Throws
+   * role, a cancelled invite or someone who was removed. Null when this provider doesn't take member changes. `emailed`:
+   * it sent the invited person an email itself. `resend` asks for that again. Throws
    * MemberSyncError when it refuses or can't be reached, so nothing is promised that won't work.
    */
-  async syncMember(change: { action: 'set'; email: string; role: UserRole; invitedBy?: string } | { action: 'cancel' | 'remove'; email: string }): Promise<boolean> {
+  async syncMember(change: { action: 'set'; email: string; role: UserRole; invitedBy?: string; resend?: boolean } | { action: 'cancel' | 'remove'; email: string }): Promise<{ emailed: boolean } | null> {
     const unreachable = () => new MemberSyncError('Could not reach the sign-in provider, so nothing was changed. Try again in a minute.', true);
     let endpoint: string | null;
     let res: Response;
     try {
       endpoint = await this.membersEndpoint();
-      if (!endpoint) return false;
+      if (!endpoint) return null;
       const body = new URLSearchParams({ client_id: this.cfg.clientId, client_secret: this.cfg.clientSecret!, action: change.action, email: change.email });
       if (change.action === 'set') {
         body.set('role', change.role);
         if (change.invitedBy) body.set('invited_by', change.invitedBy);
+        if (change.resend) body.set('resend', '1');
       }
       res = await fetch(endpoint, {
         method: 'POST',
@@ -230,9 +239,9 @@ export class OidcBridge {
     } catch {
       throw unreachable();
     }
-    if (res.ok) return true;
     if (res.status >= 500) throw unreachable();
-    const answer = (await res.json().catch(() => null)) as { message?: unknown; error?: unknown } | null;
+    const answer = (await res.json().catch(() => null)) as { message?: unknown; error?: unknown; emailed?: unknown } | null;
+    if (res.ok) return { emailed: answer?.emailed === true };
     throw new MemberSyncError(
       typeof answer?.message === 'string' ? answer.message : 'The sign-in provider refused this change.',
       false,

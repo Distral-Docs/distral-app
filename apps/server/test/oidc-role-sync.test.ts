@@ -5,6 +5,7 @@ import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDistralApp, type DistralAppInstance } from '../src/app.js';
 import { loadServerConfig } from '../src/config.js';
+import { CLOUD_FEATURES } from '../src/features.js';
 import { OidcBridge, roleFromClaim } from '../src/auth/oidc.js';
 import type { UserRole } from '@distral/shared';
 
@@ -41,7 +42,7 @@ async function boot(next: { identity: Identity }, extraEnv: Record<string, strin
       OIDC_ROLE_CLAIM: 'distral_role',
       ...extraEnv,
     }),
-    { oidcBridge: fakeIdp(next) },
+    { oidcBridge: fakeIdp(next), features: CLOUD_FEATURES },
   );
   cleanups.push(() => app.close());
   return app;

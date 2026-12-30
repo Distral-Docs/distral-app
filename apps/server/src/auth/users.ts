@@ -1,4 +1,4 @@
-import type { AuthPrincipal, Scope, UserRole } from '@distral/shared';
+import type { AuthPrincipal, FeatureSet, Scope, UserRole } from '@distral/shared';
 import type { AuthStore } from './store.js';
 import type { UserRecord, WorkspaceGrant } from './user-store.js';
 
@@ -45,7 +45,7 @@ export function userWorkspaces(user: Pick<UserRecord, 'role' | 'grants'>): { rea
 /**
  * Narrows a verified credential to what its user may do now. Returns null when
  * the user has been deactivated, so every credential they hold stops working
- * at once. Credentials whose subject is not a user (agent tokens created from
+ * at once, or when their password was reset after the credential was issued. Credentials whose subject is not a user (agent tokens created from
  * the command line, for example) are returned unchanged.
  */
 export function applyUserAccess(principal: AuthPrincipal | null, store: AuthStore): AuthPrincipal | null {
@@ -53,6 +53,10 @@ export function applyUserAccess(principal: AuthPrincipal | null, store: AuthStor
   const user = store.users.findBySubject(principal.subject);
   if (!user) return principal;
   if (user.status !== 'active') return null;
+  if (principal.issuedAt !== undefined) {
+    const resetAt = store.users.passwordResetAt(user.id);
+    if (resetAt !== null && principal.issuedAt < Math.floor(resetAt / 1000)) return null;
+  }
 
   const roleScopes = ROLE_SCOPES[user.role];
   const ws = userWorkspaces(user);
@@ -86,6 +90,26 @@ export class SignInRefusedError extends Error {
   }
 }
 
+export interface SignInOptions {
+  defaultRole: UserRole;
+  ownerEmails: string[];
+  /**
+   * Set on Community, which has owners and members and no other roles to give: only people the owner
+   * invited or named here (OIDC_ALLOWED_EMAILS) get in, as members, and the provider's roles are ignored.
+   */
+  community?: { namedEmails: string[] };
+}
+
+/** Sign-in options for this server: Community unless choosing roles is on. */
+export function signInOptions(
+  config: { defaultRole: UserRole; ownerEmails: string[]; oidc?: { allowedEmails: string[] } },
+  features: FeatureSet,
+): SignInOptions {
+  const { defaultRole, ownerEmails } = config;
+  if (features.isEnabled('member_roles')) return { defaultRole, ownerEmails };
+  return { defaultRole, ownerEmails, community: { namedEmails: config.oidc?.allowedEmails ?? [] } };
+}
+
 /**
  * Finds or creates the user for someone who just signed in. Accepts a pending
  * invite for their email. The first person ever to sign in, and anyone listed
@@ -96,11 +120,12 @@ export class SignInRefusedError extends Error {
 export function userForSignIn(
   store: AuthStore,
   identity: SignInIdentity,
-  options: { defaultRole: UserRole; ownerEmails: string[] },
+  options: SignInOptions,
 ): UserRecord {
   if (identity.emailVerified === false) {
     throw new SignInRefusedError('Verify your email address with your sign-in provider before signing in to Distral.');
   }
+  const providerRole = options.community ? undefined : identity.role;
   const email = identity.email?.toLowerCase() ?? (identity.subject.includes('@') ? identity.subject.toLowerCase() : undefined);
   let user = store.users.findBySubject(identity.subject);
   if (!user && email) {
@@ -111,26 +136,48 @@ export function userForSignIn(
         status: invited.status === 'invited' ? 'active' : invited.status,
         display_name: invited.display_name ?? identity.displayName ?? null,
       });
+    } else if (invited?.subject === email) {
+      // Added on this server with their email address as the username, before it had a provider.
+      user = invited;
     }
   }
   if (!user) {
     const isOwner = store.users.countActiveOwners() === 0 || (email !== undefined && options.ownerEmails.includes(email));
+    if (options.community && !isOwner) {
+      // DISTRAL_DEFAULT_ROLE=viewer asked for newcomers who can't edit. Members can, so the owner invites them instead.
+      const named = email !== undefined && options.community.namedEmails.includes(email) && options.defaultRole !== 'viewer';
+      if (!named) throw new SignInRefusedError('Ask the owner of this Distral server to invite you, then sign in again.');
+    }
     user = store.users.create({
       subject: identity.subject,
       email: email ?? null,
       display_name: identity.displayName ?? null,
-      role: identity.role ?? (isOwner ? 'owner' : options.defaultRole),
+      role: providerRole ?? (isOwner ? 'owner' : options.community ? 'editor' : options.defaultRole),
       status: 'active',
     });
   }
   if (user.status === 'deactivated') {
     throw new SignInRefusedError('This account has been deactivated. Ask an admin of this Distral server to restore it.');
   }
-  if (identity.role && identity.role !== user.role) {
-    user = store.users.update(user.id, { role: identity.role });
+  if (providerRole && providerRole !== user.role) {
+    user = store.users.update(user.id, { role: providerRole });
+  }
+  if (options.community && user.role !== 'owner' && email && options.ownerEmails.includes(email) && !hasNamedOwner(store, options.ownerEmails)) {
+    user = store.users.update(user.id, { role: 'owner' });
   }
   store.users.recordSignIn(user.id);
   return user;
+}
+
+/**
+ * Whether an active owner is listed in DISTRAL_OWNER_EMAILS. When none is, the next listed person to
+ * sign in becomes one. That is how Community hands a server over, and how its owner gets back in
+ * after switching from the built-in login, whose `admin` account can't use a sign-in provider.
+ */
+function hasNamedOwner(store: AuthStore, ownerEmails: string[]): boolean {
+  return store.users
+    .list()
+    .some((u) => u.role === 'owner' && u.status === 'active' && ownerEmails.includes((u.email ?? u.subject ?? '').toLowerCase()));
 }
 
 /**
@@ -144,7 +191,7 @@ export function ensureLocalAdminUser(store: AuthStore, username: string): void {
 
 export class UserAdminError extends Error {
   constructor(
-    readonly code: 'FORBIDDEN' | 'LAST_OWNER' | 'NOT_FOUND' | 'CONFLICT',
+    readonly code: 'FORBIDDEN' | 'LAST_OWNER' | 'NOT_FOUND' | 'CONFLICT' | 'INVALID',
     message: string,
   ) {
     super(message);

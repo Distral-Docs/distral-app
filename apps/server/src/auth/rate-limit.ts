@@ -17,6 +17,9 @@ export class WindowCounter {
     this.hits.set(key, list);
     if (this.hits.size > 10_000) this.hits.clear();
   }
+  clear(key: string): void {
+    this.hits.delete(key);
+  }
   /** Seconds until the oldest counted event leaves the window. */
   retryAfterSeconds(key: string): number {
     const list = this.recent(key);

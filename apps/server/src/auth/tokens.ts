@@ -96,6 +96,7 @@ export async function verifyAccessToken(
       authType: 'oauth',
       taskPolicyId: typeof payload.task_policy_id === 'string' ? payload.task_policy_id : undefined,
       actorType: payload.actor_type === 'human' ? 'human' : 'agent',
+      ...(typeof payload.iat === 'number' ? { issuedAt: payload.iat } : {}),
       ...(String(payload.client_id ?? '').startsWith('ext:') && Array.isArray(payload.write_workspaces)
         ? { writeWorkspaces: payload.write_workspaces.map((w) => String(w)) }
         : {}),
