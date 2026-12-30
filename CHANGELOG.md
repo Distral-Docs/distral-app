@@ -5,6 +5,25 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.32.0](https://github.com/Distral-Docs/distral-app/compare/v0.31.0...v0.32.0) (2026-12-30)
+
+
+### Features
+
+* add people to a self-hosted server with a username and password ([#300](https://github.com/Distral-Docs/distral-app/issues/300)) ([977b6cd](https://github.com/Distral-Docs/distral-app/commit/977b6cd547d061b0ba5fa36b172389568f7793a0c2de7399ef96bf87659ed643))
+* invite teammates to a workspace on Distral Cloud ([#294](https://github.com/Distral-Docs/distral-app/issues/294)) ([36f2f7e](https://github.com/Distral-Docs/distral-app/commit/36f2f7e18edd0b77a19cf4fa74683d1de2fe156b588cf49ecc138c9557eb3519))
+
+
+### Bug fixes
+
+* **import:** keep Notion pages as they were, and lead back to them ([#295](https://github.com/Distral-Docs/distral-app/issues/295)) ([dc48542](https://github.com/Distral-Docs/distral-app/commit/dc4854221ae575dad6a631d61d19f18151c39962b38b9186812d1439d34edcfb))
+* plain words in search results, the block menu and Connect AI ([#297](https://github.com/Distral-Docs/distral-app/issues/297)) ([45f81e2](https://github.com/Distral-Docs/distral-app/commit/45f81e216c199f0894f49a7c7e36c259db80dce272d0d78faa3793563665200f))
+* show pictures in a workspace that lives under a path ([#291](https://github.com/Distral-Docs/distral-app/issues/291)) ([859b8ed](https://github.com/Distral-Docs/distral-app/commit/859b8edd609d86be41ef5ebbb7b5db28e2747c73b78169b033f13f46abd31ee5))
+* tell the sign-in provider when a member is deactivated ([#299](https://github.com/Distral-Docs/distral-app/issues/299)) ([4e74e71](https://github.com/Distral-Docs/distral-app/commit/4e74e71372458e2b326d068c887f0978afbaa050a7420573020b49e5326420e7))
+* **web:** give a new wiki its start screen, and pages one row each ([#296](https://github.com/Distral-Docs/distral-app/issues/296)) ([fa6c427](https://github.com/Distral-Docs/distral-app/commit/fa6c427a06044b27c1147046239c37b084e8713bedc5f07a52934d78706f1367))
+* **web:** keep live editing alive after the server sleeps or restarts ([#293](https://github.com/Distral-Docs/distral-app/issues/293)) ([9be5111](https://github.com/Distral-Docs/distral-app/commit/9be5111a1f016e4ee3fa7dabc919eecd45ee19cdb404469cefc6941eeda96269))
+* **web:** put the caret in the new block before the next key ([#292](https://github.com/Distral-Docs/distral-app/issues/292)) ([e97f46b](https://github.com/Distral-Docs/distral-app/commit/e97f46bbfa7352f7255210c41384c5edd459a73e89a6777c99b7de1c7db11b21))
+
 ## [0.31.0](https://github.com/Distral-Docs/distral-app/compare/v0.30.0...v0.31.0) (2026-12-29)
 
 
