@@ -113,6 +113,12 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Not part of `build`: the community image leaves ee/ out. ee-server
+      # typechecks against the other ee packages' built declarations, so they
+      # have to exist before the typecheck and test steps below.
+      - name: Build enterprise packages
+        run: npm run build:ee
+
       - name: Typecheck
         run: npm run typecheck
 
