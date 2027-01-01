@@ -14,6 +14,7 @@ export type Edition = (typeof EDITIONS)[number];
 
 /** Every paid feature, with the name shown to people. Keys are stable: licenses refer to them. */
 export const PAID_FEATURES = {
+  member_roles: 'Choosing roles and spaces for members',
   scim_provisioning: 'SCIM user provisioning',
   sso_enforcement: 'Require single sign-on for every user',
   audit_log_export: 'Audit log export and retention policies',

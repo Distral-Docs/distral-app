@@ -286,6 +286,8 @@ export interface AuthPrincipal {
   /** Optional immutable Git snapshot id this credential is pinned to. */
   pinnedSnapshotId?: string;
   actorType?: 'agent' | 'human';
+  /** When an OAuth access token was issued, in seconds. */
+  issuedAt?: number;
   /**
    * Set for credentials that may only suggest changes (an extension granted
    * pages:propose but not pages:write): direct writes are refused, proposals allowed.

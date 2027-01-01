@@ -25,6 +25,26 @@ export function withBase(path: string, basePath: string = BASE_PATH): string {
   return `${basePath}${path}`;
 }
 
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
+
+/**
+ * This server's public address (its BASE_URL), with the prefix and no trailing slash: what to show
+ * someone who opens it from elsewhere. `here` is the address bar's origin, used in development and
+ * while BASE_URL is still the local default.
+ */
+export function readPublicUrl(doc: Pick<Document, 'querySelector'> | undefined, here: string): string {
+  const fallback = `${here}${readBasePath(doc)}`;
+  const raw = doc?.querySelector('meta[name="distral-public-url"]')?.getAttribute('content');
+  if (!raw || !URL.canParse(raw)) return fallback;
+  const url = new URL(raw);
+  if (!/^https?:$/.test(url.protocol) || LOCAL_HOSTS.has(url.hostname)) return fallback;
+  return raw.replace(/\/+$/, '');
+}
+
+export function publicUrl(): string {
+  return typeof window === 'undefined' ? '' : readPublicUrl(document, window.location.origin);
+}
+
 /** "/w/acme/p/eng" → "/p/eng"; "/w/acme" → "/". A path outside the prefix is returned as it is. */
 export function stripBase(pathname: string, basePath: string = BASE_PATH): string {
   if (!basePath) return pathname;

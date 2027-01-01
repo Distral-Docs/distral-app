@@ -2,7 +2,7 @@
 
 A share link lets someone outside the wiki read one page, without an account.
 
-- **Make one:** open a page, press **Share**, pick an expiry (never, 7, 30 or 90 days) and press **Create link**. Editors, admins and owners with write access to the page's workspace can make links; viewers can see which links exist.
+- **Make one:** open a page, press **Share**, pick an expiry (never, 7, 30 or 90 days) and press **Create link**. Anyone who can edit the page can make links. On Distral Cloud, viewers can see which links exist.
 - **Copy it then:** the full address (`<BASE_URL>/s/<token>`) is shown once. Distral stores only a SHA-256 of the 256-bit token, so nobody, including the server's admins, can look it up later.
 - **Turn it off:** press **Turn off** next to the link in the same dialog. It stops working at once.
 

@@ -70,29 +70,51 @@ maintainers rather than in a public issue.
   sign-in page together) are limited to 10 per address per 15 minutes; after
   that the server answers `429` with `Retry-After`. Behind a reverse proxy all
   callers share the proxy's address, so the limit applies to them together.
+- Members added with a username and password also have a limit of their own: 10
+  wrong passwords for one username in 15 minutes, from any address. The
+  built-in admin account has no such limit, so nobody can use it to keep the
+  owner out.
 - Session cookies from before these changes are refused, so everyone signs in
   once more after upgrading.
 
 ## Users, roles and workspaces
 
-- Everyone who can sign in is a user in `auth.db`, created the first time
-  they sign in. In local mode the built-in admin account is the first owner.
+- Everyone who can sign in is a user in `auth.db`, created when the owner adds
+  them or the first time they sign in. In local mode the built-in admin account is the first owner.
   With OIDC, the first person to sign in becomes the owner, and so does
-  anyone listed in `DISTRAL_OWNER_EMAILS`. Everyone else gets
-  `DISTRAL_DEFAULT_ROLE` (`editor` unless you set `viewer` or `admin`), or the
-  role their invite names.
-- Four roles: **owner** (everything, including managing admins and owners),
-  **admin** (every workspace, members, access tokens and the search index),
-  **editor** (read and write) and **viewer** (read only).
-- Editors and viewers can be limited to some workspaces, each with read or
-  write access. A user with read access to a workspace can see it but not
-  change it, comment on it or approve proposals in it.
+  anyone listed in `DISTRAL_OWNER_EMAILS` the first time they sign in.
+- Community has two kinds of people. An **owner** runs the server: members,
+  access tokens, webhooks, extensions and the search index. A **member** can
+  read and edit every workspace.
+- Without OIDC, the owner adds a member under **Members** by picking a username
+  and a first password, and passes both on. No email is sent. That password
+  only lets the person choose their own; until they do, it opens nothing, in
+  the browser or for an AI tool. Passwords are stored as scrypt hashes, and
+  no screen or API returns one. **Reset password** gives someone a new first
+  password, signs them out everywhere, revokes their access tokens and
+  disconnects their AI tools.
+- The built-in admin account is separate: nobody can reset its password from
+  Members. If it's lost, set `LOCAL_ADMIN_PASSWORD` (and
+  `LOCAL_ADMIN_USERNAME`, when it isn't `admin`) and restart.
+- With OIDC, the provider's allowlist says who may try to sign in, and only
+  people the owner invited, or named in `OIDC_ALLOWED_EMAILS`, get in. Being in
+  an allowed domain isn't enough on its own.
+- To hand a server over, put only the new owner in `DISTRAL_OWNER_EMAILS` and
+  restart. When no active owner is on that list, the next listed person to sign
+  in becomes one. The same gets you back in after you switch from the built-in
+  login to OIDC.
+- Distral Cloud adds roles and access per workspace: **admin** (every
+  workspace, members, access tokens and the search index), **editor** (read and
+  write) and **viewer** (read only). Editors and viewers can be limited to some
+  workspaces, each with read or write access. Someone with read access to a
+  workspace can see it but not change it, comment on it or approve proposals
+  in it.
 - A credential never gets more than its user: a session, access token or
   chatbot (OAuth) token is cut down to the user's current role and grants on
   every request. Deactivating a user ends their sessions and revokes their
   access tokens at once.
-- Admins manage editors and viewers; only owners add, change or remove admins
-  and owners. Nobody changes their own role, and the last active owner cannot
+- On Cloud, admins manage editors and viewers; only owners add, change or
+  remove admins and owners. Everywhere, nobody changes their own role, and the last active owner cannot
   be demoted or deactivated.
 - Every change records the signed-in user in the audit log, the activity feed
   and a `Distral-User` commit trailer (when an agent names itself as the

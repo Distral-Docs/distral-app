@@ -1060,7 +1060,7 @@ export function App() {
         developerMode={developerMode}
         onToggleDeveloperMode={toggleDeveloperMode}
         onOpenChangePassword={
-          auth.auth_mode === 'local' && !isDemo && auth.principal.scopes.includes('admin')
+          auth.local_password_managed_by && !isDemo
             ? () => {
                 setMobileNavOpen(false);
                 setPasswordModalOpen(true);

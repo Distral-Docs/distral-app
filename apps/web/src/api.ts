@@ -51,6 +51,8 @@ export interface DistralUser {
   created_at: string;
   last_sign_in_at: string | null;
   grants: WorkspaceGrant[];
+  /** How they sign in, on a server without a sign-in provider. */
+  sign_in?: 'built_in' | 'password' | 'temporary_password' | 'none';
 }
 
 export interface DevDocsMetadata {
@@ -1069,7 +1071,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  login: (body: { username?: string; password?: string; pat?: string }) =>
+  login: (body: { username?: string; password?: string; new_password?: string; pat?: string }) =>
     apiFetch<{ authenticated: boolean }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(body),
@@ -1350,7 +1352,12 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ mode }),
     }),
-  listUsers: () => apiFetch<{ users: DistralUser[] }>('/api/admin/users'),
+  /** Whether this server lets owners choose a role and spaces for each person. Community doesn't. */
+  choosesRoles: async () => {
+    const res = await apiFetch<{ features: Array<{ key: string; enabled: boolean }> }>('/api/features');
+    return res.features.some((f) => f.key === 'member_roles' && f.enabled);
+  },
+  listUsers: () => apiFetch<{ users: DistralUser[]; added_by: 'email' | 'password'; emails_invites?: boolean }>('/api/admin/users'),
   listExtensions: () => apiFetch<ExtensionsOverview>('/api/admin/extensions'),
   extensionDirectories: () =>
     apiFetch<{ directories: ExtensionDirectoryListing[] }>('/api/admin/extensions/directory'),
@@ -1389,20 +1396,32 @@ export const api = {
     ),
   removeExtension: (id: string) =>
     apiFetch<{ deleted: boolean }>(`/api/admin/extensions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  inviteUser: (body: { email: string; role: UserRole; display_name?: string; grants?: WorkspaceGrant[] }) =>
+  /** `emailed`: the sign-in provider sent them the link itself. */
+  inviteUser: (body: { email: string; role?: UserRole; display_name?: string; grants?: WorkspaceGrant[] }) =>
+    apiFetch<{ user: DistralUser; emailed: boolean }>('/api/admin/users', { method: 'POST', body: JSON.stringify(body) }),
+  /** Without a sign-in provider: add someone with a username and a first password, which they replace. */
+  addMember: (body: { username: string; password: string; display_name?: string; role?: UserRole; grants?: WorkspaceGrant[] }) =>
     apiFetch<{ user: DistralUser }>('/api/admin/users', { method: 'POST', body: JSON.stringify(body) }),
+  resetMemberPassword: (id: string, password: string) =>
+    apiFetch<{ user: DistralUser }>(`/api/admin/users/${encodeURIComponent(id)}/password`, {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }),
   updateUser: (
     id: string,
     body: { role?: UserRole; status?: 'active' | 'deactivated'; display_name?: string; grants?: WorkspaceGrant[] },
   ) =>
-    apiFetch<{ user: DistralUser; rejoin?: boolean; notice?: string }>(`/api/admin/users/${encodeURIComponent(id)}`, {
+    apiFetch<{ user: DistralUser; rejoin?: boolean; emailed?: boolean; notice?: string }>(`/api/admin/users/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
   cancelInvite: (id: string) =>
     apiFetch<{ deleted: boolean }>(`/api/admin/users/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  repeatInvite: (id: string) =>
-    apiFetch<{ user: DistralUser }>(`/api/admin/users/${encodeURIComponent(id)}/invite`, { method: 'POST' }),
+  repeatInvite: (id: string, resend = false) =>
+    apiFetch<{ user: DistralUser; emailed: boolean }>(`/api/admin/users/${encodeURIComponent(id)}/invite`, {
+      method: 'POST',
+      body: JSON.stringify({ resend }),
+    }),
   rebuildIndex: () =>
     apiFetch<{ indexedPages: number; indexedRaw: number }>('/api/admin/rebuild-index', {
       method: 'POST',

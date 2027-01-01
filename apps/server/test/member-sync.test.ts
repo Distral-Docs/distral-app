@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDistralApp } from '../src/app.js';
 import { OidcBridge } from '../src/auth/oidc.js';
 import { loadServerConfig } from '../src/config.js';
+import { CLOUD_FEATURES } from '../src/features.js';
 
 // On Distral Cloud the sign-in provider decides who may open a workspace, so Members tells it about
 // invites and roles. Other providers have no such endpoint and never hear from us.
@@ -18,6 +19,7 @@ afterEach(async () => {
 
 interface Provider {
   endpoint?: string;
+  emails?: boolean;
   answer: () => Response;
   heard: Array<Record<string, string>>;
 }
@@ -32,6 +34,7 @@ async function boot(provider: Provider) {
         token_endpoint: `${ISSUER}/token`,
         jwks_uri: `${ISSUER}/jwks`,
         ...(provider.endpoint ? { distral_members_endpoint: provider.endpoint } : {}),
+        ...(provider.emails ? { distral_emails_invites: true } : {}),
       });
     }
     if (url === provider.endpoint) {
@@ -51,7 +54,7 @@ async function boot(provider: Provider) {
       AUTH_MODE: 'oidc', OIDC_ISSUER_URL: ISSUER, OIDC_CLIENT_ID: 'ws_acme', OIDC_CLIENT_SECRET: 's3cret',
       OIDC_ALLOWED_DOMAINS: 'example.org', OIDC_ROLE_CLAIM: 'distral_role',
     }),
-    { oidcBridge: bridge },
+    { oidcBridge: bridge, features: CLOUD_FEATURES },
   );
   cleanups.push(() => app.close());
   const start = await app.app.request('/oauth/web/start?return_to=%2F');
@@ -88,6 +91,21 @@ describe('telling the sign-in provider about members', () => {
     expect((await call('DELETE', `/${id}`)).body).toEqual({ deleted: true });
     expect(provider.heard.slice(1).map((h) => [h.action, h.role])).toEqual([['set', 'viewer'], ['set', 'viewer'], ['cancel', undefined]]);
     expect(users.findByEmail('theo@example.org')).toBeNull();
+  });
+
+  it('says whether the provider emailed them, and has it email them again', async () => {
+    const provider: Provider = { ...cloud(() => Response.json({ status: 'invited', emailed: true })), emails: true };
+    const { call } = await boot(provider);
+    expect((await call('GET', '')).body).toMatchObject({ added_by: 'email', emails_invites: true });
+    const { body } = await call('POST', '', { email: 'theo@example.org' });
+    expect(body.emailed).toBe(true);
+    expect((await call('POST', `/${body.user.id}/invite`)).body.emailed).toBe(true);
+    expect((await call('POST', `/${body.user.id}/invite`, { resend: true })).status).toBe(200);
+    expect(provider.heard.map((h) => h.resend)).toEqual([undefined, undefined, '1']);
+
+    const quiet = await boot(cloud());
+    expect((await quiet.call('GET', '')).body.emails_invites).toBe(false);
+    expect((await quiet.call('POST', '', { email: 'theo@example.org' })).body.emailed).toBe(false);
   });
 
   it('changes nothing here when the provider refuses or can’t be reached', async () => {

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { UserRole } from '@distral/shared';
 import { createDistralApp, type DistralAppInstance } from '../src/app.js';
 import { loadServerConfig } from '../src/config.js';
+import { CLOUD_FEATURES } from '../src/features.js';
 import { AuthStore } from '../src/auth/store.js';
 import { createPat } from '../src/auth/tokens.js';
 import { userForSignIn, SignInRefusedError } from '../src/auth/users.js';
@@ -34,6 +35,7 @@ async function boot(): Promise<{ app: DistralAppInstance; dataDir: string }> {
       LOCAL_ADMIN_PASSWORD: 'owner-password',
       JWT_SECRET: 'users-and-roles-test-jwt-secret-32c',
     }),
+    { features: CLOUD_FEATURES },
   );
   cleanups.push(() => app.close());
   return { app, dataDir };
@@ -139,20 +141,20 @@ describe('roles', () => {
 });
 
 describe('managing members', () => {
-  it('invites, changes roles and deactivates, ending the member’s tokens', async () => {
+  it('adds people, changes roles and deactivates, ending the member’s tokens', async () => {
     const { app } = await boot();
     const owner = await ownerCookie(app);
-    const invite = await app.app.request('/api/admin/users', {
+    const added = await app.app.request('/api/admin/users', {
       method: 'POST',
       headers: owner,
-      body: JSON.stringify({ email: 'New@Example.com', role: 'viewer' }),
+      body: JSON.stringify({ username: 'New@Example.com', password: 'first-password', role: 'viewer' }),
     });
-    expect(invite.status).toBe(201);
-    expect(((await invite.json()) as any).user).toMatchObject({ email: 'new@example.com', status: 'invited' });
+    expect(added.status).toBe(201);
+    expect(((await added.json()) as any).user).toMatchObject({ subject: 'new@example.com', role: 'viewer', status: 'active' });
     const dup = await app.app.request('/api/admin/users', {
       method: 'POST',
       headers: owner,
-      body: JSON.stringify({ email: 'new@example.com', role: 'viewer' }),
+      body: JSON.stringify({ username: 'new@example.com', password: 'first-password', role: 'viewer' }),
     });
     expect(dup.status).toBe(409);
 

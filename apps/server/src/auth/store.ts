@@ -139,6 +139,21 @@ export const AUTH_MIGRATIONS: readonly Migration[] = [
   },
   {
     version: 5,
+    name: 'passwords for members added without a sign-in provider',
+    up: (db) =>
+      db.exec(`
+        CREATE TABLE user_passwords (
+          user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          password_hash TEXT NOT NULL,
+          must_change INTEGER NOT NULL,
+          -- When someone else last set it, in epoch ms. AI tools linked before then stop working.
+          reset_at INTEGER,
+          updated_at TEXT NOT NULL
+        );
+      `),
+  },
+  {
+    version: 6,
     name: 'pinned snapshot id on personal access tokens',
     up: (db) =>
       db.exec(`
@@ -461,6 +476,15 @@ export class AuthStore {
     const stmt = this.db.prepare('UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL');
     for (const id of clientIds) n += Number(stmt.run(Date.now(), id).changes);
     return n;
+  }
+
+  /** Disconnects every AI tool someone linked. Returns how many tokens that ended. */
+  revokeRefreshTokensForSubject(subject: string): number {
+    this.db.prepare('DELETE FROM oauth_auth_codes WHERE subject = ?').run(subject);
+    const res = this.db
+      .prepare('UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE subject = ? AND revoked_at IS NULL')
+      .run(Date.now(), subject);
+    return Number(res.changes);
   }
 
   getSetting(key: string): { value: string; updated_at: string; updated_by: string | null } | null {

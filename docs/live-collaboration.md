@@ -13,7 +13,7 @@ co-editing; shared live editing builds on the same connection.
   **Compare versions**. That opens the usual compare panel right away, instead of at your next
   save, so nobody overwrites anybody by accident.
 
-Viewers (read-only users) show up as viewing, never editing. A person's email or sign-in name
+On Distral Cloud, viewers (read-only users) show up as viewing, never editing. A person's email or sign-in name
 never goes to other browsers: only their display name and a hashed key that keeps their colour the
 same everywhere.
 
