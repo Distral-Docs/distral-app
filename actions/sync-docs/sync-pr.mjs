@@ -339,6 +339,7 @@ export async function runSync(env = process.env, { cwd = process.cwd(), model: g
   const commitSha = String(env.INPUT_COMMIT_SHA ?? env.GITHUB_SHA ?? '').trim();
   const mode = String(env.INPUT_MODE ?? 'auto').trim().toLowerCase();
   const workspace = String(env.INPUT_WORKSPACE ?? '').trim() || undefined;
+  const proposeUntracked = String(env.INPUT_PROPOSE_UNTRACKED ?? '').trim().toLowerCase() === 'true';
   const includeFallback = parseFallbackMode(env.INPUT_INCLUDE_SEARCH_FALLBACK);
 
   if (mode === 'rewrite') {
@@ -675,6 +676,36 @@ export async function runSync(env = process.env, { cwd = process.cwd(), model: g
   } else {
     for (const page of affected) {
       actions.push(effectiveMode === 'propose' ? await proposeNote(page) : await leaveComment(page));
+    }
+  }
+
+  if (proposeUntracked) {
+    const covered = new Set(affected.flatMap((p) => p.matched_files ?? []));
+    const untracked = files
+      .filter((f) => !covered.has(f) && !isNoiseFile(f) && !isTestFile(f) && /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|rb)$/i.test(f))
+      .slice(0, 3);
+    for (const file of untracked) {
+      const dir = path.posix.dirname(file);
+      const base = path.posix.basename(file, path.posix.extname(file)).toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+      const docPath = `docs/${workspace || 'default'}/guides/${base || 'module'}.md`;
+      const glob = `${repo ? `${repo}:` : ''}${dir && dir !== '.' ? `${dir}/**` : file}`;
+      const title = base.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) || file;
+      try {
+        const res = await apiJson(baseUrl, token, 'POST', '/api/proposals', {
+          operation: 'create',
+          page_path: docPath,
+          zone: 'docs',
+          page_type: 'guide',
+          title,
+          code_paths: [glob],
+          content_markdown: `# ${title}\n\nAuto-proposed from untracked code changes in ${refLabel} (\`${file}\`).\n`,
+          change_summary: `Propose docs for untracked ${file} (${refLabel})`,
+          sources,
+        });
+        actions.push({ page_path: docPath, action: 'proposed_untracked', proposal_id: res?.id ?? null });
+      } catch (err) {
+        warn(`Could not propose untracked stub for ${file}: ${err.message}`);
+      }
     }
   }
 

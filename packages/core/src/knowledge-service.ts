@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import YAML from 'yaml';
 import {
+  ATTACHMENT_MIME_TYPES,
   AuthorizationError,
   ConflictError,
   DistralError,
@@ -18,6 +19,8 @@ import {
   extractSearchTermsFromFiles,
   inferWorkspaceFromAssetPath,
   inferWorkspaceFromPath,
+  inferZoneFromPath,
+  isRasterImageExtension,
   matchCodePathPattern,
   normalizeAssetPath,
   normalizeCodePaths,
@@ -31,14 +34,18 @@ import {
   rewriteWikilinks,
   trimChar,
   validateHumanLocksPreserved,
+  wikiTargetIs,
   workspaceForNewPage,
   type AuthPrincipal,
   type AuthorizationBasis,
   type AutoSyncMode,
+  type DevDocsMetadata,
   type FreshnessEvaluation,
   type PageFrontmatter,
   type PageStatus,
   type PageType,
+  type PageVisibility,
+  type PageZone,
   type PropertyValue,
   type SourceRef,
   type TypedRelation,
@@ -71,7 +78,22 @@ import {
 } from './git-store.js';
 import { newTrashId, rewritePageReferences } from './page-references.js';
 import { checkUncapturedSourcesWarning } from './source-warnings.js';
-import { describeOntology, validateAgainstOntology, type OntologyIssue } from './ontology.js';
+import {
+  collectExtensionTemplates,
+  describeOntology,
+  mergeOntologyContributions,
+  validateAgainstOntology,
+  type ExtensionPageTemplate,
+  type OntologyIssue,
+} from './ontology.js';
+import {
+  runOntologyQuery,
+  type OntologyQueryInput,
+  type OntologyQueryResult,
+} from './ontology-query.js';
+import { evaluateReadPolicy, loadReadPolicy } from './read-policy.js';
+import { resolveSnapshot, type SnapshotRecord } from './snapshots.js';
+import type { ExtensionRegistry } from './extension-registry.js';
 import {
   STRUCTURED_PAGE_TEMPLATES,
   validateMermaidDiagrams,
@@ -85,7 +107,8 @@ function isDocsSpecsPath(rawPath: string): boolean {
   return (
     cleaned === 'docs/specs' ||
     cleaned.startsWith('docs/specs/') ||
-    cleaned.includes('/docs/specs/')
+    cleaned.includes('/docs/specs/') ||
+    /^docs\/[^/]+\/specs(\/|$)/.test(cleaned)
   );
 }
 
@@ -144,7 +167,11 @@ export interface SearchKnowledgeInput {
   workspace?: string;
   tags?: string[];
   page_type?: PageType;
+  zone?: PageZone;
+  visibility?: PageVisibility;
+  api_version?: string;
   include_raw?: boolean;
+  snapshot_id?: string;
 }
 
 export interface ReadPageInput {
@@ -154,12 +181,17 @@ export interface ReadPageInput {
   include_recent_revisions?: boolean;
   /** How many versions `include_recent_revisions` returns at most (default 10, up to 50). */
   recent_revisions_limit?: number;
+  snapshot_id?: string;
 }
 
 export interface ListPagesInput {
   root_path?: string;
   workspace?: string;
+  zone?: PageZone;
+  visibility?: PageVisibility;
+  api_version?: string;
   max_depth?: number;
+  snapshot_id?: string;
 }
 
 export interface PageTreeNode {
@@ -194,6 +226,9 @@ export interface CreatePageInput {
   /** Typed relations to other pages, checked against _schema/ontology.yaml. */
   relations?: TypedRelation[];
   review_interval_days?: number;
+  zone?: PageZone;
+  visibility?: PageVisibility;
+  dev_docs?: DevDocsMetadata;
   actor: string;
   client: string;
   authorization_basis: AuthorizationBasis;
@@ -219,6 +254,9 @@ export interface UpdatePageInput {
   /** Replaces the page's typed relations when given. */
   relations?: TypedRelation[];
   review_interval_days?: number | null;
+  zone?: PageZone;
+  visibility?: PageVisibility;
+  dev_docs?: DevDocsMetadata | null;
   superseded_decisions?: SupersededDecision[];
   actor: string;
   client: string;
@@ -246,6 +284,7 @@ export interface VerifyPageInput {
 }
 
 export const MAX_ASSET_BYTES = 3 * 1024 * 1024;
+export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
 export function detectImageFormat(buffer: Buffer): { mime: string; ext: string } | null {
   if (buffer.length < 12) return null;
@@ -375,6 +414,7 @@ export class KnowledgeService {
   /** Public address of this server (e.g. https://wiki.example.com), used to make export links absolute. */
   readonly publicBaseUrl?: string;
   private readonly pageMovedListeners: PageMovedListener[] = [];
+  private extensionRegistry?: ExtensionRegistry;
 
   constructor(deps: {
     store: GitKnowledgeStore;
@@ -383,6 +423,7 @@ export class KnowledgeService {
     /** Where uploaded images wait until a page save commits them. Defaults to a folder beside the repo. */
     assetStagingDir?: string;
     publicBaseUrl?: string;
+    extensions?: ExtensionRegistry;
   }) {
     this.store = deps.store;
     this.index = deps.index;
@@ -392,6 +433,24 @@ export class KnowledgeService {
       deps.assetStagingDir ?? path.join(path.dirname(deps.store.repoDir), 'asset-staging'),
     );
     this.publicBaseUrl = (deps.publicBaseUrl && trimCharEnd(deps.publicBaseUrl, '/')) || undefined;
+    this.extensionRegistry = deps.extensions;
+  }
+
+  setExtensionRegistry(registry: ExtensionRegistry): void {
+    this.extensionRegistry = registry;
+  }
+
+  /** Loads `_schema/ontology.yaml` with additive `contributes.ontology` from active extensions. */
+  async loadMergedOntology(workspace?: string) {
+    const base = await this.policy.loadOntology();
+    if (!this.extensionRegistry) return base;
+    return mergeOntologyContributions(base, this.extensionRegistry.active(workspace), workspace);
+  }
+
+  /** Collects declarative page templates from active extensions visible in `workspace`. */
+  listExtensionTemplates(workspace?: string): ExtensionPageTemplate[] {
+    if (!this.extensionRegistry) return [];
+    return collectExtensionTemplates(this.extensionRegistry.active(workspace), workspace);
   }
 
   private assetUrlOptions(): AssetUrlOptions | undefined {
@@ -463,26 +522,132 @@ export class KnowledgeService {
     return res;
   }
 
+  private async resolveRequestedSnapshot(
+    principal: AuthPrincipal,
+    requestedId?: string,
+  ): Promise<SnapshotRecord | null> {
+    if (principal.pinnedSnapshotId) {
+      if (requestedId && requestedId !== principal.pinnedSnapshotId) {
+        throw new AuthorizationError(
+          'SNAPSHOT_PIN_REQUIRED',
+          `This credential is pinned to snapshot "${principal.pinnedSnapshotId}" and cannot access "${requestedId}".`,
+          { pinned_snapshot_id: principal.pinnedSnapshotId, requested_snapshot_id: requestedId },
+        );
+      }
+      return resolveSnapshot(this.store, principal.pinnedSnapshotId);
+    }
+    if (requestedId) {
+      return resolveSnapshot(this.store, requestedId);
+    }
+    return null;
+  }
+
   async searchKnowledge(
     principal: AuthPrincipal,
     input: SearchKnowledgeInput,
-  ): Promise<{ hits: SearchHit[]; total: number; corrected_query?: string }> {
+  ): Promise<{ hits: SearchHit[]; total: number; corrected_query?: string; snapshot_id?: string }> {
     this.policy.assertScope(principal, 'knowledge:read');
     if (input.workspace) {
       this.policy.assertWorkspaceAccess(principal, input.workspace);
     }
 
+    const snap = await this.resolveRequestedSnapshot(principal, input.snapshot_id);
+    const readPolicy = await loadReadPolicy(this.store);
     const policy = await this.policy.loadWorkspacePolicy();
+
+    if (snap) {
+      const files = (await this.store.listFilesAtCommit(snap.commit_sha)).filter(
+        (f) => (f.startsWith('wiki/') || f.startsWith('docs/')) && f.endsWith('.md'),
+      );
+      const needle = input.query.trim().toLowerCase();
+      const hits: SearchHit[] = [];
+      for (const f of files) {
+        const page = await this.store.readPageFileAtCommit(f, snap.commit_sha).catch(() => null);
+        if (!page) continue;
+        const ws = page.frontmatter.workspace || inferWorkspaceFromPath(f, 'default');
+        if (!principal.workspaces.includes('*') && !principal.workspaces.includes(ws)) continue;
+        if (input.workspace && ws !== input.workspace) continue;
+        if (input.page_type && page.frontmatter.page_type !== input.page_type) continue;
+        const zone = page.frontmatter.zone ?? inferZoneFromPath(f);
+        const vis = page.frontmatter.visibility ?? 'private';
+        if (input.zone && zone !== input.zone) continue;
+        if (input.visibility && vis !== input.visibility) continue;
+        if (input.api_version && page.frontmatter.dev_docs?.version !== input.api_version) continue;
+        if (!this.policy.canReadPath(principal, ws, f)) continue;
+        if (
+          !evaluateReadPolicy(readPolicy, principal, {
+            page_path: f,
+            workspace: ws,
+            zone,
+            status: page.frontmatter.status,
+            visibility: vis,
+            tags: page.frontmatter.tags,
+            properties: page.frontmatter.properties,
+          }).allowed
+        ) {
+          continue;
+        }
+        const haystack = `${page.frontmatter.title}\n${page.body}`.toLowerCase();
+        if (!haystack.includes(needle)) continue;
+        const freshness = evaluatePageFreshness(page.frontmatter, policy.default_review_interval_days);
+        hits.push({
+          page_path: f,
+          page_id: page.frontmatter.id,
+          title: page.frontmatter.title,
+          workspace: ws,
+          page_type: page.frontmatter.page_type,
+          status: page.frontmatter.status,
+          heading_path: '',
+          snippet: page.body.slice(0, 240),
+          score: page.frontmatter.title.toLowerCase().includes(needle) ? 2 : 1,
+          updated_at: page.frontmatter.updated_at,
+          revision: snap.commit_sha,
+          is_raw: false,
+          verification_status: deriveVerificationStatus(freshness, false),
+          verified_at: freshness.verified_at,
+          verified_by: freshness.verified_by,
+          superseded_by: page.frontmatter.superseded_by ?? null,
+        });
+      }
+      hits.sort((a, b) => b.score - a.score);
+      const sliced = hits.slice(0, input.limit ?? 15);
+      return { hits: sliced, total: sliced.length, snapshot_id: snap.id };
+    }
+
     const corrected = this.index.correctQuery(input.query, principal.workspaces, input.workspace);
-    const hits = await this.index.search({
+    const rawHits = await this.index.search({
       query: corrected ?? input.query,
       limit: input.limit,
       allowedWorkspaces: principal.workspaces,
       workspace: input.workspace,
       tags: input.tags,
       pageType: input.page_type,
+      zone: input.zone,
+      visibility: input.visibility,
+      apiVersion: input.api_version,
       includeRaw: input.include_raw,
       defaultReviewIntervalDays: policy.default_review_interval_days,
+    });
+    const fmByPath = new Map<string, PageFrontmatter>();
+    if (readPolicy) {
+      for (const row of this.index.listIndexedPagesWithFrontmatter(principal.workspaces)) {
+        const parsed = PageFrontmatterSchema.safeParse(JSON.parse(row.frontmatter_json));
+        if (parsed.success) fmByPath.set(row.path, parsed.data);
+      }
+    }
+    const hits = rawHits.filter((h) => {
+      if (h.page_path.startsWith('raw/')) return this.policy.canReadPath(principal, h.workspace, h.page_path);
+      if (!this.policy.canReadPath(principal, h.workspace, h.page_path)) return false;
+      const fm = fmByPath.get(h.page_path);
+      return evaluateReadPolicy(readPolicy, principal, {
+        page_path: h.page_path,
+        workspace: h.workspace,
+        zone: fm?.zone ?? inferZoneFromPath(h.page_path),
+        status: fm?.status ?? h.status,
+        visibility: fm?.visibility ?? 'private',
+        tags: fm?.tags,
+        properties: fm?.properties,
+      }).allowed;
     });
 
     return {
@@ -527,10 +692,46 @@ export class KnowledgeService {
       throw new ValidationError('Either page_path or page_id is required');
     }
 
-    const page = await this.store.readPageFile(targetPath);
+    const snap = await this.resolveRequestedSnapshot(principal, input.snapshot_id);
+    const page = snap
+      ? await this.store.readPageFileAtCommit(targetPath, snap.commit_sha)
+      : await this.store.readPageFile(targetPath);
     const workspace =
       page.frontmatter.workspace || inferWorkspaceFromPath(page.pagePath, 'default');
     this.policy.assertWorkspaceAccess(principal, workspace);
+    this.policy.assertCanReadPath(principal, workspace, page.pagePath);
+
+    const readPolicy = await loadReadPolicy(this.store);
+    const readDecision = evaluateReadPolicy(readPolicy, principal, {
+      page_path: page.pagePath,
+      workspace,
+      zone: page.frontmatter.zone ?? inferZoneFromPath(page.pagePath),
+      status: page.frontmatter.status,
+      visibility: page.frontmatter.visibility ?? 'private',
+      tags: page.frontmatter.tags,
+      properties: page.frontmatter.properties,
+    });
+    if (!readDecision.allowed) {
+      this.audit.record({
+        actor: principal.subject,
+        client: principal.clientId,
+        subject: principal.subject,
+        operation: 'read_page',
+        workspace,
+        pageIds: [page.frontmatter.id],
+        pagePaths: [page.pagePath],
+        sources: [],
+        outcome: 'rejected',
+        errorCode: 'POLICY_DENIED',
+        policyId: readDecision.policy_id,
+        summary: readDecision.violated_rule ?? 'Read denied by policy',
+      });
+      throw new PolicyError(
+        'POLICY_DENIED',
+        readDecision.violated_rule ?? `Read denied by policy rule "${readDecision.policy_id}"`,
+        { policy_id: readDecision.policy_id, violated_rule: readDecision.violated_rule },
+      );
+    }
 
     const includeBacklinks = input.include_backlinks !== false;
     const backlinks = includeBacklinks
@@ -577,15 +778,88 @@ export class KnowledgeService {
 
     const rootPrefix = input.root_path
       ? trimChar(input.root_path.replace(/\\/g, '/'), '/')
-      : 'wiki';
-    if (rootPrefix !== 'wiki' && !rootPrefix.startsWith('wiki/')) {
-      throw new ValidationError(`root_path "${input.root_path}" must be under wiki/`);
+      : input.zone === 'docs'
+        ? 'docs'
+        : 'wiki';
+    const rootAllowed =
+      rootPrefix === 'wiki' ||
+      rootPrefix.startsWith('wiki/') ||
+      rootPrefix === 'docs' ||
+      rootPrefix.startsWith('docs/');
+    if (!rootAllowed) {
+      throw new ValidationError(`root_path "${input.root_path}" must be under wiki/ or docs/`);
     }
 
-    const indexed = this.index.listIndexedPages(principal.workspaces).filter((p) => {
-      if (input.workspace && p.workspace !== input.workspace) return false;
-      return p.path === rootPrefix || p.path.startsWith(`${rootPrefix}/`);
-    });
+    const snap = await this.resolveRequestedSnapshot(principal, input.snapshot_id);
+    const readPolicy = await loadReadPolicy(this.store);
+
+    const indexed = snap
+      ? (
+          await Promise.all(
+            (await this.store.listFilesAtCommit(snap.commit_sha, rootPrefix))
+              .filter((f) => f.endsWith('.md'))
+              .map(async (f) => {
+                const page = await this.store.readPageFileAtCommit(f, snap.commit_sha).catch(() => null);
+                if (!page) return null;
+                const ws = page.frontmatter.workspace || inferWorkspaceFromPath(f, 'default');
+                if (!principal.workspaces.includes('*') && !principal.workspaces.includes(ws)) return null;
+                if (input.workspace && ws !== input.workspace) return null;
+                const z = page.frontmatter.zone ?? inferZoneFromPath(f);
+                const v = page.frontmatter.visibility ?? 'private';
+                if (input.zone && z !== input.zone) return null;
+                if (input.visibility && v !== input.visibility) return null;
+                if (input.api_version && page.frontmatter.dev_docs?.version !== input.api_version) return null;
+                if (!this.policy.canReadPath(principal, ws, f)) return null;
+                if (
+                  !evaluateReadPolicy(readPolicy, principal, {
+                    page_path: f,
+                    workspace: ws,
+                    zone: z,
+                    status: page.frontmatter.status,
+                    visibility: v,
+                    tags: page.frontmatter.tags,
+                    properties: page.frontmatter.properties,
+                  }).allowed
+                ) {
+                  return null;
+                }
+                return {
+                  path: f,
+                  page_id: page.frontmatter.id,
+                  title: page.frontmatter.title,
+                  workspace: ws,
+                  page_type: page.frontmatter.page_type,
+                  status: page.frontmatter.status,
+                  updated_at: page.frontmatter.updated_at,
+                  revision: snap.commit_sha,
+                };
+              }),
+          )
+        ).filter((x): x is NonNullable<typeof x> => x !== null)
+      : this.index.listIndexedPagesWithFrontmatter(principal.workspaces).filter((p) => {
+          if (input.workspace && p.workspace !== input.workspace) return false;
+          if (!(p.path === rootPrefix || p.path.startsWith(`${rootPrefix}/`))) return false;
+          try {
+            const fm = JSON.parse(p.frontmatter_json) as PageFrontmatter;
+            const z = fm.zone ?? inferZoneFromPath(p.path);
+            const v = fm.visibility ?? 'private';
+            if (input.zone && z !== input.zone) return false;
+            if (input.visibility && v !== input.visibility) return false;
+            if (input.api_version && fm.dev_docs?.version !== input.api_version) return false;
+            if (!this.policy.canReadPath(principal, p.workspace, p.path)) return false;
+            return evaluateReadPolicy(readPolicy, principal, {
+              page_path: p.path,
+              workspace: p.workspace,
+              zone: z,
+              status: fm.status,
+              visibility: v,
+              tags: fm.tags,
+              properties: fm.properties,
+            }).allowed;
+          } catch {
+            return false;
+          }
+        });
 
     const maxDepth = Math.min(Math.max(input.max_depth ?? 5, 1), 10);
     const rootChildren: PageTreeNode[] = [];
@@ -648,13 +922,20 @@ export class KnowledgeService {
    */
   async getSchema(principal: AuthPrincipal) {
     this.policy.assertScope(principal, 'knowledge:read');
-    const [policy, taxonomy, ontology] = await Promise.all([
+    const [policy, taxonomy, baseOntology] = await Promise.all([
       this.policy.loadWorkspacePolicy(),
       this.policy.loadTaxonomy(),
       this.policy.loadOntology(),
     ]);
     const canSee = (slug: string) =>
       principal.workspaces.includes('*') || principal.workspaces.includes(slug);
+    const activeExts = this.extensionRegistry
+      ? this.extensionRegistry
+          .active()
+          .filter((ext) => ext.workspaces.includes('*') || ext.workspaces.some((w) => canSee(w)))
+      : [];
+    const ontology = mergeOntologyContributions(baseOntology, activeExts);
+    const extension_templates = collectExtensionTemplates(activeExts);
     // A workspace is the folder under wiki/. List the declared ones and any folder
     // already holding pages, so agents see where pages really live.
     const counts = new Map(
@@ -688,6 +969,7 @@ export class KnowledgeService {
       ontology,
       ontology_summary: ontology ? describeOntology(ontology) : null,
       templates: STRUCTURED_PAGE_TEMPLATES,
+      extension_templates,
       how_to_use:
         'Pass typed data on create_page / update_page as properties: { name: value } and relations: [{ rel, to }], ' +
         'where to is a wiki path or page id. A write that breaks the ontology fails with ONTOLOGY_VIOLATION and lists the allowed values. ' +
@@ -726,7 +1008,10 @@ export class KnowledgeService {
   }> {
     this.policy.assertScope(principal, 'knowledge:read');
     const diagramIssues = validateMermaidDiagrams(input.content_markdown ?? '');
-    const ontology = await this.policy.loadOntology();
+    const inferredWs = input.page_path
+      ? inferWorkspaceFromPath(input.page_path, (await this.policy.loadWorkspacePolicy()).default_workspace)
+      : undefined;
+    const ontology = await this.loadMergedOntology(inferredWs);
     if (!ontology) {
       return { has_ontology: false, enforcement: null, issues: [], diagram_issues: diagramIssues };
     }
@@ -854,7 +1139,7 @@ export class KnowledgeService {
     body: string,
     pagePath: string,
   ): Promise<OntologyIssue[]> {
-    const ontology = await this.policy.loadOntology();
+    const ontology = await this.loadMergedOntology(frontmatter.workspace);
     if (!ontology) {
       if (frontmatter.relations.length > 0 || Object.keys(frontmatter.properties).length > 0) {
         return [
@@ -995,6 +1280,11 @@ export class KnowledgeService {
         ...(input.review_interval_days !== undefined
           ? { review_interval_days: input.review_interval_days }
           : {}),
+        ...(input.zone ?? (inferZoneFromPath(normalizedPath) === 'docs' ? 'docs' : undefined)
+          ? { zone: input.zone ?? inferZoneFromPath(normalizedPath) }
+          : {}),
+        ...(input.visibility === 'public' ? { visibility: input.visibility } : {}),
+        ...(input.dev_docs !== undefined ? { dev_docs: input.dev_docs } : {}),
         last_modified_by: {
           actor: input.actor,
           client: input.client,
@@ -1214,6 +1504,9 @@ export class KnowledgeService {
           input.review_interval_days === null
             ? undefined
             : (input.review_interval_days ?? current.frontmatter.review_interval_days),
+        zone: input.zone ?? current.frontmatter.zone,
+        visibility: input.visibility ?? current.frontmatter.visibility,
+        dev_docs: input.dev_docs === null ? undefined : (input.dev_docs ?? current.frontmatter.dev_docs),
         last_modified_by: {
           actor: input.actor,
           client: input.client,
@@ -1471,6 +1764,44 @@ export class KnowledgeService {
           },
         );
         changedPageIds.push(sourcePage.frontmatter.id, targetPage.frontmatter.id);
+        // Rewrite operational `relations` and `page_ref` properties pointing at the superseded page
+        // to the replacement page in the same atomic commit; lineage (`supersedes`/`superseded_by`) stays intact.
+        for (const p of this.index.listIndexedPages(principal.workspaces)) {
+          if (p.path === sourcePath || p.path === targetPath || p.status !== 'active') continue;
+          let other;
+          try {
+            other = await this.store.readPageFile(p.path);
+          } catch {
+            continue;
+          }
+          let touched = false;
+          const nextRels = other.frontmatter.relations.map((edge) => {
+            if (edge.to.startsWith('dst_')) return edge;
+            if (!wikiTargetIs(edge.to, targetPath)) return edge;
+            touched = true;
+            return { rel: edge.rel, to: sourcePath };
+          });
+          const nextProps = { ...other.frontmatter.properties };
+          for (const [k, v] of Object.entries(nextProps)) {
+            if (typeof v === 'string' && !v.startsWith('dst_') && wikiTargetIs(v, targetPath)) {
+              nextProps[k] = sourcePath;
+              touched = true;
+            }
+          }
+          if (!touched) continue;
+          const nextOtherFm: PageFrontmatter = {
+            ...other.frontmatter,
+            relations: nextRels,
+            properties: nextProps,
+            updated_at: now,
+            last_modified_by: actorAttribution,
+          };
+          writes.push({
+            relPath: p.path,
+            content: serializeCanonicalMarkdown(nextOtherFm, other.body),
+          });
+          changedPageIds.push(other.frontmatter.id);
+        }
         summary = `${sourcePath} supersedes ${targetPath}`;
       }
 
@@ -2473,9 +2804,24 @@ export class KnowledgeService {
     }
 
     const policy = await this.policy.loadWorkspacePolicy();
+    const readPolicy = await loadReadPolicy(this.store);
     const rows = this.index.listIndexedPagesWithFrontmatter(principal.workspaces).filter((r) => {
       if (options?.workspace && r.workspace !== options.workspace) return false;
-      return true;
+      if (!this.policy.canReadPath(principal, r.workspace, r.path)) return false;
+      try {
+        const fm = JSON.parse(r.frontmatter_json) as PageFrontmatter;
+        return evaluateReadPolicy(readPolicy, principal, {
+          page_path: r.path,
+          workspace: r.workspace,
+          zone: fm.zone ?? inferZoneFromPath(r.path),
+          status: fm.status,
+          visibility: fm.visibility ?? 'private',
+          tags: fm.tags,
+          properties: fm.properties,
+        }).allowed;
+      } catch {
+        return true;
+      }
     });
 
     const summary = {
@@ -2590,23 +2936,30 @@ export class KnowledgeService {
     if (input.data.length === 0) {
       throw new ValidationError('Uploaded file is empty');
     }
-    if (input.data.length > MAX_ASSET_BYTES) {
-      throw new ValidationError(
-        `Image exceeds maximum allowed size of ${Math.round(MAX_ASSET_BYTES / (1024 * 1024))} MB`,
-      );
-    }
 
     const detected = detectImageFormat(input.data);
-    if (!detected) {
+    const lowerName = input.filename.toLowerCase();
+    const dotIdx = lowerName.lastIndexOf('.');
+    const rawExt = dotIdx === -1 ? '' : lowerName.slice(dotIdx);
+    const attachmentMime = !detected ? ATTACHMENT_MIME_TYPES[rawExt] : undefined;
+    if (!detected && !attachmentMime) {
       throw new ValidationError(
-        'Unsupported image format. Upload a valid PNG, JPEG, WebP, or GIF image.',
+        'Unsupported file format. Upload a PNG/JPEG/WebP/GIF image or a safe attachment (PDF, TXT, CSV, JSON, YAML, XML, MD, ZIP, DOCX, XLSX, PPTX).',
+      );
+    }
+    const maxBytes = detected ? MAX_ASSET_BYTES : MAX_ATTACHMENT_BYTES;
+    if (input.data.length > maxBytes) {
+      throw new ValidationError(
+        `${detected ? 'Image' : 'Attachment'} exceeds maximum allowed size of ${Math.round(maxBytes / (1024 * 1024))} MB`,
       );
     }
 
+    const outExt = detected ? detected.ext : rawExt.slice(1);
+    const outMime = detected ? detected.mime : attachmentMime!;
     const rawStem = input.filename.replace(/\.[^.]+$/, '');
-    const stem = slugify(rawStem || 'image').slice(0, 48) || 'image';
+    const stem = slugify(rawStem || 'asset').slice(0, 48) || 'asset';
     const suffix = randomBytes(4).toString('hex');
-    const relPath = normalizeAssetPath(`assets/${workspace}/${stem}-${suffix}.${detected.ext}`);
+    const relPath = normalizeAssetPath(`assets/${workspace}/${stem}-${suffix}.${outExt}`);
 
     await this.staging.sweep().catch(() => 0);
     await this.staging.write(relPath, input.data);
@@ -2622,13 +2975,13 @@ export class KnowledgeService {
       pagePaths: [relPath],
       sources: [],
       outcome: 'staged',
-      summary: `Uploaded image ${relPath} (${input.data.length} bytes); it is committed when a page that uses it is saved`,
+      summary: `Uploaded ${detected ? 'image' : 'attachment'} ${relPath} (${input.data.length} bytes); it is committed when a page that uses it is saved`,
     });
 
     return {
       asset_path: relPath,
       url: `/api/${relPath}`,
-      mime_type: detected.mime,
+      mime_type: outMime,
       size_bytes: input.data.length,
       content_hash: contentHash,
       staged: true,
@@ -2669,10 +3022,14 @@ export class KnowledgeService {
       };
     }
     const detected = detectImageFormat(file.buffer);
+    const lower = normalized.toLowerCase();
+    const dotIdx = lower.lastIndexOf('.');
+    const ext = dotIdx === -1 ? '' : lower.slice(dotIdx);
+    const fallbackMime = isRasterImageExtension(normalized) ? 'application/octet-stream' : (ATTACHMENT_MIME_TYPES[ext] ?? 'application/octet-stream');
     return {
       asset_path: file.assetPath,
       buffer: file.buffer,
-      mime_type: detected?.mime ?? 'application/octet-stream',
+      mime_type: detected?.mime ?? fallbackMime,
       size_bytes: file.size,
       content_hash: file.contentHash,
     };
@@ -3098,5 +3455,47 @@ export class KnowledgeService {
       mapped_pages_count: codePathPages.length,
       affected: affected.slice(0, limit),
     };
+  }
+
+  /** Structured ontology property filtering, grouping, and multi-hop relation traversal. */
+  async queryOntology(
+    principal: AuthPrincipal,
+    input: OntologyQueryInput,
+  ): Promise<OntologyQueryResult> {
+    this.policy.assertScope(principal, 'knowledge:read');
+    const policy = await this.policy.loadWorkspacePolicy();
+    if (input.workspace) {
+      this.policy.assertWorkspaceAccess(principal, input.workspace);
+    }
+    const ontology = await this.loadMergedOntology(input.workspace);
+    const result = runOntologyQuery({
+      principal,
+      index: this.index,
+      ontology,
+      input,
+      defaultReviewIntervalDays: policy.default_review_interval_days,
+    });
+    const readPolicy = await loadReadPolicy(this.store);
+    const fmByPath = new Map<string, PageFrontmatter>();
+    if (readPolicy) {
+      for (const row of this.index.listIndexedPagesWithFrontmatter(principal.workspaces)) {
+        const parsed = PageFrontmatterSchema.safeParse(JSON.parse(row.frontmatter_json));
+        if (parsed.success) fmByPath.set(row.path, parsed.data);
+      }
+    }
+    const items = result.items.filter((row) => {
+      if (!this.policy.canReadPath(principal, row.workspace, row.page_path)) return false;
+      const fm = fmByPath.get(row.page_path);
+      return evaluateReadPolicy(readPolicy, principal, {
+        page_path: row.page_path,
+        workspace: row.workspace,
+        zone: fm?.zone ?? inferZoneFromPath(row.page_path),
+        status: fm?.status ?? row.status,
+        visibility: fm?.visibility ?? 'private',
+        tags: fm?.tags ?? row.tags,
+        properties: fm?.properties,
+      }).allowed;
+    });
+    return { ...result, items, total: items.length };
   }
 }

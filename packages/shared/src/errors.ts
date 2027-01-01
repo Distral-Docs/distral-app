@@ -60,7 +60,7 @@ export class ValidationError extends DistralError {
 
 export class AuthorizationError extends DistralError {
   constructor(
-    code: 'INSUFFICIENT_SCOPE' | 'WORKSPACE_FORBIDDEN' | 'UNAUTHORIZED' | 'PROPOSALS_ONLY',
+    code: 'INSUFFICIENT_SCOPE' | 'WORKSPACE_FORBIDDEN' | 'UNAUTHORIZED' | 'PROPOSALS_ONLY' | 'SNAPSHOT_PIN_REQUIRED',
     message: string,
     details?: Record<string, unknown>,
   ) {
@@ -70,7 +70,7 @@ export class AuthorizationError extends DistralError {
 
 export class PolicyError extends DistralError {
   constructor(
-    code: 'AUTHORIZATION_POLICY_REQUIRED' | 'RAW_CAPTURE_DISABLED' | 'POLICY_VIOLATION',
+    code: 'AUTHORIZATION_POLICY_REQUIRED' | 'RAW_CAPTURE_DISABLED' | 'POLICY_VIOLATION' | 'POLICY_DENIED',
     message: string,
     details?: Record<string, unknown>,
   ) {

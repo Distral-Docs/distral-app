@@ -18,11 +18,39 @@ import type { GitKnowledgeStore } from './git-store.js';
 
 export type MutationOperation = 'create' | 'update' | 'link' | 'supersede' | 'move' | 'delete';
 
+/**
+ * Optional extension point implemented by commercial packages (e.g. `@distral/ee-permissions`)
+ * for per-path / group / attribute access control without coupling Apache-2.0 core to `ee/`.
+ */
+export interface PageAccessHook {
+  canReadPath(principal: AuthPrincipal, workspace: string, pagePath: string): boolean;
+  assertCanReadPath(principal: AuthPrincipal, workspace: string, pagePath: string): void;
+  assertCanWritePath(principal: AuthPrincipal, workspace: string, pagePath: string): void;
+}
+
 export class PolicyEngine {
   private readonly store: GitKnowledgeStore;
+  private pageAccessHook?: PageAccessHook;
 
   constructor(store: GitKnowledgeStore) {
     this.store = store;
+  }
+
+  setPageAccessHook(hook?: PageAccessHook): void {
+    this.pageAccessHook = hook;
+  }
+
+  canReadPath(principal: AuthPrincipal, workspace: string, pagePath: string): boolean {
+    if (!this.pageAccessHook) return true;
+    return this.pageAccessHook.canReadPath(principal, workspace, pagePath);
+  }
+
+  assertCanReadPath(principal: AuthPrincipal, workspace: string, pagePath: string): void {
+    this.pageAccessHook?.assertCanReadPath(principal, workspace, pagePath);
+  }
+
+  assertCanWritePath(principal: AuthPrincipal, workspace: string, pagePath: string): void {
+    this.pageAccessHook?.assertCanWritePath(principal, workspace, pagePath);
   }
 
   async loadWorkspacePolicy(): Promise<WorkspacePolicy> {
@@ -99,6 +127,13 @@ export class PolicyEngine {
    * workspace can see it but not change it.
    */
   assertWorkspaceWrite(principal: AuthPrincipal, workspace: string, options: { proposal?: boolean } = {}): void {
+    if (principal.pinnedSnapshotId) {
+      throw new AuthorizationError(
+        'SNAPSHOT_PIN_REQUIRED',
+        'Snapshot-pinned credentials are read-only and cannot modify documentation.',
+        { pinned_snapshot_id: principal.pinnedSnapshotId },
+      );
+    }
     this.assertWorkspaceAccess(principal, workspace);
     if (principal.proposeOnly && !options.proposal) {
       throw new AuthorizationError(

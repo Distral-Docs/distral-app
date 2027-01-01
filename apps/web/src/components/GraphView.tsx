@@ -32,6 +32,7 @@ import {
   type GraphFilters,
 } from '../ui/graph-logic';
 import { useDeveloperMode } from './DeveloperMode';
+import { PropertiesReport } from './PropertiesReport';
 import { EmptyStateCard, ErrorRecoveryBanner, ListViewSkeleton } from './UiStates';
 
 type Transform = { x: number; y: number; k: number };
@@ -66,7 +67,7 @@ export function GraphView({
   const [selected, setSelected] = useState<string | null>(initialFocus ?? null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [mode, setMode] = useState<'graph' | 'list'>('graph');
+  const [mode, setMode] = useState<'graph' | 'list' | 'properties'>('graph');
   const [showUnresolved, setShowUnresolved] = useState(false);
   const [transform, setTransform] = useState<Transform>({ x: 0, y: 0, k: 1 });
   const [, setTick] = useState(0);
@@ -546,7 +547,7 @@ export function GraphView({
             />
           </label>
           <div role="group" aria-label="Graph layout" className="inline-flex rounded-sm bg-[var(--bg-subtle)] p-0.5">
-            {(['graph', 'list'] as const).map((m) => (
+            {(['graph', 'list', 'properties'] as const).map((m) => (
               <button
                 key={m}
                 type="button"
@@ -556,7 +557,7 @@ export function GraphView({
                   mode === m ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]' : 'text-[var(--ink-secondary)]'
                 }`}
               >
-                {m === 'graph' ? 'Graph' : 'List'}
+                {m === 'graph' ? 'Graph' : m === 'list' ? 'List' : 'Properties'}
               </button>
             ))}
           </div>
@@ -690,6 +691,8 @@ export function GraphView({
               : 'Turn a page type or link filter back on to see matching pages.'
           }
         />
+      ) : mode === 'properties' ? (
+        <PropertiesReport ontology={ontology} onOpenPage={onOpenPage} />
       ) : mode === 'list' ? (
         <div className="flex flex-col lg:flex-row gap-4">
           <div className="flex-1 min-w-0 overflow-x-auto">

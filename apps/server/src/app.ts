@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import type { DatabaseSync } from 'node:sqlite';
 import { COMMUNITY_FEATURES, DistralError, type AuthPrincipal, type FeatureSet } from '@distral/shared';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +23,9 @@ import {
   WebhookStore,
   NotificationStore,
   PageShareService,
+  PublicDocsService,
   ReviewStore,
+  type PageAccessHook,
   WatchStore,
   ProposalService,
   ReconciliationGovernanceService,
@@ -71,6 +74,7 @@ import { PageEventBus } from './live/events.js';
 import { PresenceHub } from './live/presence.js';
 import { LiveDocRegistry } from './live/doc-room.js';
 import { createShareRoutes } from './web/share-routes.js';
+import { createPublicDocsRoutes } from './web/public-docs-routes.js';
 import { applyBodyLimits } from './limits.js';
 import { createFailedSignInCounter } from './auth/rate-limit.js';
 import { DistralMetrics } from './observability/metrics.js';
@@ -94,6 +98,7 @@ export interface DistralAppInstance {
   githubSync: GitHubSyncService;
   events: EventSource;
   shares: PageShareService;
+  publicDocs: PublicDocsService;
   reconciliation: ReconciliationStore;
   ingestion: IngestionService;
   reconciliationPipeline: ReconciliationPipeline;
@@ -201,6 +206,33 @@ export interface DistralAppOptions {
   webhookPost?: typeof safePost;
   /** How imports reach Notion and Confluence (tests answer for them). */
   importFetch?: importers.FetchLike;
+  /** Optional Apache-2.0 hook for fine-grained per-path page ACLs (used by commercial ee/ packages). */
+  pageAccessHook?: PageAccessHook;
+  /** Optional commercial SSO enforcement policy flags. */
+  ssoEnforcement?: { blockPasswordLogin?: boolean; blockNonAdminPatCreation?: boolean };
+  /** Optional routes mounted before the SPA catch-all outside web session auth (e.g. SCIM, SAML ACS). */
+  extraPublicRoutes?: (ctx: {
+    app: Hono;
+    config: ServerConfig;
+    authStore: AuthStore;
+    knowledge: KnowledgeService;
+    proposals: ProposalService;
+    auditStore: AuditStore;
+    features: FeatureSet;
+    stateDb: DatabaseSync;
+  }) => void;
+  /** Optional routes mounted inside `/api` after session/PAT auth. */
+  extraAuthedRoutes?: (ctx: {
+    api: Hono;
+    getPrincipal: (c: Context) => AuthPrincipal;
+    config: ServerConfig;
+    authStore: AuthStore;
+    knowledge: KnowledgeService;
+    proposals: ProposalService;
+    auditStore: AuditStore;
+    features: FeatureSet;
+    stateDb: DatabaseSync;
+  }) => void;
 }
 
 export async function createDistralApp(
@@ -255,6 +287,9 @@ export async function createDistralApp(
     publicBaseUrl: config.baseUrl,
   });
   await knowledge.init();
+  if (options.pageAccessHook) {
+    knowledge.policy.setPageAccessHook(options.pageAccessHook);
+  }
 
   // Live documents load pages as the server itself: who may open one is checked per request.
   const liveReader: AuthPrincipal = {
@@ -323,6 +358,7 @@ export async function createDistralApp(
 
   const shares = new PageShareService({ db: stateDb, knowledge });
   shares.init();
+  const publicDocs = new PublicDocsService(knowledge, config.baseUrl);
 
   const imports = new importers.ImportSessionService({
     dir: path.join(config.dataDir, 'import-staging'),
@@ -381,6 +417,7 @@ export async function createDistralApp(
     secretKeyMaterial: config.jwtSecret,
   });
   extensions.init();
+  knowledge.setExtensionRegistry(extensions);
   const extensionCaller = new ExtensionCaller({ blockPrivateNetwork: config.extensionsBlockPrivateNetwork });
   // Events reach extensions through a queue in state.db, fed by the audit log.
   const extensionEvents = new ExtensionEventDispatcher({
@@ -499,6 +536,7 @@ export async function createDistralApp(
         clientSecret: config.oidc.clientSecret,
         scopes: config.oidc.scopes,
         callbackUrl: `${config.baseUrl}/oauth/callback`,
+        groupsClaim: config.oidc.groupsClaim,
         ...(config.oidc.roleClaim ? { roleClaim: config.oidc.roleClaim } : {}),
       })
     : undefined);
@@ -579,6 +617,7 @@ export async function createDistralApp(
         clientMetadata: new ClientMetadataResolver(options.clientMetadataFetcher),
         completeWebSignIn: createWebSignInCompleter({ config, authStore }),
         relayPolicy,
+        ssoEnforcement: options.ssoEnforcement,
       }),
     );
   }
@@ -649,6 +688,10 @@ export async function createDistralApp(
       extensionEvents,
       extensionCaller,
       live: { presence, events: pageEvents, docs: liveDocs, ...(options.liveKeepaliveMs ? { keepaliveMs: options.liveKeepaliveMs } : {}) },
+      ssoEnforcement: options.ssoEnforcement,
+      auditStore,
+      stateDb,
+      extraAuthedRoutes: options.extraAuthedRoutes,
     }),
   );
 
@@ -676,6 +719,20 @@ export async function createDistralApp(
 
   // Public, read-only share links: one page each, no sign-in. Before the web app's catch-all.
   app.route('/s', createShareRoutes({ shares, ...(indexHtml ? { appHtml: htmlResponse } : {}) }));
+
+  // Unauthenticated public documentation portal, /llms.txt, raw Markdown, and read-only /public/mcp.
+  app.route('/', createPublicDocsRoutes({ publicDocs, knowledge, ...(indexHtml ? { appHtml: htmlResponse } : {}) }));
+
+  options.extraPublicRoutes?.({
+    app,
+    config,
+    authStore,
+    knowledge,
+    proposals,
+    auditStore,
+    features,
+    stateDb,
+  });
 
   // Self-hosted GitHub App webhook receiver (disabled in read-only demo or when unconfigured).
   if (!config.readOnlyDemo) {
@@ -949,6 +1006,7 @@ export async function createDistralApp(
     githubSync,
     events,
     shares,
+    publicDocs,
     reconciliation,
     ingestion,
     reconciliationPipeline,

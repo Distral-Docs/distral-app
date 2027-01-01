@@ -1,0 +1,9 @@
+apiVersion: v2
+name: distral
+description: Distral Docs — Git-backed canonical knowledge & developer docs server (single-writer StatefulSet)
+type: application
+version: 0.31.0
+appVersion: "0.31.0"
+home: https://distral.app
+sources:
+  - https://github.com/Distral-Docs/distral-app

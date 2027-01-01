@@ -24,7 +24,13 @@ subscription. Everything outside `ee/` stays Apache-2.0.
 
 | Package | What it does |
 | --- | --- |
-| [`@distral/ee-licensing`](packages/licensing) | Turns verified license claims into a feature set, and handles expiry. Verifying the key's signature comes in Phase 3 (ATR-64). |
+| [`@distral/ee-licensing`](packages/licensing) | Offline Ed25519 license signing/verification (`dst_lic_v1.<claims>.<sig>`), expiry handling, graceful fallback to Community features. |
+| [`@distral/ee-permissions`](packages/permissions) | Per-path/glob/role ACL rules (`advanced_permissions`) implementing Apache-2.0 `PageAccessHook` + admin CRUD routes. |
+| [`@distral/ee-scim`](packages/scim) | SCIM 2.0 provisioning endpoints (`/scim/v2/*`, `scim_provisioning`) with bearer-token auth and immediate session/PAT revocation on deactivation. |
+| [`@distral/ee-sso`](packages/sso) | SSO enforcement policy helpers + SAML 2.0 SP metadata & signed-assertion ACS bridge (`sso_enforcement`). |
+| [`@distral/ee-audit`](packages/audit) | NDJSON/CEF audit log export and cursor-tracked SIEM webhook shipping with HMAC signatures (`audit_log_export`). |
+| [`@distral/ee-sync`](packages/sync) | Incremental cursor-tracked Confluence/Notion sync engine staging proposals on human locks/local edits + outbound outbox (`external_sync`). |
+| [`@distral/ee-server`](packages/server) | `createEnterpriseDistralApp` wiring offline license verification and all commercial packages exclusively through Apache-2.0 hooks. |
 
 Each package's `package.json` says `"license": "SEE LICENSE IN ../../LICENSE"`,
 and each source file starts with a line naming the commercial license.

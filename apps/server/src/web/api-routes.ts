@@ -1,6 +1,8 @@
 import { Hono, type Context } from 'hono';
+import path from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
 import { internalError } from '../internal-error.js';
-import { MemberSyncError, type OidcBridge } from '../auth/oidc.js';
+import { grantsFromGroups, roleFromGroups, MemberSyncError, type OidcBridge } from '../auth/oidc.js';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createHmac, randomBytes, randomUUID, scrypt } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
@@ -8,10 +10,14 @@ import { z } from 'zod';
 import {
   AuthorizationError,
   AutoSyncModeSchema,
+  CodePathPatternSchema,
+  DevDocsMetadataSchema,
   DistralError,
   NotFoundError,
   PageStatusSchema,
   PageTypeSchema,
+  PageVisibilitySchema,
+  PageZoneSchema,
   PropertyValueSchema,
   ProposalStatusSchema,
   ScopeSchema,
@@ -20,6 +26,7 @@ import {
   UserRoleSchema,
   ValidationError,
   deriveVerificationStatus,
+  isRasterImageExtension,
   normalizeWikiPath,
   type AuthPrincipal,
   type Scope,
@@ -27,9 +34,16 @@ import {
 import {
   analyzeImportDocuments,
   captureBrainstorm,
+  createSnapshot,
+  exportSnapshotTarball,
   extractPageActions,
   importers,
   listExtensionImporters,
+  listSnapshots,
+  renderSpecOperation,
+  resolveSnapshot,
+  runDocHygieneSweep,
+  type AuditStore,
   type CommentService,
   type ExtensionEventDispatcher,
   type ExtensionCaller,
@@ -314,6 +328,9 @@ export function createWebSignInCompleter(deps: { config: ServerConfig; authStore
   return async (c: Context, identity: OidcIdentity, returnTo: string): Promise<Response> => {
     let user;
     try {
+      const groups = identity.groups ?? [];
+      const resolvedRole = identity.role ?? roleFromGroups(groups, config.oidc?.groupRoleMap);
+      const workspaceGrants = grantsFromGroups(groups, config.oidc?.groupWorkspaceMap);
       user = userForSignIn(
         authStore,
         {
@@ -321,7 +338,8 @@ export function createWebSignInCompleter(deps: { config: ServerConfig; authStore
           email: identity.email,
           emailVerified: identity.emailVerified,
           displayName: identity.name,
-          role: identity.role,
+          ...(resolvedRole ? { role: resolvedRole } : {}),
+          ...(workspaceGrants.length > 0 ? { workspaceGrants } : {}),
         },
         { defaultRole: config.defaultRole, ownerEmails: config.ownerEmails },
       );
@@ -394,6 +412,21 @@ export function createWebApiRoutes(deps: {
   extensionEvents?: ExtensionEventDispatcher;
   /** Presence and page-change streams under /api/live. Off when not given. */
   live?: Pick<LiveDeps, 'presence' | 'events' | 'docs' | 'keepaliveMs'>;
+  /** Optional commercial SSO enforcement flags. */
+  ssoEnforcement?: { blockPasswordLogin?: boolean; blockNonAdminPatCreation?: boolean };
+  auditStore?: AuditStore;
+  stateDb?: DatabaseSync;
+  extraAuthedRoutes?: (ctx: {
+    api: Hono;
+    getPrincipal: (c: Context) => AuthPrincipal;
+    config: ServerConfig;
+    authStore: AuthStore;
+    knowledge: KnowledgeService;
+    proposals: ProposalService;
+    auditStore: AuditStore;
+    features: FeatureSet;
+    stateDb: DatabaseSync;
+  }) => void;
 }): Hono {
   const isExtensionEnabled = deps.extensions ? (id: string) => deps.extensions!.isEnabled(id) : undefined;
   const { config, authStore, localCredentials, knowledge, proposals, comments, notifications, watches, reviews, emails, emailNotifier, webhooks, webhookDispatcher, assist } = deps;
@@ -596,6 +629,16 @@ export function createWebApiRoutes(deps: {
           message: 'Password login disabled in OIDC mode; sign in with a Personal Access Token.',
         },
         400,
+      );
+    }
+
+    if (deps.ssoEnforcement?.blockPasswordLogin) {
+      return c.json(
+        {
+          code: 'SSO_REQUIRED',
+          message: 'Local password login is disabled by SSO enforcement policy.',
+        },
+        403,
       );
     }
 
@@ -816,6 +859,60 @@ export function createWebApiRoutes(deps: {
     }
   });
 
+  app.post('/ontology/query', async (c) => {
+    try {
+      const body = z
+        .object({
+          mode: z.enum(['filter', 'traverse']).optional(),
+          workspace: z.string().min(1).optional(),
+          zone: PageZoneSchema.optional(),
+          page_type: z.union([PageTypeSchema, z.array(PageTypeSchema)]).optional(),
+          status: z.union([PageStatusSchema, z.array(PageStatusSchema)]).optional(),
+          tags: z.array(z.string().min(1)).optional(),
+          verification_status: z
+            .union([
+              z.enum(['verified', 'expired', 'unverified', 'pending_proposal']),
+              z.array(z.enum(['verified', 'expired', 'unverified', 'pending_proposal'])),
+            ])
+            .optional(),
+          where: z
+            .array(
+              z.object({
+                property: z.string().min(1),
+                op: z.enum(['eq', 'neq', 'in', 'contains', 'gt', 'gte', 'lt', 'lte', 'exists']),
+                value: PropertyValueSchema.optional(),
+              }),
+            )
+            .max(25)
+            .optional(),
+          group_by: z.string().min(1).optional(),
+          sort_by: z.string().min(1).optional(),
+          sort_dir: z.enum(['asc', 'desc']).optional(),
+          limit: z.number().int().min(1).max(200).optional(),
+          offset: z.number().int().min(0).optional(),
+          from_page: z.string().min(1).optional(),
+          rel: z.union([z.string().min(1), z.array(z.string().min(1))]).optional(),
+          direction: z.enum(['outgoing', 'incoming', 'both']).optional(),
+          max_hops: z.number().int().min(1).max(5).optional(),
+        })
+        .parse(await c.req.json());
+      return c.json(
+        await knowledge.queryOntology(getPrincipal(c), {
+          ...body,
+          sort_by: body.sort_by as
+            | 'title'
+            | 'updated_at'
+            | 'page_type'
+            | 'status'
+            | `property:${string}`
+            | undefined,
+        }),
+      );
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
   // Checks a draft against the ontology without saving; the editor calls it as you type.
   app.post('/page/validate', async (c) => {
     try {
@@ -834,10 +931,67 @@ export function createWebApiRoutes(deps: {
     }
   });
 
+  app.get('/openapi/operation', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const spec_source = c.req.query('spec_source') ?? '';
+      if (!spec_source) throw new ValidationError('Missing spec_source query parameter');
+      const ws = c.req.query('workspace') || undefined;
+      if (ws) knowledge.policy.assertWorkspaceAccess(principal, ws);
+      else if (spec_source.startsWith('docs/')) {
+        const parts = spec_source.split('/');
+        if (parts.length >= 4 && parts[1] && parts[1] !== 'specs') {
+          knowledge.policy.assertWorkspaceAccess(principal, parts[1]);
+        }
+      }
+      const spec = await knowledge.store.readSpecFile(spec_source);
+      return c.json(
+        renderSpecOperation(spec.content, {
+          operation_id: c.req.query('operation_id') || undefined,
+          method: c.req.query('method') || undefined,
+          path: c.req.query('path') || undefined,
+        }),
+      );
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/hygiene/report', async (c) => {
+    try {
+      const workspace = c.req.query('workspace') || undefined;
+      return c.json(
+        await runDocHygieneSweep({
+          knowledge,
+          reconciliation: deps.reconciliation,
+          principal: getPrincipal(c),
+          workspace,
+        }),
+      );
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
   app.get('/tree', async (c) => {
     try {
       const workspace = c.req.query('workspace') || undefined;
-      const result = await knowledge.listPages(getPrincipal(c), { workspace });
+      const root_path = c.req.query('root_path') || undefined;
+      const rawZone = c.req.query('zone');
+      const zone = rawZone ? PageZoneSchema.parse(rawZone) : undefined;
+      const rawVis = c.req.query('visibility');
+      const visibility = rawVis ? PageVisibilitySchema.parse(rawVis) : undefined;
+      const api_version = c.req.query('api_version') || undefined;
+      const snapshot_id = c.req.query('snapshot_id') || undefined;
+      const result = await knowledge.listPages(getPrincipal(c), {
+        workspace,
+        root_path,
+        zone,
+        visibility,
+        api_version,
+        snapshot_id,
+      });
       return c.json(result);
     } catch (err) {
       return handleApiError(c, err);
@@ -853,12 +1007,22 @@ export function createWebApiRoutes(deps: {
       const workspace = c.req.query('workspace') || undefined;
       const rawPt = c.req.query('page_type');
       const page_type = rawPt ? PageTypeSchema.parse(rawPt) : undefined;
+      const rawZone = c.req.query('zone');
+      const zone = rawZone ? PageZoneSchema.parse(rawZone) : undefined;
+      const rawVis = c.req.query('visibility');
+      const visibility = rawVis ? PageVisibilitySchema.parse(rawVis) : undefined;
+      const api_version = c.req.query('api_version') || undefined;
+      const snapshot_id = c.req.query('snapshot_id') || undefined;
       const include_raw = c.req.query('include_raw') === 'true';
       const limit = limitParam(c, 15);
       const result = await knowledge.searchKnowledge(getPrincipal(c), {
         query,
         workspace,
         page_type,
+        zone,
+        visibility,
+        api_version,
+        snapshot_id,
         include_raw,
         limit,
       });
@@ -885,9 +1049,11 @@ export function createWebApiRoutes(deps: {
     try {
       const page_path = c.req.query('path') || undefined;
       const page_id = c.req.query('id') || undefined;
+      const snapshot_id = c.req.query('snapshot_id') || undefined;
       const result = await knowledge.readPage(getPrincipal(c), {
         page_path,
         page_id,
+        snapshot_id,
         include_backlinks: true,
         include_recent_revisions: true,
         recent_revisions_limit: PAGE_HISTORY_LIMIT,
@@ -923,6 +1089,9 @@ export function createWebApiRoutes(deps: {
           properties: z.record(z.string(), PropertyValueSchema).optional(),
           relations: z.array(TypedRelationSchema).max(200).optional(),
           review_interval_days: z.number().int().min(1).max(3650).optional(),
+          zone: PageZoneSchema.optional(),
+          visibility: PageVisibilitySchema.optional(),
+          dev_docs: DevDocsMetadataSchema.optional(),
           change_summary: z.string().optional(),
         })
         .parse(await c.req.json());
@@ -961,6 +1130,9 @@ export function createWebApiRoutes(deps: {
           properties: z.record(z.string(), PropertyValueSchema).optional(),
           relations: z.array(TypedRelationSchema).max(200).optional(),
           review_interval_days: z.number().int().min(1).max(3650).nullable().optional(),
+          zone: PageZoneSchema.optional(),
+          visibility: PageVisibilitySchema.optional(),
+          dev_docs: DevDocsMetadataSchema.nullable().optional(),
           change_summary: z.string().optional(),
         })
         .parse(await c.req.json());
@@ -1096,6 +1268,7 @@ export function createWebApiRoutes(deps: {
       // The path carries the base path too, on a server that lives under one (`/w/acme/api/assets/…`).
       const rawRel = decodeURIComponent(c.req.path.slice(`${config.basePath}/api/`.length));
       const res = await knowledge.readAsset(getPrincipal(c), rawRel);
+      const isRaster = isRasterImageExtension(res.asset_path);
       return new Response(new Uint8Array(res.buffer), {
         status: 200,
         headers: {
@@ -1105,6 +1278,7 @@ export function createWebApiRoutes(deps: {
           'content-security-policy': "default-src 'none'; sandbox",
           'cache-control': 'private, max-age=86400',
           etag: `"${res.content_hash}"`,
+          ...(isRaster ? {} : { 'content-disposition': `attachment; filename="${path.posix.basename(res.asset_path)}"` }),
         },
       });
     } catch (err) {
@@ -1403,6 +1577,12 @@ export function createWebApiRoutes(deps: {
           page_type: PageTypeSchema.optional(),
           tags: z.array(z.string()).optional(),
           content_markdown: z.string().optional(),
+          code_paths: z.array(CodePathPatternSchema).optional(),
+          properties: z.record(z.string(), PropertyValueSchema).optional(),
+          relations: z.array(TypedRelationSchema).optional(),
+          zone: PageZoneSchema.optional(),
+          visibility: PageVisibilitySchema.optional(),
+          dev_docs: DevDocsMetadataSchema.optional(),
           expected_revision: z.string().optional(),
           sources: z.array(SourceRefSchema).optional(),
           change_summary: z.string().optional(),
@@ -1825,9 +2005,64 @@ export function createWebApiRoutes(deps: {
     }
   });
 
+  app.get('/snapshots', async (c) => {
+    try {
+      knowledge.policy.assertScope(getPrincipal(c), 'knowledge:read');
+      return c.json({ snapshots: await listSnapshots(knowledge.store) });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/snapshots', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:write');
+      const body = z
+        .object({
+          id: z.string().min(1).max(80),
+          label: z.string().min(1).max(200).optional(),
+          description: z.string().max(1000).optional(),
+          commit_sha: z.string().min(7).max(64).optional(),
+        })
+        .parse(await c.req.json());
+      const snapshot = await createSnapshot(knowledge.store, {
+        ...body,
+        actor: principal.subject,
+      });
+      return c.json(snapshot, 201);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/snapshots/:id/export', async (c) => {
+    try {
+      knowledge.policy.assertScope(getPrincipal(c), 'knowledge:read');
+      const snap = await resolveSnapshot(knowledge.store, c.req.param('id'));
+      const exported = await exportSnapshotTarball(knowledge.store, snap);
+      return new Response(new Uint8Array(exported.buffer), {
+        status: 200,
+        headers: {
+          'content-type': 'application/gzip',
+          'content-disposition': `attachment; filename="${exported.filename}"`,
+          'x-distral-snapshot-id': snap.id,
+          'x-distral-snapshot-commit': snap.commit_sha,
+          'x-distral-snapshot-sha256': exported.sha256,
+          'cache-control': 'no-store',
+        },
+      });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
   app.post('/admin/tokens', async (c) => {
     try {
       const principal = getPrincipal(c);
+      if (deps.ssoEnforcement?.blockNonAdminPatCreation && !principal.scopes.includes('admin')) {
+        return c.json({ code: 'SSO_PAT_RESTRICTED', message: 'Token creation is restricted to admins by SSO policy.' }, 403);
+      }
       knowledge.policy.assertScope(principal, 'admin');
       const body = z
         .object({
@@ -1836,6 +2071,7 @@ export function createWebApiRoutes(deps: {
           scopes: z.array(ScopeSchema).min(1).default(['knowledge:read', 'knowledge:write']),
           workspaces: z.array(z.string().min(1)).min(1).optional(),
           task_policy_id: z.string().min(1).optional(),
+          pinned_snapshot_id: z.string().min(1).max(80).optional(),
           expires_in_days: z.number().int().min(1).max(365).optional(),
         })
         .parse(await c.req.json());
@@ -1882,6 +2118,7 @@ export function createWebApiRoutes(deps: {
         scopes: body.scopes as Scope[],
         workspaces,
         taskPolicyId: body.task_policy_id,
+        pinnedSnapshotId: body.pinned_snapshot_id,
         expiresInDays: body.expires_in_days,
         actorType: 'agent',
       });
@@ -2827,6 +3064,20 @@ export function createWebApiRoutes(deps: {
         handleApiError,
       }),
     );
+  }
+
+  if (deps.extraAuthedRoutes && deps.auditStore && deps.stateDb) {
+    deps.extraAuthedRoutes({
+      api: app,
+      getPrincipal,
+      config,
+      authStore,
+      knowledge,
+      proposals,
+      auditStore: deps.auditStore,
+      features: deps.features ?? COMMUNITY_FEATURES,
+      stateDb: deps.stateDb,
+    });
   }
 
   return app;

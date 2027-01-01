@@ -1,6 +1,6 @@
 import type { PageType, PropertyValue, SourceRef } from '@distral/shared';
-import { findWikilinks, slugifyTitle } from '@distral/shared';
-import { detectImageFormat, MAX_ASSET_BYTES } from '../knowledge-service.js';
+import { ATTACHMENT_MIME_TYPES, findWikilinks, slugifyTitle } from '@distral/shared';
+import { detectImageFormat, MAX_ASSET_BYTES, MAX_ATTACHMENT_BYTES } from '../knowledge-service.js';
 import { inferPageType } from '../import-triage.js';
 import { MARKERS, type ImportedExport, type ImportedPage, type ImportIssue } from './model.js';
 import { replaceMarkdownLinks, transformProse } from './markdown-scan.js';
@@ -22,6 +22,10 @@ export interface PlanOptions {
   existingPaths?: Iterable<string>;
   /** Images larger than this are reported instead of uploaded. Defaults to the server's upload limit. */
   maxImageBytes?: number;
+  /** Import safe non-image attachments (PDF, office docs, text, ZIP). Defaults to true only for confluence-xml. */
+  importAttachments?: boolean;
+  /** Attachments larger than this are reported instead of uploaded. Defaults to MAX_ATTACHMENT_BYTES. */
+  maxAttachmentBytes?: number;
 }
 
 export interface PlannedPage {
@@ -88,6 +92,8 @@ export function planImport(exp: ImportedExport, options: PlanOptions): ImportPla
     throw new Error(`Invalid workspace slug "${options.workspace}"`);
   }
   const maxImageBytes = options.maxImageBytes ?? MAX_ASSET_BYTES;
+  const maxAttachmentBytes = options.maxAttachmentBytes ?? MAX_ATTACHMENT_BYTES;
+  const importAttachments = options.importAttachments ?? exp.source === 'confluence-xml';
   const issues: ImportIssue[] = [...exp.issues];
   const base = ['wiki', workspace, ...(options.folder ? options.folder.split('/').filter(Boolean).map(slugifySegment) : [])];
 
@@ -217,6 +223,30 @@ export function planImport(exp: ImportedExport, options: PlanOptions): ImportPla
           const alt = link.image ? link.label : link.label || name;
           return `![${alt}](${ASSET_MARKER}${encodeURIComponent(file.path)})`;
         }
+        if (!format && !link.image && importAttachments) {
+          const originalName = exp.fileNames?.get(file.path) ?? basename(file.path);
+          const lowerOrig = originalName.toLowerCase();
+          const origDot = lowerOrig.lastIndexOf('.');
+          const origExt = origDot === -1 ? '' : lowerOrig.slice(origDot);
+          const lowerLabel = (link.label || '').toLowerCase();
+          const labelDot = lowerLabel.lastIndexOf('.');
+          const labelExt = labelDot === -1 ? '' : lowerLabel.slice(labelDot);
+          const attMime = ATTACHMENT_MIME_TYPES[origExt] ?? ATTACHMENT_MIME_TYPES[labelExt];
+          if (attMime && file.data.byteLength <= maxAttachmentBytes) {
+            const filename = ATTACHMENT_MIME_TYPES[origExt] ? originalName : link.label || originalName;
+            if (!assets.has(file.path)) {
+              assets.set(file.path, {
+                key: file.path,
+                sourcePath: file.path,
+                filename,
+                bytes: file.data.byteLength,
+                mimeType: attMime,
+              });
+            }
+            assetKeys.add(file.path);
+            return `[${link.label || filename}](${ASSET_MARKER}${encodeURIComponent(file.path)})`;
+          }
+        }
         const why = format
           ? `it is larger than ${Math.round(maxImageBytes / 1024 / 1024)} MB`
           : /\.(svg|bmp|tiff?|heic|avif|ico)$/i.test(name)
@@ -306,7 +336,8 @@ export function renderPageBody(page: PlannedPage, urls: Map<string, string>): st
     if (!link.target.startsWith(ASSET_MARKER)) return undefined;
     const key = safeDecode(link.target.slice(ASSET_MARKER.length));
     const url = urls.get(key);
-    return url ? `![${link.label}](${url})` : `*(Image not imported: ${basename(key)})*`;
+    if (url) return link.image ? `![${link.label}](${url})` : `[${link.label}](${url})`;
+    return link.image ? `*(Image not imported: ${basename(key)})*` : `*(Attachment not imported: ${basename(key)})*`;
   });
 }
 

@@ -6,9 +6,9 @@ import { ScopeSchema, type Scope, type UserRole } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import { ClientMetadataResolver, isMetadataClientId } from './client-metadata.js';
 import type { LocalCredentials } from './local-credentials.js';
-import type { OidcBridge } from './oidc.js';
+import { grantsFromGroups, roleFromGroups, type OidcBridge } from './oidc.js';
 
-export type OidcIdentity = { subject: string; email?: string; emailVerified?: boolean; name?: string; role?: UserRole };
+export type OidcIdentity = { subject: string; email?: string; emailVerified?: boolean; name?: string; role?: UserRole; groups?: string[] };
 
 /** Marks a pending upstream sign-in as a person signing in to the web app, not a chatbot connecting. */
 export const WEB_SIGN_IN_CLIENT_ID = 'distral-web-ui';
@@ -322,6 +322,8 @@ export function createOAuthRoutes(deps: {
   completeWebSignIn?: (c: Context, identity: OidcIdentity, returnTo: string) => Promise<Response>;
   /** Whether Distral Connect (mcp.distral.app) may link to this server. */
   relayPolicy?: ConnectRelayPolicy;
+  /** Commercial SSO enforcement flags (e.g. block local password login). */
+  ssoEnforcement?: { blockPasswordLogin?: boolean; blockNonAdminPatCreation?: boolean };
 }): Hono {
   const { config, store, localCredentials, oidcBridge } = deps;
   const relayRefuses = (client: { redirect_uris: string[] } | null | undefined) => deps.relayPolicy?.refuses(client) ?? false;
@@ -734,6 +736,9 @@ export function createOAuthRoutes(deps: {
     }
 
     const ip = clientIp(c);
+    if (deps.ssoEnforcement?.blockPasswordLogin) {
+      return c.json({ error: 'sso_required', error_description: 'Local password login is disabled by SSO policy.' }, 403);
+    }
     if (failedPasswords.blocked(ip)) {
       c.header('Retry-After', '900');
       return c.json({ error: 'temporarily_unavailable', error_description: 'Too many failed sign-in attempts' }, 429);
@@ -857,9 +862,17 @@ export function createOAuthRoutes(deps: {
       // more than the user's role allows.
       let user;
       try {
+        const groups = identity.groups ?? [];
+        const resolvedRole = identity.role ?? roleFromGroups(groups, config.oidc?.groupRoleMap);
+        const workspaceGrants = grantsFromGroups(groups, config.oidc?.groupWorkspaceMap);
         user = userForSignIn(
           store,
-          { ...identity, displayName: identity.name },
+          {
+            ...identity,
+            displayName: identity.name,
+            ...(resolvedRole ? { role: resolvedRole } : {}),
+            ...(workspaceGrants.length > 0 ? { workspaceGrants } : {}),
+          },
           { defaultRole: config.defaultRole, ownerEmails: config.ownerEmails },
         );
       } catch (err) {

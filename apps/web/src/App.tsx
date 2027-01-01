@@ -44,6 +44,8 @@ import type { UnsavedEdits } from './ui/editor-logic';
 import { workspaceOfPath } from './ui/extension-blocks';
 import { LoginScreen } from './components/LoginScreen';
 import { extractHeadings, MarkdownRenderer } from './components/MarkdownRenderer';
+import { OpenApiReferenceBlock } from './components/OpenApiReferenceBlock';
+import { withBase } from './ui/base-path';
 import { LivePageStatus } from './live/LivePageStatus';
 import { SearchModal } from './components/SearchModal';
 import { Sidebar } from './components/Sidebar';
@@ -1713,6 +1715,20 @@ export function App() {
                         requestAnimationFrame(() => setFocusThread({ path: page.page_path, threadId }));
                       }}
                     >
+                      {page.frontmatter.dev_docs?.spec_source &&
+                        (page.frontmatter.dev_docs.operation_id ||
+                          (page.frontmatter.dev_docs.method && page.frontmatter.dev_docs.path)) && (
+                          <OpenApiReferenceBlock
+                            endpointUrl={withBase(
+                              `/api/openapi/operation?${new URLSearchParams({
+                                spec_source: page.frontmatter.dev_docs.spec_source,
+                                ...(page.frontmatter.dev_docs.operation_id ? { operation_id: page.frontmatter.dev_docs.operation_id } : {}),
+                                ...(page.frontmatter.dev_docs.method ? { method: page.frontmatter.dev_docs.method } : {}),
+                                ...(page.frontmatter.dev_docs.path ? { path: page.frontmatter.dev_docs.path } : {}),
+                              }).toString()}`,
+                            )}
+                          />
+                        )}
                       <MarkdownRenderer
                         markdown={page.content_markdown}
                         workspace={workspaceOfPath(page.page_path)}

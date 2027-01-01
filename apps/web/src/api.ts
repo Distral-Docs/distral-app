@@ -53,6 +53,16 @@ export interface DistralUser {
   grants: WorkspaceGrant[];
 }
 
+export interface DevDocsMetadata {
+  spec_source?: string;
+  operation_id?: string;
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
+  path?: string;
+  version?: string;
+  section?: string;
+  llms_include?: boolean;
+}
+
 export interface PageTreeNode {
   name: string;
   path: string;
@@ -60,6 +70,8 @@ export interface PageTreeNode {
   page_id?: string;
   title?: string;
   workspace?: string;
+  zone?: 'wiki' | 'docs';
+  visibility?: 'private' | 'public';
   page_type?: string;
   status?: string;
   updated_at?: string;
@@ -86,6 +98,9 @@ export interface PageFrontmatter {
   id: string;
   title: string;
   workspace: string;
+  zone?: 'wiki' | 'docs';
+  visibility?: 'private' | 'public';
+  dev_docs?: DevDocsMetadata;
   page_type: string;
   status: string;
   tags: string[];
@@ -451,6 +466,16 @@ export interface Ontology {
   relations: Record<string, OntologyRelation>;
 }
 
+export interface ExtensionPageTemplate {
+  id: string;
+  extension_id: string;
+  name: string;
+  title: string;
+  description?: string;
+  page_type: string;
+  markdown: string;
+}
+
 export interface SchemaResponse {
   allowed_page_types: string[];
   workspaces: Array<{
@@ -464,6 +489,31 @@ export interface SchemaResponse {
   tags: string[];
   ontology: Ontology | null;
   ontology_summary: string | null;
+  extension_templates?: ExtensionPageTemplate[];
+}
+
+export interface OntologyQueryRow {
+  page_path: string;
+  page_id: string;
+  title: string;
+  workspace: string;
+  zone: 'wiki' | 'docs';
+  page_type: string;
+  status: string;
+  tags: string[];
+  properties: Record<string, PropertyValue>;
+  relations: Array<{ rel: string; to: string }>;
+  verification_status: string;
+  updated_at: string;
+  revision: string;
+  hop?: number;
+}
+
+export interface OntologyQueryResponse {
+  mode: 'filter' | 'traverse';
+  total: number;
+  items: OntologyQueryRow[];
+  groups?: Record<string, number>;
 }
 
 export interface OntologyIssue {
@@ -1058,6 +1108,9 @@ export const api = {
     page_path: string;
     title: string;
     workspace?: string;
+    zone?: 'wiki' | 'docs';
+    visibility?: 'private' | 'public';
+    dev_docs?: DevDocsMetadata;
     page_type?: string;
     status?: string;
     tags?: string[];
@@ -1076,6 +1129,9 @@ export const api = {
     page_path: string;
     expected_revision: string;
     title?: string;
+    zone?: 'wiki' | 'docs';
+    visibility?: 'private' | 'public';
+    dev_docs?: DevDocsMetadata;
     page_type?: string;
     status?: string;
     tags?: string[];
@@ -1164,6 +1220,24 @@ export const api = {
   },
   schema: () => apiFetch<SchemaResponse>('/api/schema'),
   graph: () => apiFetch<GraphResponse>('/api/graph'),
+  queryOntology: (body: {
+    mode?: 'filter' | 'traverse';
+    workspace?: string;
+    zone?: 'wiki' | 'docs';
+    page_type?: string | string[];
+    status?: string | string[];
+    verification_status?: string | string[];
+    where?: Array<{ property: string; op: string; value?: PropertyValue }>;
+    group_by?: string;
+    sort_by?: string;
+    sort_dir?: 'asc' | 'desc';
+    limit?: number;
+    offset?: number;
+  }) =>
+    apiFetch<OntologyQueryResponse>('/api/ontology/query', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   validatePage: (body: {
     page_path?: string;
     page_type: string;

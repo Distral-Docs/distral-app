@@ -113,6 +113,7 @@ export interface CreatePatInput {
   scopes: Scope[];
   workspaces?: string[];
   taskPolicyId?: string;
+  pinnedSnapshotId?: string;
   actorType?: 'agent' | 'human';
   expiresInDays?: number;
   rawTokenOverride?: string;
@@ -137,6 +138,7 @@ export function createPat(
     scopes: input.scopes,
     workspaces: input.workspaces && input.workspaces.length > 0 ? input.workspaces : ['*'],
     task_policy_id: input.taskPolicyId ?? null,
+    pinned_snapshot_id: input.pinnedSnapshotId ?? null,
     actor_type: input.actorType ?? 'agent',
     created_at: new Date().toISOString(),
     expires_at: expiresAt,
@@ -165,6 +167,7 @@ export function verifyPat(store: AuthStore, rawToken: string): AuthPrincipal | n
     workspaces: rec.workspaces,
     authType: 'pat',
     taskPolicyId: rec.task_policy_id ?? undefined,
+    pinnedSnapshotId: rec.pinned_snapshot_id ?? undefined,
     actorType: rec.actor_type,
   };
 }

@@ -1,0 +1,67 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Distral-Docs/distral-app/main/docs/extensions/distral-extension.schema.json",
+  "api_version": "distral.extension/v1",
+  "id": "distral.sre-pack",
+  "name": "SRE Incident & Runbook Pack",
+  "version": "1.0.0",
+  "description": "Declarative incident postmortem, runbook, and SLO templates plus additive SRE reliability properties and relations.",
+  "publisher": { "name": "Distral Docs", "url": "https://distral.app" },
+  "homepage": "https://github.com/Distral-Docs/distral-app/blob/main/docs/extensions/README.md",
+  "license": "Apache-2.0",
+  "engines": { "distral": ">=0.31.0" },
+  "permissions": [],
+  "contributes": {
+    "templates": [
+      {
+        "name": "incident_postmortem",
+        "title": "Incident Postmortem",
+        "description": "Blameless postmortem capturing impact, timeline, root cause, and action items.",
+        "page_type": "note",
+        "markdown": "# {{title}}\n\n- Date: {{date}}\n- Severity: sev2\n\n## Summary & Impact\n\nCustomer impact, duration, and affected SLOs.\n\n## Timeline (UTC)\n\n- HH:MM — First alert fired\n- HH:MM — Mitigation applied\n- HH:MM — Full recovery confirmed\n\n## Root Cause\n\nContributing technical and process factors.\n\n## Action Items\n\n- [ ] Remediation task (owner)\n"
+      },
+      {
+        "name": "service_runbook",
+        "title": "Service Runbook",
+        "description": "Actionable on-call operational procedure for triage and recovery.",
+        "page_type": "runbook",
+        "markdown": "# {{title}}\n\n- Last reviewed: {{date}}\n\n## Symptoms & Alerts\n\nWhich alert or metric triggers this runbook.\n\n## Immediate Mitigation\n\n1. Check dashboard and recent deploys.\n2. Apply rollback or rate-limit mitigation.\n\n## Diagnosis\n\nCommands and logs to confirm root cause.\n\n## Escalation\n\nOn-call rotation and escalation path.\n"
+      },
+      {
+        "name": "slo_definition",
+        "title": "SLO Definition",
+        "description": "Service Level Objective specification with SLIs, error budgets, and alerting.",
+        "page_type": "spec",
+        "markdown": "# {{title}}\n\n- Effective: {{date}}\n\n## Objective\n\nTarget availability or latency over a rolling 30-day window.\n\n## SLI Query\n\nGood events divided by total valid events.\n\n## Error Budget Policy\n\nActions taken when burn rate exceeds threshold.\n"
+      }
+    ],
+    "ontology": {
+      "types": {
+        "runbook": {
+          "properties": {
+            "oncall_team": { "type": "string", "description": "Owning on-call rotation or team." },
+            "slo_target": { "type": "string", "description": "Target SLO, e.g. 99.95%." },
+            "incident_severity": { "type": "enum", "values": ["sev1", "sev2", "sev3", "sev4"] },
+            "mttr_minutes": { "type": "number", "description": "Observed or target mean time to recovery in minutes." }
+          }
+        }
+      },
+      "relations": {
+        "mitigates": {
+          "description": "Runbook mitigates an incident, risk, or failure mode.",
+          "from": ["runbook", "decision"],
+          "to": ["*"]
+        },
+        "caused_by": {
+          "description": "Points to the root-cause page, change, or component.",
+          "from": ["*"],
+          "to": ["*"]
+        },
+        "monitors": {
+          "description": "SLO or runbook monitors an architecture component or service.",
+          "from": ["runbook", "spec", "reference"],
+          "to": ["architecture", "spec", "reference"]
+        }
+      }
+    }
+  }
+}

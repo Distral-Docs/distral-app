@@ -79,6 +79,10 @@ inputs:
     description: "For mode rewrite: how much code and documentation one request may carry, in characters."
     required: false
     default: '120000'
+  propose-untracked:
+    description: "When true, report untracked changed source files and propose starter doc stubs."
+    required: false
+    default: 'false'
 
 outputs:
   affected-count:
@@ -117,6 +121,7 @@ runs:
         INPUT_MODEL_BASE_URL: ${{ inputs.model-base-url }}
         INPUT_MAX_PAGES: ${{ inputs.max-pages }}
         INPUT_MAX_INPUT_CHARS: ${{ inputs.max-input-chars }}
+        INPUT_PROPOSE_UNTRACKED: ${{ inputs.propose-untracked }}
       run: |
         set -euo pipefail
         out="$(node "${{ github.action_path }}/sync-pr.mjs")"

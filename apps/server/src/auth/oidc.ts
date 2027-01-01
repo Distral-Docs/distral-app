@@ -1,6 +1,53 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { UserRoleSchema, type UserRole } from '@distral/shared';
 import { computePkceS256 } from './tokens.js';
+import type { WorkspaceGrant } from './user-store.js';
+
+const GROUP_ROLE_RANK: Record<UserRole, number> = { viewer: 0, editor: 1, admin: 2, owner: 3 };
+
+/** Reads string group names from an OIDC claim (array of strings or comma/space-separated string). */
+export function groupsFromClaim(claims: Record<string, unknown>, claimName = 'groups'): string[] {
+  const raw = claims[claimName];
+  if (Array.isArray(raw)) {
+    return [...new Set(raw.filter((v): v is string => typeof v === 'string').map((v) => v.trim()).filter(Boolean))];
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    return [...new Set(raw.split(/[\s,]+/).map((v) => v.trim()).filter(Boolean))];
+  }
+  return [];
+}
+
+/** Picks the highest-ranked Distral role matching any of the user's OIDC groups. */
+export function roleFromGroups(
+  groups: readonly string[],
+  map: Record<string, UserRole> | undefined,
+): UserRole | undefined {
+  if (!map || groups.length === 0) return undefined;
+  let best: UserRole | undefined;
+  for (const g of groups) {
+    const r = map[g];
+    if (!r) continue;
+    if (!best || GROUP_ROLE_RANK[r] > GROUP_ROLE_RANK[best]) best = r;
+  }
+  return best;
+}
+
+/** Merges workspace grants from all matching OIDC groups (`write` upgrades `read`). */
+export function grantsFromGroups(
+  groups: readonly string[],
+  map: Record<string, WorkspaceGrant[]> | undefined,
+): WorkspaceGrant[] {
+  if (!map || groups.length === 0) return [];
+  const merged = new Map<string, 'read' | 'write'>();
+  for (const g of groups) {
+    for (const grant of map[g] ?? []) {
+      const prev = merged.get(grant.workspace);
+      if (prev === 'write') continue;
+      merged.set(grant.workspace, grant.access);
+    }
+  }
+  return [...merged.entries()].map(([workspace, access]) => ({ workspace, access }));
+}
 
 /**
  * Reads a Distral role from a claim (`owner`, `admin`, `editor` or `viewer`, any case). Anything
@@ -46,6 +93,8 @@ export interface OidcBridgeConfig {
   callbackUrl: string;
   /** Claim that carries the person's Distral role (OIDC_ROLE_CLAIM), e.g. `distral_role`. */
   roleClaim?: string;
+  /** Claim that carries group memberships (OIDC_GROUPS_CLAIM), default `groups`. */
+  groupsClaim?: string;
 }
 
 export class OidcBridge {
@@ -110,7 +159,7 @@ export class OidcBridge {
     code: string;
     codeVerifier: string;
     expectedNonce: string;
-  }): Promise<{ subject: string; email?: string; emailVerified?: boolean; name?: string; role?: UserRole }> {
+  }): Promise<{ subject: string; email?: string; emailVerified?: boolean; name?: string; role?: UserRole; groups?: string[] }> {
     const doc = await this.getDiscovery();
     const body = new URLSearchParams({
       grant_type: 'authorization_code',
@@ -159,6 +208,7 @@ export class OidcBridge {
         name: typeof payload.name === 'string' ? payload.name : undefined,
         // Only from the verified ID token: its signature and audience are checked above.
         role: roleFromClaim(payload, this.cfg.roleClaim),
+        groups: groupsFromClaim(payload, this.cfg.groupsClaim ?? 'groups'),
       };
     }
 
@@ -183,6 +233,7 @@ export class OidcBridge {
         name: typeof ui.name === 'string' ? ui.name : undefined,
         // userinfo came over TLS from the provider's own endpoint with its access token.
         role: roleFromClaim(ui, this.cfg.roleClaim),
+        groups: groupsFromClaim(ui, this.cfg.groupsClaim ?? 'groups'),
       };
     }
 

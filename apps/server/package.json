@@ -5,13 +5,22 @@
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./app": { "types": "./dist/app.d.ts", "import": "./dist/app.js" },
+    "./config": { "types": "./dist/config.d.ts", "import": "./dist/config.js" },
+    "./auth/store": { "types": "./dist/auth/store.d.ts", "import": "./dist/auth/store.js" },
+    "./auth/users": { "types": "./dist/auth/users.d.ts", "import": "./dist/auth/users.js" }
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
     "pat:create": "tsx src/cli-pat.ts",
-    "import": "tsx src/cli-import.ts"
+    "import": "tsx src/cli-import.ts",
+    "snapshot": "tsx src/cli-snapshot.ts",
+    "backup": "tsx src/cli-backup.ts"
   },
   "dependencies": {
     "@distral/core": "*",

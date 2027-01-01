@@ -1,0 +1,60 @@
+# Distral Docs uses local Git + SQLite (state.db, auth.db, index.db),
+# so replicaCount MUST stay 1 (single-writer architecture).
+replicaCount: 1
+
+image:
+  repository: ghcr.io/distral-docs/distral-app
+  pullPolicy: IfNotPresent
+  tag: ""
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 3333
+
+persistence:
+  enabled: true
+  size: 20Gi
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+
+env:
+  BASE_URL: "https://docs.example.com"
+  AUTH_MODE: "local"
+  HOST: "0.0.0.0"
+  PORT: "3333"
+  DATA_DIR: "/data"
+
+# Set existingSecret to manage JWT_SECRET, OIDC_CLIENT_SECRET, DISTRAL_LICENSE_KEY, etc. externally.
+existingSecret: ""
+secrets:
+  JWT_SECRET: ""
+  LOCAL_ADMIN_PASSWORD: ""
+  OIDC_CLIENT_SECRET: ""
+  DISTRAL_LICENSE_KEY: ""
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: docs.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+backup:
+  enabled: false
+  schedule: "0 3 * * *"
+  targetDir: "/backups"
+  storageSize: 50Gi
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: 1000m
+    memory: 2Gi

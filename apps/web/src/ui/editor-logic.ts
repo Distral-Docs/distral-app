@@ -19,7 +19,7 @@ export function checkPagePath(input: string): PathCheck {
     return { ok: false, error: 'Add a file name after the last slash.' };
   }
   if (normalized.startsWith('/')) normalized = normalized.slice(1);
-  if (!normalized.startsWith('wiki/')) normalized = `wiki/${normalized}`;
+  if (!normalized.startsWith('wiki/') && !normalized.startsWith('docs/')) normalized = `wiki/${normalized}`;
   if (!normalized.endsWith('.md')) normalized = `${normalized}.md`;
   const segments = normalized.split('/');
   if (segments.some((seg) => seg === '' || seg === '.' || seg === '..')) {
@@ -162,6 +162,13 @@ export interface DraftFields {
   reviewIntervalDays?: string;
   /** Newline- or comma-separated `code_paths` globs linking code changes to this page. */
   codePathsText?: string;
+  zone?: 'wiki' | 'docs';
+  visibility?: 'private' | 'public';
+  devDocsSpecSource?: string;
+  devDocsOperationId?: string;
+  devDocsMethod?: string;
+  devDocsPath?: string;
+  devDocsVersion?: string;
 }
 
 export interface StoredDraft {
@@ -245,6 +252,13 @@ export function loadDraft(
       ...(typeof f.codePathsText === 'string' && f.codePathsText
         ? { codePathsText: f.codePathsText }
         : {}),
+      ...(f.zone === 'wiki' || f.zone === 'docs' ? { zone: f.zone } : {}),
+      ...(f.visibility === 'private' || f.visibility === 'public' ? { visibility: f.visibility } : {}),
+      ...(typeof f.devDocsSpecSource === 'string' ? { devDocsSpecSource: f.devDocsSpecSource } : {}),
+      ...(typeof f.devDocsOperationId === 'string' ? { devDocsOperationId: f.devDocsOperationId } : {}),
+      ...(typeof f.devDocsMethod === 'string' ? { devDocsMethod: f.devDocsMethod } : {}),
+      ...(typeof f.devDocsPath === 'string' ? { devDocsPath: f.devDocsPath } : {}),
+      ...(typeof f.devDocsVersion === 'string' ? { devDocsVersion: f.devDocsVersion } : {}),
     };
     return {
       version: 1,
@@ -277,7 +291,14 @@ export function sameFields(a: DraftFields, b: DraftFields): boolean {
     JSON.stringify(a.properties) === JSON.stringify(b.properties) &&
     JSON.stringify(a.relations) === JSON.stringify(b.relations) &&
     (a.reviewIntervalDays ?? '') === (b.reviewIntervalDays ?? '') &&
-    (a.codePathsText ?? '') === (b.codePathsText ?? '')
+    (a.codePathsText ?? '') === (b.codePathsText ?? '') &&
+    (a.zone ?? '') === (b.zone ?? '') &&
+    (a.visibility ?? '') === (b.visibility ?? '') &&
+    (a.devDocsSpecSource ?? '') === (b.devDocsSpecSource ?? '') &&
+    (a.devDocsOperationId ?? '') === (b.devDocsOperationId ?? '') &&
+    (a.devDocsMethod ?? '') === (b.devDocsMethod ?? '') &&
+    (a.devDocsPath ?? '') === (b.devDocsPath ?? '') &&
+    (a.devDocsVersion ?? '') === (b.devDocsVersion ?? '')
   );
 }
 

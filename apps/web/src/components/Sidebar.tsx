@@ -483,6 +483,21 @@ function AccountMenu({
 
 const ROOT_INDEX_PATH = 'wiki/index.md';
 
+function filterNodesByZone(nodes: SidebarNode[], zone: 'all' | 'wiki' | 'docs'): SidebarNode[] {
+  if (zone === 'all') return nodes;
+  const out: SidebarNode[] = [];
+  for (const node of nodes) {
+    if (node.type === 'file') {
+      const nodeZone = node.path.startsWith('docs/') ? 'docs' : 'wiki';
+      if (nodeZone === zone) out.push(node);
+    } else {
+      const children = filterNodesByZone(node.children ?? [], zone);
+      if (children.length > 0) out.push({ ...node, children });
+    }
+  }
+  return out;
+}
+
 export function Sidebar({
   tree,
   activePath,
@@ -564,6 +579,8 @@ export function Sidebar({
     () => joinPageFolders(tree).filter((node) => !(node.type === 'file' && node.path === ROOT_INDEX_PATH)),
     [tree],
   );
+  const [zoneFilter, setZoneFilter] = useState<'all' | 'wiki' | 'docs'>('all');
+  const filteredSpaces = useMemo(() => filterNodesByZone(spaces, zoneFilter), [spaces, zoneFilter]);
   const mobileDialogRef = useRef<HTMLDialogElement>(null);
   // A native modal <dialog> gives the phone drawer Escape-to-close, a backdrop tap,
   // focus moved into it, and the page behind made inert for screen readers.
@@ -663,29 +680,49 @@ export function Sidebar({
       </div>
 
       {/* Spaces Tree */}
-      <PageTreeScroller activePath={activePath} shown={openMobile} count={spaces.length}>
+      <PageTreeScroller activePath={activePath} shown={openMobile} count={filteredSpaces.length}>
         <div className="pl-2.5 pr-1 mb-1 flex items-center justify-between gap-2">
           <span className="text-xs text-[var(--ink-muted)]">Spaces</span>
-          {onOpenNewPage && (
-            <button
-              type="button"
-              onClick={() => {
-                onCloseMobile();
-                onOpenNewPage();
-              }}
-              aria-label="New space"
-              title="Create a page in a new space"
-              className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-          )}
+          <div className="flex items-center gap-1">
+            <div role="tablist" aria-label="Zone filter" className="inline-flex rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-card)] p-0.5 text-2xs">
+              {(['all', 'wiki', 'docs'] as const).map((z) => (
+                <button
+                  key={z}
+                  type="button"
+                  role="tab"
+                  aria-selected={zoneFilter === z}
+                  onClick={() => setZoneFilter(z)}
+                  className={`px-1.5 py-0.5 rounded-[2px] capitalize cursor-pointer ${
+                    zoneFilter === z
+                      ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {z}
+                </button>
+              ))}
+            </div>
+            {onOpenNewPage && (
+              <button
+                type="button"
+                onClick={() => {
+                  onCloseMobile();
+                  onOpenNewPage();
+                }}
+                aria-label="New space"
+                title="Create a page in a new space"
+                className="p-1 rounded-sm text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
-        {spaces.length === 0 ? (
+        {filteredSpaces.length === 0 ? (
           <div className="px-2 py-2 text-xs text-[var(--ink-muted)]">{modeCopy(developerMode).emptySpacesLabel}</div>
         ) : (
           <SpaceBranch
-            nodes={spaces}
+            nodes={filteredSpaces}
             activePath={activePath}
             pendingPath={pendingPath}
             onSelect={onSelectPage}

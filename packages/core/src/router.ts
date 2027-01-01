@@ -9,6 +9,7 @@ export interface RouteSuggestInput {
   summary?: string;
   tags?: string[];
   workspace?: string;
+  zone?: 'wiki' | 'docs';
   limit?: number;
 }
 
@@ -98,6 +99,7 @@ export class TopicRouter {
     const queryWords = [...new Set([...topicWords, ...summaryWords])];
     const limit = Math.min(Math.max(input.limit ?? 5, 1), 10);
 
+    const zone = input.zone ?? 'wiki';
     const searchHits =
       queryWords.length > 0
         ? await this.index.search({
@@ -105,9 +107,19 @@ export class TopicRouter {
             limit: 12,
             allowedWorkspaces: principal.workspaces,
             workspace: input.workspace,
+            zone: input.zone,
             includeRaw: false,
           })
         : [];
+    const cosineScores =
+      this.index.pageCosineScores && searchHits.length > 0
+        ? await this.index
+            .pageCosineScores(
+              [input.topic, input.summary ?? ''].filter(Boolean).join(' '),
+              searchHits.map((h) => h.page_path),
+            )
+            .catch(() => new Map<string, number>())
+        : new Map<string, number>();
 
     // Weight each query word by how rare it is across the wiki (IDF), and topic
     // words double, so a page that matches the distinctive words of the request
@@ -154,6 +166,13 @@ export class TopicRouter {
       const labelCoverage = topicWeight > 0 ? labelMatched / topicWeight : 0;
       let combinedScore = 0.8 * coverage + 0.2 * labelCoverage;
       if (labelMatched > 0) reasons.push('title_overlap');
+      // When embeddings are configured, blend max chunk cosine similarity directly
+      // rather than relying on raw RRF scores (0.016–0.033 scale).
+      const cosine = cosineScores.get(hit.page_path);
+      if (cosine !== undefined && cosine > 0) {
+        combinedScore = Math.max(combinedScore, 0.55 * cosine + 0.45 * combinedScore);
+        reasons.push(`cosine:${cosine.toFixed(2)}`);
+      }
 
       const pageTags = new Set(stored.frontmatter.tags.map((t) => t.toLowerCase()));
       const sharedTags = [...inputTags].filter((t) => pageTags.has(t));
@@ -190,7 +209,7 @@ export class TopicRouter {
       recommended_action = 'review_overlap';
     }
 
-    const suggested_new_path = `wiki/${workspace}/${slugifyPathSegment(input.topic)}.md`;
+    const suggested_new_path = `${zone}/${workspace}/${slugifyPathSegment(input.topic)}.md`;
 
     return {
       recommended_action,

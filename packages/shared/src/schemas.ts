@@ -15,6 +15,42 @@ export type PageType = z.infer<typeof PageTypeSchema>;
 export const PageStatusSchema = z.enum(['draft', 'active', 'superseded', 'archived']);
 export type PageStatus = z.infer<typeof PageStatusSchema>;
 
+export const PageZoneSchema = z.enum(['wiki', 'docs']);
+export type PageZone = z.infer<typeof PageZoneSchema>;
+
+export const PageVisibilitySchema = z.enum(['private', 'public']);
+export type PageVisibility = z.infer<typeof PageVisibilitySchema>;
+
+export const HttpMethodSchema = z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
+export type HttpMethod = z.infer<typeof HttpMethodSchema>;
+
+export const DevDocsMetadataSchema = z.object({
+  section: z.string().min(1).max(120).optional(),
+  version: z.string().min(1).max(64).optional(),
+  llms_include: z.boolean().default(true),
+  spec_source: z.string().min(1).max(260).optional(),
+  operation_id: z.string().min(1).max(200).optional(),
+  method: HttpMethodSchema.optional(),
+  path: z.string().min(1).max(260).optional(),
+  sdk_languages: z.array(z.string().min(1).max(40)).max(20).optional(),
+});
+export type DevDocsMetadata = z.infer<typeof DevDocsMetadataSchema>;
+
+export const ApiNavigationEntrySchema = z.object({
+  title: z.string().min(1).max(120),
+  path: z.string().min(1).max(260).optional(),
+  section: z.string().min(1).max(120).optional(),
+  pages: z.array(z.string().min(1).max(260)).default([]),
+});
+export const ApiNavigationSchema = z.object({
+  version: z.number().int().positive().default(1),
+  title: z.string().min(1).max(120).optional(),
+  description: z.string().max(400).optional(),
+  base_url: z.string().url().optional(),
+  groups: z.array(ApiNavigationEntrySchema).default([]),
+});
+export type ApiNavigation = z.infer<typeof ApiNavigationSchema>;
+
 export const SourceRefSchema = z.object({
   type: z.enum(['linear_issue', 'pr', 'url', 'raw_capture', 'commit', 'other']),
   ref: z.string().min(1),
@@ -83,6 +119,9 @@ export const PageFrontmatterSchema = z.object({
   verified_at: z.string().datetime().optional(),
   verified_by: z.string().min(1).max(120).optional(),
   review_interval_days: z.number().int().min(1).max(3650).optional(),
+  zone: PageZoneSchema.optional(),
+  visibility: PageVisibilitySchema.optional(),
+  dev_docs: DevDocsMetadataSchema.optional(),
   last_modified_by: ActorAttributionSchema.optional(),
   /** Set only on pages in the trash: when, by whom, and from which path. */
   deleted_at: z.string().datetime().optional(),
@@ -244,6 +283,8 @@ export interface AuthPrincipal {
   role?: UserRole;
   authType: 'oauth' | 'pat';
   taskPolicyId?: string;
+  /** Optional immutable Git snapshot id this credential is pinned to. */
+  pinnedSnapshotId?: string;
   actorType?: 'agent' | 'human';
   /**
    * Set for credentials that may only suggest changes (an extension granted

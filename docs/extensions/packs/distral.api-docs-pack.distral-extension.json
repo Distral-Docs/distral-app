@@ -1,0 +1,62 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Distral-Docs/distral-app/main/docs/extensions/distral-extension.schema.json",
+  "api_version": "distral.extension/v1",
+  "id": "distral.api-docs-pack",
+  "name": "API & Developer Docs Pack",
+  "version": "1.0.0",
+  "description": "Declarative endpoint reference, SDK quickstart, and webhook guide templates plus additive API docs ontology fields.",
+  "publisher": { "name": "Distral Docs", "url": "https://distral.app" },
+  "homepage": "https://github.com/Distral-Docs/distral-app/blob/main/docs/extensions/README.md",
+  "license": "Apache-2.0",
+  "engines": { "distral": ">=0.31.0" },
+  "permissions": [],
+  "contributes": {
+    "templates": [
+      {
+        "name": "endpoint_reference",
+        "title": "API Endpoint Reference",
+        "description": "Structured REST endpoint documentation paired with an OpenAPI operation.",
+        "page_type": "reference",
+        "markdown": "# {{title}}\n\n- Updated: {{date}}\n\n## Overview\n\nWhat this endpoint does and when to call it.\n\n## Authentication & Scopes\n\nRequired bearer token or OAuth scope.\n\n## Notes & Rate Limits\n\nPagination, idempotency, and error handling notes.\n"
+      },
+      {
+        "name": "sdk_quickstart",
+        "title": "SDK Quickstart",
+        "description": "Step-by-step developer onboarding guide to make a first API call.",
+        "page_type": "guide",
+        "markdown": "# {{title}}\n\n- Updated: {{date}}\n\n## Prerequisites\n\nAPI key and runtime version.\n\n## 1. Install\n\n```bash\nnpm install @example/sdk\n```\n\n## 2. Make Your First Request\n\nProvide a minimal runnable example.\n\n## Next Steps\n\nLink to endpoint references and webhook guides.\n"
+      },
+      {
+        "name": "webhook_guide",
+        "title": "Webhook Guide",
+        "description": "Webhook event payload reference, signature verification, and retry policy.",
+        "page_type": "guide",
+        "markdown": "# {{title}}\n\n- Updated: {{date}}\n\n## Events\n\n| Event | Trigger |\n| --- | --- |\n| `resource.updated` | Sent when a resource changes |\n\n## Verifying Signatures\n\nAlways verify HMAC signatures over the raw request body using constant-time comparison.\n\n## Retries\n\nDocument retry schedule and idempotency keys.\n"
+      }
+    ],
+    "ontology": {
+      "types": {
+        "reference": {
+          "properties": {
+            "api_version": { "type": "string", "description": "API version, e.g. v1 or 2027-01." },
+            "stability": { "type": "enum", "values": ["experimental", "beta", "ga", "deprecated"] },
+            "auth_scheme": { "type": "enum", "values": ["none", "api_key", "bearer_jwt", "oauth2"] },
+            "rate_limit_tier": { "type": "string", "description": "Rate limit tier applying to this endpoint." }
+          }
+        }
+      },
+      "relations": {
+        "documents_endpoint": {
+          "description": "Links a guide or reference page to the API spec or architecture page it documents.",
+          "from": ["guide", "reference"],
+          "to": ["spec", "architecture", "reference"]
+        },
+        "authenticated_by": {
+          "description": "Links an endpoint reference to the authentication scheme or spec governing it.",
+          "from": ["reference", "guide"],
+          "to": ["spec", "architecture", "decision"]
+        }
+      }
+    }
+  }
+}

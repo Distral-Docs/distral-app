@@ -20,6 +20,9 @@ Start with the [README](../README.md) to install Distral and connect an assistan
 - [Moving and deleting pages](moving-and-deleting-pages.md)
 - [Share links](share-links.md)
 - [Images and export](assets-and-export.md)
+- [Public docs, `/llms.txt` and OpenAPI](public-docs-and-openapi.md)
+- [Declarative read policies & pinned snapshots](policies-and-snapshots.md)
+- [Atomic backup/restore & Helm deployment](backup-and-helm.md)
 - [Voice and mobile capture](voice-and-mobile.md)
 
 **Connect it to other tools**

@@ -3,13 +3,16 @@ import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import type { AuthPrincipal, AuthorizationBasis } from '@distral/shared';
 import {
+  detectUntrackedCodeSurfaces,
   migrate,
+  renderUntrackedDocStub,
   type CommentService,
   type KnowledgeService,
   type LlmAssistProvider,
   type Migration,
   type ProposalService,
   type ReconciliationPipeline,
+  type UntrackedCodeSurface,
 } from '@distral/core';
 import { logger } from '../observability/logger.js';
 import { extractConfigClaimsFromFiles } from '../sync/config-extractor.js';
@@ -74,6 +77,7 @@ export const ChangeSyncEventSchema = z.object({
   workspace: z.string().min(1).max(64).optional(),
   include_search_fallback: z.boolean().optional(),
   include_ontology_relations: z.boolean().optional(),
+  propose_untracked: z.boolean().optional(),
   files: z.array(GitHubSyncFileSchema).max(200).default([]),
   ci: CiMetadataSchema.optional(),
 });
@@ -137,6 +141,7 @@ export interface GitHubSyncResult {
   reason?: string;
   affected: GitHubSyncAffectedPage[];
   actions: GitHubSyncAction[];
+  untracked_surfaces?: UntrackedCodeSurface[];
   reconciliation?: SyncReconciliationSummary;
   check_title?: string;
   check_summary_markdown?: string;
@@ -542,23 +547,54 @@ export class ChangeSyncService {
         : [];
     const refLabel = buildRefLabel(input);
     const isReviewEvent = input.event === 'pull_request' || input.event === 'merge_request';
+    const matchedFiles = new Set(affected.flatMap((p) => p.matched_files));
+    const untrackedSurfaces = detectUntrackedCodeSurfaces({
+      files: meaningfulFiles,
+      matchedFiles,
+      workspace: input.workspace,
+      repo: input.repo,
+    });
+    const formatUntrackedSection = (surfaces: UntrackedCodeSurface[]): string => {
+      if (surfaces.length === 0) return '';
+      return [
+        '',
+        '### Untracked Code Surfaces',
+        '',
+        ...surfaces.slice(0, 10).map((s) => {
+          const bits = [
+            s.routes.length ? `routes: ${s.routes.slice(0, 3).map((r) => `\`${r}\``).join(', ')}` : '',
+            s.exports.length ? `exports: ${s.exports.slice(0, 4).map((e) => `\`${e}\``).join(', ')}` : '',
+            s.cli_flags.length ? `flags: ${s.cli_flags.slice(0, 3).map((f) => `\`${f}\``).join(', ')}` : '',
+          ].filter(Boolean);
+          return `- \`${s.file}\` → suggest \`${s.suggested_doc_path}\` (\`code_paths: ["${s.suggested_glob}"]\`)${bits.length ? ` — ${bits.join('; ')}` : ''}`;
+        }),
+      ].join('\n');
+    };
 
     // Open PR/MR: never mutate Distral Docs; return check + comment summary.
     if (isReviewEvent && !input.merged) {
+      const untrackedMd = formatUntrackedSection(untrackedSurfaces);
       if (affected.length === 0) {
+        const baseSummary = `Checked ${meaningfulFiles.length} changed file(s) in \`${refLabel}\` against \`code_paths\` and ontology relations; no canonical pages matched.`;
         return {
           mode: 'pr_check',
           affected: [],
           actions: [],
-          check_title: 'No canonical Distral Docs affected',
-          check_summary_markdown: `Checked ${meaningfulFiles.length} changed file(s) in \`${refLabel}\` against \`code_paths\` and ontology relations; no canonical pages matched.`,
+          ...(untrackedSurfaces.length > 0 ? { untracked_surfaces: untrackedSurfaces } : {}),
+          check_title:
+            untrackedSurfaces.length > 0
+              ? `${untrackedSurfaces.length} untracked code surface${untrackedSurfaces.length === 1 ? '' : 's'} detected`
+              : 'No canonical Distral Docs affected',
+          check_summary_markdown: `${baseSummary}${untrackedMd}`,
+          ...(untrackedSurfaces.length > 0 ? { pr_comment_markdown: `${GITHUB_SYNC_COMMENT_MARKER}\n### Distral Docs Check${untrackedMd}` } : {}),
         };
       }
-      const prComment = this.formatPrCheckComment(affected, refLabel, input.provider);
+      const prComment = `${this.formatPrCheckComment(affected, refLabel, input.provider)}${untrackedMd}`;
       return {
         mode: 'pr_check',
         affected,
         actions: [],
+        ...(untrackedSurfaces.length > 0 ? { untracked_surfaces: untrackedSurfaces } : {}),
         check_title: `${affected.length} Distral Docs page${affected.length === 1 ? '' : 's'} may need updating`,
         check_summary_markdown: prComment,
         pr_comment_markdown: prComment,
@@ -578,11 +614,83 @@ export class ChangeSyncService {
       sourceUrl,
     );
 
+    const stageUntracked = async (existingActions: GitHubSyncAction[]): Promise<GitHubSyncAction[]> => {
+      if (!input.propose_untracked || untrackedSurfaces.length === 0) return existingActions;
+      const out = [...existingActions];
+      const existing = this.proposals.listProposals(principal, { limit: 100 });
+      const wsPolicy = await this.knowledge.policy.loadWorkspacePolicy();
+      const ws = input.workspace ?? wsPolicy.default_workspace;
+      const authBasis = await this.authorizationBasisForWorkspace(ws, refLabel, 'create');
+      for (const surface of untrackedSurfaces.slice(0, 3)) {
+        const dup = existing.find(
+          (p) =>
+            p.target_path === surface.suggested_doc_path &&
+            (p.status === 'pending_review' ||
+              (('change_summary' in p.payload ? p.payload.change_summary : '') ?? '').includes(refLabel)),
+        );
+        if (dup) {
+          out.push({
+            page_path: surface.suggested_doc_path,
+            title: surface.file,
+            action: 'skipped_duplicate',
+            proposal_id: dup.id,
+            url: pageUrl(this.baseUrl, surface.suggested_doc_path, dup.id),
+            summary: `Stub already proposed for ${surface.file}`,
+          });
+          continue;
+        }
+        try {
+          const proposal = await this.proposals.proposeChange(principal, {
+            operation: 'create',
+            page_path: surface.suggested_doc_path,
+            zone: 'docs',
+            page_type: 'guide',
+            title: path.posix
+              .basename(surface.file, path.posix.extname(surface.file))
+              .replace(/[-_]+/g, ' ')
+              .replace(/\b\w/g, (c) => c.toUpperCase()),
+            code_paths: [surface.suggested_glob],
+            content_markdown: renderUntrackedDocStub(surface, refLabel),
+            change_summary: `Propose docs for untracked ${surface.file} (${refLabel})`,
+            sources: [
+              {
+                type: sourceTypeForEvent(input),
+                ref: refLabel,
+                ...(input.pr_title ? { title: input.pr_title } : {}),
+                ...(sourceUrl ? { url: sourceUrl } : {}),
+              },
+            ],
+            actor,
+            client: `${input.provider}-sync`,
+            authorization_basis: authBasis,
+          });
+          out.push({
+            page_path: surface.suggested_doc_path,
+            title: surface.file,
+            action: 'proposed_llm_draft',
+            proposal_id: proposal.id,
+            url: pageUrl(this.baseUrl, surface.suggested_doc_path, proposal.id),
+            summary: `Staged untracked-code doc stub for ${surface.file}`,
+          });
+        } catch (err) {
+          out.push({
+            page_path: surface.suggested_doc_path,
+            title: surface.file,
+            action: 'error',
+            summary: err instanceof Error ? err.message : 'Failed to propose untracked doc stub',
+          });
+        }
+      }
+      return out;
+    };
+
     if (affected.length === 0) {
+      const untrackedActions = await stageUntracked([]);
       return {
         mode: 'sync',
         affected: [],
-        actions: [],
+        actions: untrackedActions,
+        ...(untrackedSurfaces.length > 0 ? { untracked_surfaces: untrackedSurfaces } : {}),
         ...(reconciliation ? { reconciliation } : {}),
       };
     }
@@ -754,11 +862,13 @@ export class ChangeSyncService {
       };
     });
 
-    const prComment = actions.length > 0 ? this.formatSyncComment(actions, refLabel, reconciliation) : undefined;
+    const finalActions = await stageUntracked(actions);
+    const prComment = finalActions.length > 0 ? this.formatSyncComment(finalActions, refLabel, reconciliation) : undefined;
     return {
       mode: 'sync',
       affected,
-      actions,
+      actions: finalActions,
+      ...(untrackedSurfaces.length > 0 ? { untracked_surfaces: untrackedSurfaces } : {}),
       ...(reconciliation ? { reconciliation } : {}),
       ...(prComment ? { pr_comment_markdown: prComment } : {}),
     };

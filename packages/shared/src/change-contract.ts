@@ -1,11 +1,17 @@
 import { z } from 'zod';
 import {
   AuthorizationBasisSchema,
+  CodePathPatternSchema,
+  DevDocsMetadataSchema,
   PageIdSchema,
   PageStatusSchema,
   PageTypeSchema,
+  PageVisibilitySchema,
+  PageZoneSchema,
+  PropertyValueSchema,
   SourceRefSchema,
   SupersededDecisionSchema,
+  TypedRelationSchema,
 } from './schemas.js';
 
 export const LlmAssistProviderNameSchema = z.enum([
@@ -38,6 +44,12 @@ export const ChangeOperationSchema = z.discriminatedUnion('operation', [
     content_markdown: z.string().min(1),
     sources: z.array(SourceRefSchema).default([]),
     related: z.array(z.string().min(1)).default([]),
+    code_paths: z.array(CodePathPatternSchema).optional(),
+    properties: z.record(z.string(), PropertyValueSchema).optional(),
+    relations: z.array(TypedRelationSchema).optional(),
+    zone: PageZoneSchema.optional(),
+    visibility: PageVisibilitySchema.optional(),
+    dev_docs: DevDocsMetadataSchema.optional(),
     actor: z.string().min(1),
     client: z.string().min(1),
     authorization_basis: AuthorizationBasisSchema,
@@ -56,6 +68,12 @@ export const ChangeOperationSchema = z.discriminatedUnion('operation', [
     sources: z.array(SourceRefSchema).default([]),
     append_sources: z.boolean().default(true),
     related: z.array(z.string().min(1)).optional(),
+    code_paths: z.array(CodePathPatternSchema).optional(),
+    properties: z.record(z.string(), PropertyValueSchema).optional(),
+    relations: z.array(TypedRelationSchema).optional(),
+    zone: PageZoneSchema.optional(),
+    visibility: PageVisibilitySchema.optional(),
+    dev_docs: DevDocsMetadataSchema.optional(),
     superseded_decisions: z.array(SupersededDecisionSchema).default([]),
     actor: z.string().min(1),
     client: z.string().min(1),

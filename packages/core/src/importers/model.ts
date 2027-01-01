@@ -73,6 +73,8 @@ export interface ImportedExport {
   pages: ImportedPage[];
   /** The export's files, so images and attachments can be found by key. */
   files: SourceTree;
+  /** Original filenames for files whose path in the archive has no extension (e.g. Confluence XML attachments/100/30/1 -> spec.pdf). */
+  fileNames?: ReadonlyMap<string, string>;
   /** Files the importer read that aren't pages or images, such as database CSVs: not reported as left out. */
   consumed?: string[];
   issues: ImportIssue[];

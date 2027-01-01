@@ -262,13 +262,14 @@ describe('asset reference helpers', () => {
       'assets/eng/b-1.png',
       'assets/eng/c-1.png',
       'assets/eng/d-1.png',
+      'assets/eng/readme.txt',
     ]);
     const rewritten = rewriteAssetUrlsForExport(md, 'wiki/eng/page.md', opts);
     expect(rewritten).toContain('![a](../../assets/eng/a-1.png)');
     expect(rewritten).toContain('![b](../../assets/eng/b-1.png "Title")');
     expect(rewritten).toContain('![c](../../assets/eng/c-1.png)');
     expect(rewritten).toContain('<img src="../../assets/eng/d-1.png"');
-    expect(rewritten).toContain('(/api/assets/eng/readme.txt)');
+    expect(rewritten).toContain('(../../assets/eng/readme.txt)');
     expect(rewritten).toContain('https://other.example/api/assets/eng/e-1.png');
 
     const absolute = absolutizeAssetUrls(md, `${BASE}/`, opts);

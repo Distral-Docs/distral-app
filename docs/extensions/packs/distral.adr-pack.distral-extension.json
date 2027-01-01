@@ -1,0 +1,62 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Distral-Docs/distral-app/main/docs/extensions/distral-extension.schema.json",
+  "api_version": "distral.extension/v1",
+  "id": "distral.adr-pack",
+  "name": "ADR & Architecture Pack",
+  "version": "1.0.0",
+  "description": "Declarative MADR decision, RFC spec, and system architecture templates plus additive ADR properties and relations.",
+  "publisher": { "name": "Distral Docs", "url": "https://distral.app" },
+  "homepage": "https://github.com/Distral-Docs/distral-app/blob/main/docs/extensions/README.md",
+  "license": "Apache-2.0",
+  "engines": { "distral": ">=0.31.0" },
+  "permissions": [],
+  "contributes": {
+    "templates": [
+      {
+        "name": "madr_decision",
+        "title": "ADR (MADR)",
+        "description": "Architectural Decision Record capturing context, drivers, options, and outcome.",
+        "page_type": "decision",
+        "markdown": "# {{title}}\n\n- Date: {{date}}\n- Status: proposed\n\n## Context and Problem Statement\n\nDescribe the architectural problem or choice this decision addresses.\n\n## Decision Drivers\n\n- Driver 1\n- Driver 2\n\n## Considered Options\n\n1. Option A\n2. Option B\n\n## Decision Outcome\n\nChosen option and rationale.\n\n### Consequences\n\n- Positive:\n- Negative:\n"
+      },
+      {
+        "name": "rfc_spec",
+        "title": "RFC Specification",
+        "description": "Engineering Request for Comments covering goals, design, rollout, and risks.",
+        "page_type": "spec",
+        "markdown": "# {{title}}\n\n- Date: {{date}}\n- Status: draft\n\n## Goals\n\n- What this change achieves.\n\n## Non-Goals\n\n- Explicitly out of scope.\n\n## Proposed Design\n\nArchitecture, data model, API contracts, and trade-offs.\n\n## Rollout & Verification\n\nMigration steps, feature flags, and test plan.\n\n## Risks & Open Questions\n\n- Question 1\n"
+      },
+      {
+        "name": "system_architecture",
+        "title": "System Architecture",
+        "description": "Canonical architecture overview with component boundaries and failure modes.",
+        "page_type": "architecture",
+        "markdown": "# {{title}}\n\n- Updated: {{date}}\n\n## Purpose & Boundaries\n\nWhat this system owns and what it delegates.\n\n## Components & Data Flow\n\n```mermaid\nflowchart LR\n  Client --> Service\n  Service --> Store[(Storage)]\n```\n\n## Key Decisions\n\nLink governing ADRs using `decided_in` relations.\n\n## Failure Modes & Limits\n\nBottlenecks, timeouts, and recovery procedures.\n"
+      }
+    ],
+    "ontology": {
+      "types": {
+        "decision": {
+          "properties": {
+            "decision_driver": { "type": "string", "description": "Primary architectural driver behind this choice." },
+            "reversibility": { "type": "enum", "values": ["two_way_door", "one_way_door", "partially_reversible"] },
+            "review_date": { "type": "date", "description": "When to re-evaluate this decision." }
+          }
+        }
+      },
+      "relations": {
+        "supersedes_adr": {
+          "description": "Explicitly replaces an earlier architectural decision record.",
+          "from": ["decision"],
+          "to": ["decision"],
+          "inverse": "superseded_by_adr"
+        },
+        "motivated_by": {
+          "description": "Links a decision or spec to the architecture, note, or requirement motivating it.",
+          "from": ["decision", "spec", "architecture"],
+          "to": ["*"]
+        }
+      }
+    }
+  }
+}

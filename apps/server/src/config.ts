@@ -64,6 +64,15 @@ const EnvSchema = z.object({
     .string()
     .regex(/^[A-Za-z_][A-Za-z0-9_.:\/-]{0,127}$/, 'OIDC_ROLE_CLAIM must be a claim name')
     .optional(),
+  /** ID token/userinfo claim holding group names (default `groups`). */
+  OIDC_GROUPS_CLAIM: z
+    .string()
+    .regex(/^[A-Za-z_][A-Za-z0-9_.:\/-]{0,127}$/, 'OIDC_GROUPS_CLAIM must be a claim name')
+    .default('groups'),
+  /** JSON map `{ "<group>": "owner" | "admin" | "editor" | "viewer" }`. */
+  OIDC_GROUP_ROLE_MAP: z.string().optional(),
+  /** JSON map `{ "<group>": ["eng:write", "docs:read"] | [{ workspace, access }] }`. */
+  OIDC_GROUP_WORKSPACE_MAP: z.string().optional(),
   DISTRAL_BOOTSTRAP_PAT: z.string().min(16).optional(),
   DISTRAL_DEFAULT_ROLE: UserRoleSchema.exclude(['owner']).default('editor'),
   DISTRAL_OWNER_EMAILS: z.string().optional(),
@@ -155,6 +164,12 @@ export interface ServerConfig {
     allowAnyUser: boolean;
     /** ID token claim whose value (owner, admin, editor, viewer) sets the person's role at each sign-in. */
     roleClaim?: string;
+    /** Claim holding group names for OIDC group->role/workspace mapping (default `groups`). */
+    groupsClaim: string;
+    /** Optional mapping from OIDC group name to Distral role. */
+    groupRoleMap?: Record<string, UserRole>;
+    /** Optional mapping from OIDC group name to Distral workspace grants. */
+    groupWorkspaceMap?: Record<string, Array<{ workspace: string; access: 'read' | 'write' }>>;
   };
   bootstrapPat?: string;
   /** Role given to people the first time they sign in, unless an invite says otherwise. */
@@ -290,6 +305,40 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
           'identity provider can open your wiki. Set OIDC_ALLOW_ANY_USER=true only if your provider already limits who can sign in.',
       );
     }
+    let groupRoleMap: Record<string, UserRole> | undefined;
+    if (parsed.OIDC_GROUP_ROLE_MAP) {
+      let rawMap: unknown;
+      try {
+        rawMap = JSON.parse(parsed.OIDC_GROUP_ROLE_MAP);
+      } catch {
+        throw new Error('OIDC_GROUP_ROLE_MAP must be valid JSON');
+      }
+      groupRoleMap = z.record(z.string(), UserRoleSchema).parse(rawMap);
+    }
+    let groupWorkspaceMap: Record<string, Array<{ workspace: string; access: 'read' | 'write' }>> | undefined;
+    if (parsed.OIDC_GROUP_WORKSPACE_MAP) {
+      let rawMap: unknown;
+      try {
+        rawMap = JSON.parse(parsed.OIDC_GROUP_WORKSPACE_MAP);
+      } catch {
+        throw new Error('OIDC_GROUP_WORKSPACE_MAP must be valid JSON');
+      }
+      const entrySchema = z.union([
+        z.string().min(1),
+        z.object({ workspace: z.string().min(1), access: z.enum(['read', 'write']).default('read') }),
+      ]);
+      const parsedMap = z.record(z.string(), z.array(entrySchema)).parse(rawMap);
+      groupWorkspaceMap = {};
+      for (const [grp, entries] of Object.entries(parsedMap)) {
+        groupWorkspaceMap[grp] = entries.map((e) => {
+          if (typeof e === 'string') {
+            const [ws, acc] = e.split(':');
+            return { workspace: ws!.trim(), access: acc?.trim() === 'write' ? 'write' : 'read' };
+          }
+          return e;
+        });
+      }
+    }
     oidc = {
       issuerUrl: parsed.OIDC_ISSUER_URL.replace(/\/+$/, ''),
       clientId: parsed.OIDC_CLIENT_ID,
@@ -299,7 +348,10 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       allowedEmails,
       allowedDomains,
       allowAnyUser,
+      groupsClaim: parsed.OIDC_GROUPS_CLAIM,
       ...(parsed.OIDC_ROLE_CLAIM ? { roleClaim: parsed.OIDC_ROLE_CLAIM } : {}),
+      ...(groupRoleMap ? { groupRoleMap } : {}),
+      ...(groupWorkspaceMap ? { groupWorkspaceMap } : {}),
     };
   }
 

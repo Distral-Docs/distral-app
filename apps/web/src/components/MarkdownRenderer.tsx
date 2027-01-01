@@ -12,6 +12,7 @@ import { useModeCopy } from './DeveloperMode';
 import { isFenceClose, matchFenceOpen } from '../ui/markdown-blocks';
 import { findBlock, useExtensionBlocks } from '../ui/extension-blocks';
 import { ExtensionBlockFrame } from './ExtensionBlockFrame';
+import { OpenApiReferenceBlock } from './OpenApiReferenceBlock';
 
 let lastMermaidTheme: ThemeMode | null = null;
 let renderSequence = 0;
@@ -281,7 +282,34 @@ type Segment =
   | { kind: 'markdown'; text: string }
   | { kind: 'code'; language: string; code: string }
   | { kind: 'mermaid'; chart: string }
+  | { kind: 'openapi'; source: string }
   | { kind: 'human_lock'; text: string };
+
+function parseOpenApiFenceRef(raw: string): { spec_source?: string; operation_id?: string; method?: string; path?: string } | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('{')) {
+    try {
+      const obj = JSON.parse(trimmed) as Record<string, unknown>;
+      if (typeof obj.spec_source === 'string') {
+        return {
+          spec_source: obj.spec_source,
+          ...(typeof obj.operation_id === 'string' ? { operation_id: obj.operation_id } : {}),
+          ...(typeof obj.method === 'string' ? { method: obj.method } : {}),
+          ...(typeof obj.path === 'string' ? { path: obj.path } : {}),
+        };
+      }
+    } catch {
+      return null;
+    }
+  }
+  const out: Record<string, string> = {};
+  for (const line of trimmed.split(/\r?\n/)) {
+    const m = line.match(/^\s*(spec_source|operation_id|method|path)\s*:\s*['"]?([^'"]+)['"]?\s*$/);
+    if (m) out[m[1]!] = m[2]!.trim();
+  }
+  return out.spec_source ? out : null;
+}
 
 /**
  * Splits page Markdown into prose, fenced code (``` or ~~~, any length), Mermaid diagrams and
@@ -326,6 +354,7 @@ export function splitSegments(markdown: string): Segment[] {
         const body = lines.slice(i + 1, close).join('\n');
         const lang = open.info.split(/\s+/)[0] ?? '';
         if (lang.toLowerCase() === 'mermaid') segments.push({ kind: 'mermaid', chart: body });
+        else if (lang.toLowerCase() === 'openapi') segments.push({ kind: 'openapi', source: body });
         else segments.push({ kind: 'code', language: lang, code: body });
         i = close + 1;
         continue;
@@ -450,10 +479,12 @@ export function MarkdownRenderer({
   onNotify,
   onToggleTask,
   workspace,
+  isPublic = false,
 }: {
   markdown: string;
   /** Workspace of the page, so extension blocks show only where their extension is allowed. */
   workspace?: string;
+  isPublic?: boolean;
   pageTitle?: string;
   /** Page path to title, so `[[path]]` links show titles. */
   pageTitles?: ReadonlyMap<string, string>;
@@ -561,6 +592,18 @@ export function MarkdownRenderer({
       {segments.map((seg, i) => {
         if (seg.kind === 'mermaid') {
           return <MermaidBlock key={i} chart={seg.chart} theme={theme} onNotify={onNotify} />;
+        }
+        if (seg.kind === 'openapi') {
+          const ref = parseOpenApiFenceRef(seg.source);
+          if (ref?.spec_source) {
+            const qs = new URLSearchParams({ spec_source: ref.spec_source });
+            if (ref.operation_id) qs.set('operation_id', ref.operation_id);
+            if (ref.method) qs.set('method', ref.method);
+            if (ref.path) qs.set('path', ref.path);
+            const base = isPublic ? '/public/api/openapi/operation' : '/api/openapi/operation';
+            return <OpenApiReferenceBlock key={i} endpointUrl={withBase(`${base}?${qs.toString()}`)} />;
+          }
+          return <CodeBlock key={i} language="openapi" code={seg.source} onNotify={onNotify} />;
         }
         if (seg.kind === 'code') {
           const extBlock = seg.language.startsWith('ext:') ? findBlock(extensionBlocks, seg.language, workspace) : null;

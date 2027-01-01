@@ -10,8 +10,10 @@ import {
   AuthorizationBasisSchema,
   ClaimScopeSchema,
   ClaimStateSchema,
+  CodePathPatternSchema,
   ConflictKindSchema,
   ConflictStateSchema,
+  DevDocsMetadataSchema,
   DistralError,
   EntityTypeSchema,
   NotFoundError,
@@ -21,6 +23,8 @@ import {
   ObservationSourceKindSchema,
   PageStatusSchema,
   PageTypeSchema,
+  PageVisibilitySchema,
+  PageZoneSchema,
   ProposalStatusSchema,
   PropertyValueSchema,
   RelationshipObjectKindSchema,
@@ -50,6 +54,7 @@ import type {
 } from '@distral/core';
 import {
   importers,
+  runDocHygieneSweep,
   BrainstormDecisionSchema,
   BrainstormRejectedAlternativeSchema,
   BrainstormSourceClientSchema,
@@ -311,6 +316,10 @@ export function createDistralMcpServer(deps: {
         workspace: z.string().min(1).optional().describe('Optional workspace slug filter'),
         tags: z.array(z.string().min(1)).optional().describe('Optional required tags'),
         page_type: PageTypeSchema.optional().describe('Optional page type filter'),
+        zone: PageZoneSchema.optional().describe('Optional zone filter: wiki or docs'),
+        visibility: PageVisibilitySchema.optional().describe('Optional visibility filter: private or public'),
+        api_version: z.string().min(1).optional().describe('Optional developer docs API version filter'),
+        snapshot_id: z.string().min(1).optional().describe('Optional pinned snapshot id to search against'),
         include_raw: z
           .boolean()
           .optional()
@@ -430,6 +439,7 @@ export function createDistralMcpServer(deps: {
           .boolean()
           .optional()
           .describe('Include recent Git revisions for this page (default false)'),
+        snapshot_id: z.string().min(1).optional().describe('Optional pinned snapshot id to read from'),
         compact: z
           .boolean()
           .optional()
@@ -556,10 +566,14 @@ export function createDistralMcpServer(deps: {
     {
       title: 'List Pages Tree',
       description:
-        'List the hierarchical page tree under wiki/ filtered to workspaces authorized for the caller.',
+        'List the hierarchical page tree under wiki/ or docs/ filtered to workspaces authorized for the caller.',
       inputSchema: {
-        root_path: z.string().optional().describe('Subtree root under wiki/ (default wiki)'),
+        root_path: z.string().optional().describe('Subtree root under wiki/ or docs/ (default wiki)'),
         workspace: z.string().optional().describe('Optional workspace slug filter'),
+        zone: PageZoneSchema.optional().describe('Optional zone filter: wiki or docs'),
+        visibility: PageVisibilitySchema.optional().describe('Optional visibility filter: private or public'),
+        api_version: z.string().min(1).optional().describe('Optional developer docs API version filter'),
+        snapshot_id: z.string().min(1).optional().describe('Optional pinned snapshot id to list from'),
         max_depth: z.number().int().min(1).max(10).optional().describe('Tree depth (default 5)'),
       },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
@@ -685,6 +699,9 @@ export function createDistralMcpServer(deps: {
           .max(3650)
           .optional()
           .describe('How many days a verification of this page stays valid (default: workspace policy)'),
+        zone: PageZoneSchema.optional().describe('Content zone: wiki (internal) or docs (developer/API docs)'),
+        visibility: PageVisibilitySchema.optional().describe('Visibility: private (default) or public (served at /public and /llms.txt when active)'),
+        dev_docs: DevDocsMetadataSchema.optional().describe('Optional developer/API docs metadata (spec_source, operation_id, method, path, version, llms_include)'),
         actor: z.string().min(1).describe('Actor identifier (user or agent name)'),
         client: z.string().min(1).describe('Client identifier (e.g. antigravity, claude-code, claude-ios)'),
         authorization_basis: AuthorizationBasisSchema.describe(
@@ -746,6 +763,9 @@ export function createDistralMcpServer(deps: {
           .nullable()
           .optional()
           .describe('Days a verification stays valid; null returns to the workspace default'),
+        zone: PageZoneSchema.optional(),
+        visibility: PageVisibilitySchema.optional(),
+        dev_docs: DevDocsMetadataSchema.nullable().optional(),
         actor: z.string().min(1),
         client: z.string().min(1),
         authorization_basis: AuthorizationBasisSchema,
@@ -883,6 +903,12 @@ export function createDistralMcpServer(deps: {
         page_type: PageTypeSchema.optional(),
         tags: z.array(z.string().min(1)).optional(),
         content_markdown: z.string().min(1).optional(),
+        code_paths: z.array(CodePathPatternSchema).optional(),
+        properties: z.record(z.string(), PropertyValueSchema).optional(),
+        relations: z.array(TypedRelationSchema).optional(),
+        zone: PageZoneSchema.optional(),
+        visibility: PageVisibilitySchema.optional(),
+        dev_docs: DevDocsMetadataSchema.optional(),
         expected_revision: z
           .string()
           .min(7)
@@ -1121,11 +1147,80 @@ export function createDistralMcpServer(deps: {
     {
       title: 'Get Wiki Schema and Ontology',
       description:
-        'Return the page types, typed properties, relation types, workspaces and tags this wiki accepts. Read it before writing typed data.',
+        'Return the page types, typed properties, relation types, workspaces, tags, and active extension templates this wiki accepts. Read it before writing typed data.',
       inputSchema: {},
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async () => runTool(() => knowledge.getSchema(principal)),
+  );
+
+  // query_ontology
+  server.registerTool(
+    'query_ontology',
+    {
+      title: 'Query Typed Ontology & Traverse Relations',
+      description:
+        'Filter pages by typed ontology properties, group counts, or zone/visibility/freshness, or walk typed relations across multiple hops (mode: "traverse") within your readable workspaces.',
+      inputSchema: {
+        mode: z.enum(['filter', 'traverse']).optional(),
+        workspace: z.string().min(1).optional(),
+        zone: PageZoneSchema.optional(),
+        page_type: z.union([PageTypeSchema, z.array(PageTypeSchema)]).optional(),
+        status: z.union([PageStatusSchema, z.array(PageStatusSchema)]).optional(),
+        tags: z.array(z.string().min(1)).optional(),
+        verification_status: z
+          .union([
+            z.enum(['verified', 'expired', 'unverified', 'pending_proposal']),
+            z.array(z.enum(['verified', 'expired', 'unverified', 'pending_proposal'])),
+          ])
+          .optional(),
+        where: z
+          .array(
+            z.object({
+              property: z.string().min(1),
+              op: z.enum(['eq', 'neq', 'in', 'contains', 'gt', 'gte', 'lt', 'lte', 'exists']),
+              value: PropertyValueSchema.optional(),
+            }),
+          )
+          .max(25)
+          .optional(),
+        group_by: z.string().min(1).optional(),
+        sort_by: z.string().min(1).optional(),
+        sort_dir: z.enum(['asc', 'desc']).optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+        offset: z.number().int().min(0).optional(),
+        from_page: z.string().min(1).optional().describe('Starting page path or id for mode: "traverse"'),
+        rel: z.union([z.string().min(1), z.array(z.string().min(1))]).optional(),
+        direction: z.enum(['outgoing', 'incoming', 'both']).optional(),
+        max_hops: z.number().int().min(1).max(5).optional(),
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    async (args) =>
+      runTool(async () => {
+        const result = await knowledge.queryOntology(principal, {
+          ...args,
+          sort_by: args.sort_by as
+            | 'title'
+            | 'updated_at'
+            | 'page_type'
+            | 'status'
+            | `property:${string}`
+            | undefined,
+        });
+        const audit_receipt = await recordReadReceipt({
+          tool: 'query_ontology',
+          args,
+          workspace: args.workspace ?? '*',
+          returnedPages: result.items.slice(0, 50).map((i) => ({
+            page_id: i.page_id,
+            page_path: i.page_path,
+            content_hash: sha256(i.revision),
+          })),
+          summary: `MCP query_ontology (${result.mode}) returned ${result.items.length}/${result.total}`,
+        });
+        return { ...result, audit_receipt };
+      }),
   );
 
   // 15. list_freshness
@@ -1137,10 +1232,25 @@ export function createDistralMcpServer(deps: {
         'List how fresh each page is: verified, due for review soon, stale, active (never verified) or inactive, with the review interval and days remaining. Use it to find pages that need an update.',
       inputSchema: {
         workspace: z.string().min(1).optional().describe('Only this workspace'),
+        include_hygiene: z
+          .boolean()
+          .optional()
+          .describe('Include workspace hygiene findings (near-duplicates, scalar contradictions, broken links, missing specs).'),
       },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
-    async (args) => runTool(() => knowledge.listFreshness(principal, { workspace: args.workspace })),
+    async (args) =>
+      runTool(async () => {
+        const freshness = await knowledge.listFreshness(principal, { workspace: args.workspace });
+        if (!args.include_hygiene) return freshness;
+        const hygiene = await runDocHygieneSweep({
+          knowledge,
+          reconciliation,
+          principal,
+          workspace: args.workspace,
+        });
+        return { ...freshness, hygiene };
+      }),
   );
 
   // move_page

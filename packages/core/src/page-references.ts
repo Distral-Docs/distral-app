@@ -37,11 +37,19 @@ export function rewritePageReferences(
   const relations = frontmatter.relations.map((edge) =>
     edge.to.startsWith('dst_') ? edge : { rel: edge.rel, to: swap(edge.to) },
   );
+  // Also rewrite page_ref string properties that point at the old path.
+  const properties: typeof frontmatter.properties = { ...frontmatter.properties };
+  for (const [key, val] of Object.entries(properties)) {
+    if (typeof val === 'string' && !val.startsWith('dst_') && wikiTargetIs(val, fromPath)) {
+      properties[key] = toPath;
+      count += 1;
+    }
+  }
   const links = rewriteWikilinks(body, fromPath, toPath, titles);
   count += links.count;
 
   return {
-    frontmatter: { ...frontmatter, related, supersedes, superseded_by, relations },
+    frontmatter: { ...frontmatter, related, supersedes, superseded_by, relations, properties },
     body: links.markdown,
     count,
   };

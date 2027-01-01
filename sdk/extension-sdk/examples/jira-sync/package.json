@@ -1,0 +1,8 @@
+{
+  "name": "distral-extension-jira",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "tsx server.ts" },
+  "dependencies": { "@distral/extension-sdk": "*" }
+}

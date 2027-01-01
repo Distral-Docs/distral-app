@@ -180,6 +180,13 @@ export function PageEditor({
         ? String(initialPage.frontmatter.review_interval_days)
         : '',
     codePathsText: (initialPage?.frontmatter.code_paths ?? []).join('\n'),
+    zone: initialPage?.frontmatter.zone ?? ((initialPage?.page_path ?? initialPathPrefix ?? '').startsWith('docs/') ? 'docs' : 'wiki'),
+    visibility: initialPage?.frontmatter.visibility ?? 'private',
+    devDocsSpecSource: initialPage?.frontmatter.dev_docs?.spec_source ?? '',
+    devDocsOperationId: initialPage?.frontmatter.dev_docs?.operation_id ?? '',
+    devDocsMethod: initialPage?.frontmatter.dev_docs?.method ?? '',
+    devDocsPath: initialPage?.frontmatter.dev_docs?.path ?? '',
+    devDocsVersion: initialPage?.frontmatter.dev_docs?.version ?? '',
   }).current;
   const [pagePath, setPagePath] = useState(initialFields.pagePath);
   const [pathTouched, setPathTouched] = useState(mode === 'edit' || newPagePath !== null);
@@ -193,6 +200,13 @@ export function PageEditor({
   const [relations, setRelations] = useState(initialFields.relations);
   const [reviewIntervalDays, setReviewIntervalDays] = useState(initialFields.reviewIntervalDays ?? '');
   const [codePathsText, setCodePathsText] = useState(initialFields.codePathsText ?? '');
+  const [zone, setZone] = useState<'wiki' | 'docs'>(initialFields.zone ?? 'wiki');
+  const [visibility, setVisibility] = useState<'private' | 'public'>(initialFields.visibility ?? 'private');
+  const [devDocsSpecSource, setDevDocsSpecSource] = useState(initialFields.devDocsSpecSource ?? '');
+  const [devDocsOperationId, setDevDocsOperationId] = useState(initialFields.devDocsOperationId ?? '');
+  const [devDocsMethod, setDevDocsMethod] = useState(initialFields.devDocsMethod ?? '');
+  const [devDocsPath, setDevDocsPath] = useState(initialFields.devDocsPath ?? '');
+  const [devDocsVersion, setDevDocsVersion] = useState(initialFields.devDocsVersion ?? '');
   const inspector = useDocumentPanel(developerMode);
   const [uploadingImage, setUploadingImage] = useState(false);
   const markdownFileInputRef = useRef<HTMLInputElement>(null);
@@ -224,6 +238,13 @@ export function PageEditor({
     relations,
     reviewIntervalDays,
     codePathsText,
+    zone,
+    visibility,
+    devDocsSpecSource,
+    devDocsOperationId,
+    devDocsMethod,
+    devDocsPath,
+    devDocsVersion,
   };
   const ontology = schema?.ontology ?? null;
 
@@ -482,6 +503,16 @@ export function PageEditor({
       setSaving(true);
       const tags = parseTags(tagsText);
       const parsedInterval = reviewIntervalDays ? Number.parseInt(reviewIntervalDays, 10) : undefined;
+      const devDocs =
+        devDocsSpecSource.trim() || devDocsOperationId.trim() || devDocsMethod.trim() || devDocsPath.trim() || devDocsVersion.trim()
+          ? {
+              ...(devDocsSpecSource.trim() ? { spec_source: devDocsSpecSource.trim() } : {}),
+              ...(devDocsOperationId.trim() ? { operation_id: devDocsOperationId.trim() } : {}),
+              ...(devDocsMethod.trim() ? { method: devDocsMethod.trim() as 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS' } : {}),
+              ...(devDocsPath.trim() ? { path: devDocsPath.trim() } : {}),
+              ...(devDocsVersion.trim() ? { version: devDocsVersion.trim() } : {}),
+            }
+          : undefined;
       const bodyToSave = keepTitleHeading
         ? withTitleHeading(title, content)
         : content.trim()
@@ -492,6 +523,9 @@ export function PageEditor({
           const res = await api.createPage({
             page_path: pathCheck.ok ? pathCheck.path : pagePath.trim(),
             title: title.trim(),
+            zone,
+            visibility,
+            ...(devDocs ? { dev_docs: devDocs } : {}),
             page_type: pageType,
             status,
             tags,
@@ -532,6 +566,9 @@ export function PageEditor({
             page_path: initialPage!.page_path,
             expected_revision: revisionOverride ?? baseRevision ?? initialPage!.revision,
             title: title.trim(),
+            zone,
+            visibility,
+            ...(devDocs ? { dev_docs: devDocs } : {}),
             page_type: pageType,
             status,
             tags,
@@ -1200,6 +1237,25 @@ export function PageEditor({
                         {tpl.label}
                       </button>
                     ))}
+                    {(schema?.extension_templates ?? []).map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        title={tpl.description ?? `${tpl.title} (${tpl.extension_id})`}
+                        onClick={() => {
+                          const today = new Date().toISOString().slice(0, 10);
+                          setPageType(tpl.page_type);
+                          setContent(
+                            tpl.markdown
+                              .replaceAll('{{title}}', title.trim() || tpl.title)
+                              .replaceAll('{{date}}', today),
+                          );
+                        }}
+                        className="px-2.5 py-1 rounded-sm text-xs font-medium hover:bg-[var(--bg-hover)] text-[var(--accent)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                      >
+                        {tpl.title}
+                      </button>
+                    ))}
                     <button
                       type="button"
                       onClick={() => setTemplatesDismissed(true)}
@@ -1524,6 +1580,95 @@ export function PageEditor({
                   </option>
                 ))}
               </select>
+
+              <label htmlFor="inspector-zone" className="text-2xs font-medium text-[var(--ink-muted)]">
+                Zone
+              </label>
+              <select
+                id="inspector-zone"
+                value={zone}
+                onChange={(e) => setZone(e.target.value as 'wiki' | 'docs')}
+                className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium focus:outline-none focus:border-[var(--accent)] cursor-pointer"
+              >
+                <option value="wiki">wiki (internal)</option>
+                <option value="docs">docs (developer)</option>
+              </select>
+
+              <label htmlFor="inspector-visibility" className="text-2xs font-medium text-[var(--ink-muted)]">
+                Visibility
+              </label>
+              <select
+                id="inspector-visibility"
+                value={visibility}
+                onChange={(e) => setVisibility(e.target.value as 'private' | 'public')}
+                className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium focus:outline-none focus:border-[var(--accent)] cursor-pointer"
+              >
+                <option value="private">private</option>
+                <option value="public">public</option>
+              </select>
+
+              {(zone === 'docs' || developerMode) && (
+                <>
+                  <label htmlFor="inspector-spec-source" className="text-2xs font-medium text-[var(--ink-muted)]">
+                    OpenAPI spec
+                  </label>
+                  <input
+                    id="inspector-spec-source"
+                    type="text"
+                    value={devDocsSpecSource}
+                    onChange={(e) => setDevDocsSpecSource(e.target.value)}
+                    placeholder="docs/specs/api.yaml"
+                    className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] font-mono text-2xs text-[var(--ink-primary)]"
+                  />
+                  <label htmlFor="inspector-op-id" className="text-2xs font-medium text-[var(--ink-muted)]">
+                    Operation ID
+                  </label>
+                  <input
+                    id="inspector-op-id"
+                    type="text"
+                    value={devDocsOperationId}
+                    onChange={(e) => setDevDocsOperationId(e.target.value)}
+                    placeholder="listUsers"
+                    className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] font-mono text-2xs text-[var(--ink-primary)]"
+                  />
+                  <label htmlFor="inspector-api-method" className="text-2xs font-medium text-[var(--ink-muted)]">
+                    API route
+                  </label>
+                  <div className="flex gap-1">
+                    <select
+                      id="inspector-api-method"
+                      aria-label="HTTP method"
+                      value={devDocsMethod}
+                      onChange={(e) => setDevDocsMethod(e.target.value)}
+                      className="w-[70px] px-1.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] font-mono text-2xs text-[var(--ink-primary)]"
+                    >
+                      <option value="">—</option>
+                      {['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => (
+                        <option key={m} value={m}>{m}</option>
+                      ))}
+                    </select>
+                    <input
+                      aria-label="API path"
+                      type="text"
+                      value={devDocsPath}
+                      onChange={(e) => setDevDocsPath(e.target.value)}
+                      placeholder="/v1/users"
+                      className="flex-1 min-w-0 px-2 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] font-mono text-2xs text-[var(--ink-primary)]"
+                    />
+                  </div>
+                  <label htmlFor="inspector-api-version" className="text-2xs font-medium text-[var(--ink-muted)]">
+                    API version
+                  </label>
+                  <input
+                    id="inspector-api-version"
+                    type="text"
+                    value={devDocsVersion}
+                    onChange={(e) => setDevDocsVersion(e.target.value)}
+                    placeholder="v1"
+                    className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] font-mono text-2xs text-[var(--ink-primary)]"
+                  />
+                </>
+              )}
 
               {developerMode && (
               <>

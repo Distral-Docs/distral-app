@@ -1,0 +1,35 @@
+{{- if .Values.backup.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ printf "%s-backup" (include "distral.fullname" .) }}
+  labels:
+    {{- include "distral.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: backup
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+              command:
+                - /bin/sh
+                - -c
+                - node apps/server/dist/cli-backup.js create --data-dir {{ .Values.env.DATA_DIR | default "/data" }} --out {{ .Values.backup.targetDir }}/distral-$(date -u +%Y%m%dT%H%M%SZ).tar.gz
+              volumeMounts:
+                - name: data
+                  mountPath: {{ .Values.env.DATA_DIR | default "/data" }}
+                  readOnly: true
+                - name: backups
+                  mountPath: {{ .Values.backup.targetDir }}
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: {{ printf "data-%s-0" (include "distral.fullname" .) }}
+            - name: backups
+              emptyDir: {}
+{{- end }}

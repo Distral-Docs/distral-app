@@ -413,3 +413,8 @@ Within `distral.extension/v1`, Distral only adds: new optional manifest fields,
 new events, new optional request fields. Extensions should ignore fields they
 don't know. Anything else waits for `v2`, and servers keep accepting `v1`
 manifests alongside it.
+
+## Built-in declarative packs & official integrations
+
+- Declarative zero-permission packs (`docs/extensions/packs/`): `distral.adr-pack`, `distral.sre-pack`, and `distral.api-docs-pack` (templates + additive ontology extensions).
+- Official issue-tracker extensions (`sdk/extension-sdk/examples/`): `distral.linear` and `distral.jira` (sandboxed issue card blocks, MCP action-item creation/linking tools, and lifecycle event sync).

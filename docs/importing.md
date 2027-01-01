@@ -229,6 +229,10 @@ Nothing is dropped silently. The report lists, file by file:
 An import never overwrites a page: when a path is taken, the page gets the next
 free name (`home-2.md`).
 
+## Confluence XML Space Exports
+
+In addition to Confluence HTML and API-token imports, Distral recognises Confluence XML space exports (`entities.xml` + `exportDescriptor.properties`). It imports current pages with `confluence_version_count`, preserves hierarchy and labels, imports safe non-image attachments (PDF, TXT, CSV, JSON, YAML, XML, MD, ZIP, DOCX, XLSX, PPTX up to 25 MB; served strictly with `Content-Disposition: attachment`, `nosniff`, and sandbox CSP), appends comments, and converts `<ac:structured-macro ac:name="jira">` macros into ```` ```ext:distral.jira/issue ```` blocks.
+
 ## Limits
 
 An export can hold up to 50,000 files and 2 GB after unpacking, with at most

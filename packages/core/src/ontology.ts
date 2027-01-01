@@ -1,4 +1,5 @@
-import { matchAtxHeadingText, type Ontology, type PageFrontmatter, type PageType, type PropertyDefinition, type PropertyValue } from '@distral/shared';
+import { matchAtxHeadingText, type Ontology, type OntologyRelation, type OntologyType, type PageFrontmatter, type PageType, type PropertyDefinition, type PropertyValue } from '@distral/shared';
+import type { ActiveExtension } from './extension-registry.js';
 
 /**
  * Checks a page against _schema/ontology.yaml before it is written.
@@ -215,4 +216,119 @@ export function describeOntology(ontology: Ontology): string {
     lines.push(`${rel}: ${def.from.join('|')} -> ${def.to.join('|')}${def.max ? ` (max ${def.max})` : ''}`);
   }
   return lines.join('\n');
+}
+
+export interface ExtensionPageTemplate {
+  id: string;
+  extension_id: string;
+  name: string;
+  title: string;
+  description?: string;
+  page_type: PageType;
+  markdown: string;
+}
+
+function extensionAppliesToWorkspace(ext: ActiveExtension, workspace?: string): boolean {
+  if (!workspace) return true;
+  return ext.workspaces.includes('*') || ext.workspaces.includes(workspace);
+}
+
+/**
+ * Merges declarative `contributes.ontology` additions from enabled extensions onto
+ * the workspace ontology. Strictly additive: workspace-defined properties, relations,
+ * `required_properties`, `required_sections`, and `additional_properties` are never
+ * overwritten or weakened by an extension.
+ */
+export function mergeOntologyContributions(
+  base: Ontology | null,
+  extensions: readonly ActiveExtension[],
+  workspace?: string,
+): Ontology | null {
+  const contributing = extensions.filter(
+    (ext) => ext.manifest.contributes.ontology && extensionAppliesToWorkspace(ext, workspace),
+  );
+  if (contributing.length === 0) return base;
+
+  const types: Partial<Record<PageType, OntologyType>> = {};
+  if (base) {
+    for (const [typeKey, def] of Object.entries(base.types) as Array<[PageType, OntologyType]>) {
+      types[typeKey] = {
+        ...def,
+        properties: { ...def.properties },
+        required_properties: [...def.required_properties],
+        required_sections: [...def.required_sections],
+      };
+    }
+  }
+  const relations: Record<string, OntologyRelation> = base ? { ...base.relations } : {};
+
+  for (const ext of contributing) {
+    const contrib = ext.manifest.contributes.ontology;
+    if (!contrib) continue;
+
+    for (const [typeKey, extType] of Object.entries(contrib.types ?? {}) as Array<[PageType, OntologyType]>) {
+      const existing = types[typeKey];
+      if (!existing) {
+        types[typeKey] = {
+          description: extType.description,
+          properties: { ...extType.properties },
+          // Additive only: do not force new required constraints from extensions onto existing pages.
+          required_properties: [],
+          additional_properties: true,
+          required_sections: [],
+        };
+      } else {
+        for (const [propName, propDef] of Object.entries(extType.properties ?? {})) {
+          if (!(propName in existing.properties)) {
+            existing.properties[propName] = propDef;
+          }
+        }
+      }
+    }
+
+    for (const [relName, relDef] of Object.entries(contrib.relations ?? {})) {
+      if (!(relName in relations)) {
+        relations[relName] = relDef;
+      }
+    }
+  }
+
+  return {
+    version: base?.version ?? 1,
+    enforcement: base?.enforcement ?? 'reject',
+    types,
+    relations,
+  };
+}
+
+/** Collects declarative page templates from enabled extensions. */
+export function collectExtensionTemplates(
+  extensions: readonly ActiveExtension[],
+  workspace?: string,
+): ExtensionPageTemplate[] {
+  const out: ExtensionPageTemplate[] = [];
+  for (const ext of extensions) {
+    if (!extensionAppliesToWorkspace(ext, workspace)) continue;
+    for (const tpl of ext.manifest.contributes.templates ?? []) {
+      out.push({
+        id: `ext:${ext.id}:${tpl.name}`,
+        extension_id: ext.id,
+        name: tpl.name,
+        title: tpl.title,
+        ...(tpl.description ? { description: tpl.description } : {}),
+        page_type: tpl.page_type,
+        markdown: tpl.markdown,
+      });
+    }
+  }
+  return out;
+}
+
+/** Fills `{{title}}` and `{{date}}` placeholders in a declarative extension template. */
+export function renderExtensionTemplate(
+  markdown: string,
+  vars: { title: string; date?: string },
+): string {
+  const date = vars.date ?? new Date().toISOString().slice(0, 10);
+  return markdown.replaceAll('{{title}}', vars.title).replaceAll('{{date}}', date);
 }

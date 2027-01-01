@@ -102,13 +102,13 @@ REST endpoints used by the web app (session or bearer token):
 | --- | --- |
 | `GET /api/schema` | Allowed page types, workspaces, tags and the parsed ontology |
 | `POST /api/page/validate` | `{ has_ontology, enforcement, issues }` for a draft page (nothing is written) |
+| `POST /api/ontology/query` | Structured property filtering, grouping, and multi-hop ACL-checked relation traversal |
 | `GET /api/graph` | `{ nodes, edges, unresolved }` for every page the caller can read |
 
-`POST /api/page` and `PUT /api/page` take `properties` and `relations`; a rejected write answers 422 with `code: ONTOLOGY_VIOLATION` and the issues.
+`POST /api/page`, `PUT /api/page`, and `propose_change` take `properties` and `relations`; a rejected write answers 422 with `code: ONTOLOGY_VIOLATION` and the issues. Enabled extension packs (ADR, SRE, API Docs) contribute additive properties, relations, and page templates (`extension_templates` in `GET /api/schema`).
 
-## Not yet
+## Querying & lifecycle rewriting
 
-- `propose_change` does not take properties or relations yet; approved proposals keep the page's existing typed data.
-- There is no MCP query tool that filters pages by property or walks relations beyond one hop; `read_page` shows one hop in each direction. The web graph can show up to three hops around a page.
-- The ontology file itself is edited as YAML; the web app does not have an ontology editor yet.
-- Renaming or superseding a page does not rewrite relations that point at its old path. Use page ids as targets when a page is likely to move.
+- Use `query_ontology` (MCP) or `POST /api/ontology/query` (REST) to filter by properties/freshness/status, group counts, or traverse typed relations up to 5 hops with per-hop ACL checks.
+- Moving or superseding a page rewrites operational `relations` and `page_ref` properties in active readable pages within the same atomic Git commit (preserving `supersedes`/`superseded_by` audit history).
+- The Knowledge Graph screen includes a **Properties** report tab with CSV and Markdown export.

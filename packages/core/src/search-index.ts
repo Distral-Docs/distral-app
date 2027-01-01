@@ -10,6 +10,7 @@ import {
   evaluatePageFreshness,
   extractWikilinks,
   inferWorkspaceFromPath,
+  inferZoneFromPath,
   isUnspacedTerm,
   normalizeWikiPath,
   searchTerms,
@@ -17,6 +18,8 @@ import {
   splitWikiTarget,
   type PageFrontmatter,
   type PageType,
+  type PageVisibility,
+  type PageZone,
   type VerificationStatus,
 } from '@distral/shared';
 import { rawCaptureWorkspace, type GitKnowledgeStore } from './git-store.js';
@@ -99,6 +102,18 @@ export const SEARCH_INDEX_MIGRATIONS: readonly Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_links_target ON links(target_path);
       `),
   },
+  {
+    version: 2,
+    name: 'dual-zone docs metadata (ATR-81)',
+    up: (db) =>
+      db.exec(`
+      ALTER TABLE pages ADD COLUMN zone TEXT NOT NULL DEFAULT 'wiki';
+      ALTER TABLE pages ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private';
+      ALTER TABLE pages ADD COLUMN api_version TEXT;
+      UPDATE pages SET zone = CASE WHEN path LIKE 'docs/%' THEN 'docs' ELSE 'wiki' END;
+      CREATE INDEX IF NOT EXISTS idx_pages_zone_vis ON pages(zone, visibility);
+      `),
+  },
 ];
 
 export interface EmbeddingProvider {
@@ -113,6 +128,9 @@ export interface SearchQuery {
   workspace?: string;
   tags?: string[];
   pageType?: PageType;
+  zone?: PageZone;
+  visibility?: PageVisibility;
+  apiVersion?: string;
   includeRaw?: boolean;
   defaultReviewIntervalDays?: number;
 }
@@ -218,6 +236,8 @@ export interface SearchIndex {
     updated_at: string;
     code_paths: string[];
   }>;
+  /** Returns max chunk cosine similarity per page path when an embedder is configured. */
+  pageCosineScores?(queryText: string, pagePaths: string[]): Promise<Map<string, number>>;
   close(): void;
 }
 
@@ -401,8 +421,8 @@ export class SqliteSearchIndex implements SearchIndex {
 
       this.db
         .prepare(
-          `INSERT INTO pages (path, page_id, workspace, title, page_type, status, tags_json, frontmatter_json, content_hash, revision, updated_at, is_raw)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+          `INSERT INTO pages (path, page_id, workspace, title, page_type, status, tags_json, frontmatter_json, content_hash, revision, updated_at, is_raw, zone, visibility, api_version)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
            ON CONFLICT(path) DO UPDATE SET
              page_id = excluded.page_id,
              workspace = excluded.workspace,
@@ -414,7 +434,10 @@ export class SqliteSearchIndex implements SearchIndex {
              content_hash = excluded.content_hash,
              revision = excluded.revision,
              updated_at = excluded.updated_at,
-             is_raw = 0`,
+             is_raw = 0,
+             zone = excluded.zone,
+             visibility = excluded.visibility,
+             api_version = excluded.api_version`,
         )
         .run(
           normalizedPath,
@@ -428,6 +451,9 @@ export class SqliteSearchIndex implements SearchIndex {
           params.contentHash,
           params.revision,
           params.frontmatter.updated_at,
+          params.frontmatter.zone ?? inferZoneFromPath(normalizedPath),
+          params.frontmatter.visibility ?? 'private',
+          params.frontmatter.dev_docs?.version ?? null,
         );
 
       const insertChunk = this.db.prepare(
@@ -527,7 +553,7 @@ export class SqliteSearchIndex implements SearchIndex {
       this.db.exec('DELETE FROM links; DELETE FROM chunks; DELETE FROM pages;');
     });
 
-    const wikiFiles = await store.listWikiFiles('wiki');
+    const wikiFiles = await store.listCanonicalPageFiles();
     const rawFiles = await store.listRawFiles();
     const revisions = await store.listFileRevisions();
     for (const wikiFile of wikiFiles) await this.indexPageFile(store, wikiFile, revisions.get(wikiFile));
@@ -541,7 +567,7 @@ export class SqliteSearchIndex implements SearchIndex {
       content_hash: string;
     }>;
     const known = new Map(rows.map((r) => [r.path, r.content_hash]));
-    const wikiFiles = await store.listWikiFiles('wiki');
+    const wikiFiles = await store.listCanonicalPageFiles();
     let indexed = 0;
     for (const file of [...wikiFiles, ...(await store.listRawFiles())]) {
       const before = known.get(file);
@@ -609,6 +635,18 @@ export class SqliteSearchIndex implements SearchIndex {
     if (query.pageType) {
       whereClauses.push('p.page_type = ?');
       filterParams.push(query.pageType);
+    }
+    if (query.zone) {
+      whereClauses.push('p.zone = ?');
+      filterParams.push(query.zone);
+    }
+    if (query.visibility) {
+      whereClauses.push('p.visibility = ?');
+      filterParams.push(query.visibility);
+    }
+    if (query.apiVersion) {
+      whereClauses.push('p.api_version = ?');
+      filterParams.push(query.apiVersion);
     }
 
     const filterSql = whereClauses.length > 0 ? whereClauses.join(' AND ') : '1=1';
@@ -953,8 +991,9 @@ export class SqliteSearchIndex implements SearchIndex {
 
   getBacklinks(pagePath: string, pageId?: string): LinkRecord[] {
     const normalized = normalizeWikiPath(pagePath);
-    const stem = normalized.replace(/^wiki\//, '').replace(/\.md$/, '');
-    const candidates = [normalized, `wiki/${stem}`, stem, `${stem}.md`];
+    const zonePrefix = normalized.startsWith('docs/') ? 'docs/' : 'wiki/';
+    const stem = normalized.replace(/^(wiki|docs)\//, '').replace(/\.md$/, '');
+    const candidates = [normalized, `${zonePrefix}${stem}`, stem, `${stem}.md`];
     if (pageId) candidates.push(pageId);
     const placeholders = candidates.map(() => '?').join(',');
     const rows = this.db
@@ -1162,6 +1201,31 @@ export class SqliteSearchIndex implements SearchIndex {
       });
     }
     return out;
+  }
+
+  async pageCosineScores(queryText: string, pagePaths: string[]): Promise<Map<string, number>> {
+    const scores = new Map<string, number>();
+    if (!this.embedder || !queryText.trim() || pagePaths.length === 0) return scores;
+    const [queryVec] = await this.embedder.embed([queryText]);
+    if (!queryVec || queryVec.length === 0) return scores;
+    const unique = [...new Set(pagePaths)];
+    const placeholders = unique.map(() => '?').join(',');
+    const rows = this.db
+      .prepare(
+        `SELECT c.page_path AS page_path, ce.vector_blob AS vector_blob
+         FROM chunk_embeddings ce
+         JOIN chunks c ON c.id = ce.chunk_id
+         WHERE c.page_path IN (${placeholders})`,
+      )
+      .all(...unique) as unknown as Array<{ page_path: string; vector_blob: Uint8Array }>;
+    for (const row of rows) {
+      const sim = cosineSimilarity(queryVec, decodeFloat32Vector(row.vector_blob));
+      const prev = scores.get(row.page_path);
+      if (prev === undefined || sim > prev) {
+        scores.set(row.page_path, sim);
+      }
+    }
+    return scores;
   }
 
   close(): void {

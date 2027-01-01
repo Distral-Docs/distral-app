@@ -9,6 +9,7 @@ import {
   RemoteSyncConflictError,
   ValidationError,
   normalizeAssetPath,
+  normalizeSpecFilePath,
   normalizeWikiPath,
   parseCanonicalMarkdown,
   serializeCanonicalMarkdown,
@@ -57,7 +58,8 @@ export interface CommitMetadata {
     | 'asset_upload'
     | 'move'
     | 'delete'
-    | 'restore';
+    | 'restore'
+    | 'snapshot_create';
   summary: string;
   actor: string;
   client: string;
@@ -593,8 +595,13 @@ export class GitKnowledgeStore {
 
   async listWikiFiles(rootPath = 'wiki'): Promise<string[]> {
     const normalizedRoot = trimChar(rootPath.replace(/\\/g, '/'), '/') || 'wiki';
-    if (normalizedRoot !== 'wiki' && !normalizedRoot.startsWith('wiki/')) {
-      throw new ValidationError(`Root path "${rootPath}" must be inside wiki/`);
+    const allowedRoot =
+      normalizedRoot === 'wiki' ||
+      normalizedRoot.startsWith('wiki/') ||
+      normalizedRoot === 'docs' ||
+      normalizedRoot.startsWith('docs/');
+    if (!allowedRoot) {
+      throw new ValidationError(`Root path "${rootPath}" must be inside wiki/ or docs/`);
     }
     const absRoot = this.resolveSafePath(normalizedRoot);
     if (!(await this.pathExists(absRoot))) {
@@ -603,6 +610,93 @@ export class GitKnowledgeStore {
     const files: string[] = [];
     await this.walkMarkdownFiles(absRoot, normalizedRoot, files);
     return files.sort();
+  }
+
+  /** Lists canonical Markdown pages across both `/wiki/` and `/docs/` zones. */
+  async listCanonicalPageFiles(): Promise<string[]> {
+    const [wikiFiles, docsFiles] = await Promise.all([
+      this.listWikiFiles('wiki'),
+      this.listWikiFiles('docs'),
+    ]);
+    return [...wikiFiles, ...docsFiles].sort();
+  }
+
+  async readSpecFile(specPath: string): Promise<{ specPath: string; content: string; contentHash: string }> {
+    const normalized = normalizeSpecFilePath(specPath);
+    const content = await this.readRawRepoFile(normalized);
+    return { specPath: normalized, content, contentHash: sha256(content) };
+  }
+
+  async listSpecFiles(workspace?: string): Promise<string[]> {
+    const rootRel = workspace ? `docs/${workspace}` : 'docs';
+    const absRoot = this.resolveSafePath(rootRel);
+    if (!(await this.pathExists(absRoot))) return [];
+    const out: string[] = [];
+    const walk = async (dirAbs: string, relPrefix: string): Promise<void> => {
+      const entries = await fs.readdir(dirAbs, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.name.startsWith('.')) continue;
+        const entryAbs = path.join(dirAbs, entry.name);
+        const entryRel = `${relPrefix}/${entry.name}`;
+        if (entry.isDirectory()) {
+          await walk(entryAbs, entryRel);
+        } else if (entry.isFile() && /\.(ya?ml|json)$/i.test(entry.name)) {
+          try {
+            out.push(normalizeSpecFilePath(entryRel));
+          } catch {
+            // Skip invalid paths
+          }
+        }
+      }
+    };
+    await walk(absRoot, rootRel);
+    return out.sort();
+  }
+
+  async listFilesAtCommit(commitSha: string, prefix = ''): Promise<string[]> {
+    if (!/^[a-f0-9]{7,40}$/i.test(commitSha)) {
+      throw new ValidationError(`Invalid commit SHA "${commitSha}"`);
+    }
+    const args = ['ls-tree', '-r', '--name-only', commitSha];
+    if (prefix) args.push('--', prefix);
+    const raw = await this.git.raw(args).catch(() => '');
+    return raw
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .sort();
+  }
+
+  async createTag(tagName: string, commitSha: string, message: string): Promise<void> {
+    if (!/^[a-zA-Z0-9._/-]+$/.test(tagName) || tagName.includes('..')) {
+      throw new ValidationError(`Invalid Git tag name "${tagName}"`);
+    }
+    if (!/^[a-f0-9]{7,40}$/i.test(commitSha)) {
+      throw new ValidationError(`Invalid commit SHA "${commitSha}"`);
+    }
+    await this.git.raw(['tag', '-a', tagName, commitSha, '-m', message]);
+  }
+
+  async readPageFileAtCommit(pagePath: string, commitSha: string): Promise<StoredPage> {
+    const normalized = normalizeWikiPath(pagePath);
+    if (!/^[a-f0-9]{7,40}$/i.test(commitSha)) {
+      throw new ValidationError(`Invalid commit SHA "${commitSha}"`);
+    }
+    let raw: string;
+    try {
+      raw = await this.git.raw(['show', `${commitSha}:${normalized}`]);
+    } catch {
+      throw new NotFoundError(`Page "${normalized}" not found at commit ${commitSha.slice(0, 12)}`);
+    }
+    const { frontmatter, body } = parseCanonicalMarkdown(raw);
+    return {
+      pagePath: normalized,
+      raw,
+      frontmatter,
+      body,
+      contentHash: sha256(raw),
+      revision: commitSha,
+    };
   }
 
   async listRawFiles(): Promise<string[]> {
@@ -906,7 +1000,10 @@ export class GitKnowledgeStore {
       }
     };
     const others = commit.changedFiles.filter(
-      (f) => f !== relPath && f.endsWith('.md') && (f.startsWith('wiki/') || f.startsWith(`${TRASH_ROOT}/`)),
+      (f) =>
+        f !== relPath &&
+        f.endsWith('.md') &&
+        (f.startsWith('wiki/') || f.startsWith('docs/') || f.startsWith(`${TRASH_ROOT}/`)),
     );
     if (others.length === 0) return null;
     const id = await idIn(commit.commitSha, relPath);

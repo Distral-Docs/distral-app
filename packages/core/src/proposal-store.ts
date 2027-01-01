@@ -17,12 +17,22 @@ import {
   type ChangeOperation,
   type ChangeProposal,
   type ConflictHunk,
+  type DevDocsMetadata,
   type PageType,
+  type PageVisibility,
+  type PageZone,
+  type PropertyValue,
   type ProposalStatus,
   type ProviderMetadata,
   type ReconciliationResult,
   type RoutingSuggestion,
+  type TypedRelation,
 } from '@distral/shared';
+import {
+  OntologyViolationError,
+  derivePageIdFromPath,
+} from '@distral/shared';
+import { validateAgainstOntology } from './ontology.js';
 import type { LlmAssistProvider } from './assist-provider.js';
 import type { KnowledgeService } from './knowledge-service.js';
 import { findClashes, settleClashes } from './clashes.js';
@@ -80,6 +90,12 @@ export interface ProposeChangeInput {
   page_type?: PageType;
   tags?: string[];
   content_markdown?: string;
+  code_paths?: string[];
+  properties?: Record<string, PropertyValue>;
+  relations?: TypedRelation[];
+  zone?: PageZone;
+  visibility?: PageVisibility;
+  dev_docs?: DevDocsMetadata;
   expected_revision?: string;
   expected_content_hash?: string;
   action?: 'link' | 'unlink';
@@ -550,6 +566,12 @@ export class ProposalService {
             content_markdown: proposedMarkdown,
             sources: input.sources ?? [],
             related: input.related ?? [],
+            ...(input.code_paths !== undefined ? { code_paths: input.code_paths } : {}),
+            ...(input.properties !== undefined ? { properties: input.properties } : {}),
+            ...(input.relations !== undefined ? { relations: input.relations } : {}),
+            ...(input.zone !== undefined ? { zone: input.zone } : {}),
+            ...(input.visibility !== undefined ? { visibility: input.visibility } : {}),
+            ...(input.dev_docs !== undefined ? { dev_docs: input.dev_docs } : {}),
             actor: input.actor,
             client: input.client,
             authorization_basis: input.authorization_basis,
@@ -566,12 +588,56 @@ export class ProposalService {
             content_markdown: proposedMarkdown,
             sources: input.sources ?? [],
             related: input.related,
+            ...(input.code_paths !== undefined ? { code_paths: input.code_paths } : {}),
+            ...(input.properties !== undefined ? { properties: input.properties } : {}),
+            ...(input.relations !== undefined ? { relations: input.relations } : {}),
+            ...(input.zone !== undefined ? { zone: input.zone } : {}),
+            ...(input.visibility !== undefined ? { visibility: input.visibility } : {}),
+            ...(input.dev_docs !== undefined ? { dev_docs: input.dev_docs } : {}),
             superseded_decisions: input.superseded_decisions ?? [],
             actor: input.actor,
             client: input.client,
             authorization_basis: input.authorization_basis,
             change_summary: input.change_summary,
           });
+
+    // Validate proposed typed fields/relations/required sections against the merged ontology up front.
+    if (
+      (payload.operation === 'create' || payload.operation === 'update') &&
+      (payload.properties !== undefined || payload.relations !== undefined)
+    ) {
+      const ontology = await this.knowledge.loadMergedOntology(workspace);
+      if (ontology) {
+        const existingPage =
+          payload.operation === 'update'
+            ? await this.knowledge.store.readPageFile(normalizedPath).catch(() => null)
+            : null;
+        const pageType = payload.page_type ?? existingPage?.frontmatter.page_type ?? 'note';
+        const effectiveProps = payload.properties ?? existingPage?.frontmatter.properties ?? {};
+        const effectiveRels = payload.relations ?? existingPage?.frontmatter.relations ?? [];
+        const issues = validateAgainstOntology({
+          ontology,
+          frontmatter: { page_type: pageType, properties: effectiveProps, relations: effectiveRels },
+          body: proposedMarkdown,
+          pagePath: normalizedPath,
+          pageId: existingPage?.frontmatter.id ?? derivePageIdFromPath(normalizedPath),
+          resolveTarget: (ref) => {
+            const found = this.knowledge.index.findPage(ref);
+            if (!found) return null;
+            if (!principal.workspaces.includes('*') && !principal.workspaces.includes(found.workspace)) {
+              return null;
+            }
+            return { path: found.path, page_type: found.page_type as PageType };
+          },
+        });
+        if (issues.length > 0 && ontology.enforcement === 'reject') {
+          throw new OntologyViolationError(
+            `Proposed change does not fit the wiki's ontology: ${issues.map((i) => i.message).join('; ')}`,
+            { page_path: normalizedPath, issues },
+          );
+        }
+      }
+    }
 
     const proposal: ChangeProposal = {
       id: `prop_${randomUUID()}`,

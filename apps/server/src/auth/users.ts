@@ -77,6 +77,10 @@ export interface SignInIdentity {
    * roles follow the provider's instead of drifting from them.
    */
   role?: UserRole;
+  /** Optional verified group memberships from OIDC. */
+  groups?: string[];
+  /** Optional workspace grants derived from OIDC groups (applied when present). */
+  workspaceGrants?: WorkspaceGrant[];
 }
 
 export class SignInRefusedError extends Error {
@@ -128,6 +132,10 @@ export function userForSignIn(
   }
   if (identity.role && identity.role !== user.role) {
     user = store.users.update(user.id, { role: identity.role });
+  }
+  if (identity.workspaceGrants && identity.workspaceGrants.length > 0) {
+    store.users.setGrants(user.id, identity.workspaceGrants);
+    user = store.users.findById(user.id)!;
   }
   store.users.recordSignIn(user.id);
   return user;
