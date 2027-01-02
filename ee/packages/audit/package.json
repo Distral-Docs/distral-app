@@ -19,6 +19,6 @@
   "dependencies": {
     "@distral/core": "*",
     "@distral/shared": "*",
-    "hono": "^4.11.4"
+    "hono": "^5.0.6"
   }
 }
