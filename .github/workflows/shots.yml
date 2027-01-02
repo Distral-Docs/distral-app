@@ -1,0 +1,50 @@
+name: Pictures for the split of 302
+on:
+  push:
+    branches: [pr-screenshots/split-302]
+permissions:
+  contents: read
+jobs:
+  shoot:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: before, ref: main }
+          - { label: public-docs, ref: split/public-docs }
+          - { label: imports, ref: split/imports }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: tools }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: app, ref: "${{ matrix.ref }}" }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: "24" }
+      - name: Build
+        working-directory: app
+        run: npm ci && npm run build && npx playwright install --with-deps chromium
+      - name: Take the pictures
+        working-directory: app
+        env:
+          PORT: "3333"
+          HOST: 127.0.0.1
+          BASE_URL: http://127.0.0.1:3333
+          DATA_DIR: ${{ runner.temp }}/data
+          LOCAL_ADMIN_USERNAME: admin
+          LOCAL_ADMIN_PASSWORD: pictures-only-password
+          JWT_SECRET: pictures-only-jwt-secret-at-least-32-characters
+          DISTRAL_PUBLIC_DOCS: "true"
+          LABEL: ${{ matrix.label }}
+          OUT: ${{ runner.temp }}/shots
+        run: |
+          npm start > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 60); do curl -fs http://127.0.0.1:3333/health > /dev/null && break; sleep 1; done
+          cp ../tools/shoot.mjs ./shoot.mjs
+          node shoot.mjs || { tail -50 "$RUNNER_TEMP/server.log"; exit 1; }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: shots-${{ matrix.label }}
+          path: ${{ runner.temp }}/shots
+          retention-days: 5
