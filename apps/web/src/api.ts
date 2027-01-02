@@ -205,6 +205,13 @@ export interface ChangeProposal {
   unified_diff: string;
   conflicts: ConflictHunk[];
   derived_mermaid_diagram: string | null;
+  /** What approving does, beyond the text in the diff. */
+  payload?: {
+    operation: string;
+    code_paths?: string[];
+    properties?: Record<string, PropertyValue>;
+    relations?: Array<{ rel: string; to: string }>;
+  };
   provider_metadata: {
     mode: 'deterministic' | 'llm_assisted';
     provider?: string;
@@ -466,6 +473,50 @@ export interface SchemaResponse {
   tags: string[];
   ontology: Ontology | null;
   ontology_summary: string | null;
+  /** Page templates from extensions that are switched on. */
+  extension_templates?: ExtensionPageTemplate[];
+}
+
+export interface ExtensionPageTemplate {
+  id: string;
+  extension_id: string;
+  title: string;
+  description?: string;
+  page_type: string;
+  workspaces: string[];
+  markdown: string;
+}
+
+export interface OntologyQueryRequest {
+  workspace?: string;
+  page_type?: string;
+  status?: string;
+  verification_status?: string;
+  where?: Array<{ property: string; op: 'contains' | 'exists' | 'eq'; value?: PropertyValue }>;
+  group_by?: string;
+  sort_by?: string;
+  sort_dir?: 'asc' | 'desc';
+  limit?: number;
+  offset?: number;
+}
+
+export interface OntologyQueryRow {
+  page_path: string;
+  page_id: string;
+  title: string;
+  workspace: string;
+  page_type: string;
+  status: string;
+  tags: string[];
+  properties: Record<string, PropertyValue>;
+  verification_status: string;
+  updated_at: string;
+}
+
+export interface OntologyQueryResponse {
+  total: number;
+  items: OntologyQueryRow[];
+  groups?: Array<{ value: string; count: number }>;
 }
 
 export interface OntologyIssue {
@@ -1166,6 +1217,8 @@ export const api = {
   },
   schema: () => apiFetch<SchemaResponse>('/api/schema'),
   graph: () => apiFetch<GraphResponse>('/api/graph'),
+  queryOntology: (query: OntologyQueryRequest) =>
+    apiFetch<OntologyQueryResponse>('/api/ontology/query', { method: 'POST', body: JSON.stringify(query) }),
   validatePage: (body: {
     page_path?: string;
     page_type: string;

@@ -1,11 +1,14 @@
 import { z } from 'zod';
 import {
   AuthorizationBasisSchema,
+  CodePathPatternSchema,
   PageIdSchema,
   PageStatusSchema,
   PageTypeSchema,
+  PropertyValueSchema,
   SourceRefSchema,
   SupersededDecisionSchema,
+  TypedRelationSchema,
 } from './schemas.js';
 
 export const LlmAssistProviderNameSchema = z.enum([
@@ -25,6 +28,13 @@ export const ProviderMetadataSchema = z.object({
 });
 export type ProviderMetadata = z.infer<typeof ProviderMetadataSchema>;
 
+/** Typed fields a proposal can set; the page keeps its own where one is left out. */
+const TypedFields = {
+  code_paths: z.array(CodePathPatternSchema).optional(),
+  properties: z.record(z.string(), PropertyValueSchema).optional(),
+  relations: z.array(TypedRelationSchema).optional(),
+};
+
 export const ChangeOperationSchema = z.discriminatedUnion('operation', [
   z.object({
     operation: z.literal('create'),
@@ -38,6 +48,7 @@ export const ChangeOperationSchema = z.discriminatedUnion('operation', [
     content_markdown: z.string().min(1),
     sources: z.array(SourceRefSchema).default([]),
     related: z.array(z.string().min(1)).default([]),
+    ...TypedFields,
     actor: z.string().min(1),
     client: z.string().min(1),
     authorization_basis: AuthorizationBasisSchema,
@@ -56,6 +67,7 @@ export const ChangeOperationSchema = z.discriminatedUnion('operation', [
     sources: z.array(SourceRefSchema).default([]),
     append_sources: z.boolean().default(true),
     related: z.array(z.string().min(1)).optional(),
+    ...TypedFields,
     superseded_decisions: z.array(SupersededDecisionSchema).default([]),
     actor: z.string().min(1),
     client: z.string().min(1),

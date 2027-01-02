@@ -10,6 +10,7 @@ This page grows as each importer lands. Today:
 | Markdown folder (Obsidian, Logseq, Foam, Bear, Outline, Joplin, a docs folder, a Distral export) | A ZIP or a folder | Available (command line, API, web app) |
 | Notion (Markdown & CSV, or HTML) | The ZIP from **Settings → Export all workspace content**, or a page's **••• → Export** with subpages | Available (command line, API, web app) |
 | Confluence (Cloud or Data Center space export, HTML) | The ZIP from **Space settings → Export space → HTML** | Available (command line, API, web app) |
+| Confluence (Cloud or Data Center space export, XML) | The ZIP from **Space settings → Export space → XML** | Available (command line, API, web app) |
 | Mintlify, GitBook, Docusaurus, MkDocs | The docs repository as a ZIP (GitHub: **Code → Download ZIP**) or a folder | Available (command line, API, web app) |
 | Google Docs and Word | Google Takeout of Drive (Docs as `.docx`, the default), a folder of `.docx` files, or a Google Doc downloaded as **Web page (.html, zipped)** | Available (command line, API, web app) |
 | Single Markdown or HTML files | Files picked on the **Import** screen | Available (web app) |
@@ -142,7 +143,24 @@ import the ZIP.
 - Info, note, tip and warning panels become quotes; code blocks keep their
   language.
 - Comments, page history and restrictions aren't in Confluence's HTML export,
-  so they can't come along. The XML export isn't read yet.
+  so they can't come along. The XML export has the comments and every kind of
+  attachment.
+
+### The XML export
+
+**Space settings → Export space → XML** holds more than the HTML one. On top of
+the above, the import brings:
+
+- **Attached documents**: PDF, Word, Excel, PowerPoint, text, Markdown, CSV,
+  JSON, YAML, XML and ZIP files up to 25 MB, in their newest version. Readers
+  get them as a download. Other kinds are reported, with a note in the page.
+- **Comments**, as a list at the end of the page with who wrote them and when.
+- `confluence_space` and `confluence_version`, next to `confluence_page_id`.
+
+Only the current version of a published page is imported. Drafts, deleted pages
+and blog posts are left out and counted in the report. A Jira macro becomes the
+issue's key. Cloud exports carry account ids in place of names; those aren't
+written into pages.
 
 ## Notion and Confluence with an API token
 
@@ -218,7 +236,8 @@ OpenAPI files) aren't imported.
 Nothing is dropped silently. The report lists, file by file:
 
 - links to pages that weren't in the export (kept as plain text),
-- attachments that aren't images, and images in other formats or over 3 MB
+- attachments that aren't images (except from a Confluence XML export), and
+  images in other formats or over 3 MB
   (a visible note marks each place in the page),
 - embedded notes, which become links because Distral doesn't show one page
   inside another,

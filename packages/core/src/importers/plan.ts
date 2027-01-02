@@ -1,6 +1,6 @@
 import type { PageType, PropertyValue, SourceRef } from '@distral/shared';
 import { findWikilinks, slugifyTitle } from '@distral/shared';
-import { detectImageFormat, MAX_ASSET_BYTES } from '../knowledge-service.js';
+import { detectAttachment, detectImageFormat, MAX_ASSET_BYTES, MAX_ATTACHMENT_BYTES } from '../knowledge-service.js';
 import { inferPageType } from '../import-triage.js';
 import { MARKERS, type ImportedExport, type ImportedPage, type ImportIssue } from './model.js';
 import { replaceMarkdownLinks, transformProse } from './markdown-scan.js';
@@ -195,20 +195,27 @@ export function planImport(exp: ImportedExport, options: PlanOptions): ImportPla
         if (!link.target.startsWith(MARKERS.file)) return undefined;
         const key = safeDecode(link.target.slice(MARKERS.file.length));
         const file = exp.files.get(key);
-        const name = basename(key);
+        const name = exp.fileNames?.get(file?.path ?? key) ?? basename(key);
         if (!file) {
           linksUnresolved += 1;
           warn(`"${name}" is referenced but wasn't in the export.`);
           return link.image ? `*(Image not imported: ${name})*` : link.label || name;
         }
         usedFiles.add(file.path);
-        const format = detectImageFormat(Buffer.from(file.data.buffer, file.data.byteOffset, file.data.byteLength));
+        const data = Buffer.from(file.data.buffer, file.data.byteOffset, file.data.byteLength);
+        const format = detectImageFormat(data);
+        const document = !format && exp.keepFiles && !link.image ? detectAttachment(name, data) : null;
+        if (document && data.length <= MAX_ATTACHMENT_BYTES) {
+          assets.set(file.path, { key: file.path, sourcePath: file.path, filename: name, bytes: data.length, mimeType: document.mime });
+          assetKeys.add(file.path);
+          return `[${link.label || name}](${ASSET_MARKER}${encodeURIComponent(file.path)})`;
+        }
         if (format && file.data.byteLength <= maxImageBytes) {
           if (!assets.has(file.path)) {
             assets.set(file.path, {
               key: file.path,
               sourcePath: file.path,
-              filename: basename(file.path),
+              filename: name,
               bytes: file.data.byteLength,
               mimeType: format.mime,
             });
@@ -217,11 +224,13 @@ export function planImport(exp: ImportedExport, options: PlanOptions): ImportPla
           const alt = link.image ? link.label : link.label || name;
           return `![${alt}](${ASSET_MARKER}${encodeURIComponent(file.path)})`;
         }
-        const why = format
-          ? `it is larger than ${Math.round(maxImageBytes / 1024 / 1024)} MB`
+        const why = format || document
+          ? `it is larger than ${Math.round((format ? maxImageBytes : MAX_ATTACHMENT_BYTES) / 1024 / 1024)} MB`
           : /\.(svg|bmp|tiff?|heic|avif|ico)$/i.test(name)
             ? 'Distral stores PNG, JPEG, WebP and GIF images'
-            : 'Distral stores images only';
+            : exp.keepFiles
+              ? 'Distral does not store files of its kind'
+              : 'Distral stores images only';
         warn(`"${name}" was not imported because ${why}. A note marks its place.`);
         return link.image
           ? `*(Image not imported: ${name})*`
@@ -306,6 +315,7 @@ export function renderPageBody(page: PlannedPage, urls: Map<string, string>): st
     if (!link.target.startsWith(ASSET_MARKER)) return undefined;
     const key = safeDecode(link.target.slice(ASSET_MARKER.length));
     const url = urls.get(key);
+    if (!link.image) return url ? `[${link.label}](${url})` : `*(Attachment not imported: ${link.label || basename(key)})*`;
     return url ? `![${link.label}](${url})` : `*(Image not imported: ${basename(key)})*`;
   });
 }

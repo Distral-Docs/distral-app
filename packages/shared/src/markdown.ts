@@ -88,9 +88,29 @@ export function assertNewPagePath(input: string): string {
 }
 
 /**
- * Normalizes and validates an asset path so binary assets remain strictly confined to `assets/`.
+ * Normalizes and validates an asset path so images and attached files remain strictly confined to `assets/`.
  */
-const ALLOWED_ASSET_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
+const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+
+/**
+ * Documents a page can link to, with the type they are served as. They are always sent as a
+ * download, never shown by the browser, and no type that can run script is on the list.
+ */
+export const ATTACHMENT_MIME_TYPES: Readonly<Record<string, string>> = {
+  '.pdf': 'application/pdf',
+  '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.csv': 'text/csv; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.yaml': 'application/yaml; charset=utf-8',
+  '.yml': 'application/yaml; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.zip': 'application/zip',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+};
+const ALLOWED_ASSET_EXTENSIONS = new Set([...IMAGE_EXTENSIONS, ...Object.keys(ATTACHMENT_MIME_TYPES)]);
 
 export function normalizeAssetPath(input: string): string {
   if (!input || input.includes('\0')) {
@@ -120,7 +140,7 @@ export function normalizeAssetPath(input: string): string {
   const ext = dotIdx === -1 ? '' : filename.slice(dotIdx);
   if (!ALLOWED_ASSET_EXTENSIONS.has(ext)) {
     throw new ValidationError(
-      `Invalid asset extension "${ext || 'none'}": allowed types are PNG, JPEG, WebP, and GIF`,
+      `Invalid asset extension "${ext || 'none'}": allowed types are PNG, JPEG, WebP and GIF images, and ${Object.keys(ATTACHMENT_MIME_TYPES).join(', ')} files`,
     );
   }
 

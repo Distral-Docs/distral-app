@@ -32,6 +32,7 @@ import {
   type GraphFilters,
 } from '../ui/graph-logic';
 import { useDeveloperMode } from './DeveloperMode';
+import { PropertiesReport } from './PropertiesReport';
 import { EmptyStateCard, ErrorRecoveryBanner, ListViewSkeleton } from './UiStates';
 
 type Transform = { x: number; y: number; k: number };
@@ -66,7 +67,7 @@ export function GraphView({
   const [selected, setSelected] = useState<string | null>(initialFocus ?? null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [mode, setMode] = useState<'graph' | 'list'>('graph');
+  const [mode, setMode] = useState<'graph' | 'list' | 'properties'>('graph');
   const [showUnresolved, setShowUnresolved] = useState(false);
   const [transform, setTransform] = useState<Transform>({ x: 0, y: 0, k: 1 });
   const [, setTick] = useState(0);
@@ -528,7 +529,9 @@ export function GraphView({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-sm border border-[var(--border-default)] bg-[var(--bg-card)] focus-within:border-[var(--accent)]">
+          <label
+            className={`${mode === 'properties' ? 'hidden' : 'inline-flex'} items-center gap-1.5 px-2.5 py-1.5 rounded-sm border border-[var(--border-default)] bg-[var(--bg-card)] focus-within:border-[var(--accent)]`}
+          >
             <Search className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
             <span className="sr-only">Find a page in the graph</span>
             <input
@@ -546,7 +549,7 @@ export function GraphView({
             />
           </label>
           <div role="group" aria-label="Graph layout" className="inline-flex rounded-sm bg-[var(--bg-subtle)] p-0.5">
-            {(['graph', 'list'] as const).map((m) => (
+            {(['graph', 'list', 'properties'] as const).map((m) => (
               <button
                 key={m}
                 type="button"
@@ -556,7 +559,7 @@ export function GraphView({
                   mode === m ? 'bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-[var(--shadow-xs)]' : 'text-[var(--ink-secondary)]'
                 }`}
               >
-                {m === 'graph' ? 'Graph' : 'List'}
+                {{ graph: 'Graph', list: 'List', properties: 'Properties' }[m]}
               </button>
             ))}
           </div>
@@ -579,8 +582,8 @@ export function GraphView({
         </div>
       )}
 
-      {/* Filters */}
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+      {/* Filters for the graph and its list; the properties report has its own. */}
+      <div className={`${mode === 'properties' ? 'hidden' : 'flex'} flex-wrap items-center gap-x-6 gap-y-2`}>
         <div role="group" aria-label="Page types" className="-ml-2 flex flex-wrap items-center">
           {facets.types.map(({ type, count }) => {
             const on = !filters.hiddenTypes.has(type);
@@ -660,7 +663,7 @@ export function GraphView({
         </div>
       </div>
 
-      {data.nodes.length > 0 && data.edges.length === 0 && (
+      {mode !== 'properties' && data.nodes.length > 0 && data.edges.length === 0 && (
         <div
           role="status"
           className="px-3.5 py-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 text-xs text-[var(--ink-secondary)] flex flex-wrap items-center justify-between gap-2"
@@ -680,7 +683,14 @@ export function GraphView({
         </div>
       )}
 
-      {model.nodes.length === 0 ? (
+      {mode === 'properties' && data.nodes.length > 0 ? (
+        <PropertiesReport
+          ontology={ontology}
+          pageTypes={facets.types.map(({ type }) => type)}
+          spaces={facets.workspaces}
+          onOpenPage={onOpenPage}
+        />
+      ) : model.nodes.length === 0 ? (
         <EmptyStateCard
           icon={<Network className="w-5 h-5" aria-hidden="true" />}
           title={data.nodes.length === 0 ? 'No pages in your graph yet' : 'Filters hide every page'}

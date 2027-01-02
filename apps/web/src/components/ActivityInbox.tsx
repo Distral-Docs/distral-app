@@ -21,6 +21,7 @@ import { DiffViewer } from './DiffViewer';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { PersonName } from './PersonName';
 import { ProposalReviewPanel } from './ProposalReviewPanel';
+import { ProposedFields } from './ProposedFields';
 import { useModeCopy } from './DeveloperMode';
 import { EmptyStateCard, ErrorRecoveryBanner } from './UiStates';
 import { Status, ViewHeader, ViewTabs } from './ViewChrome';
@@ -514,6 +515,8 @@ export function ActivityInbox({
                         <DiffViewer diff={diff} flush />
                       </div>
                     )}
+
+                    <ProposedFields payload={prop.payload} />
 
                     <ProposalReviewPanel
                       proposalId={prop.id}

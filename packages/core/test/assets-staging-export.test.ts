@@ -253,7 +253,7 @@ describe('asset reference helpers', () => {
       `![b](${BASE}/api/assets/eng/b-1.png "Title")`,
       '![c](assets/eng/c-1.png)',
       '<img src="assets/eng/d-1.png" alt="d">',
-      '[not an image path](/api/assets/eng/readme.txt)',
+      '[not an image path](/api/assets/eng/readme.exe)',
       '![e](https://other.example/api/assets/eng/e-1.png)',
     ].join('\n');
     const opts = { origins: [BASE] };
@@ -268,7 +268,7 @@ describe('asset reference helpers', () => {
     expect(rewritten).toContain('![b](../../assets/eng/b-1.png "Title")');
     expect(rewritten).toContain('![c](../../assets/eng/c-1.png)');
     expect(rewritten).toContain('<img src="../../assets/eng/d-1.png"');
-    expect(rewritten).toContain('(/api/assets/eng/readme.txt)');
+    expect(rewritten).toContain('(/api/assets/eng/readme.exe)');
     expect(rewritten).toContain('https://other.example/api/assets/eng/e-1.png');
 
     const absolute = absolutizeAssetUrls(md, `${BASE}/`, opts);

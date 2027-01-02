@@ -33,6 +33,7 @@ import { formatSpaceName, titleFromPath } from '../ui/platform';
 import {
   findPageTemplate,
   PAGE_TEMPLATES,
+  fillTemplate,
   replaceSpaceInPath,
   slugifySpace,
   spaceOfPath,
@@ -1200,6 +1201,22 @@ export function PageEditor({
                         {tpl.label}
                       </button>
                     ))}
+                    {(schema?.extension_templates ?? [])
+                      .filter((tpl) => tpl.workspaces.some((w) => w === '*' || w === activeSpace))
+                      .map((tpl) => (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          title={tpl.description}
+                          onClick={() => {
+                            setPageType(tpl.page_type);
+                            setContent(fillTemplate(tpl.markdown));
+                          }}
+                          className="px-2.5 py-1 rounded-sm text-xs font-medium hover:bg-[var(--bg-hover)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                        >
+                          {tpl.title}
+                        </button>
+                      ))}
                     <button
                       type="button"
                       onClick={() => setTemplatesDismissed(true)}

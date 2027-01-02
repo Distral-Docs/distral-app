@@ -602,7 +602,7 @@ export async function executeImportPlan(
       });
       urls.set(asset.key, res.url);
     } catch (err) {
-      options.issues.push({ kind: 'warning', sourcePath: asset.sourcePath, message: `The image could not be uploaded: ${messageOf(err)}` });
+      options.issues.push({ kind: 'warning', sourcePath: asset.sourcePath, message: `"${asset.filename}" could not be uploaded: ${messageOf(err)}` });
     }
   }
 
