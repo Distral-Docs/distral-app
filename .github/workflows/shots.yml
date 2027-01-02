@@ -4,6 +4,7 @@ on:
     branches: [pr-screenshots/split-302]
 permissions:
   contents: read
+# The pictures run on every push to this branch.
 jobs:
   shoot:
     runs-on: ubuntu-latest
