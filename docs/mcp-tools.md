@@ -1,6 +1,6 @@
 # MCP tools
 
-The 34 tools a connected assistant or coding agent gets at `/mcp`, and the scope each one needs. To show a client fewer of them, add `?tools=` to the address ([toolset profiles](client-compatibility.md#toolset-profiles--batch-read_page)).
+The 34 tools a connected assistant or coding agent gets at `/mcp`, and the scope each one needs. To show a client fewer of them, add `?tools=` to the address ([toolset profiles](client-compatibility.md#toolset-profiles--batch-read_page)). `search_knowledge`, `read_page` and `list_pages` can also read a [snapshot](snapshots.md) with `snapshot_id`.
 
 | Tool | Scope | Purpose |
 | --- | --- | --- |

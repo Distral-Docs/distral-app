@@ -25,7 +25,7 @@ function main(): void {
   const args = parseArgs(process.argv.slice(2));
   const label = args.label ?? 'cli-agent';
   const subject = args.subject ?? 'agent@local';
-  const scopesRaw = (args.scopes ?? 'knowledge:read,knowledge:write').split(',').map((s) => s.trim());
+  const scopesRaw = (args.scopes ?? (args.snapshot ? 'knowledge:read' : 'knowledge:read,knowledge:write')).split(',').map((s) => s.trim());
   const scopes: Scope[] = scopesRaw.map((s) => ScopeSchema.parse(s));
   const workspaces = (args.workspaces ?? '*').split(',').map((w) => w.trim()).filter(Boolean);
   const taskPolicyId = args['task-policy'];
@@ -45,6 +45,7 @@ function main(): void {
       taskPolicyId,
       actorType,
       expiresInDays,
+      ...(args.snapshot ? { pinnedSnapshotId: args.snapshot } : {}),
     });
     console.log(
       JSON.stringify(
@@ -54,6 +55,7 @@ function main(): void {
           subject,
           scopes,
           workspaces,
+          ...(args.snapshot ? { pinned_snapshot_id: args.snapshot } : {}),
           ...(taskPolicyId ? { task_policy_id: taskPolicyId } : {}),
           token: created.token,
         },

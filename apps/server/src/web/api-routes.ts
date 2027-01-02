@@ -27,9 +27,13 @@ import {
 import {
   analyzeImportDocuments,
   captureBrainstorm,
+  createSnapshot,
+  exportSnapshotTarball,
   extractPageActions,
   importers,
   listExtensionImporters,
+  listSnapshots,
+  resolveSnapshot,
   type CommentService,
   type ExtensionEventDispatcher,
   type ExtensionCaller,
@@ -311,6 +315,10 @@ const SIGN_IN_ERRORS = {
 } as const;
 
 const PUBLIC_AUTH_PATHS = new Set(['/api/auth/me', '/api/auth/setup', '/api/auth/login', '/api/auth/logout', '/api/sync/github-event', '/api/sync/change-event']);
+
+/** The requests that answer from a snapshot. Every other route shows or changes the current wiki. */
+const SNAPSHOT_READ_PATHS = new Set(['/api/page', '/api/search', '/api/tree', '/api/snapshots']);
+const isSnapshotRead = (method: string, path: string): boolean => method === 'GET' && SNAPSHOT_READ_PATHS.has(path);
 
 function limitParam(c: Context, fallback: number): number {
   const limit = Number.parseInt(c.req.query('limit') ?? '', 10);
@@ -599,6 +607,12 @@ export function createWebApiRoutes(deps: {
         failedSignIns.add(ip);
         return c.json({ code: 'UNAUTHORIZED', message: 'Invalid or expired PAT' }, 401);
       }
+      if (patPrincipal.pinnedSnapshotId) {
+        return c.json(
+          { code: 'SNAPSHOT_PIN_REQUIRED', message: 'A token pinned to a snapshot works for the API and MCP, not for signing in here.' },
+          403,
+        );
+      }
       const patEffective = applyUserAccess(patPrincipal, authStore);
       if (!patEffective) {
         return c.json({ code: 'FORBIDDEN', message: 'This account has been deactivated.' }, 403);
@@ -761,6 +775,15 @@ export function createWebApiRoutes(deps: {
     if (!principal) {
       return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
     }
+    if (principal.pinnedSnapshotId && !isSnapshotRead(c.req.method, c.req.path.slice(config.basePath.length))) {
+      return c.json(
+        {
+          code: 'SNAPSHOT_PIN_REQUIRED',
+          message: `This token only reads pages from snapshot "${principal.pinnedSnapshotId}".`,
+        },
+        403,
+      );
+    }
     c.set('webPrincipal' as never, principal as never);
     await next();
   });
@@ -902,7 +925,8 @@ export function createWebApiRoutes(deps: {
   app.get('/tree', async (c) => {
     try {
       const workspace = c.req.query('workspace') || undefined;
-      const result = await knowledge.listPages(getPrincipal(c), { workspace });
+      const snapshot_id = c.req.query('snapshot_id') || undefined;
+      const result = await knowledge.listPages(getPrincipal(c), { workspace, snapshot_id });
       return c.json(result);
     } catch (err) {
       return handleApiError(c, err);
@@ -926,8 +950,11 @@ export function createWebApiRoutes(deps: {
         page_type,
         include_raw,
         limit,
+        snapshot_id: c.req.query('snapshot_id') || undefined,
       });
-      const pendingCounts = proposals.getPendingProposalCountsByPath(result.hits.map((h) => h.page_path));
+      const pendingCounts = proposals.getPendingProposalCountsByPath(
+        result.snapshot_id ? [] : result.hits.map((h) => h.page_path),
+      );
       const hits = result.hits.map((hit) => {
         const pendingCount = pendingCounts.get(hit.page_path) ?? 0;
         return {
@@ -940,6 +967,7 @@ export function createWebApiRoutes(deps: {
         hits,
         total: result.total,
         ...(result.corrected_query ? { corrected_query: result.corrected_query } : {}),
+        ...(result.snapshot_id ? { snapshot_id: result.snapshot_id } : {}),
       });
     } catch (err) {
       return handleApiError(c, err);
@@ -956,8 +984,11 @@ export function createWebApiRoutes(deps: {
         include_backlinks: true,
         include_recent_revisions: true,
         recent_revisions_limit: PAGE_HISTORY_LIMIT,
+        snapshot_id: c.req.query('snapshot_id') || undefined,
       });
-      const pendingCount = proposals.getPendingProposalCountsByPath([result.page_path]).get(result.page_path) ?? 0;
+      const pendingCount = result.snapshot_id
+        ? 0
+        : (proposals.getPendingProposalCountsByPath([result.page_path]).get(result.page_path) ?? 0);
       return c.json({
         ...result,
         // The list may stop short of the page's first version, so the reader can say so.
@@ -1950,6 +1981,79 @@ export function createWebApiRoutes(deps: {
     }
   });
 
+  // Snapshots: fixed copies of the wiki. Anyone who can read may list them; each page read from one is
+  // checked like any other. Making one, or taking the whole repository away, is an admin's to do.
+  const assertWholeWikiAdmin = (principal: AuthPrincipal) => {
+    knowledge.policy.assertScope(principal, 'admin');
+    if (!principal.workspaces.includes('*')) {
+      throw new AuthorizationError('WORKSPACE_FORBIDDEN', 'Snapshots cover every workspace, and this credential does not');
+    }
+  };
+
+  app.get('/snapshots', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const snapshots = await listSnapshots(knowledge.store);
+      const pinned = principal.pinnedSnapshotId;
+      return c.json({ snapshots: pinned ? snapshots.filter((s) => s.id === pinned) : snapshots });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/snapshots', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      assertWholeWikiAdmin(principal);
+      const body = z
+        .object({
+          id: z.string().min(1).max(80),
+          label: z.string().min(1).max(200).optional(),
+          description: z.string().max(1000).optional(),
+          commit_sha: z.string().min(7).max(64).optional(),
+        })
+        .parse(await c.req.json());
+      return c.json(await createSnapshot(knowledge.store, { ...body, actor: principal.subject }), 201);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/snapshots/:id/export', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      assertWholeWikiAdmin(principal);
+      const snap = await resolveSnapshot(knowledge.store, c.req.param('id'));
+      const exported = await exportSnapshotTarball(knowledge.store, snap);
+      knowledge.audit.record({
+        actor: principal.subject,
+        client: clientLabel(principal),
+        subject: principal.subject,
+        operation: 'snapshot_export',
+        workspace: '*',
+        pageIds: [],
+        pagePaths: [],
+        sources: [],
+        outcome: 'read',
+        summary: `Exported snapshot ${snap.id} (${exported.file_count} files)`,
+      });
+      return new Response(new Uint8Array(exported.buffer), {
+        status: 200,
+        headers: {
+          'content-type': 'application/gzip',
+          'content-disposition': `attachment; filename="${exported.filename}"`,
+          'x-distral-snapshot-commit': snap.commit_sha,
+          'x-distral-snapshot-sha256': exported.sha256,
+          'x-content-type-options': 'nosniff',
+          'cache-control': 'no-store',
+        },
+      });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
   app.post('/admin/tokens', async (c) => {
     try {
       const principal = getPrincipal(c);
@@ -1958,12 +2062,21 @@ export function createWebApiRoutes(deps: {
         .object({
           label: z.string().min(1).max(80),
           subject: z.string().min(1).default(principal.subject),
-          scopes: z.array(ScopeSchema).min(1).default(['knowledge:read', 'knowledge:write']),
+          scopes: z.array(ScopeSchema).min(1).optional(),
           workspaces: z.array(z.string().min(1)).min(1).optional(),
           task_policy_id: z.string().min(1).optional(),
           expires_in_days: z.number().int().min(1).max(365).optional(),
+          /** Makes a read-only token that sees one snapshot and nothing newer. */
+          pinned_snapshot_id: z.string().min(1).max(80).optional(),
         })
+        .transform((b) => ({
+          ...b,
+          scopes: b.scopes ?? (b.pinned_snapshot_id ? ['knowledge:read' as const] : ['knowledge:read' as const, 'knowledge:write' as const]),
+        }))
         .parse(await c.req.json());
+      const pinned = body.pinned_snapshot_id
+        ? await resolveSnapshot(knowledge.store, body.pinned_snapshot_id)
+        : null;
 
       // A new token can never hold more than the caller does.
       // `evidence:operational` is an admin's to give out: it exists only on tokens made here.
@@ -2007,6 +2120,7 @@ export function createWebApiRoutes(deps: {
         scopes: body.scopes as Scope[],
         workspaces,
         taskPolicyId: body.task_policy_id,
+        ...(pinned ? { pinnedSnapshotId: pinned.id } : {}),
         expiresInDays: body.expires_in_days,
         actorType: 'agent',
       });
