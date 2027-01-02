@@ -38,10 +38,15 @@ const licenseFor = (features: PaidFeature[], expiresIn = day): string =>
     privateKey,
   );
 
-async function boot(licenseKey: string | undefined): Promise<DistralAppInstance> {
-  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'distral-ee-'));
+const stopped = new WeakSet<DistralAppInstance>();
+
+async function boot(licenseKey: string | undefined, at: { dataDir?: string; community?: boolean } = {}): Promise<DistralAppInstance> {
+  const dataDir = at.dataDir ?? (await fs.mkdtemp(path.join(os.tmpdir(), 'distral-ee-')));
   cleanups.push(() => fs.rm(dataDir, { recursive: true, force: true }));
-  const { app: options } = enterpriseOptions({ licenseKey, licensePublicKey: publicKey, scim: { bearerToken: SCIM_TOKEN } });
+  // The Community build is the same server without this folder's options.
+  const options = at.community
+    ? {}
+    : enterpriseOptions({ licenseKey, licensePublicKey: publicKey, scim: { bearerToken: SCIM_TOKEN } }).app;
   const app = await createDistralApp(
     loadServerConfig({
       PORT: '0',
@@ -54,7 +59,7 @@ async function boot(licenseKey: string | undefined): Promise<DistralAppInstance>
     }),
     options,
   );
-  cleanups.push(() => app.close());
+  cleanups.push(() => (stopped.has(app) ? undefined : app.close()));
   return app;
 }
 
@@ -93,6 +98,27 @@ describe('without a license that allows them', () => {
     expect((await scim(app, 'GET', '/Users')).status).toBe(402);
     expect((await exported(app, '', admin)).status).toBe(402);
     expect((await savePage(app, admin, 'wiki/eng/a.md')).status).toBe(201);
+  });
+
+  it('a Community build has neither feature, and lets nobody back in who was removed while licensed', async () => {
+    const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'distral-ee-'));
+    const licensed = await boot(licenseFor(['scim_provisioning', 'member_roles']), { dataDir });
+    const { id } = await user(await scim(licensed, 'POST', '/Users', { userName: 'ana@example.com', active: true }));
+    expect((await scim(licensed, 'DELETE', `/Users/${id}`)).ok).toBe(true);
+    await licensed.close();
+    stopped.add(licensed);
+
+    const app = await boot(undefined, { dataDir, community: true });
+    const admin = token(app, 'admin', ['knowledge:read', 'knowledge:write', 'admin']);
+    expect((await exported(app, '', admin)).status).toBe(404);
+    for (const method of ['GET', 'POST']) {
+      const res = await scim(app, method, '/Users', method === 'POST' ? { userName: 'eve@example.com', active: true } : undefined);
+      expect(res.headers.get('content-type') ?? '').not.toContain('scim');
+    }
+    expect(app.authStore.users.findByEmail('eve@example.com')).toBeNull();
+    expect(() =>
+      userForSignIn(app.authStore, { subject: 'idp|42', email: 'ana@example.com', emailVerified: true }, { defaultRole: 'viewer', ownerEmails: [], community: { namedEmails: ['ana@example.com'] } }),
+    ).toThrow(/deactivated/);
   });
 });
 
