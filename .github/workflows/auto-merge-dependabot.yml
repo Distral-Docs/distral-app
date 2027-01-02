@@ -1,7 +1,7 @@
 name: Auto-merge Dependabot PRs
 
 # Runs after CI succeeds on a Dependabot PR and squash-merges low-risk updates:
-# github-actions bumps and semver minor/patch updates (major bumps wait for a human).
+# semver minor/patch updates only (major bumps, GitHub Actions included, wait for a human).
 # Uses workflow_run instead of pull_request_target so it works under GitHub's
 # Dec 2026 default event policy on public repos and never checks out PR code.
 on:
@@ -41,19 +41,18 @@ jobs:
           pr_num="$(echo "$pr_json" | jq -r '.number')"
           title="$(echo "$pr_json" | jq -r '.title')"
 
-          if [[ "$HEAD_BRANCH" == dependabot/github_actions/* ]]; then
-            echo "github-actions update — squash-merging PR #${pr_num}."
-            gh pr merge "$pr_num" --repo "$REPO" --squash --delete-branch
-          elif [[ "$title" =~ from[[:space:]]([0-9]+)\.[0-9]+\.[0-9]+[[:space:]]to[[:space:]]([0-9]+)\.[0-9]+\.[0-9]+ ]]; then
-            if [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ]; then
-              echo "Minor/patch bump — squash-merging PR #${pr_num}."
+          # Major updates wait for a person, GitHub Actions included: these workflows hold deploy rights.
+          # Versions can be short, as in "bump actions/checkout from 4 to 7".
+          if [[ "$title" =~ from[[:space:]]v?([0-9]+)([.-][^[:space:]]*)?[[:space:]]to[[:space:]]v?([0-9]+)([.-][^[:space:]]*)?([[:space:]]|$) ]]; then
+            if [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[3]}" ]; then
+              echo "Minor or patch update: squash-merging PR #${pr_num}."
               gh pr merge "$pr_num" --repo "$REPO" --squash --delete-branch
             else
-              echo "Major bump (${BASH_REMATCH[1]} -> ${BASH_REMATCH[2]}) — leaving for human review."
+              echo "Major update (${BASH_REMATCH[1]} to ${BASH_REMATCH[3]}): leaving PR #${pr_num} for review."
             fi
-          elif [[ "$title" =~ group ]]; then
-            echo "Grouped minor/patch bump — squash-merging PR #${pr_num}."
+          elif [[ "$HEAD_BRANCH" == dependabot/*/minor-and-patch-* ]]; then
+            echo "Grouped minor and patch updates: squash-merging PR #${pr_num}."
             gh pr merge "$pr_num" --repo "$REPO" --squash --delete-branch
           else
-            echo "Unrecognized update title — leaving for human review."
+            echo "Unrecognized update title: leaving PR #${pr_num} for review."
           fi
