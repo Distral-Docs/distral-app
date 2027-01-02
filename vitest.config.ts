@@ -6,12 +6,15 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   resolve: {
-    alias: {
-      '@distral/shared': path.resolve(__dirname, 'packages/shared/src/index.ts'),
-      '@distral/core': path.resolve(__dirname, 'packages/core/src/index.ts'),
+    alias: [
+      { find: '@distral/shared', replacement: path.resolve(__dirname, 'packages/shared/src/index.ts') },
+      { find: '@distral/core', replacement: path.resolve(__dirname, 'packages/core/src/index.ts') },
       // The SDK's examples import it by its package name, as an extension would.
-      '@distral/extension-sdk': path.resolve(__dirname, 'sdk/extension-sdk/src/index.ts'),
-    },
+      { find: '@distral/extension-sdk', replacement: path.resolve(__dirname, 'sdk/extension-sdk/src/index.ts') },
+      // ee/ packages use the server and each other by package name, as an Enterprise build does.
+      { find: /^@distral\/server\/(.+)$/, replacement: path.resolve(__dirname, 'apps/server/src/$1.ts') },
+      { find: /^@distral\/ee-([a-z]+)$/, replacement: path.resolve(__dirname, 'ee/packages/$1/src/index.ts') },
+    ],
   },
   test: {
     environment: 'node',
