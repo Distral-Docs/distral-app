@@ -279,6 +279,8 @@ export interface AuthPrincipal {
   role?: UserRole;
   authType: 'oauth' | 'pat';
   taskPolicyId?: string;
+  /** The snapshot this credential reads, and the only thing it can read. Such a credential never writes. */
+  pinnedSnapshotId?: string;
   actorType?: 'agent' | 'human';
   /** When an OAuth access token was issued, in seconds. */
   issuedAt?: number;

@@ -168,6 +168,8 @@ Back up these items. Together they are everything Distral keeps:
 | --- | --- | --- |
 | `/data/repo` | Canonical pages, schema, history (Git) | No |
 | `/data/state.db` | Audit log, review proposals, page comments, share links, reconciliation graph (`rec_*`) | No |
+| `/data/live` | Shared drafts nobody has saved yet | No |
+| `/data/extensions` | Extensions added as files (or wherever `EXTENSIONS_DIR` points) | No (when present) |
 | `/data/evidence` | Optional content-addressed JSON blobs for reconciliation observations > 64 KiB | No (when present) |
 | `/data/auth.db` | People and their hashed passwords, OAuth clients, refresh tokens, hashed access tokens | No (you would add everyone again, and they would reconnect their AI tools) |
 | `/data/.jwt-secret` | Signing key, when `JWT_SECRET` is not set | No (everyone would sign in again) |
@@ -175,7 +177,33 @@ Back up these items. Together they are everything Distral keeps:
 
 `/data/index.db` is only the search index. Leave it out; it is rebuilt from `/data/repo` on start.
 `/data/asset-staging` and `/data/import-staging` hold uploads waiting for a page save or an
-import; they clear themselves (after 7 days and 1 day) and need no backup.
+import; they clear themselves (after 7 days and 1 day).
+
+### With the backup command
+
+One command writes all of it to a single file, also while the server runs:
+
+```bash
+docker compose exec -T distral node apps/server/dist/cli-backup.js create --out-dir /data/backups --keep 14
+docker compose cp distral:/data/backups ./backups
+```
+
+The archive holds password hashes and the signing key, so keep it as safe as the server itself. Files that settings keep outside `/data` (`EXTENSIONS_DIR`, and secrets in `.env`) are yours to back up.
+
+To restore, stop the server and run the command on its volume:
+
+```bash
+docker compose stop
+docker compose run --rm --no-deps -v "$(pwd)/backups":/backups distral \
+  node apps/server/dist/cli-backup.js restore --in /backups/distral-<time>.tar.gz --target /data --force
+docker compose start
+```
+
+It checks every file against the archive's manifest and rebuilds the search index before it touches anything. `--force` moves the data that was there to `/data/replaced-<time>/`; delete that once all is well. Running from a checkout, use `npm run backup -- create` and `npm run backup -- restore`.
+
+On Kubernetes, the [Helm chart](../deploy/helm/distral/README.md) can run this every night.
+
+### By hand
 
 Stop the container first. A clean stop closes the SQLite files, so each `.db` file is complete on its own:
 
@@ -184,7 +212,7 @@ docker compose stop
 docker run --rm \
   -v distral-docs_distral_data:/data:ro \
   -v "$(pwd)":/backup \
-  alpine sh -c 'cd /data && tar czf /backup/distral-backup-$(date +%Y%m%d).tgz repo state.db auth.db $(ls -A | grep -xE "\.jwt-secret|\.local-admin-password")'
+  alpine sh -c 'cd /data && tar czf /backup/distral-backup-$(date +%Y%m%d).tgz repo state.db auth.db $(ls -A | grep -xE "\.jwt-secret|\.local-admin-password|evidence|live|asset-staging|extensions")'
 docker compose start
 ```
 

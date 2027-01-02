@@ -33,6 +33,11 @@ const found = [
   ['plugins/meta-ai/plugin.json', read('plugins/meta-ai/plugin.json').version],
   // The MCP Registry entry is published from this file on each release.
   ['server.json', read('server.json').version],
+  // The Helm chart runs the image of its own version.
+  ...['version', 'appVersion'].map((key) => [
+    `deploy/helm/distral/Chart.yaml (${key})`,
+    fs.readFileSync('deploy/helm/distral/Chart.yaml', 'utf8').match(new RegExp(`^${key}: "?([^"\\s]+)`, 'm'))?.[1],
+  ]),
 ];
 const wrong = found.filter(([, v]) => v !== root);
 if (wrong.length) {

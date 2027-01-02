@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
-import { ScopeSchema, type AuthPrincipal, type Scope } from '@distral/shared';
+import { ScopeSchema, ValidationError, type AuthPrincipal, type Scope } from '@distral/shared';
 import type { ServerConfig } from '../config.js';
 import { ADMIN_CLIENT_PREFIX, type AuthStore, type PatRecord } from './store.js';
 
@@ -114,6 +114,8 @@ export interface CreatePatInput {
   scopes: Scope[];
   workspaces?: string[];
   taskPolicyId?: string;
+  /** Reads only this snapshot. Such a token can hold `knowledge:read` and nothing else. */
+  pinnedSnapshotId?: string;
   actorType?: 'agent' | 'human';
   expiresInDays?: number;
   rawTokenOverride?: string;
@@ -123,6 +125,9 @@ export function createPat(
   store: AuthStore,
   input: CreatePatInput,
 ): { id: string; token: string; prefix: string } {
+  if (input.pinnedSnapshotId && input.scopes.some((s) => s !== 'knowledge:read')) {
+    throw new ValidationError('A token pinned to a snapshot can only have the knowledge:read scope');
+  }
   const token = input.rawTokenOverride ?? `dst_pat_${randomBytes(24).toString('hex')}`;
   const id = `pat_${randomUUID()}`;
   const expiresAt = input.expiresInDays
@@ -138,6 +143,7 @@ export function createPat(
     scopes: input.scopes,
     workspaces: input.workspaces && input.workspaces.length > 0 ? input.workspaces : ['*'],
     task_policy_id: input.taskPolicyId ?? null,
+    pinned_snapshot_id: input.pinnedSnapshotId ?? null,
     actor_type: input.actorType ?? 'agent',
     created_at: new Date().toISOString(),
     expires_at: expiresAt,
@@ -166,6 +172,7 @@ export function verifyPat(store: AuthStore, rawToken: string): AuthPrincipal | n
     workspaces: rec.workspaces,
     authType: 'pat',
     taskPolicyId: rec.task_policy_id ?? undefined,
+    pinnedSnapshotId: rec.pinned_snapshot_id ?? undefined,
     actorType: rec.actor_type,
   };
 }

@@ -152,6 +152,14 @@ export const AUTH_MIGRATIONS: readonly Migration[] = [
         );
       `),
   },
+  {
+    version: 6,
+    name: 'pinned snapshot id on personal access tokens',
+    up: (db) =>
+      db.exec(`
+        ALTER TABLE personal_access_tokens ADD COLUMN pinned_snapshot_id TEXT;
+      `),
+  },
 ];
 
 
@@ -229,6 +237,7 @@ export interface PatRecord {
   scopes: Scope[];
   workspaces: string[];
   task_policy_id: string | null;
+  pinned_snapshot_id: string | null;
   actor_type: 'agent' | 'human';
   created_at: string;
   expires_at: number | null;
@@ -556,8 +565,8 @@ export class AuthStore {
   savePat(record: Omit<PatRecord, 'revoked_at'>): void {
     this.db
       .prepare(
-        `INSERT OR IGNORE INTO personal_access_tokens (id, token_hash, label, subject, client_id, scopes_json, workspaces_json, task_policy_id, actor_type, created_at, expires_at, revoked_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+        `INSERT OR IGNORE INTO personal_access_tokens (id, token_hash, label, subject, client_id, scopes_json, workspaces_json, task_policy_id, pinned_snapshot_id, actor_type, created_at, expires_at, revoked_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
       )
       .run(
         record.id,
@@ -568,6 +577,7 @@ export class AuthStore {
         JSON.stringify(record.scopes),
         JSON.stringify(record.workspaces),
         record.task_policy_id,
+        record.pinned_snapshot_id,
         record.actor_type,
         record.created_at,
         record.expires_at,
@@ -598,6 +608,7 @@ export class AuthStore {
       scopes: JSON.parse(String(row.scopes_json)) as Scope[],
       workspaces: JSON.parse(String(row.workspaces_json)) as string[],
       task_policy_id: row.task_policy_id ? String(row.task_policy_id) : null,
+      pinned_snapshot_id: row.pinned_snapshot_id ? String(row.pinned_snapshot_id) : null,
       actor_type: (row.actor_type === 'human' ? 'human' : 'agent'),
       created_at: String(row.created_at),
       expires_at: row.expires_at !== null && row.expires_at !== undefined ? Number(row.expires_at) : null,
@@ -608,7 +619,7 @@ export class AuthStore {
   listPats(): Array<Omit<PatRecord, 'token_hash'>> {
     const rows = this.db
       .prepare(
-        'SELECT id, label, subject, client_id, scopes_json, workspaces_json, task_policy_id, actor_type, created_at, expires_at, revoked_at FROM personal_access_tokens ORDER BY created_at DESC',
+        'SELECT id, label, subject, client_id, scopes_json, workspaces_json, task_policy_id, pinned_snapshot_id, actor_type, created_at, expires_at, revoked_at FROM personal_access_tokens ORDER BY created_at DESC',
       )
       .all() as Array<Record<string, unknown>>;
     return rows.map((row) => ({
@@ -619,6 +630,7 @@ export class AuthStore {
       scopes: JSON.parse(String(row.scopes_json)) as Scope[],
       workspaces: JSON.parse(String(row.workspaces_json)) as string[],
       task_policy_id: row.task_policy_id ? String(row.task_policy_id) : null,
+      pinned_snapshot_id: row.pinned_snapshot_id ? String(row.pinned_snapshot_id) : null,
       actor_type: row.actor_type === 'human' ? 'human' : 'agent',
       created_at: String(row.created_at),
       expires_at:

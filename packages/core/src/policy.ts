@@ -99,6 +99,13 @@ export class PolicyEngine {
    * workspace can see it but not change it.
    */
   assertWorkspaceWrite(principal: AuthPrincipal, workspace: string, options: { proposal?: boolean } = {}): void {
+    if (principal.pinnedSnapshotId) {
+      throw new AuthorizationError(
+        'SNAPSHOT_PIN_REQUIRED',
+        'This credential is pinned to a snapshot, so it can only read.',
+        { pinned_snapshot_id: principal.pinnedSnapshotId },
+      );
+    }
     this.assertWorkspaceAccess(principal, workspace);
     if (principal.proposeOnly && !options.proposal) {
       throw new AuthorizationError(

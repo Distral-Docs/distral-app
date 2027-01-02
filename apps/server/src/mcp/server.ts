@@ -3,7 +3,7 @@ import { internalError } from '../internal-error.js';
 import { DISTRAL_VERSION } from '../version.js';
 import { logger } from '../observability/logger.js';
 import { withSpan } from '../observability/tracing.js';
-import { FULL_TOOLSET_FILTER, type ParsedToolsetFilter } from './toolsets.js';
+import { FULL_TOOLSET_FILTER, pinnedToolsetFilter, type ParsedToolsetFilter } from './toolsets.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import {
@@ -186,9 +186,10 @@ export function createDistralMcpServer(deps: {
     knowledgeExplainer,
     principal,
     readOnlyDemo = false,
-    toolsets = FULL_TOOLSET_FILTER,
     onToolCall,
   } = deps;
+  const requestedToolsets = deps.toolsets ?? FULL_TOOLSET_FILTER;
+  const toolsets = principal.pinnedSnapshotId ? pinnedToolsetFilter(requestedToolsets) : requestedToolsets;
 
   const instructionLines: string[] = [SERVER_INSTRUCTIONS_BASE];
   if (toolsets.isFull || toolsets.allowedBuiltins.has('list_notifications')) {
@@ -199,7 +200,11 @@ export function createDistralMcpServer(deps: {
       'NOTE: This is a read-only live preview instance. Only read-only tools are available; mutations and authentication are disabled.',
     );
   }
-  if (!toolsets.isFull) {
+  if (principal.pinnedSnapshotId) {
+    instructionLines.push(
+      `NOTE: This credential reads snapshot "${principal.pinnedSnapshotId}", a fixed copy of the wiki. Nothing can be changed.`,
+    );
+  } else if (!toolsets.isFull) {
     instructionLines.push(
       `NOTE: This connection is scoped to toolset(s): ${toolsets.raw}. Only the tools in this profile are available.`,
     );
@@ -314,6 +319,7 @@ export function createDistralMcpServer(deps: {
         workspace: z.string().min(1).optional().describe('Optional workspace slug filter'),
         tags: z.array(z.string().min(1)).optional().describe('Optional required tags'),
         page_type: PageTypeSchema.optional().describe('Optional page type filter'),
+        snapshot_id: z.string().min(1).max(80).optional().describe('Search a snapshot of the wiki instead of the current pages'),
         zone: PageZoneSchema.optional().describe('Only pages under wiki/ or docs/'),
         visibility: PageVisibilitySchema.optional().describe('Only private or only public pages'),
         api_version: z.string().min(1).optional().describe('Only developer docs of this API version'),
@@ -332,7 +338,9 @@ export function createDistralMcpServer(deps: {
       runTool(async () => {
         const { compact, ...searchArgs } = args;
         const res = await knowledge.searchKnowledge(principal, searchArgs);
-        const pendingCounts = proposals.getPendingProposalCountsByPath(res.hits.map((h) => h.page_path));
+        const pendingCounts = proposals.getPendingProposalCountsByPath(
+          res.snapshot_id ? [] : res.hits.map((h) => h.page_path),
+        );
         const hits = res.hits.map((hit) => {
           const pendingCount = pendingCounts.get(hit.page_path) ?? 0;
           const verification_status = pendingCount > 0 ? 'pending_proposal' : hit.verification_status;
@@ -373,6 +381,7 @@ export function createDistralMcpServer(deps: {
           hits,
           total: res.total,
           ...(res.corrected_query ? { corrected_query: res.corrected_query } : {}),
+          ...(res.snapshot_id ? { snapshot_id: res.snapshot_id } : {}),
           audit_receipt,
         };
       }),
@@ -436,6 +445,7 @@ export function createDistralMcpServer(deps: {
           .boolean()
           .optional()
           .describe('Include recent Git revisions for this page (default false)'),
+        snapshot_id: z.string().min(1).max(80).optional().describe('Read the page as it was in this snapshot'),
         compact: z
           .boolean()
           .optional()
@@ -484,6 +494,7 @@ export function createDistralMcpServer(deps: {
                 ...(target.kind === 'path' ? { page_path: target.ref } : { page_id: target.ref }),
                 include_backlinks: compact === true ? false : readArgs.include_backlinks,
                 include_recent_revisions: compact === true ? false : readArgs.include_recent_revisions,
+                snapshot_id: readArgs.snapshot_id,
               });
               if (!seenPagePaths.has(page.page_path)) {
                 seenPagePaths.add(page.page_path);
@@ -498,7 +509,10 @@ export function createDistralMcpServer(deps: {
             }
           }
 
-          const pendingCounts = proposals.getPendingProposalCountsByPath(loaded.map((p) => p.page_path));
+          // A snapshot page isn't waiting on anything; proposals are about the current pages.
+          const pendingCounts = proposals.getPendingProposalCountsByPath(
+            loaded.filter((p) => !p.snapshot_id).map((p) => p.page_path),
+          );
           const pages = loaded.map((p) =>
             formatReadPage(p, pendingCounts.get(p.page_path) ?? 0, compact === true),
           );
@@ -535,7 +549,9 @@ export function createDistralMcpServer(deps: {
           ...readArgs,
           ...(compact === true ? { include_backlinks: false, include_recent_revisions: false } : {}),
         });
-        const pendingCount = proposals.getPendingProposalCountsByPath([page.page_path]).get(page.page_path) ?? 0;
+        const pendingCount = page.snapshot_id
+          ? 0
+          : (proposals.getPendingProposalCountsByPath([page.page_path]).get(page.page_path) ?? 0);
         const audit_receipt = await recordReadReceipt({
           tool: 'read_page',
           args,
@@ -570,6 +586,7 @@ export function createDistralMcpServer(deps: {
         visibility: PageVisibilitySchema.optional().describe('Only private or only public pages'),
         api_version: z.string().min(1).optional().describe('Only developer docs of this API version'),
         max_depth: z.number().int().min(1).max(10).optional().describe('Tree depth (default 5)'),
+        snapshot_id: z.string().min(1).max(80).optional().describe('List the pages of a snapshot instead of the current ones'),
       },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },

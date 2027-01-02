@@ -1,0 +1,10 @@
+apiVersion: v2
+name: distral
+description: Distral Docs, a Git-backed knowledge base for people and AI assistants
+type: application
+# Both follow the release (release-please-config.json): the chart runs the image of its own version.
+version: 0.32.0
+appVersion: "0.32.0"
+home: https://distral.app
+sources:
+  - https://github.com/Distral-Docs/distral-app
