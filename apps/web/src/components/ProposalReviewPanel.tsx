@@ -205,7 +205,7 @@ export function ProposalReviewPanel({
 
       {review?.publishes && (
         <p role="note" className="text-xs text-[var(--status-amber)]">
-          Approving this changes a public page, which anyone on the internet can read. Only an admin can approve it.
+          Approving this changes a public page, which anyone on the internet can read. Only an owner or admin can approve it.
         </p>
       )}
 

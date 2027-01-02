@@ -695,7 +695,7 @@ export function createDistralMcpServer(deps: {
           .optional()
           .describe('How many days a verification of this page stays valid (default: workspace policy)'),
         visibility: PageVisibilitySchema.optional().describe(
-          'public publishes the page on the internet and needs an admin; propose it when you are not one',
+          'public publishes the page on the internet and needs an owner or admin; propose it when you are neither',
         ),
         dev_docs: DevDocsMetadataSchema.optional().describe('What this page documents: an operation of an OpenAPI file under docs/, and its section and version'),
         actor: z.string().min(1).describe('Actor identifier (user or agent name)'),
@@ -760,7 +760,7 @@ export function createDistralMcpServer(deps: {
           .optional()
           .describe('Days a verification stays valid; null returns to the workspace default'),
         visibility: PageVisibilitySchema.optional().describe(
-          'public publishes the page on the internet and needs an admin; propose it when you are not one',
+          'public publishes the page on the internet and needs an owner or admin; propose it when you are neither',
         ),
         dev_docs: DevDocsMetadataSchema.nullable().optional().describe('What this page documents: an operation of an OpenAPI file under docs/, and its section and version'),
         actor: z.string().min(1),

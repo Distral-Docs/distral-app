@@ -1567,7 +1567,7 @@ export function PageEditor({
                   </select>
                   <p id="editor-visibility-hint" className={`col-start-2 text-2xs leading-snug text-[var(--ink-muted)] ${visibility === 'public' ? '' : 'sr-only'}`}>
                     {publishing === 'ask_admin'
-                      ? 'This page is public, so only an admin can save changes to it. You can take it offline.'
+                      ? 'This page is public, so only an owner or admin can save changes to it. You can take it offline.'
                       : 'Everything in the page, comments in its Markdown included, can be read without signing in.'}
                   </p>
                 </>

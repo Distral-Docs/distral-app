@@ -3,12 +3,12 @@
 Publish some pages of your wiki as documentation that anyone can read, with no account. It is off until you turn it on.
 
 1. Set `DISTRAL_PUBLIC_DOCS=true` and restart.
-2. As an admin, open a page in the editor, and under **Seen by** choose **Anyone on the internet**. Save.
+2. As an owner or admin, open a page in the editor, and under **Seen by** choose **Anyone on the internet**. Save.
 3. Open `/public`.
 
 ## Who can publish
 
-Only an admin can make a page public, change a public page, or bring one back from the trash. Anyone else, AI clients included, proposes the change, and it goes live when an admin approves it. Anyone who can edit a page can take it offline.
+Only an owner or admin can make a page public, change a public page, or bring one back from the trash. Anyone else, AI clients included, proposes the change, and it goes live when an owner or admin approves it. Anyone who can edit a page can take it offline.
 
 Two things to know first:
 

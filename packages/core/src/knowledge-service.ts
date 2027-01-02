@@ -271,7 +271,7 @@ function assertMayPublish(principal: AuthPrincipal, next: PageFrontmatter): void
   if (next.visibility !== 'public' || principal.scopes.includes('admin')) return;
   throw new AuthorizationError(
     'PUBLISH_NEEDS_ADMIN',
-    'This page is public, so only an admin can change it. Propose the change, and it is published when an admin approves it.',
+    'This page is public, so only an owner or admin can change it. Propose the change, and it is published when one of them approves it.',
   );
 }
 
