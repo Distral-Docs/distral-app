@@ -1563,7 +1563,7 @@ export function PageEditor({
                     className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium focus:outline-none focus:border-[var(--accent)] cursor-pointer"
                   >
                     <option value="private">People signed in</option>
-                    <option value="public">Anyone on the internet</option>
+                    <option value="public">Anyone online</option>
                   </select>
                   <p id="editor-visibility-hint" className={`col-start-2 text-2xs leading-snug text-[var(--ink-muted)] ${visibility === 'public' ? '' : 'sr-only'}`}>
                     {publishing === 'ask_admin'
