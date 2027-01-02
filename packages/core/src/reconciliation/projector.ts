@@ -307,6 +307,13 @@ export class KnowledgeProjector {
       const exists = await this.knowledge.store.pageExists(targetPath);
       if (exists) {
         const current = await this.knowledge.store.readPageFile(targetPath);
+        // Nobody has read these facts for publishing, and a public page shows all it says.
+        if (current.frontmatter.visibility === 'public') {
+          throw new ValidationError(
+            `"${targetPath}" is public, so reconciled facts are not written into it. Make it private first.`,
+            { wiki_page_path: targetPath },
+          );
+        }
         const nextBody = spliceReconciledSection(current.body, entity.id, renderedBlock);
         if (nextBody.trimEnd() === current.body.trimEnd()) {
           return {

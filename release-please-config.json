@@ -172,6 +172,16 @@
           "jsonpath": "$.version"
         },
         {
+          "type": "yaml",
+          "path": "deploy/helm/distral/Chart.yaml",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "yaml",
+          "path": "deploy/helm/distral/Chart.yaml",
+          "jsonpath": "$.appVersion"
+        },
+        {
           "type": "generic",
           "path": "docs/directory-listings.md"
         }

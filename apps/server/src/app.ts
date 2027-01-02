@@ -22,6 +22,7 @@ import {
   WebhookStore,
   NotificationStore,
   PageShareService,
+  PublicDocsService,
   ReviewStore,
   WatchStore,
   ProposalService,
@@ -73,6 +74,7 @@ import { PageEventBus } from './live/events.js';
 import { PresenceHub } from './live/presence.js';
 import { LiveDocRegistry } from './live/doc-room.js';
 import { createShareRoutes } from './web/share-routes.js';
+import { createPublicDocsRoutes } from './web/public-docs-routes.js';
 import { applyBodyLimits } from './limits.js';
 import { createFailedSignInCounter } from './auth/rate-limit.js';
 import { DistralMetrics } from './observability/metrics.js';
@@ -686,6 +688,12 @@ export async function createDistralApp(
 
   // Public, read-only share links: one page each, no sign-in. Before the web app's catch-all.
   app.route('/s', createShareRoutes({ shares, ...(indexHtml ? { appHtml: htmlResponse } : {}) }));
+
+  // Pages an admin made public, also with no sign-in. Nothing here exists unless the server turns it on.
+  if (config.publicDocs) {
+    const publicDocs = new PublicDocsService(knowledge, config.baseUrl);
+    app.route('/', createPublicDocsRoutes({ publicDocs, ...(indexHtml ? { appHtml: htmlResponse } : {}) }));
+  }
 
   // Self-hosted GitHub App webhook receiver (disabled in read-only demo or when unconfigured).
   if (!config.readOnlyDemo) {

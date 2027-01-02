@@ -38,6 +38,7 @@ export function applyBodyLimits(app: Hono<any>): void {
   const assets = tooLarge(BODY_LIMITS.assets);
   const limits: Record<string, MiddlewareHandler> = {
     '/mcp': tooLarge(BODY_LIMITS.mcp),
+    '/public': tooLarge(BODY_LIMITS.oauth),
     '/api': (c, next) => (c.req.method === 'POST' && c.req.path.endsWith('/api/assets') ? assets : api)(c, next),
     '/oauth': tooLarge(BODY_LIMITS.oauth),
     '/webhooks': tooLarge(BODY_LIMITS.webhooks),

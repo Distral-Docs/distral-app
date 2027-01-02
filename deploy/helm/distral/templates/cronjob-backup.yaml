@@ -1,0 +1,81 @@
+{{- if .Values.backup.enabled }}
+{{- if not .Values.persistence.enabled }}
+{{- fail "backup.enabled needs persistence.enabled: there is no data volume to back up" }}
+{{- end }}
+{{- if not .Values.backup.existingClaim }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ printf "%s-backups" (include "distral.fullname" .) }}
+  labels:
+    {{- include "distral.labels" . | nindent 4 }}
+  annotations:
+    # Uninstalling the release must not delete its backups.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- if .Values.backup.storageClass }}
+  storageClassName: {{ .Values.backup.storageClass | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.backup.size }}
+---
+{{- end }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ printf "%s-backup" (include "distral.fullname" .) }}
+  labels:
+    {{- include "distral.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: {{ include "distral.name" . }}-backup
+            app.kubernetes.io/instance: {{ .Release.Name }}
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            {{- toYaml .Values.podSecurityContext | nindent 12 }}
+          # The data volume is ReadWriteOnce, so the job has to run on the node the server is on.
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      {{- include "distral.selectorLabels" . | nindent 22 }}
+          containers:
+            - name: backup
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command:
+                - node
+                - apps/server/dist/cli-backup.js
+                - create
+                - --data-dir
+                - /data
+                - --out-dir
+                - /backups
+                - --keep
+                - {{ .Values.backup.keep | quote }}
+              volumeMounts:
+                # Not read-only: SQLite needs its -shm file to read a database in use.
+                - name: data
+                  mountPath: /data
+                - name: backups
+                  mountPath: /backups
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: {{ printf "data-%s-0" (include "distral.fullname" .) }}
+            - name: backups
+              persistentVolumeClaim:
+                claimName: {{ .Values.backup.existingClaim | default (printf "%s-backups" (include "distral.fullname" .)) }}
+{{- end }}

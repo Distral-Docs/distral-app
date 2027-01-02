@@ -15,6 +15,39 @@ export type PageType = z.infer<typeof PageTypeSchema>;
 export const PageStatusSchema = z.enum(['draft', 'active', 'superseded', 'archived']);
 export type PageStatus = z.infer<typeof PageStatusSchema>;
 
+/** The top folder of a page: `wiki/` for the team, `docs/` for developer documentation. */
+export const PageZoneSchema = z.enum(['wiki', 'docs']);
+export type PageZone = z.infer<typeof PageZoneSchema>;
+
+/** `public` pages are published without sign-in when the server has public docs on. */
+export const PageVisibilitySchema = z.enum(['private', 'public']);
+export type PageVisibility = z.infer<typeof PageVisibilitySchema>;
+
+export const HttpMethodSchema = z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
+
+/** What a page documents: an operation of an OpenAPI file under `docs/`, and where it goes in the public docs. */
+export const DevDocsMetadataSchema = z.object({
+  section: z.string().min(1).max(120).optional(),
+  version: z.string().min(1).max(64).optional(),
+  /** `false` leaves a public page out of /llms.txt. */
+  llms_include: z.boolean().optional(),
+  spec_source: z.string().min(1).max(260).optional(),
+  operation_id: z.string().min(1).max(200).optional(),
+  method: HttpMethodSchema.optional(),
+  path: z.string().min(1).max(260).optional(),
+});
+export type DevDocsMetadata = z.infer<typeof DevDocsMetadataSchema>;
+
+/** `_schema/api-navigation.yaml`: the title and the order of the public docs. */
+export const ApiNavigationSchema = z.object({
+  title: z.string().min(1).max(120).optional(),
+  description: z.string().max(400).optional(),
+  groups: z
+    .array(z.object({ title: z.string().min(1).max(120), pages: z.array(z.string().min(1).max(260)).default([]) }))
+    .default([]),
+});
+export type ApiNavigation = z.infer<typeof ApiNavigationSchema>;
+
 export const SourceRefSchema = z.object({
   type: z.enum(['linear_issue', 'pr', 'url', 'raw_capture', 'commit', 'other']),
   ref: z.string().min(1),
@@ -83,6 +116,8 @@ export const PageFrontmatterSchema = z.object({
   verified_at: z.string().datetime().optional(),
   verified_by: z.string().min(1).max(120).optional(),
   review_interval_days: z.number().int().min(1).max(3650).optional(),
+  visibility: PageVisibilitySchema.optional(),
+  dev_docs: DevDocsMetadataSchema.optional(),
   last_modified_by: ActorAttributionSchema.optional(),
   /** Set only on pages in the trash: when, by whom, and from which path. */
   deleted_at: z.string().datetime().optional(),
@@ -244,6 +279,8 @@ export interface AuthPrincipal {
   role?: UserRole;
   authType: 'oauth' | 'pat';
   taskPolicyId?: string;
+  /** The snapshot this credential reads, and the only thing it can read. Such a credential never writes. */
+  pinnedSnapshotId?: string;
   actorType?: 'agent' | 'human';
   /** When an OAuth access token was issued, in seconds. */
   issuedAt?: number;

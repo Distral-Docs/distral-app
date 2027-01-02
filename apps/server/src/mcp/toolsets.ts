@@ -121,6 +121,19 @@ export const FULL_TOOLSET_FILTER: ParsedToolsetFilter = {
   includeExtensions: true,
 };
 
+/** What a credential pinned to a snapshot may use: everything else reads or changes the current wiki. */
+export const SNAPSHOT_PINNED_TOOLS: ReadonlySet<string> = new Set(['search_knowledge', 'read_page', 'list_pages']);
+
+/** Cuts a filter down to the tools that can read a snapshot, and leaves extensions out. */
+export function pinnedToolsetFilter(filter: ParsedToolsetFilter): ParsedToolsetFilter {
+  return {
+    raw: 'snapshot',
+    isFull: false,
+    allowedBuiltins: new Set([...SNAPSHOT_PINNED_TOOLS].filter((name) => filter.allowedBuiltins.has(name))),
+    includeExtensions: false,
+  };
+}
+
 export function parseToolsetSpec(
   raw: string | null | undefined,
 ): { ok: true; filter: ParsedToolsetFilter } | { ok: false; unknown: string[] } {

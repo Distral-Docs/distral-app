@@ -1,0 +1,68 @@
+image:
+  repository: ghcr.io/distral-docs/distral-app
+  pullPolicy: IfNotPresent
+  # Empty: the image of the chart's own version.
+  tag: ""
+
+service:
+  type: ClusterIP
+  port: 80
+
+# The image runs as the user "node" (1000), which has to own the volumes.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+
+persistence:
+  # Off keeps everything in the pod, so it is gone when the pod is. Only for trying things out.
+  enabled: true
+  size: 20Gi
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+
+# Settings from .env.example. Secrets go below.
+env:
+  # The address people open. Required.
+  BASE_URL: ""
+  AUTH_MODE: "local"
+
+# A Secret you made, with the same keys as `secrets`. Without one, the chart makes it from `secrets`.
+existingSecret: ""
+secrets:
+  # Empty: the server makes its own and keeps it in the data volume.
+  JWT_SECRET: ""
+  LOCAL_ADMIN_PASSWORD: ""
+  OIDC_CLIENT_SECRET: ""
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: docs.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+# Nightly archives of everything, written to a volume of their own. Copy them out of the cluster
+# too: a volume in the same cluster doesn't survive losing the cluster.
+backup:
+  enabled: false
+  schedule: "0 3 * * *"
+  # How many archives to keep.
+  keep: 14
+  # A claim you made. Without one, the chart makes a volume of `size`, kept when you uninstall.
+  existingClaim: ""
+  size: 50Gi
+  storageClass: ""
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 2Gi

@@ -29,8 +29,26 @@ export function sha256(content: string): string {
   return createHash('sha256').update(content, 'utf8').digest('hex');
 }
 
+/** Reserved section folders directly under `docs/` (not workspace slugs). */
+const DOCS_RESERVED_SECTIONS = new Set(['specs', 'guides', 'api-reference']);
+
 /**
- * Normalizes and validates a wiki page path so writes remain strictly confined to `wiki/`.
+ * Infers the content zone (`wiki` or `docs`) from a repository path.
+ */
+export function inferZoneFromPath(input: string): 'wiki' | 'docs' {
+  const normalized = input.replace(/\\/g, '/').trim().replace(/^\/+/, '');
+  return normalized === 'docs' || normalized.startsWith('docs/') ? 'docs' : 'wiki';
+}
+
+/** Whether a repository path is a page: a Markdown file under `wiki/` or `docs/`. */
+export function isPagePath(file: string): boolean {
+  return (file.startsWith('wiki/') || file.startsWith('docs/')) && file.endsWith('.md');
+}
+
+/**
+ * Normalizes and validates a canonical page path so writes remain strictly
+ * confined to `wiki/` or `docs/`. Bare paths without a zone prefix continue
+ * to normalize under `wiki/` for backwards compatibility.
  */
 export function normalizeWikiPath(input: string): string {
   if (!input || input.includes('\0')) {
@@ -41,7 +59,8 @@ export function normalizeWikiPath(input: string): string {
   if (normalized.startsWith('/')) {
     normalized = normalized.slice(1);
   }
-  if (!normalized.startsWith('wiki/')) {
+  const hasDocsZone = normalized === 'docs' || normalized.startsWith('docs/');
+  if (!hasDocsZone && !normalized.startsWith('wiki/')) {
     normalized = `wiki/${normalized}`;
   }
   if (!normalized.endsWith('.md')) {
@@ -56,10 +75,42 @@ export function normalizeWikiPath(input: string): string {
   ) {
     throw new ValidationError(`Invalid wiki path "${input}": unsafe path segment`);
   }
-  if (segments.length < 2 || segments[0] !== 'wiki') {
-    throw new ValidationError(`Invalid wiki path "${input}": must reside under wiki/`);
+  if (segments.length < 2 || (segments[0] !== 'wiki' && segments[0] !== 'docs')) {
+    throw new ValidationError(`Invalid wiki path "${input}": must reside under wiki/ or docs/`);
   }
 
+  return segments.join('/');
+}
+
+const ALLOWED_SPEC_EXTENSIONS = new Set(['.yaml', '.yml', '.json']);
+
+/**
+ * Normalizes and validates an OpenAPI/AsyncAPI spec path under `docs/`.
+ */
+export function normalizeSpecFilePath(input: string): string {
+  if (!input || input.includes('\0')) {
+    throw new ValidationError('Invalid spec path: path must be non-empty without null bytes');
+  }
+  let normalized = input.replace(/\\/g, '/').trim().replace(/^\/+/, '');
+  if (!normalized.startsWith('docs/')) {
+    normalized = `docs/specs/${normalized}`;
+  }
+  const segments = normalized.split('/');
+  if (
+    segments.length < 2 ||
+    segments[0] !== 'docs' ||
+    segments.some((seg) => seg === '' || seg === '.' || seg === '..' || seg === '.git' || seg === '_schema')
+  ) {
+    throw new ValidationError(`Invalid spec path "${input}": must reside safely under docs/`);
+  }
+  const file = segments[segments.length - 1]!.toLowerCase();
+  const dot = file.lastIndexOf('.');
+  const ext = dot === -1 ? '' : file.slice(dot);
+  if (!ALLOWED_SPEC_EXTENSIONS.has(ext)) {
+    throw new ValidationError(
+      `Invalid spec file extension "${ext || 'none'}": allowed types are .yaml, .yml, and .json`,
+    );
+  }
   return segments.join('/');
 }
 
@@ -157,11 +208,19 @@ export function inferWorkspaceFromAssetPath(assetPath: string): string {
 }
 
 /**
- * Infers workspace slug from `wiki/<workspace>/...`, falling back to the given default.
+ * Infers workspace slug from `wiki/<workspace>/...` or `docs/<workspace>/...`,
+ * falling back to the given default for `wiki/index.md` or reserved `docs/`
+ * section folders (`docs/specs/...`, `docs/guides/...`, `docs/api-reference/...`).
  */
 export function inferWorkspaceFromPath(wikiPath: string, defaultWorkspace = 'default'): string {
   const normalized = normalizeWikiPath(wikiPath);
   const parts = normalized.split('/');
+  if (parts[0] === 'docs') {
+    if (parts.length >= 3 && parts[1] && !DOCS_RESERVED_SECTIONS.has(parts[1])) {
+      return parts[1];
+    }
+    return defaultWorkspace;
+  }
   // wiki/<workspace>/<file>.md has >= 3 segments; wiki/index.md has 2 segments
   if (parts.length >= 3 && parts[1]) {
     return parts[1];
@@ -184,16 +243,19 @@ export function workspaceForNewPage(
 }
 
 /**
- * Generates a valid deterministic page ID from a wiki path when omitted on create.
+ * Generates a valid deterministic page ID from a canonical page path when omitted on create.
+ * Pages under `docs/` get a `dst_docs_` prefix so they never collide with `wiki/` pages.
  */
 export function derivePageIdFromPath(wikiPath: string): string {
   const normalized = normalizeWikiPath(wikiPath);
+  const isDocs = normalized.startsWith('docs/');
   const stem = normalized
-    .replace(/^wiki\//, '')
+    .replace(/^(wiki|docs)\//, '')
     .replace(/\.md$/, '')
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, '_');
-  const id = `dst_${trimChar(stem, '_') || 'page'}`;
+  const prefix = isDocs ? 'dst_docs_' : 'dst_';
+  const id = `${prefix}${trimChar(stem, '_') || 'page'}`;
   return id.slice(0, 84);
 }
 
@@ -263,6 +325,12 @@ export function serializeCanonicalMarkdown(frontmatter: PageFrontmatter, body: s
   }
   if (validated.review_interval_days !== undefined) {
     ordered.review_interval_days = validated.review_interval_days;
+  }
+  if (validated.visibility === 'public') {
+    ordered.visibility = validated.visibility;
+  }
+  if (validated.dev_docs !== undefined) {
+    ordered.dev_docs = validated.dev_docs;
   }
   if (validated.last_modified_by) {
     ordered.last_modified_by = validated.last_modified_by;

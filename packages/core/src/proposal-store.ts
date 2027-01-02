@@ -17,7 +17,9 @@ import {
   type ChangeOperation,
   type ChangeProposal,
   type ConflictHunk,
+  type DevDocsMetadata,
   type PageType,
+  type PageVisibility,
   type PropertyValue,
   type ProposalStatus,
   type ProviderMetadata,
@@ -82,6 +84,8 @@ export interface ProposeChangeInput {
   page_type?: PageType;
   tags?: string[];
   content_markdown?: string;
+  visibility?: PageVisibility;
+  dev_docs?: DevDocsMetadata;
   code_paths?: string[];
   /** Typed properties and relations; on an update they replace the page's own, as in `update_page`. */
   properties?: Record<string, PropertyValue>;
@@ -573,6 +577,8 @@ export class ProposalService {
             content_markdown: proposedMarkdown,
             sources: input.sources ?? [],
             related: input.related ?? [],
+            ...(input.visibility !== undefined ? { visibility: input.visibility } : {}),
+            ...(input.dev_docs !== undefined ? { dev_docs: input.dev_docs } : {}),
             ...typed,
             actor: input.actor,
             client: input.client,
@@ -590,6 +596,8 @@ export class ProposalService {
             content_markdown: proposedMarkdown,
             sources: input.sources ?? [],
             related: input.related,
+            ...(input.visibility !== undefined ? { visibility: input.visibility } : {}),
+            ...(input.dev_docs !== undefined ? { dev_docs: input.dev_docs } : {}),
             ...typed,
             superseded_decisions: input.superseded_decisions ?? [],
             actor: input.actor,

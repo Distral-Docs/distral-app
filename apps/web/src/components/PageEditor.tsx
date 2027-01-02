@@ -25,7 +25,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { api, ApiError, type OntologyIssue, type PageReadResponse, type SchemaResponse } from '../api';
+import { api, ApiError, type OntologyIssue, type PageReadResponse, type PageVisibility, type SchemaResponse } from '../api';
+import { devDocsFields, devDocsToSave } from '../ui/dev-docs';
 import { addMissingSections, cleanRelations, usesTypedFields } from '../ui/ontology-logic';
 import { TypedFields } from './TypedFields';
 import type { DocWidthMode, ThemeMode } from '../ui/platform';
@@ -129,6 +130,7 @@ export function PageEditor({
   initialContent,
   spaces = ['default'],
   pages = [],
+  publishing = 'off',
   onOpenMobileNav,
   onSaved,
   onCancel,
@@ -149,6 +151,8 @@ export function PageEditor({
   spaces?: string[];
   /** Pages offered when typing `[[` to link. */
   pages?: LinkablePage[];
+  /** Whether this server has public docs, and whether this person may put pages there. */
+  publishing?: 'off' | 'ask_admin' | 'allowed';
   onOpenMobileNav?: () => void;
   onSaved: (pagePath: string) => void;
   onCancel: () => void;
@@ -181,6 +185,8 @@ export function PageEditor({
         ? String(initialPage.frontmatter.review_interval_days)
         : '',
     codePathsText: (initialPage?.frontmatter.code_paths ?? []).join('\n'),
+    visibility: initialPage?.frontmatter.visibility ?? 'private',
+    devDocs: devDocsFields(initialPage?.frontmatter.dev_docs),
   }).current;
   const [pagePath, setPagePath] = useState(initialFields.pagePath);
   const [pathTouched, setPathTouched] = useState(mode === 'edit' || newPagePath !== null);
@@ -194,6 +200,8 @@ export function PageEditor({
   const [relations, setRelations] = useState(initialFields.relations);
   const [reviewIntervalDays, setReviewIntervalDays] = useState(initialFields.reviewIntervalDays ?? '');
   const [codePathsText, setCodePathsText] = useState(initialFields.codePathsText ?? '');
+  const [visibility, setVisibility] = useState<PageVisibility>(initialFields.visibility ?? 'private');
+  const [devDocs, setDevDocs] = useState(initialFields.devDocs ?? devDocsFields(undefined));
   const inspector = useDocumentPanel(developerMode);
   const [uploadingImage, setUploadingImage] = useState(false);
   const markdownFileInputRef = useRef<HTMLInputElement>(null);
@@ -225,6 +233,8 @@ export function PageEditor({
     relations,
     reviewIntervalDays,
     codePathsText,
+    visibility,
+    devDocs,
   };
   const ontology = schema?.ontology ?? null;
 
@@ -310,7 +320,7 @@ export function PageEditor({
     }, 600);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, dirty, pendingDraft, baseRevision, pagePath, title, pageType, status, tagsText, content, changeSummary, propertiesJson, relationsJson, reviewIntervalDays, codePathsText]);
+  }, [key, dirty, pendingDraft, baseRevision, pagePath, title, pageType, status, tagsText, content, changeSummary, propertiesJson, relationsJson, reviewIntervalDays, codePathsText, visibility, devDocs]);
 
   // The title grows to the lines it needs, also when the editor's width changes.
   const titleRef = useRef<HTMLTextAreaElement>(null);
@@ -401,6 +411,8 @@ export function PageEditor({
         setRelations(initialFields.relations);
         setReviewIntervalDays(initialFields.reviewIntervalDays ?? '');
         setCodePathsText(initialFields.codePathsText ?? '');
+        setVisibility(initialFields.visibility ?? 'private');
+        setDevDocs(initialFields.devDocs ?? devDocsFields(undefined));
         setChangeSummary(initialFields.changeSummary);
       }
     } finally {
@@ -443,6 +455,8 @@ export function PageEditor({
     setRelations(f.relations);
     setReviewIntervalDays(f.reviewIntervalDays ?? '');
     setCodePathsText(f.codePathsText ?? '');
+    setVisibility(f.visibility ?? initialFields.visibility ?? 'private');
+    setDevDocs(f.devDocs ?? initialFields.devDocs ?? devDocsFields(undefined));
   }
 
   function restoreDraft() {
@@ -483,6 +497,9 @@ export function PageEditor({
       setSaving(true);
       const tags = parseTags(tagsText);
       const parsedInterval = reviewIntervalDays ? Number.parseInt(reviewIntervalDays, 10) : undefined;
+      // Sent only when changed here, so a save never puts back a page that someone just took offline.
+      const changedVisibility = visibility !== (initialPage?.frontmatter.visibility ?? 'private') ? { visibility } : {};
+      const devDocsMeta = devDocsToSave(devDocs, initialPage?.frontmatter.dev_docs);
       const bodyToSave = keepTitleHeading
         ? withTitleHeading(title, content)
         : content.trim()
@@ -502,6 +519,8 @@ export function PageEditor({
             properties,
             relations: cleanRelations(relations),
             ...(parsedInterval ? { review_interval_days: parsedInterval } : {}),
+            ...changedVisibility,
+            ...(devDocsMeta ? { dev_docs: devDocsMeta } : {}),
           });
           clearDraft(key);
           onSaved(res.page_path);
@@ -514,6 +533,8 @@ export function PageEditor({
             relations: cleanRelations(relations),
             code_paths: parseCodePaths(codePathsText),
             review_interval_days: parsedInterval ?? null,
+            ...changedVisibility,
+            dev_docs: devDocsMeta,
           });
           if (res.status === 200) {
             clearDraft(key);
@@ -542,6 +563,8 @@ export function PageEditor({
             properties,
             relations: cleanRelations(relations),
             review_interval_days: parsedInterval ?? null,
+            ...changedVisibility,
+            dev_docs: devDocsMeta,
           });
           clearDraft(key);
           setConflict(null);
@@ -575,7 +598,7 @@ export function PageEditor({
         setSaving(false);
       }
     },
-    [baseRevision, changeSummary, codePathsText, content, developerMode, initialPage, inspector.setOpen, keepTitleHeading, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, properties, relations, reviewIntervalDays, status, tagsText, title, titleMissing, liveEditor.active, liveEditor.canEdit, live.connection],
+    [baseRevision, changeSummary, codePathsText, content, developerMode, devDocs, visibility, initialPage, inspector.setOpen, keepTitleHeading, key, mode, onSaved, pagePath, pageType, pathCheck, pathProblem, properties, relations, reviewIntervalDays, status, tagsText, title, titleMissing, liveEditor.active, liveEditor.canEdit, live.connection],
   );
 
   /** Opens the usual compare-and-choose panel as soon as someone else saves, not at our next save. */
@@ -620,6 +643,8 @@ export function PageEditor({
           ? String(conflict.frontmatter.review_interval_days)
           : '',
       codePathsText: (conflict.frontmatter.code_paths ?? []).join('\n'),
+      visibility: conflict.frontmatter.visibility ?? 'private',
+      devDocs: devDocsFields(conflict.frontmatter.dev_docs),
     });
     setBaseRevision(conflict.revision);
     setConflict(null);
@@ -1541,6 +1566,78 @@ export function PageEditor({
                   </option>
                 ))}
               </select>
+
+              {(publishing === 'allowed' || initialFields.visibility === 'public') && (
+                <>
+                  <label htmlFor="inspector-visibility" className="text-2xs font-medium text-[var(--ink-muted)]">
+                    Seen by
+                  </label>
+                  <select
+                    id="inspector-visibility"
+                    value={visibility}
+                    onChange={(e) => setVisibility(e.target.value as PageVisibility)}
+                    aria-describedby="editor-visibility-hint"
+                    className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-medium focus:outline-none focus:border-[var(--accent)] cursor-pointer"
+                  >
+                    <option value="private">People signed in</option>
+                    <option value="public">Anyone online</option>
+                  </select>
+                  <p id="editor-visibility-hint" className={`col-start-2 text-2xs leading-snug text-[var(--ink-muted)] ${visibility === 'public' ? '' : 'sr-only'}`}>
+                    {publishing === 'ask_admin'
+                      ? 'This page is public, so only an owner or admin can save changes to it. You can take it offline.'
+                      : 'Everything in the page, comments in its Markdown included, can be read without signing in.'}
+                  </p>
+                </>
+              )}
+
+              {pagePath.trim().replace(/^\/+/, '').startsWith('docs/') && (
+                <>
+                  <label htmlFor="inspector-section" className="text-2xs font-medium text-[var(--ink-muted)]">
+                    Section
+                  </label>
+                  <input
+                    id="inspector-section"
+                    type="text"
+                    value={devDocs.section}
+                    onChange={(e) => setDevDocs({ ...devDocs, section: e.target.value })}
+                    placeholder="Getting started"
+                    className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] font-mono text-2xs text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none focus:border-[var(--accent)]"
+                  />
+                  <label htmlFor="inspector-spec-source" className="text-2xs font-medium text-[var(--ink-muted)]">
+                    OpenAPI file
+                  </label>
+                  <input
+                    id="inspector-spec-source"
+                    type="text"
+                    value={devDocs.spec_source}
+                    onChange={(e) => setDevDocs({ ...devDocs, spec_source: e.target.value })}
+                    placeholder="docs/specs/api.yaml"
+                    className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] font-mono text-2xs text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none focus:border-[var(--accent)]"
+                  />
+                  <label htmlFor="inspector-op-id" className="text-2xs font-medium text-[var(--ink-muted)]">
+                    Operation
+                  </label>
+                  <input
+                    id="inspector-op-id"
+                    type="text"
+                    value={devDocs.operation_id}
+                    onChange={(e) => setDevDocs({ ...devDocs, operation_id: e.target.value })}
+                    placeholder="listUsers"
+                    className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] font-mono text-2xs text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none focus:border-[var(--accent)]"
+                  />
+                  <label htmlFor="inspector-api-version" className="text-2xs font-medium text-[var(--ink-muted)]">
+                    Version
+                  </label>
+                  <input
+                    id="inspector-api-version"
+                    type="text"
+                    value={devDocs.version}
+                    onChange={(e) => setDevDocs({ ...devDocs, version: e.target.value })}
+                    placeholder="v1"
+                    className="w-full px-2.5 py-1.5 rounded-sm bg-[var(--bg-card)] border border-[var(--border-subtle)] font-mono text-2xs text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:outline-none focus:border-[var(--accent)]"
+                  />
+                </>
+              )}
 
               {developerMode && (
               <>
