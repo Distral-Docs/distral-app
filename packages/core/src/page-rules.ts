@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AuthPrincipal, PageFrontmatter } from '@distral/shared';
+import { trimCharEnd, type AuthPrincipal, type PageFrontmatter } from '@distral/shared';
 
 /** Where a wiki keeps its page rules. Changed only through Git: no page, tool or API writes here. */
 export const PAGE_RULES_PATH = '.distral/policies.yaml';
@@ -82,7 +82,7 @@ const fold = (s: string) => s.normalize('NFC').toLowerCase();
 function underPrefix(pagePath: string, prefix: string): boolean {
   // Compared without case, because some disks open wiki/HR/pay.md and wiki/hr/pay.md as one file.
   const p = fold(pagePath);
-  const folder = fold(prefix).replace(/\/+$/, '');
+  const folder = trimCharEnd(fold(prefix), '/');
   return p === folder || p.startsWith(`${folder}/`);
 }
 
