@@ -60,10 +60,11 @@ export function createFeatureSet(options: {
 export const COMMUNITY_FEATURES: FeatureSet = createFeatureSet({ edition: 'community', features: [] });
 
 export class FeatureNotLicensedError extends DistralError {
-  constructor(feature: PaidFeature) {
+  /** `what` names the exact thing somebody tried, where the feature's own name says too little. */
+  constructor(feature: PaidFeature, what: string = PAID_FEATURES[feature]) {
     super(
       'FEATURE_NOT_LICENSED',
-      `${PAID_FEATURES[feature]} needs a Distral Enterprise or Cloud license.`,
+      `${what} needs a Distral Enterprise or Cloud license.`,
       402,
       { feature },
     );
@@ -71,8 +72,8 @@ export class FeatureNotLicensedError extends DistralError {
 }
 
 /** Guard for code paths that serve a paid feature. */
-export function requireFeature(features: FeatureSet, feature: PaidFeature): void {
-  if (!features.isEnabled(feature)) throw new FeatureNotLicensedError(feature);
+export function requireFeature(features: FeatureSet, feature: PaidFeature, what?: string): void {
+  if (!features.isEnabled(feature)) throw new FeatureNotLicensedError(feature, what);
 }
 
 /** The JSON shape `/api/features` returns. */

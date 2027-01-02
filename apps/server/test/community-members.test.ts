@@ -6,6 +6,7 @@ import { COMMUNITY_FEATURES, type FeatureSet } from '@distral/shared';
 import { createDistralApp, type DistralAppInstance } from '../src/app.js';
 import type { OidcBridge } from '../src/auth/oidc.js';
 import { AuthStore } from '../src/auth/store.js';
+import { createPat } from '../src/auth/tokens.js';
 import { signInOptions, userForSignIn } from '../src/auth/users.js';
 import { loadServerConfig } from '../src/config.js';
 import { CLOUD_FEATURES, featuresFor } from '../src/features.js';
@@ -119,6 +120,46 @@ describe('Community: owners and members', () => {
     cleanups.push(() => cloud.close());
     const cloudOwner = await signIn(cloud);
     expect((await cloudOwner.call('POST', '/api/admin/users', { email: 'v@example.org', role: 'viewer', grants })).status).toBe(201);
+  });
+
+  it('makes access tokens that reach every space, and leaves a limit that is already there', async () => {
+    const dir = await tempDir();
+    // Uses a token made on the server itself, as `npm run pat:create` does, so no browser is needed.
+    const env = { AUTH_MODE: 'local', LOCAL_ADMIN_USERNAME: 'admin', LOCAL_ADMIN_PASSWORD: 'owner-password' };
+    const as = (app: DistralAppInstance, token: string) => async (method: string, url: string, body?: object) => {
+      const res = await app.app.request(url, {
+        method,
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      return { status: res.status, body: (await res.json()) as any };
+    };
+    const start = async (features?: FeatureSet) => {
+      const app = await boot(dir, { identity: person('unused@example.org') }, env, features);
+      const admin = createPat(app.authStore, { label: 'ops', subject: 'admin', scopes: ['knowledge:read', 'knowledge:write', 'admin'], actorType: 'human' });
+      return { app, owner: as(app, admin.token) };
+    };
+    const limited = { label: 'eng only', scopes: ['knowledge:read'], workspaces: ['eng'] };
+
+    const cloud = await start(CLOUD_FEATURES);
+    for (const space of ['eng', 'sales']) expect((await cloud.owner('POST', '/api/page', page(`wiki/${space}/a.md`))).status).toBe(201);
+    const before = await cloud.owner('POST', '/api/admin/tokens', limited);
+    expect(before.status).toBe(201);
+    await cloud.app.close();
+
+    const { app, owner } = await start();
+    cleanups.push(() => app.close());
+    const refused = await owner('POST', '/api/admin/tokens', limited);
+    expect(refused).toMatchObject({ status: 402, body: { code: 'FEATURE_NOT_LICENSED' } });
+    expect(refused.body.message).toBe('Limiting an access token to some spaces needs a Distral Enterprise or Cloud license.');
+    for (const body of [{ label: 'a', scopes: ['knowledge:read'] }, { label: 'b', scopes: ['knowledge:read'], workspaces: ['*'] }]) {
+      const made = await owner('POST', '/api/admin/tokens', body);
+      expect(made.status).toBe(201);
+      expect((await as(app, made.body.token)('GET', '/api/page?path=wiki/sales/a.md')).status).toBe(200);
+    }
+    const kept = as(app, before.body.token);
+    expect((await kept('GET', '/api/page?path=wiki/eng/a.md')).status).toBe(200);
+    expect((await kept('GET', '/api/page?path=wiki/sales/a.md')).status).toBe(403);
   });
 
   it('starts on data that already has all four roles, and gives nobody more access until the owner does', async () => {

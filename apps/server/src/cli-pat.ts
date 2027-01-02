@@ -2,6 +2,7 @@ import { ScopeSchema, type Scope } from '@distral/shared';
 import { AuthStore } from './auth/store.js';
 import { createPat } from './auth/tokens.js';
 import { loadServerConfig } from './config.js';
+import { assertMayLimitToken, featuresFor } from './features.js';
 
 function parseArgs(argv: string[]): Record<string, string> {
   const out: Record<string, string> = {};
@@ -33,6 +34,7 @@ function main(): void {
   const expiresInDays = args['expires-days'] ? Number.parseInt(args['expires-days'], 10) : undefined;
 
   const config = loadServerConfig(process.env);
+  assertMayLimitToken(featuresFor(config), workspaces);
   const store = new AuthStore(config.authDbPath);
   store.init();
 
