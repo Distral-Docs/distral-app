@@ -9,6 +9,7 @@ Start with the [README](../README.md) to install Distral and connect an assistan
 - [Keep a copy on GitHub or Forgejo](git-remote-sync.md)
 - [Logs, health checks and metrics](observability.md)
 - [Security](security.md)
+- [Page rules](page-rules.md) (Enterprise)
 
 **Use it**
 

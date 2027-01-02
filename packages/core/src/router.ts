@@ -90,7 +90,7 @@ export class TopicRouter {
         ? wsPolicy.default_workspace
         : (principal.workspaces[0] ?? wsPolicy.default_workspace));
 
-    this.policy.assertWorkspaceAccess(principal, workspace);
+    this.policy.assertWorkspaceAccess(principal, workspace, 'each page');
 
     // Topic words first, so they survive the search's term budget.
     const topicWords = contentWords([input.topic, ...(input.tags ?? [])].join(' '));
@@ -106,6 +106,7 @@ export class TopicRouter {
             allowedWorkspaces: principal.workspaces,
             workspace: input.workspace,
             includeRaw: false,
+            readable: this.policy.indexFilter(principal),
           })
         : [];
 
@@ -113,7 +114,11 @@ export class TopicRouter {
     // words double, so a page that matches the distinctive words of the request
     // scores high and a page that only shares common words scores low. Words the
     // wiki has never seen weigh the most, which is what makes a new topic read as new.
-    const { totalPages, df } = this.index.pageFrequencies(queryWords, principal.workspaces);
+    const { totalPages, df } = this.index.pageFrequencies(
+      queryWords,
+      // How common a word is would say something about pages hidden from this reader.
+      this.policy.wholeWorkspaces(principal, () => this.index.listWorkspaceCounts(['*']).map((w) => w.workspace)),
+    );
     const n = Math.max(totalPages, 1);
     const topicStems = new Set(topicWords.map(stem));
     const weights = new Map<string, number>();

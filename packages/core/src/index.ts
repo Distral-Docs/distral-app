@@ -3,6 +3,7 @@ export * from './search-index.js';
 export * from './spelling.js';
 export * from './audit-store.js';
 export * from './policy.js';
+export * from './page-rules.js';
 export * from './knowledge-service.js';
 export * from './router.js';
 export * from './reconciler.js';

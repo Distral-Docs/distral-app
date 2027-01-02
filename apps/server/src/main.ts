@@ -23,7 +23,7 @@ export async function main(options: DistralAppOptions = {}): Promise<void> {
   }
 
   if (!instance.features.isEnabled('member_roles')) {
-    for (const name of ['OIDC_ROLE_CLAIM', 'DISTRAL_DEFAULT_ROLE']) {
+    for (const name of ['OIDC_ROLE_CLAIM', 'OIDC_GROUP_ROLE_MAP', 'OIDC_GROUP_WORKSPACE_MAP', 'DISTRAL_DEFAULT_ROLE']) {
       if (process.env[name]) logger.warn(`${name} is set, but Community has only owners and members. See docs/security.md.`);
     }
   }

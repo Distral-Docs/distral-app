@@ -123,7 +123,7 @@ export function createReconciliationRoutes(deps: {
 
       const fetchLimit = q ? Math.min(Math.max(limit * 4, 200), 500) : limit;
       const allEntities = reconciliation.listEntities({
-        allowedWorkspaces: principal.workspaces,
+        allowedWorkspaces: knowledge.wholeWorkspaces(principal),
         workspace,
         entityType,
         status,
@@ -221,7 +221,7 @@ export function createReconciliationRoutes(deps: {
       const state = stateRaw ? ClaimStateSchema.parse(stateRaw) : undefined;
       const limit = parseLimit(c.req.query('limit'), 50);
       const claims = reconciliation.listClaims({
-        allowedWorkspaces: principal.workspaces,
+        allowedWorkspaces: knowledge.wholeWorkspaces(principal),
         workspace: workspaceParam,
         entityId,
         predicate,
@@ -289,7 +289,7 @@ export function createReconciliationRoutes(deps: {
       const limit = parseLimit(c.req.query('limit'), 50);
 
       const conflicts = reconciliation.listConflicts({
-        allowedWorkspaces: principal.workspaces,
+        allowedWorkspaces: knowledge.wholeWorkspaces(principal),
         workspace,
         status,
         entityId,

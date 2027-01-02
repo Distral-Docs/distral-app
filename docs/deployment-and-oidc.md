@@ -92,6 +92,22 @@ Usernames and passwords made under **Members** stop working in this mode. Someon
 
 **Chatbots** (Claude, ChatGPT) go through the same provider. After the provider signs someone in, Distral shows its own consent page naming the app that asked and the site the approval will be sent to, and issues nothing until they press **Allow**. Signing in to the provider proves who someone is; the consent page is where they say they meant to connect that app.
 
+### Roles and spaces from groups
+
+Enterprise and Cloud only; Community ignores these settings and says so in its log.
+
+```bash
+OIDC_GROUPS_CLAIM=groups   # the claim your provider puts group names in
+OIDC_GROUP_ROLE_MAP={"Docs admins":"admin","Staff":"viewer"}
+OIDC_GROUP_WORKSPACE_MAP={"Engineering":["eng:write","handbook"],"Support":["support:write"]}
+```
+
+- A space on its own can be read; add `:write` to let editors change it. Admins and owners open every space.
+- Set `DISTRAL_DEFAULT_ROLE=viewer` unless people outside your groups should be able to edit.
+- Names have to match exactly. Some providers send ids instead of names, or only send groups when asked: add the scope to `OIDC_SCOPES`. Microsoft Entra leaves groups out for people in more than 200.
+- A missing claim counts as no groups, so nobody keeps access they can't show. The last owner, and anyone in `DISTRAL_OWNER_EMAILS`, stays an owner.
+- Distral doesn't start with a map it can't read.
+
 ### Sign-in protections
 
 - **Registration and metadata clients.** Apps can register with Dynamic Client Registration (`POST /oauth/register`) or use an HTTPS client ID that points at a Client ID Metadata Document, as Claude Code and ChatGPT can. Distral fetches those documents only from public addresses, follows no redirects, and reads at most 5 KB.

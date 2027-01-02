@@ -109,6 +109,17 @@ maintainers rather than in a public issue.
   workspaces, each with read or write access. Someone with read access to a
   workspace can see it but not change it, comment on it or approve proposals
   in it.
+- Where there are roles, groups at your sign-in provider can set them.
+  `OIDC_GROUP_ROLE_MAP` gives each group a role, and
+  `OIDC_GROUP_WORKSPACE_MAP` the spaces it opens. Both are applied at every
+  sign-in, so they replace what an admin set under Members. Someone in several
+  groups gets the strongest role and every space. Someone taken out of a group
+  loses what it gave at their next sign-in: with no group left, they get
+  `DISTRAL_DEFAULT_ROLE`, and can open no space at all if spaces come from
+  groups. To cut somebody off at once, deactivate them. See
+  [Self-hosting](deployment-and-oidc.md#roles-and-spaces-from-groups).
+- An Enterprise license also allows [page rules](page-rules.md), which hide
+  single pages or folders.
 - A credential never gets more than its user: a session, access token or
   chatbot (OAuth) token is cut down to the user's current role and grants on
   every request. Deactivating a user ends their sessions and revokes their

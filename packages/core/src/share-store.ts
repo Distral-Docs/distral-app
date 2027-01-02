@@ -159,7 +159,9 @@ export class PageShareService {
       include_recent_revisions: false,
     });
     const workspace = page.frontmatter.workspace;
-    this.knowledge.policy.assertWorkspaceWrite(principal, workspace);
+    this.knowledge.policy.assertWorkspaceWrite(principal, workspace, {
+      page: { path: page.page_path, workspace, frontmatter: page.frontmatter },
+    });
 
     const days = input.expires_in_days;
     if (days !== undefined && (!Number.isInteger(days) || days < 1 || days > MAX_SHARE_DAYS)) {
@@ -199,7 +201,9 @@ export class PageShareService {
     const share = this.getById(shareId);
     if (!share) throw new NotFoundError(`No share link with id "${shareId}"`);
     // Workspace access first, so a link in someone else's workspace reads as forbidden, not found.
-    this.knowledge.policy.assertWorkspaceWrite(principal, share.workspace);
+    this.knowledge.policy.assertWorkspaceWrite(principal, share.workspace, {
+      page: { path: share.page_path, workspace: share.workspace },
+    });
     if (!share.revoked_at) {
       this.db
         .prepare('UPDATE page_shares SET revoked_at = ?, revoked_by = ? WHERE id = ? AND revoked_at IS NULL')

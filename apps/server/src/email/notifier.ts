@@ -5,6 +5,7 @@ import {
   type EmailStore,
   type Notification,
   type NotificationStore,
+  type PolicyEngine,
 } from '@distral/core';
 import type { AuthStore } from '../auth/store.js';
 import { userWorkspaces } from '../auth/users.js';
@@ -143,6 +144,7 @@ export class EmailNotifier {
       transport: EmailTransport;
       baseUrl: string;
       secret: string;
+      policy: PolicyEngine;
       digestHourUtc: number;
       now?: () => Date;
       /** Looks up a page's title for the email; null when it can't be read. */
@@ -178,6 +180,20 @@ export class EmailNotifier {
     return user && user.status === 'active' && user.email ? user : null;
   }
 
+  /** Whether a person may read a page right now. */
+  private readerOf(recipient: string): (workspace: string, pagePath: string | null) => boolean {
+    const user = this.userFor(recipient);
+    if (!user) return () => false;
+    const reader = {
+      subject: user.subject!,
+      clientId: 'distral-web-ui',
+      actorType: 'human' as const,
+      role: user.role,
+      workspaces: userWorkspaces(user).read,
+    };
+    return (workspace, pagePath) => this.deps.policy.opensPath(reader, workspace, pagePath);
+  }
+
   enqueue(recipient: string, n: Notification): void {
     if (!this.userFor(recipient)) return;
     const category: EmailCategory = emailCategoryOf(n.kind);
@@ -198,7 +214,7 @@ export class EmailNotifier {
    * whether an email went out; false when nothing was unread.
    */
   async sendTest(recipient: string): Promise<boolean> {
-    const unread = this.deps.notifications.list([recipient], { unreadOnly: true, limit: 20, canRead: () => true });
+    const unread = this.deps.notifications.list([recipient], { unreadOnly: true, limit: 20, canRead: this.readerOf(recipient) });
     if (unread.length === 0) {
       const user = this.userFor(recipient);
       if (!user) return false;
@@ -231,10 +247,10 @@ export class EmailNotifier {
           this.deps.emails.markSent(ids, 'no email address or account not active');
           continue;
         }
-        const read = userWorkspaces(user).read;
+        const canRead = this.readerOf(recipient);
         const live = this.deps.notifications
           .getMany(ids)
-          .filter((n) => !n.read_at && (read.includes('*') || read.includes(n.workspace)))
+          .filter((n) => !n.read_at && canRead(n.workspace, n.page_path))
           .sort((a, b) => b.created_at.localeCompare(a.created_at));
         if (live.length === 0) {
           this.deps.emails.markSent(ids, 'read in the app first');

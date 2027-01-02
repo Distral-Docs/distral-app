@@ -230,17 +230,18 @@ export class ProposalService {
     const current = await this.knowledge.store.readPageFile(normalizedPath);
     const ws =
       current.frontmatter.workspace || inferWorkspaceFromPath(normalizedPath, 'default');
-    this.knowledge.policy.assertWorkspaceAccess(principal, ws);
+    this.knowledge.policy.assertPageRead(principal, { path: normalizedPath, workspace: ws, frontmatter: current.frontmatter });
 
     const baseParsed = await this.knowledge.store.readPageAtRevision(input.base_revision, {
       pagePath: normalizedPath,
       pageId: current.frontmatter.id,
     });
     // The page may have been somewhere else then; its old text is only for people who can read there.
-    this.knowledge.policy.assertWorkspaceAccess(
-      principal,
-      baseParsed.frontmatter.workspace || inferWorkspaceFromPath(baseParsed.pagePath, 'default'),
-    );
+    this.knowledge.policy.assertPageRead(principal, {
+      path: baseParsed.pagePath,
+      workspace: baseParsed.frontmatter.workspace || inferWorkspaceFromPath(baseParsed.pagePath, 'default'),
+      frontmatter: baseParsed.frontmatter,
+    });
 
     const wsPolicy = await this.knowledge.policy.loadWorkspacePolicy();
     const deterministic = reconcileMarkdownThreeWay({
@@ -347,15 +348,17 @@ export class ProposalService {
         targetPage.frontmatter.workspace ||
         inferWorkspaceFromPath(targetNorm, wsPolicy.default_workspace);
       // The proposal shows the target page, and superseding changes it.
-      this.knowledge.policy.assertWorkspaceAccess(principal, targetWs);
-      for (const changed of operation === 'supersede' ? [ws, targetWs] : [ws]) {
+      const source = { path: sourceNorm, workspace: ws, frontmatter: sourcePage.frontmatter };
+      const target = { path: targetNorm, workspace: targetWs, frontmatter: targetPage.frontmatter };
+      this.knowledge.policy.assertPageRead(principal, target);
+      for (const page of operation === 'supersede' ? [source, target] : [source]) {
         this.knowledge.policy.assertMutationAuthorization(
           principal,
           wsPolicy,
           operation,
-          changed,
+          page.workspace,
           input.authorization_basis,
-          { proposal: true },
+          { proposal: true, page },
         );
       }
 
@@ -471,14 +474,16 @@ export class ProposalService {
     if (operation === 'create') {
       // Reject nameless files up front, not only when the proposal is approved.
       assertNewPagePath(normalizedPath);
-      this.knowledge.policy.assertWorkspaceAccess(principal, workspace);
       this.knowledge.policy.assertMutationAuthorization(
         principal,
         wsPolicy,
         'create',
         workspace,
         input.authorization_basis,
-        { proposal: true },
+        {
+          proposal: true,
+          page: { path: normalizedPath, workspace, frontmatter: { status: 'active', tags: input.tags ?? [], properties: {} } },
+        },
       );
       unifiedDiff = computeUnifiedDiff('', proposedMarkdown, normalizedPath);
     } else {
@@ -486,14 +491,13 @@ export class ProposalService {
       workspace =
         current.frontmatter.workspace ||
         inferWorkspaceFromPath(normalizedPath, wsPolicy.default_workspace);
-      this.knowledge.policy.assertWorkspaceAccess(principal, workspace);
       this.knowledge.policy.assertMutationAuthorization(
         principal,
         wsPolicy,
         'update',
         workspace,
         input.authorization_basis,
-        { proposal: true },
+        { proposal: true, page: { path: normalizedPath, workspace, frontmatter: current.frontmatter } },
       );
 
       proposedTitle = input.title ?? current.frontmatter.title;
@@ -607,7 +611,7 @@ export class ProposalService {
   ): ChangeProposal[] {
     this.knowledge.policy.assertScope(principal, 'knowledge:read');
     if (filters?.workspace) {
-      this.knowledge.policy.assertWorkspaceAccess(principal, filters.workspace);
+      this.knowledge.policy.assertWorkspaceAccess(principal, filters.workspace, 'each page');
     }
 
     const limit = Math.min(Math.max(filters?.limit ?? 30, 1), 100);
@@ -630,10 +634,40 @@ export class ProposalService {
 
     const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
     const rows = this.db
-      .prepare(`SELECT proposal_json FROM proposals ${where} ORDER BY created_at DESC LIMIT ?`)
-      .all(...params, limit) as Array<{ proposal_json: string }>;
+      .prepare(`SELECT proposal_json FROM proposals ${where} ORDER BY created_at DESC`)
+      .iterate(...params) as unknown as Iterable<{ proposal_json: string }>;
 
-    return rows.map((r) => JSON.parse(r.proposal_json) as ChangeProposal);
+    const mayOpen = this.proposalFilter(principal);
+    const found: ChangeProposal[] = [];
+    for (const row of rows) {
+      const proposal = JSON.parse(row.proposal_json) as ChangeProposal;
+      if (mayOpen(proposal)) found.push(proposal);
+      if (found.length === limit) break;
+    }
+    return found;
+  }
+
+  /** A proposal quotes every page it is about, so all of them have to be open to whoever reads it. */
+  private proposalFilter(principal: AuthPrincipal): (proposal: ChangeProposal) => boolean {
+    if (this.knowledge.policy.hidesNothing(principal)) return () => true;
+    const readable = this.knowledge.policy.readableBy(principal);
+    return (proposal) => {
+      const { payload } = proposal;
+      const paths =
+        payload.operation === 'link' || payload.operation === 'supersede'
+          ? [payload.source_path, payload.target_path]
+          : [proposal.target_path];
+      return paths.every((path) => {
+        const found = this.knowledge.index.findPage(path);
+        if (found) return readable(found);
+        // A page that doesn't exist yet is judged by what the proposal says it will be.
+        return readable({
+          path,
+          workspace: inferWorkspaceFromPath(path, proposal.workspace),
+          ...(payload.operation === 'create' ? { frontmatter: { status: 'active', tags: payload.tags, properties: {} } } : {}),
+        });
+      });
+    };
   }
 
   getPendingProposalCountsByPath(pagePaths: string[]): Map<string, number> {
@@ -660,7 +694,12 @@ export class ProposalService {
       throw new NotFoundError(`Proposal not found: ${proposalId}`, { proposal_id: proposalId });
     }
     const proposal = JSON.parse(row.proposal_json) as ChangeProposal;
-    this.knowledge.policy.assertWorkspaceAccess(principal, proposal.workspace);
+    this.knowledge.policy.assertWorkspaceAccess(principal, proposal.workspace, 'each page');
+    if (!this.proposalFilter(principal)(proposal)) {
+      throw new AuthorizationError('WORKSPACE_FORBIDDEN', 'This proposal is about a page you can\'t open.', {
+        proposal_id: proposal.id,
+      });
+    }
     return proposal;
   }
 
@@ -679,7 +718,10 @@ export class ProposalService {
       throw new AuthorizationError('PROPOSALS_ONLY', 'This credential can suggest changes but not approve or reject them.');
     }
     const proposal = this.getProposal(principal, input.proposal_id);
-    this.knowledge.policy.assertWorkspaceWrite(principal, proposal.workspace);
+    // Approving goes on to change the page, which checks its rules again.
+    this.knowledge.policy.assertWorkspaceWrite(principal, proposal.workspace, {
+      page: { path: proposal.target_path, workspace: proposal.workspace },
+    });
     if (proposal.status !== 'pending_review') {
       throw new ValidationError(
         `Proposal "${proposal.id}" is already ${proposal.status} and cannot be resolved again.`,

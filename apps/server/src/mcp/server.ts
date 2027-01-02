@@ -1031,7 +1031,7 @@ export function createDistralMcpServer(deps: {
   // Notifications addressed to this agent: @mentions and replies in threads it wrote in.
   if (notifications) {
     const recipients = [clientRecipient(principal.clientId)];
-    const canRead = (ws: string) => principal.workspaces.includes('*') || principal.workspaces.includes(ws);
+    const canRead = (ws: string, pagePath: string | null) => knowledge.policy.opensPath(principal, ws, pagePath);
     server.registerTool(
       'list_notifications',
       {
@@ -1375,7 +1375,7 @@ export function createDistralMcpServer(deps: {
           if (args.workspace) knowledge.policy.assertWorkspaceAccess(principal, args.workspace);
           const fetchLimit = needle ? Math.min(Math.max(limit * 4, 200), 500) : limit;
           const allEntities = reconciliation.listEntities({
-            allowedWorkspaces: principal.workspaces,
+            allowedWorkspaces: knowledge.wholeWorkspaces(principal),
             workspace: args.workspace,
             entityType: args.entity_type,
             limit: fetchLimit,
@@ -1412,7 +1412,7 @@ export function createDistralMcpServer(deps: {
           if (args.workspace) knowledge.policy.assertWorkspaceAccess(principal, args.workspace);
           const fetchLimit = needle ? Math.min(Math.max(limit * 4, 200), 500) : limit;
           const rawClaims = reconciliation.listClaims({
-            allowedWorkspaces: principal.workspaces,
+            allowedWorkspaces: knowledge.wholeWorkspaces(principal),
             workspace: args.workspace,
             entityId: args.entity_id,
             predicate: args.predicate,
@@ -1626,7 +1626,7 @@ export function createDistralMcpServer(deps: {
           knowledge.policy.assertScope(principal, 'knowledge:read');
           if (args.workspace) knowledge.policy.assertWorkspaceAccess(principal, args.workspace);
           const conflicts = reconciliation.listConflicts({
-            allowedWorkspaces: principal.workspaces,
+            allowedWorkspaces: knowledge.wholeWorkspaces(principal),
             workspace: args.workspace,
             status: args.status,
             entityId: args.entity_id,

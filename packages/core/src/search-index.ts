@@ -114,6 +114,8 @@ export interface SearchQuery {
   tags?: string[];
   pageType?: PageType;
   includeRaw?: boolean;
+  /** Leaves out pages before the results are cut to size, so hidden ones never use up a place. */
+  readable?: (row: { path: string; workspace: string; is_raw: boolean; frontmatter_json: string }) => boolean;
   defaultReviewIntervalDays?: number;
 }
 
@@ -184,6 +186,10 @@ export interface SearchIndex {
   listWorkspaceCounts(allowedWorkspaces: string[]): Array<{ workspace: string; page_count: number }>;
   /** Looks a page up by path or page id. */
   findPage(ref: string): { path: string; page_id: string; workspace: string; page_type: string } | null;
+  /** Everything a page says about itself, as JSON, or null when it isn't indexed. */
+  frontmatterOf(pagePath: string): string | null;
+  /** Pages whose text has this string in it, such as the address of an image. */
+  pagesContaining(text: string): Array<{ path: string; workspace: string }>;
   listIndexedPages(allowedWorkspaces: string[]): Array<{
     path: string;
     page_id: string;
@@ -614,6 +620,11 @@ export class SqliteSearchIndex implements SearchIndex {
     const filterSql = whereClauses.length > 0 ? whereClauses.join(' AND ') : '1=1';
 
     const ftsMatch = buildFtsMatchQuery(query.query);
+    const readable = (row: { page_path: string; workspace: string; is_raw: number; frontmatter_json: string }) =>
+      !query.readable ||
+      query.readable({ path: row.page_path, workspace: row.workspace, is_raw: row.is_raw === 1, frontmatter_json: row.frontmatter_json });
+    // Hidden pages are dropped after the query, so it can't stop at a fixed number of rows.
+    const candidateLimit = query.readable ? -1 : 60;
     type CandidateRow = {
       chunk_id: number;
       page_path: string;
@@ -655,11 +666,12 @@ export class SqliteSearchIndex implements SearchIndex {
         JOIN pages p ON p.path = c.page_path
         WHERE chunks_fts MATCH ? AND ${filterSql}
         ORDER BY bm25_score ASC
-        LIMIT 60
+        LIMIT ${candidateLimit}
       `;
       const rows = this.db.prepare(sql).all(ftsMatch, ...filterParams) as unknown as CandidateRow[];
       let rank = 1;
       for (const row of rows) {
+        if (!readable(row)) continue;
         if (query.tags && query.tags.length > 0) {
           const pageTags = JSON.parse(row.tags_json) as string[];
           if (!query.tags.every((t) => pageTags.includes(t))) {
@@ -707,12 +719,13 @@ export class SqliteSearchIndex implements SearchIndex {
         )
         WHERE hits >= ?
         ORDER BY hits DESC, length(content) ASC
-        LIMIT 60
+        LIMIT ${candidateLimit}
       `,
         )
         .all(...fragments, ...filterParams, needed) as unknown as CandidateRow[];
       let rank = 1;
       for (const row of rows) {
+        if (!readable(row)) continue;
         if (query.tags && query.tags.length > 0) {
           const pageTags = JSON.parse(row.tags_json) as string[];
           if (!query.tags.every((t) => pageTags.includes(t))) {
@@ -756,6 +769,7 @@ export class SqliteSearchIndex implements SearchIndex {
         >;
         const scored: Array<{ sim: number; row: CandidateRow }> = [];
         for (const row of rows) {
+          if (!readable(row)) continue;
           if (query.tags && query.tags.length > 0) {
             const pageTags = JSON.parse(row.tags_json) as string[];
             if (!query.tags.every((t) => pageTags.includes(t))) {
@@ -1004,6 +1018,22 @@ export class SqliteSearchIndex implements SearchIndex {
       .prepare('SELECT path, page_id, workspace, page_type FROM pages WHERE path = ? AND is_raw = 0 LIMIT 1')
       .get(path) as { path: string; page_id: string; workspace: string; page_type: string } | undefined;
     return byPath ?? null;
+  }
+
+  frontmatterOf(pagePath: string): string | null {
+    const row = this.db.prepare('SELECT frontmatter_json AS json FROM pages WHERE path = ? AND is_raw = 0').get(pagePath) as
+      | { json: string }
+      | undefined;
+    return row?.json ?? null;
+  }
+
+  pagesContaining(text: string): Array<{ path: string; workspace: string }> {
+    return this.db
+      .prepare(
+        `SELECT DISTINCT p.path AS path, p.workspace AS workspace FROM chunks c JOIN pages p ON p.path = c.page_path
+         WHERE p.is_raw = 0 AND instr(c.content, ?) > 0`,
+      )
+      .all(text) as unknown as Array<{ path: string; workspace: string }>;
   }
 
   listWorkspaceCounts(allowedWorkspaces: string[]): Array<{ workspace: string; page_count: number }> {

@@ -222,12 +222,12 @@ export class NotificationStore {
   }
 
   /**
-   * A recipient's notifications, newest first. `canRead` filters out workspaces the reader can
+   * A recipient's notifications, newest first. `canRead` filters out pages the reader can
    * no longer open, so a notification never outlives the access it was sent under.
    */
   list(
     recipients: string[],
-    options: { unreadOnly?: boolean; limit?: number; before?: string; canRead: (workspace: string) => boolean },
+    options: { unreadOnly?: boolean; limit?: number; before?: string; canRead: (workspace: string, pagePath: string | null) => boolean },
   ): Notification[] {
     if (recipients.length === 0) return [];
     const limit = Math.min(Math.max(options.limit ?? 30, 1), 100);
@@ -244,19 +244,19 @@ export class NotificationStore {
       .all(...params, limit * 2) as Record<string, unknown>[];
     return rows
       .map(rowToNotification)
-      .filter((n) => options.canRead(n.workspace))
+      .filter((n) => options.canRead(n.workspace, n.page_path))
       .slice(0, limit);
   }
 
-  unreadCount(recipients: string[], canRead: (workspace: string) => boolean): number {
+  unreadCount(recipients: string[], canRead: (workspace: string, pagePath: string | null) => boolean): number {
     if (recipients.length === 0) return 0;
     const marks = recipients.map(() => '?').join(', ');
     const rows = this.db
       .prepare(
-        `SELECT workspace, COUNT(*) AS n FROM notifications WHERE recipient IN (${marks}) AND read_at IS NULL GROUP BY workspace`,
+        `SELECT workspace, page_path, COUNT(*) AS n FROM notifications WHERE recipient IN (${marks}) AND read_at IS NULL GROUP BY workspace, page_path`,
       )
-      .all(...recipients) as Array<{ workspace: string; n: number }>;
-    return rows.filter((r) => canRead(String(r.workspace))).reduce((sum, r) => sum + Number(r.n), 0);
+      .all(...recipients) as Array<{ workspace: string; page_path: string | null; n: number }>;
+    return rows.filter((r) => canRead(String(r.workspace), r.page_path)).reduce((sum, r) => sum + Number(r.n), 0);
   }
 
   /** Marks the given notifications (or all, when `ids` is 'all') read. Only the recipient's own. */

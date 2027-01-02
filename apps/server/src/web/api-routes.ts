@@ -347,6 +347,7 @@ export function createWebSignInCompleter(deps: { config: ServerConfig; authStore
           emailVerified: identity.emailVerified,
           displayName: identity.name,
           role: identity.role,
+          groups: identity.groups,
         },
         signInOptions(config, features),
       );
@@ -1390,7 +1391,7 @@ export function createWebApiRoutes(deps: {
       knowledge.policy.assertScope(principal, 'knowledge:read');
       const workspace = c.req.query('workspace') || undefined;
       if (workspace) {
-        knowledge.policy.assertWorkspaceAccess(principal, workspace);
+        knowledge.policy.assertWorkspaceAccess(principal, workspace, 'each page');
       }
       const limit = Math.min(Math.max(limitParam(c, 30), 1), 99);
       const names = createNameResolver(authStore);
@@ -1413,6 +1414,7 @@ export function createWebApiRoutes(deps: {
         limit: limit + 1,
         offset,
         pagePaths,
+        only: knowledge.auditFilter(principal),
         ...(pagePaths
           ? { outcome: 'committed' as const }
           : !includeReads
@@ -1567,11 +1569,11 @@ export function createWebApiRoutes(deps: {
       knowledge.policy.assertScope(principal, 'knowledge:write');
       const body = z.object({ handles: z.array(z.string().min(1).max(200)).min(1).max(20) }).parse(await c.req.json());
       const proposal = proposals.getProposal(principal, c.req.param('id'));
-      knowledge.policy.assertWorkspaceWrite(principal, proposal.workspace, { proposal: true });
+      knowledge.policy.assertWorkspaceWrite(principal, proposal.workspace, { proposal: true, page: 'each page' });
       if (proposal.status !== 'pending_review') {
         throw new ValidationError(`This proposal was already ${proposal.status}.`);
       }
-      const res = requestReviewers({ reviews, notifications, authStore, principal, proposal, handles: body.handles });
+      const res = requestReviewers({ reviews, notifications, authStore, policy: knowledge.policy, principal, proposal, handles: body.handles });
       return c.json({
         added: res.added.map((t) => t.handle),
         unknown: res.unknown,
@@ -1589,7 +1591,7 @@ export function createWebApiRoutes(deps: {
       knowledge.policy.assertScope(principal, 'knowledge:write');
       const body = z.object({ recipient: z.string().min(1) }).parse(await c.req.json());
       const proposal = proposals.getProposal(principal, c.req.param('id'));
-      knowledge.policy.assertWorkspaceWrite(principal, proposal.workspace, { proposal: true });
+      knowledge.policy.assertWorkspaceWrite(principal, proposal.workspace, { proposal: true, page: 'each page' });
       reviews.remove(proposal.id, body.recipient);
       return c.json(reviewDetails(proposal.id, principal));
     } catch (err) {
@@ -2390,7 +2392,7 @@ export function createWebApiRoutes(deps: {
       const workspace = c.req.query('workspace') || undefined;
       const people = mentionDirectory(authStore)
         // Only those who could read a page in this workspace: mentioning anyone else tells nobody.
-        .filter((t) => !workspace || t.workspaces.includes('*') || t.workspaces.includes(workspace))
+        .filter((t) => !workspace || t.reader.workspaces.includes('*') || t.reader.workspaces.includes(workspace))
         .map(({ kind, handle, name }) => ({ kind, handle, name }));
       return c.json({ people });
     } catch (err) {
@@ -2454,8 +2456,8 @@ export function createWebApiRoutes(deps: {
     try {
       const principal = getPrincipal(c);
       knowledge.policy.assertScope(principal, 'knowledge:read');
-      const canRead = (ws: string) => principal.workspaces.includes('*') || principal.workspaces.includes(ws);
-      return c.json({ watches: watches.watchedBy(recipientFor(principal)).filter((w) => canRead(w.workspace)) });
+      const mine = watches.watchedBy(recipientFor(principal));
+      return c.json({ watches: mine.filter((w) => knowledge.policy.opensPath(principal, w.workspace, w.page_path)) });
     } catch (err) {
       return handleApiError(c, err);
     }
@@ -2464,7 +2466,7 @@ export function createWebApiRoutes(deps: {
   // In-app notifications for whoever is signed in.
   const notificationReader = (principal: AuthPrincipal) => ({
     recipients: [recipientFor(principal)],
-    canRead: (ws: string) => principal.workspaces.includes('*') || principal.workspaces.includes(ws),
+    canRead: (ws: string, pagePath: string | null) => knowledge.policy.opensPath(principal, ws, pagePath),
   });
   const notificationWithNames = (n: Notification, names: NameResolver) => ({
     ...n,
@@ -2726,7 +2728,7 @@ export function createWebApiRoutes(deps: {
         .parse(await c.req.json());
 
       knowledge.policy.assertScope(principal, 'knowledge:read');
-      knowledge.policy.assertWorkspaceAccess(principal, body.workspace);
+      knowledge.policy.assertWorkspaceAccess(principal, body.workspace, 'each page');
 
       const items = await analyzeImportDocuments({
         proposals,
@@ -2764,7 +2766,8 @@ export function createWebApiRoutes(deps: {
         })
         .parse(await c.req.json());
 
-      knowledge.policy.assertWorkspaceWrite(principal, body.workspace);
+      // Each page is checked again as it is created or proposed.
+      knowledge.policy.assertWorkspaceWrite(principal, body.workspace, { page: 'each page' });
 
       const created: string[] = [];
       const proposalsCreated: string[] = [];
