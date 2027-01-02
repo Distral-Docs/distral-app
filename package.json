@@ -20,6 +20,8 @@
     "start": "npm run start --workspace=@distral/server",
     "pat:create": "npm run pat:create --workspace=@distral/server --",
     "import": "tsx apps/server/src/cli-import.ts",
+    "snapshot": "tsx apps/server/src/cli-snapshot.ts",
+    "backup": "tsx apps/server/src/cli-backup.ts",
     "eval:merge": "tsx scripts/merge-eval.ts",
     "eval:route": "tsx scripts/route-eval.ts",
     "eval:reconcile": "tsx scripts/reconcile-eval.ts",

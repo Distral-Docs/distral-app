@@ -57,7 +57,8 @@ export interface CommitMetadata {
     | 'asset_upload'
     | 'move'
     | 'delete'
-    | 'restore';
+    | 'restore'
+    | 'snapshot_create';
   summary: string;
   actor: string;
   client: string;
