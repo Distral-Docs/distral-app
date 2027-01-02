@@ -109,6 +109,7 @@ Run it on `push` to your main branch, as above. GitHub gives no secrets to a pul
 | `model-base-url` | the provider's own | A gateway, or a model on your network. It must use `https`, except for `ollama` and `localhost` |
 | `max-pages` | `5` | Pages one run may rewrite. The rest get a comment |
 | `max-input-chars` | `120000` | How much code and documentation one request may carry |
+| `propose-untracked` | `false` | Also suggest a page for each new source file that no page tracks, up to three a run. Works in `propose` and `rewrite` |
 
 #### How a page gets written
 

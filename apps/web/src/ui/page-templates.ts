@@ -216,3 +216,15 @@ export function replaceSpaceInPath(pagePath: string, nextSpace: string): string 
   const tail = rest.slice(slashIdx + 1);
   return `${root}/${slug}/${tail}`;
 }
+
+/**
+ * The body of a page made from an extension's template. The editor shows the title above the
+ * page, so a heading that is only the title is left out.
+ */
+export function fillTemplate(markdown: string, today: Date = new Date()): string {
+  const date = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+  return markdown
+    .replace(/^#[ \t]+\{\{title\}\}[ \t]*(?:\r?\n)*/, '')
+    .replaceAll('{{date}}', date)
+    .replaceAll('{{title}}', 'this page');
+}

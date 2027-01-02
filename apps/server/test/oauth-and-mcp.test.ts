@@ -300,6 +300,7 @@ describe('OAuth 2.1, OIDC Bridge, PATs & Streamable HTTP MCP Server (ATR-56)', (
       'move_page',
       'propose_change',
       'query_knowledge',
+      'query_ontology',
       'read_page',
       'reconcile_claims',
       'reconcile_conflict',

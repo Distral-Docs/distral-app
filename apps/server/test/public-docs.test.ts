@@ -245,6 +245,27 @@ describe('public docs', () => {
     expect(await (await open(app, '/llms.txt')).text()).not.toContain('once');
   });
 
+  it('sends a document on a public page as a download, and only while a public page links to it', async () => {
+    const app = await boot();
+    const h = await owner(app);
+    const fd = new FormData();
+    fd.append('workspace', 'eng');
+    fd.append('file', new File(['%PDF-1.7\n'], 'Price list.pdf'));
+    const made = await app.app.request('/api/assets', { method: 'POST', headers: { cookie: h.cookie }, body: fd });
+    const { url } = (await made.json()) as { url: string };
+    await create(app, h, 'docs/eng/hidden.md', { content_markdown: `[List](${url})` });
+    expect((await open(app, `/public${url}`)).status).toBe(404);
+
+    await create(app, h, 'docs/eng/list.md', { visibility: 'public', content_markdown: `[List](${url})` });
+    const page = (await (await open(app, '/public/api/page?path=docs/eng/list.md')).json()) as { content_markdown: string };
+    expect(page.content_markdown).toContain(`(/public${url})`);
+    const got = await open(app, `/public${url}`);
+    expect(got.status).toBe(200);
+    expect(got.headers.get('content-type')).toBe('application/pdf');
+    expect(got.headers.get('content-disposition')).toMatch(/^attachment; /);
+    expect(got.headers.get('content-security-policy')).toContain('sandbox');
+  });
+
   it('gives working addresses on a server under a path', async () => {
     const app = await boot({ DISTRAL_PUBLIC_DOCS: 'true', BASE_URL: 'https://cloud.example.com/w/acme' });
     const h = await owner(app);

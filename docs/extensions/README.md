@@ -7,8 +7,8 @@ file formats, notifications and sync targets, and custom editor blocks.
 > **Status:** this page describes the extension API, `distral.extension/v1`.
 > The contract (manifest, permissions, events and runtime calls) is in place,
 > and admins can install, enable and grant extensions. MCP tools, prompts and
-> page events, importers and editor blocks are live. Templates and ontology
-> additions are accepted in manifests and switched on in a later milestone.
+> page events, importers, editor blocks, templates and ontology additions are
+> live.
 
 ## How extensions run
 
@@ -158,14 +158,17 @@ canonical, which is the point of Distral.
   "markdown": "# {{title}}\n\nOn {{date}}.\n\n## Timeline\n\n## Follow-ups\n" }
 ```
 
-`{{title}}` and `{{date}}` are filled in when a page is created from it.
+`{{title}}` and `{{date}}` are filled in when a page is created from it. The
+editor offers templates on an empty new page, and `get_schema` lists them for
+assistants.
 
 ### Ontology (declarative)
 
 Adds page properties and relations to the workspace's
 [ontology](../ontology.md), in the same shape as `_schema/ontology.yaml`.
 Additive only: an extension can add a property to a type or a new relation, but
-never change or remove one the workspace or another extension defined.
+never change or remove one the workspace or another extension defined. What it
+marks as required counts as optional.
 
 ```json
 { "types": { "runbook": { "properties": { "severity": { "type": "enum", "values": ["sev1", "sev2", "sev3"] } } } },

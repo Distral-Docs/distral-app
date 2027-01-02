@@ -1,6 +1,6 @@
 # MCP tools
 
-The 34 tools a connected assistant or coding agent gets at `/mcp`, and the scope each one needs. To show a client fewer of them, add `?tools=` to the address ([toolset profiles](client-compatibility.md#toolset-profiles--batch-read_page)). `search_knowledge`, `read_page` and `list_pages` can also read a [snapshot](snapshots.md) with `snapshot_id`.
+The 35 tools a connected assistant or coding agent gets at `/mcp`, and the scope each one needs. To show a client fewer of them, add `?tools=` to the address ([toolset profiles](client-compatibility.md#toolset-profiles--batch-read_page)). `search_knowledge`, `read_page` and `list_pages` can also read a [snapshot](snapshots.md) with `snapshot_id`.
 
 | Tool | Scope | Purpose |
 | --- | --- | --- |
@@ -9,18 +9,19 @@ The 34 tools a connected assistant or coding agent gets at `/mcp`, and the scope
 | `list_pages` | `knowledge:read` | List workspace-filtered page hierarchy under `wiki/` or `docs/` |
 | `get_revision` | `knowledge:read` | Inspect commit diff, Git trailers, and audit log or list page revisions |
 | `get_schema` | `knowledge:read` | Page types, typed properties, relation types, workspaces and tags this wiki accepts |
+| `query_ontology` | `knowledge:read` | List pages by type, status, tags and typed properties, count them, or follow relations up to five steps from a page |
 | `suggest_route` | `knowledge:read` | Deterministic zero-LLM topic/page routing suggestion |
 | `find_affected_pages` | `knowledge:read` | Which pages cover a list of changed code files, so docs can be updated with the code |
-| `list_freshness` | `knowledge:read` | Which pages are verified, due for review, stale or never verified, with days remaining |
+| `list_freshness` | `knowledge:read` | Which pages are verified, due for review, stale or never verified, with days remaining. `include_problems` adds near-duplicate titles and dead links |
 | `reconcile_conflict` | `knowledge:read` | 3-way Markdown merge & conflict hunk inspection using `base_revision` |
 | `create_page` | `knowledge:write` | Create a new canonical page (requires `authorization_basis`) |
 | `update_page` | `knowledge:write` | Update an existing page with optimistic concurrency (`expected_revision`) |
 | `link_pages` | `knowledge:write` | Atomically `link`, `unlink`, or `supersede` pages with concurrency checks |
-| `move_page` | `knowledge:write` | Move and/or rename a page; wikilinks, backlinks and typed relations elsewhere follow in the same commit |
+| `move_page` | `knowledge:write` | Move and/or rename a page; wikilinks, backlinks, typed relations and `page_ref` properties elsewhere follow in the same commit |
 | `delete_page` | `knowledge:write` | Move a page to the trash (restorable; history stays in Git) |
 | `list_trash` | `knowledge:read` | Deleted pages you can read, with where they came from |
 | `restore_page` | `knowledge:write` | Put a deleted page back, at its old path or at `restore_to` |
-| `propose_change` | `knowledge:write` | Stage a reviewable change proposal (diff, conflicts, optional Mermaid) without committing |
+| `propose_change` | `knowledge:write` | Stage a reviewable change proposal (diff, conflicts, typed properties and relations, optional Mermaid) without committing |
 | `list_proposals` | `knowledge:read` | List pending or resolved change proposals |
 | `resolve_proposal` | `knowledge:write` | Approve (commit atomically) or reject a pending change proposal |
 | `capture_raw_source` | `raw:write` | Explicit opt-in capture to `raw/` (disabled unless enabled in `_schema/workspace-policy.yaml`) |

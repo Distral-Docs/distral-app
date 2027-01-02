@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import YAML from 'yaml';
 import {
+  ATTACHMENT_MIME_TYPES,
   AuthorizationError,
   ConflictError,
   DistralError,
@@ -37,6 +38,7 @@ import {
   type AutoSyncMode,
   type DevDocsMetadata,
   type FreshnessEvaluation,
+  type Ontology,
   type PageFrontmatter,
   type PageStatus,
   type PageType,
@@ -75,7 +77,16 @@ import {
 } from './git-store.js';
 import { newTrashId, rewritePageReferences } from './page-references.js';
 import { checkUncapturedSourcesWarning } from './source-warnings.js';
-import { describeOntology, validateAgainstOntology, type OntologyIssue } from './ontology.js';
+import {
+  describeOntology,
+  extensionTemplates,
+  mergeOntologyContributions,
+  validateAgainstOntology,
+  type OntologyIssue,
+} from './ontology.js';
+import { findDocProblems, type DocProblems } from './doc-hygiene.js';
+import type { ActiveExtension } from './extension-registry.js';
+import { runOntologyQuery, type OntologyQueryInput, type OntologyQueryResult } from './ontology-query.js';
 import { SnapshotPages, resolveSnapshot, type SnapshotRecord } from './snapshots.js';
 import {
   STRUCTURED_PAGE_TEMPLATES,
@@ -284,6 +295,22 @@ function assertMayPublish(principal: AuthPrincipal, next: PageFrontmatter): void
 }
 
 export const MAX_ASSET_BYTES = 3 * 1024 * 1024;
+/** Largest attached document, such as a PDF. Each one is kept in Git. */
+export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+
+/** The type of a document by its name, when its content fits that type. */
+export function detectAttachment(filename: string, data: Buffer): { mime: string; ext: string } | null {
+  const ext = path.posix.extname(filename.trim().toLowerCase());
+  const mime = ATTACHMENT_MIME_TYPES[ext];
+  if (!mime) return null;
+  const fits =
+    ext === '.pdf'
+      ? data.subarray(0, 1024).includes('%PDF-')
+      : ['.zip', '.docx', '.xlsx', '.pptx'].includes(ext)
+        ? data.subarray(0, 2).toString('latin1') === 'PK'
+        : !data.subarray(0, 8192).includes(0);
+  return fits ? { mime, ext: ext.slice(1) } : null;
+}
 
 export function detectImageFormat(buffer: Buffer): { mime: string; ext: string } | null {
   if (buffer.length < 12) return null;
@@ -412,6 +439,7 @@ export class KnowledgeService {
   readonly staging: AssetStaging;
   /** Public address of this server (e.g. https://wiki.example.com), used to make export links absolute. */
   readonly publicBaseUrl?: string;
+  private activeExtensions: (workspace?: string) => readonly ActiveExtension[] = () => [];
   private readonly pageMovedListeners: PageMovedListener[] = [];
   private readonly snapshotPages: SnapshotPages;
 
@@ -838,7 +866,7 @@ export class KnowledgeService {
    */
   async getSchema(principal: AuthPrincipal) {
     this.policy.assertScope(principal, 'knowledge:read');
-    const [policy, taxonomy, ontology] = await Promise.all([
+    const [policy, taxonomy, ownOntology] = await Promise.all([
       this.policy.loadWorkspacePolicy(),
       this.policy.loadTaxonomy(),
       this.policy.loadOntology(),
@@ -870,6 +898,8 @@ export class KnowledgeService {
           page_count,
         })),
     ];
+    const extensions = this.activeExtensions().filter((ext) => ext.workspaces.some((w) => w === '*' || canSee(w)));
+    const ontology = mergeOntologyContributions(ownOntology, extensions);
     return {
       allowed_page_types: policy.allowed_page_types,
       workspaces,
@@ -878,11 +908,52 @@ export class KnowledgeService {
       ontology,
       ontology_summary: ontology ? describeOntology(ontology) : null,
       templates: STRUCTURED_PAGE_TEMPLATES,
+      extension_templates: extensionTemplates(extensions),
       how_to_use:
         'Pass typed data on create_page / update_page as properties: { name: value } and relations: [{ rel, to }], ' +
         'where to is a wiki path or page id. A write that breaks the ontology fails with ONTOLOGY_VIOLATION and lists the allowed values. ' +
         'The workspace is the folder under wiki/ (wiki/<workspace>/<topic>.md); prefer an existing workspace from this list.',
     };
+  }
+
+  /** Gives the service the extensions that are switched on, whose templates and ontology it adds. */
+  useExtensions(active: (workspace?: string) => readonly ActiveExtension[]): void {
+    this.activeExtensions = active;
+  }
+
+  /** The ontology that applies to a page: the wiki's own, and what extensions add in its space. */
+  private async loadOntology(pagePath: string | undefined) {
+    const own = await this.policy.loadOntology();
+    let workspace: string | undefined;
+    try {
+      if (pagePath) workspace = inferWorkspaceFromPath(pagePath, (await this.policy.loadWorkspacePolicy()).default_workspace);
+    } catch {
+      // A path still being typed in the editor belongs to no space yet.
+    }
+    return mergeOntologyContributions(own, this.activeExtensions(workspace));
+  }
+
+  /** Pages by type, status, tags and typed properties, or by following relations from one page. */
+  async queryOntology(principal: AuthPrincipal, input: OntologyQueryInput): Promise<OntologyQueryResult> {
+    this.policy.assertScope(principal, 'knowledge:read');
+    if (input.workspace) this.policy.assertWorkspaceAccess(principal, input.workspace);
+    const policy = await this.policy.loadWorkspacePolicy();
+    return runOntologyQuery({
+      pages: this.index.listIndexedPagesWithFrontmatter(principal.workspaces),
+      input,
+      reviewIntervalDays: policy.default_review_interval_days,
+    });
+  }
+
+  /** Pages with nearly the same title and links that lead nowhere, among the pages the caller can read. */
+  findDocProblems(principal: AuthPrincipal, input: { workspace?: string } = {}): DocProblems {
+    this.policy.assertScope(principal, 'knowledge:read');
+    if (input.workspace) this.policy.assertWorkspaceAccess(principal, input.workspace);
+    return findDocProblems({
+      pages: this.index.listIndexedPagesWithFrontmatter(principal.workspaces),
+      linksFrom: (path) => this.index.getOutgoingLinks(path),
+      workspace: input.workspace,
+    });
   }
 
   /** Finds a relation target the caller may read; pages in other workspaces count as missing. */
@@ -916,7 +987,7 @@ export class KnowledgeService {
   }> {
     this.policy.assertScope(principal, 'knowledge:read');
     const diagramIssues = validateMermaidDiagrams(input.content_markdown ?? '');
-    const ontology = await this.policy.loadOntology();
+    const ontology = await this.loadOntology(input.page_path);
     if (!ontology) {
       return { has_ontology: false, enforcement: null, issues: [], diagram_issues: diagramIssues };
     }
@@ -1034,17 +1105,27 @@ export class KnowledgeService {
     return out;
   }
 
+  /** Refuses typed data that `create_page` or `update_page` would refuse, before anybody reviews it. */
+  async assertFitsOntology(
+    principal: AuthPrincipal,
+    page: { page_path: string; page_type: PageType; properties: Record<string, PropertyValue>; relations: TypedRelation[]; body: string },
+  ): Promise<void> {
+    const { page_path, body, ...typed } = page;
+    const frontmatter = { ...typed, id: derivePageIdFromPath(page_path), relations: this.normalizeRelations(page.relations) };
+    await this.checkOntology(principal, frontmatter, body, page_path);
+  }
+
   /**
    * Checks a page against the ontology. Throws when enforcement is "reject";
    * returns the issues as warnings when it is "warn". No ontology file, no check.
    */
   private async checkOntology(
     principal: AuthPrincipal,
-    frontmatter: PageFrontmatter,
+    frontmatter: Pick<PageFrontmatter, 'id' | 'page_type' | 'properties' | 'relations'>,
     body: string,
     pagePath: string,
   ): Promise<OntologyIssue[]> {
-    const ontology = await this.policy.loadOntology();
+    const ontology = await this.loadOntology(pagePath);
     if (!ontology) {
       if (frontmatter.relations.length > 0 || Object.keys(frontmatter.properties).length > 0) {
         return [
@@ -1072,6 +1153,18 @@ export class KnowledgeService {
       );
     }
     return issues;
+  }
+
+  /** Looks up the properties that hold a page, for a page type at a path. Reads each space's ontology once. */
+  private pageRefProperties(): (pageType: PageType, pagePath: string) => Promise<string[]> {
+    const loaded = new Map<string, Promise<Ontology | null>>();
+    return async (pageType, pagePath) => {
+      const space = pagePath.split('/').slice(0, -1).slice(0, 2).join('/');
+      const ontology = loaded.get(space) ?? this.loadOntology(pagePath);
+      loaded.set(space, ontology);
+      const properties = (await ontology)?.types[pageType]?.properties ?? {};
+      return Object.entries(properties).flatMap(([name, def]) => (def.type === 'page_ref' ? name : []));
+    };
   }
 
   private async pageIdTaken(pageId: string): Promise<boolean> {
@@ -1819,6 +1912,7 @@ export class KnowledgeService {
       const reindex: string[] = [toPath];
       let blockedPages = 0;
 
+      const pageRefsOf = this.pageRefProperties();
       // Every other page that points at the old path follows the move.
       if (toPath !== fromPath || titles) {
         for (const otherPath of await this.store.listPageFiles()) {
@@ -1829,7 +1923,14 @@ export class KnowledgeService {
           } catch {
             continue; // unreadable pages are reported by validation, not here
           }
-          const next = rewritePageReferences(other.frontmatter, other.body, fromPath, toPath, titles);
+          const next = rewritePageReferences(
+            other.frontmatter,
+            other.body,
+            fromPath,
+            toPath,
+            titles,
+            await pageRefsOf(other.frontmatter.page_type, otherPath),
+          );
           if (next.count === 0 || (toPath === fromPath && next.body === other.body)) continue;
           const otherWs =
             other.frontmatter.workspace || inferWorkspaceFromPath(otherPath, policy.default_workspace);
@@ -1866,7 +1967,8 @@ export class KnowledgeService {
       }
 
       // The page itself: new place, new title, and its own self-links.
-      const self = rewritePageReferences(current.frontmatter, current.body, fromPath, toPath, titles);
+      const ownRefs = await pageRefsOf(current.frontmatter.page_type, fromPath);
+      const self = rewritePageReferences(current.frontmatter, current.body, fromPath, toPath, titles, ownRefs);
       const movedFrontmatter: PageFrontmatter = {
         ...self.frontmatter,
         title: newTitle || current.frontmatter.title,
@@ -2790,21 +2892,21 @@ export class KnowledgeService {
     if (input.data.length === 0) {
       throw new ValidationError('Uploaded file is empty');
     }
-    if (input.data.length > MAX_ASSET_BYTES) {
-      throw new ValidationError(
-        `Image exceeds maximum allowed size of ${Math.round(MAX_ASSET_BYTES / (1024 * 1024))} MB`,
-      );
-    }
-
-    const detected = detectImageFormat(input.data);
+    const image = detectImageFormat(input.data);
+    const detected = image ?? detectAttachment(input.filename, input.data);
     if (!detected) {
       throw new ValidationError(
-        'Unsupported image format. Upload a valid PNG, JPEG, WebP, or GIF image.',
+        `Unsupported file. Upload a PNG, JPEG, WebP or GIF image, or a ${Object.keys(ATTACHMENT_MIME_TYPES).join(', ')} file.`,
       );
+    }
+    const kind = image ? 'Image' : 'File';
+    const maxBytes = image ? MAX_ASSET_BYTES : MAX_ATTACHMENT_BYTES;
+    if (input.data.length > maxBytes) {
+      throw new ValidationError(`${kind} exceeds maximum allowed size of ${Math.round(maxBytes / (1024 * 1024))} MB`);
     }
 
     const rawStem = input.filename.replace(/\.[^.]+$/, '');
-    const stem = slugify(rawStem || 'image').slice(0, 48) || 'image';
+    const stem = slugify(rawStem).slice(0, 48) || kind.toLowerCase();
     const suffix = randomBytes(4).toString('hex');
     const relPath = normalizeAssetPath(`assets/${workspace}/${stem}-${suffix}.${detected.ext}`);
 
@@ -2822,7 +2924,7 @@ export class KnowledgeService {
       pagePaths: [relPath],
       sources: [],
       outcome: 'staged',
-      summary: `Uploaded image ${relPath} (${input.data.length} bytes); it is committed when a page that uses it is saved`,
+      summary: `Uploaded ${kind.toLowerCase()} ${relPath} (${input.data.length} bytes); it is committed when a page that uses it is saved`,
     });
 
     return {
@@ -2836,7 +2938,7 @@ export class KnowledgeService {
   }
 
   /**
-   * Reads a binary image asset from Git (or, before its page is saved, from staging)
+   * Reads an image or attached file from Git (or, before its page is saved, from staging)
    * with workspace ACL checks.
    */
   async readAsset(
@@ -2868,11 +2970,12 @@ export class KnowledgeService {
         contentHash: createHash('sha256').update(staged).digest('hex'),
       };
     }
-    const detected = detectImageFormat(file.buffer);
+    const ext = path.posix.extname(file.assetPath).toLowerCase();
+    const mime = detectImageFormat(file.buffer)?.mime ?? ATTACHMENT_MIME_TYPES[ext] ?? 'application/octet-stream';
     return {
       asset_path: file.assetPath,
       buffer: file.buffer,
-      mime_type: detected?.mime ?? 'application/octet-stream',
+      mime_type: mime,
       size_bytes: file.size,
       content_hash: file.contentHash,
     };

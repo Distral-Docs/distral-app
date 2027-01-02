@@ -93,6 +93,7 @@ The **Knowledge Graph** (sidebar, or the graph button on any page) draws every p
 - Click a page to see its typed relations in both directions (using each relation's `inverse` name), double-click or press "Open page" to read it, drag to move it, scroll (or pinch on a trackpad) to zoom. On the focused canvas, arrow keys step through pages, Enter opens one, `+`/`-` zoom and `0` fits the graph.
 - The header counts pages, links, typed links, unlinked pages and broken links. Broken links open into a list.
 - The List view shows the same pages and links as a table.
+- The Properties view lists pages with their typed properties. Filter by type, status, verification or a property, count by any of them, and download the result as CSV or Markdown.
 
 Links to pages in workspaces you cannot read are left out of the graph entirely.
 
@@ -102,13 +103,31 @@ REST endpoints used by the web app (session or bearer token):
 | --- | --- |
 | `GET /api/schema` | Allowed page types, workspaces, tags and the parsed ontology |
 | `POST /api/page/validate` | `{ has_ontology, enforcement, issues }` for a draft page (nothing is written) |
+| `POST /api/ontology/query` | `{ total, items, groups }`: pages by type, status, tags and typed properties, or by following relations |
 | `GET /api/graph` | `{ nodes, edges, unresolved }` for every page the caller can read |
 
-`POST /api/page` and `PUT /api/page` take `properties` and `relations`; a rejected write answers 422 with `code: ONTOLOGY_VIOLATION` and the issues.
+`POST /api/page`, `PUT /api/page` and `POST /api/proposals` take `properties` and `relations`; a rejected write answers 422 with `code: ONTOLOGY_VIOLATION` and the issues.
+
+## Queries
+
+`query_ontology` (MCP) and `POST /api/ontology/query` take the same fields. Runbooks that cost more than 100, dearest first, counted by owner:
+
+```json
+{ "page_type": "runbook", "where": [{ "property": "cost", "op": "gt", "value": 100 }],
+  "sort_by": "property:cost", "group_by": "property:owner" }
+```
+
+- `where` takes `eq`, `neq`, `in`, `contains`, `gt`, `gte`, `lt`, `lte` and `exists`; a page must meet every condition.
+- `total` and `groups` count every match. `limit` (up to 200) and `offset` page through them.
+- `"mode": "traverse"` with `from_page` follows relations up to five steps (`max_hops`), by `rel` and `direction`.
+
+Pages the caller can't read are left out of the results, the counts and the paths between pages.
+
+## Properties and relations from extensions
+
+An [extension](extensions/README.md) can add properties, relations and page templates in the spaces it is switched on for. It can't change or remove anything in `_schema/ontology.yaml`, and nothing it adds is required. A wiki without that file gets warnings from an extension's types, never refusals.
 
 ## Not yet
 
-- `propose_change` does not take properties or relations yet; approved proposals keep the page's existing typed data.
-- There is no MCP query tool that filters pages by property or walks relations beyond one hop; `read_page` shows one hop in each direction. The web graph can show up to three hops around a page.
 - The ontology file itself is edited as YAML; the web app does not have an ontology editor yet.
-- Renaming or superseding a page does not rewrite relations that point at its old path. Use page ids as targets when a page is likely to move.
+- Superseding a page leaves relations that point at it as they are, because they say what was true when they were written. Follow `superseded_by` to the page that replaced it.

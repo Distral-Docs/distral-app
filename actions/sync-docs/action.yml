@@ -80,6 +80,11 @@ inputs:
     required: false
     default: '120000'
 
+  propose-untracked:
+    description: "Set to true to also suggest a page for each new source file that no page tracks, up to three a run. Works in modes propose and rewrite, and needs fetch-depth: 0 on actions/checkout."
+    required: false
+    default: 'false'
+
 outputs:
   affected-count:
     description: Number of canonical Distral Docs pages matched.
@@ -117,6 +122,7 @@ runs:
         INPUT_MODEL_BASE_URL: ${{ inputs.model-base-url }}
         INPUT_MAX_PAGES: ${{ inputs.max-pages }}
         INPUT_MAX_INPUT_CHARS: ${{ inputs.max-input-chars }}
+        INPUT_PROPOSE_UNTRACKED: ${{ inputs.propose-untracked }}
       run: |
         set -euo pipefail
         out="$(node "${{ github.action_path }}/sync-pr.mjs")"

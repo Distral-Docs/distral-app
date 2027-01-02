@@ -9,6 +9,7 @@ import {
   AuthorizationError,
   AutoSyncModeSchema,
   DevDocsMetadataSchema,
+  CodePathPatternSchema,
   DistralError,
   NotFoundError,
   PageStatusSchema,
@@ -36,6 +37,7 @@ import {
   exportSnapshotTarball,
   extractPageActions,
   importers,
+  OntologyQuerySchema,
   listExtensionImporters,
   listSnapshots,
   resolveSnapshot,
@@ -81,6 +83,7 @@ import { ADMIN_CLIENT_PREFIX, type AuthStore } from '../auth/store.js';
 import type { LocalCredentials } from '../auth/local-credentials.js';
 import type { MemberAccounts } from '../auth/member-accounts.js';
 import type { ConnectRelayPolicy } from '../auth/connect-relay.js';
+import { assetHeaders } from './asset-headers.js';
 import { clientIp, createFailedSignInCounter, type WindowCounter } from '../auth/rate-limit.js';
 import { assertMayLimitToken } from '../features.js';
 import { createPat, dropIfClientDeleted, dropIfExtensionOff, hashToken, isPatActive, safeEqualStrings, verifyAccessToken, verifyPat } from '../auth/tokens.js';
@@ -905,6 +908,14 @@ export function createWebApiRoutes(deps: {
     }
   });
 
+  app.post('/ontology/query', async (c) => {
+    try {
+      return c.json(await knowledge.queryOntology(getPrincipal(c), OntologyQuerySchema.parse(await c.req.json())));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
   app.get('/graph', async (c) => {
     try {
       return c.json(await knowledge.getGraph(getPrincipal(c)));
@@ -1190,7 +1201,10 @@ export function createWebApiRoutes(deps: {
   app.get('/freshness', async (c) => {
     try {
       const workspace = c.req.query('workspace') || undefined;
-      return c.json(await knowledge.listFreshness(getPrincipal(c), { workspace }));
+      const principal = getPrincipal(c);
+      const freshness = await knowledge.listFreshness(principal, { workspace });
+      if (c.req.query('include_problems') !== 'true') return c.json(freshness);
+      return c.json({ ...freshness, problems: knowledge.findDocProblems(principal, { workspace }) });
     } catch (err) {
       return handleApiError(c, err);
     }
@@ -1205,7 +1219,7 @@ export function createWebApiRoutes(deps: {
 
       if (!(fileEntry instanceof File)) {
         return c.json(
-          { code: 'VALIDATION_ERROR', message: 'Multipart field "file" (image) is required' },
+          { code: 'VALIDATION_ERROR', message: 'Multipart field "file" is required' },
           400,
         );
       }
@@ -1224,7 +1238,7 @@ export function createWebApiRoutes(deps: {
         client: clientLabel(getPrincipal(c)),
         authorization_basis: {
           mode: 'user_directed',
-          user_intent_summary: `Uploaded image asset ${fileEntry.name || 'image'} via Web UI`,
+          user_intent_summary: `Uploaded ${fileEntry.name || 'an image'} via Web UI`,
         },
       });
       return c.json(res, 201);
@@ -1241,10 +1255,7 @@ export function createWebApiRoutes(deps: {
       return new Response(new Uint8Array(res.buffer), {
         status: 200,
         headers: {
-          'content-type': res.mime_type,
-          'content-length': String(res.size_bytes),
-          'x-content-type-options': 'nosniff',
-          'content-security-policy': "default-src 'none'; sandbox",
+          ...assetHeaders(res),
           'cache-control': 'private, max-age=86400',
           etag: `"${res.content_hash}"`,
         },
@@ -1547,6 +1558,9 @@ export function createWebApiRoutes(deps: {
           content_markdown: z.string().optional(),
           visibility: PageVisibilitySchema.optional(),
           dev_docs: DevDocsMetadataSchema.optional(),
+          code_paths: z.array(CodePathPatternSchema).optional(),
+          properties: z.record(z.string(), PropertyValueSchema).optional(),
+          relations: z.array(TypedRelationSchema).max(200).optional(),
           expected_revision: z.string().optional(),
           sources: z.array(SourceRefSchema).optional(),
           change_summary: z.string().optional(),

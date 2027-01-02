@@ -319,6 +319,16 @@ function rewriteSkipReason(git, env, hasToken) {
   return null;
 }
 
+const SOURCE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|rb|php|cs|swift)$/i;
+
+/** New files no page tracks, apart from tests, lock files and documents. */
+function newUntrackedFiles(changedFiles, affected) {
+  const tracked = new Set(affected.flatMap((p) => p.matched_files ?? []));
+  return changedFiles
+    .filter((f) => f.status === 'A' && !tracked.has(f.path) && !isNoiseFile(f.path) && !isTestFile(f.path) && !/\.(md|mdx|txt)$/i.test(f.path))
+    .map((f) => f.path);
+}
+
 export async function runSync(env = process.env, { cwd = process.cwd(), model: givenModel, nonce } = {}) {
   const git = new Repo(cwd);
   const baseUrl = String(env.INPUT_DISTRAL_URL ?? '').trim().replace(/\/$/, '').replace(/\/mcp$/, '');
@@ -458,7 +468,9 @@ export async function runSync(env = process.env, { cwd = process.cwd(), model: g
     };
   }
 
-  if (affected.length === 0) {
+  const proposeUntracked =
+    String(env.INPUT_PROPOSE_UNTRACKED ?? '').trim().toLowerCase() === 'true' && (mode === 'propose' || mode === 'rewrite');
+  if (affected.length === 0 && !proposeUntracked) {
     const step_summary = buildStepSummary({ refLabel, mode, baseUrl, affectedRes, affected: [], actions: [], skipped: 'no_affected_pages' });
     writeOutputs({ 'affected-count': 0, 'affected-pages': '[]', 'actions-taken': '[]' });
     return { skipped: 'no_affected_pages', affected: [], actions: [], step_summary };
@@ -488,8 +500,8 @@ export async function runSync(env = process.env, { cwd = process.cwd(), model: g
 
   let earlierProposals = [];
   if (effectiveMode !== 'comment') {
-    // A rewrite someone already declined isn't written again when the workflow is re-run.
-    const routes = ['/api/proposals?status=pending_review', ...(effectiveMode === 'rewrite' ? ['/api/proposals'] : [])];
+    // A rewrite or page someone already declined isn't written again when the workflow is re-run.
+    const routes = ['/api/proposals?status=pending_review', ...(effectiveMode === 'rewrite' || proposeUntracked ? ['/api/proposals'] : [])];
     for (const route of routes) {
       const propList = await apiJson(baseUrl, token, 'GET', route);
       earlierProposals.push(...(Array.isArray(propList?.proposals) ? propList.proposals : []));
@@ -649,6 +661,31 @@ export async function runSync(env = process.env, { cwd = process.cwd(), model: g
     return action;
   };
 
+  /** Suggests a page for a new source file, which starts to follow that file once somebody approves it. */
+  const proposePage = async (file) => {
+    const name = path.posix.basename(file, path.posix.extname(file));
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'new-code';
+    const page_path = `wiki/${workspace || 'default'}/${slug}.md`;
+    if (alreadyProposed({ page_path })) return { page_path, action: 'skipped_duplicate_proposal' };
+    const { rawTitlePart, linkPart } = describeChange({ matched_files: [file] });
+    try {
+      const res = await apiJson(baseUrl, token, 'POST', '/api/proposals', {
+        operation: 'create',
+        page_path,
+        title: name,
+        page_type: 'reference',
+        content_markdown: `\`${file}\` is new in ${linkPart}, and no page covers it yet.\n\nReplace this text with what the code does and who uses it, or reject the page.\n`,
+        code_paths: [repo ? `${repo}:${file}` : file],
+        change_summary: `New page for ${file} from ${refLabel}${rawTitlePart}`,
+        sources,
+      });
+      return { page_path, action: 'proposed_page', proposal_id: res?.id ?? null };
+    } catch (err) {
+      warn(`No page was suggested for ${file}: ${err.message}`);
+      return { page_path, action: 'failed', failed: true };
+    }
+  };
+
   let uncovered = [];
   if (effectiveMode === 'rewrite') {
     const change = resolveChange(git, env);
@@ -656,10 +693,7 @@ export async function runSync(env = process.env, { cwd = process.cwd(), model: g
       throw new Error('mode "rewrite" needs the code before the change. Set fetch-depth: 0 on actions/checkout.');
     }
     const changedFiles = git.changedFiles(change.base, change.head);
-    const covered = new Set(affected.flatMap((p) => p.matched_files ?? []));
-    uncovered = changedFiles
-      .filter((f) => f.status === 'A' && !covered.has(f.path) && !isNoiseFile(f.path) && !isTestFile(f.path) && !/\.(md|mdx|txt)$/i.test(f.path))
-      .map((f) => f.path);
+    uncovered = newUntrackedFiles(changedFiles, affected);
     actions.push(
       ...(await inParallel(affected, 3, async (page, i) => {
         if (i >= maxPages) return leaveComment(page, `this change affects more than ${maxPages} pages, the limit set in max-pages`);
@@ -678,8 +712,20 @@ export async function runSync(env = process.env, { cwd = process.cwd(), model: g
     }
   }
 
+  const suggested = [];
+  if (proposeUntracked) {
+    const change = resolveChange(git, env);
+    if (!change.base) warn('propose-untracked needs the code before the change. Set fetch-depth: 0 on actions/checkout.');
+    const added = change.base ? newUntrackedFiles(git.changedFiles(change.base, change.head), affected) : [];
+    for (const file of added.filter((f) => SOURCE_FILE.test(f)).slice(0, 3)) suggested.push({ file, ...(await proposePage(file)) });
+    actions.push(...suggested);
+  }
+
   const affectedPaths = affected.map((p) => p.page_path);
   let step_summary = buildStepSummary({ refLabel, mode: effectiveMode, baseUrl, affectedRes, affected, actions });
+  if (suggested.length > 0) {
+    step_summary += `\n\nPages suggested for new files: ${suggested.map((s) => `\`${escapeMarkdownCell(s.file)}\` (\`${s.action}\`)`).join(', ')}.`;
+  }
   if (model) {
     const { calls, input_tokens, output_tokens } = model.usage;
     if (uncovered.length > 0) {

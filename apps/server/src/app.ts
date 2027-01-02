@@ -402,6 +402,7 @@ export async function createDistralApp(
     secretKeyMaterial: config.jwtSecret,
   });
   extensions.init();
+  knowledge.useExtensions((workspace) => extensions.active(workspace));
   const extensionCaller = new ExtensionCaller({ blockPrivateNetwork: config.extensionsBlockPrivateNetwork });
   // Events reach extensions through a queue in state.db, fed by the audit log.
   const extensionEvents = new ExtensionEventDispatcher({

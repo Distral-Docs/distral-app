@@ -10,6 +10,7 @@ import {
   AuthorizationBasisSchema,
   ClaimScopeSchema,
   ClaimStateSchema,
+  CodePathPatternSchema,
   ConflictKindSchema,
   ConflictStateSchema,
   DevDocsMetadataSchema,
@@ -53,6 +54,7 @@ import type {
 } from '@distral/core';
 import {
   importers,
+  OntologyQuerySchema,
   BrainstormDecisionSchema,
   BrainstormRejectedAlternativeSchema,
   BrainstormSourceClientSchema,
@@ -919,6 +921,15 @@ export function createDistralMcpServer(deps: {
         content_markdown: z.string().min(1).optional(),
         visibility: PageVisibilitySchema.optional(),
         dev_docs: DevDocsMetadataSchema.optional(),
+        code_paths: z.array(CodePathPatternSchema).optional().describe('Source files the page documents, as globs'),
+        properties: z
+          .record(z.string(), PropertyValueSchema)
+          .optional()
+          .describe('Typed properties (see get_schema); on an update they replace the page\'s own'),
+        relations: z
+          .array(TypedRelationSchema)
+          .optional()
+          .describe('Typed relations [{ rel, to }]; on an update they replace the page\'s own'),
         expected_revision: z
           .string()
           .min(7)
@@ -1164,6 +1175,29 @@ export function createDistralMcpServer(deps: {
     async () => runTool(() => knowledge.getSchema(principal)),
   );
 
+  server.registerTool(
+    'query_ontology',
+    {
+      title: 'Query Typed Properties and Relations',
+      description:
+        'List pages by page type, status, tags, verification and typed properties, with counts by any of them; or, with mode "traverse", follow typed relations up to five steps from one page. Use get_schema for the property and relation names, and search_knowledge to look for text.',
+      inputSchema: OntologyQuerySchema.shape,
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    async (args) =>
+      runTool(async () => {
+        const result = await knowledge.queryOntology(principal, args);
+        const audit_receipt = await recordReadReceipt({
+          tool: 'query_ontology',
+          args,
+          workspace: args.workspace ?? '*',
+          returnedPages: result.items.map((i) => ({ page_id: i.page_id, page_path: i.page_path, content_hash: i.revision })),
+          summary: `MCP query_ontology returned ${result.items.length} of ${result.total} pages`,
+        });
+        return { ...result, audit_receipt };
+      }),
+  );
+
   // 15. list_freshness
   server.registerTool(
     'list_freshness',
@@ -1173,10 +1207,18 @@ export function createDistralMcpServer(deps: {
         'List how fresh each page is: verified, due for review soon, stale, active (never verified) or inactive, with the review interval and days remaining. Use it to find pages that need an update.',
       inputSchema: {
         workspace: z.string().min(1).optional().describe('Only this workspace'),
+        include_problems: z
+          .boolean()
+          .optional()
+          .describe('Also list pages with nearly the same title and links that lead nowhere'),
       },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
-    async (args) => runTool(() => knowledge.listFreshness(principal, { workspace: args.workspace })),
+    async ({ workspace, include_problems }) =>
+      runTool(async () => ({
+        ...(await knowledge.listFreshness(principal, { workspace })),
+        ...(include_problems ? { problems: knowledge.findDocProblems(principal, { workspace }) } : {}),
+      })),
   );
 
   // move_page

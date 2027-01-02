@@ -20,10 +20,12 @@ import {
   type DevDocsMetadata,
   type PageType,
   type PageVisibility,
+  type PropertyValue,
   type ProposalStatus,
   type ProviderMetadata,
   type ReconciliationResult,
   type RoutingSuggestion,
+  type TypedRelation,
 } from '@distral/shared';
 import type { LlmAssistProvider } from './assist-provider.js';
 import type { KnowledgeService } from './knowledge-service.js';
@@ -84,6 +86,10 @@ export interface ProposeChangeInput {
   content_markdown?: string;
   visibility?: PageVisibility;
   dev_docs?: DevDocsMetadata;
+  code_paths?: string[];
+  /** Typed properties and relations; on an update they replace the page's own, as in `update_page`. */
+  properties?: Record<string, PropertyValue>;
+  relations?: TypedRelation[];
   expected_revision?: string;
   expected_content_hash?: string;
   action?: 'link' | 'unlink';
@@ -542,6 +548,23 @@ export class ProposalService {
       }
     }
 
+    const typed = {
+      ...(input.code_paths ? { code_paths: input.code_paths } : {}),
+      ...(input.properties ? { properties: input.properties } : {}),
+      ...(input.relations ? { relations: input.relations } : {}),
+    };
+    if (input.properties || input.relations) {
+      // Say so now, not when somebody approves it.
+      const current = operation === 'update' ? (await this.knowledge.store.readPageFile(normalizedPath)).frontmatter : undefined;
+      await this.knowledge.assertFitsOntology(principal, {
+        page_path: normalizedPath,
+        page_type: input.page_type ?? current?.page_type ?? 'note',
+        properties: input.properties ?? current?.properties ?? {},
+        relations: input.relations ?? current?.relations ?? [],
+        body: proposedMarkdown,
+      });
+    }
+
     const payload: ChangeOperation =
       operation === 'create'
         ? ChangeOperationSchema.parse({
@@ -556,6 +579,7 @@ export class ProposalService {
             related: input.related ?? [],
             ...(input.visibility !== undefined ? { visibility: input.visibility } : {}),
             ...(input.dev_docs !== undefined ? { dev_docs: input.dev_docs } : {}),
+            ...typed,
             actor: input.actor,
             client: input.client,
             authorization_basis: input.authorization_basis,
@@ -574,6 +598,7 @@ export class ProposalService {
             related: input.related,
             ...(input.visibility !== undefined ? { visibility: input.visibility } : {}),
             ...(input.dev_docs !== undefined ? { dev_docs: input.dev_docs } : {}),
+            ...typed,
             superseded_decisions: input.superseded_decisions ?? [],
             actor: input.actor,
             client: input.client,

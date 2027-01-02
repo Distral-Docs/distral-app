@@ -15,6 +15,9 @@ export interface ReferenceRewrite {
  * Points every reference to `fromPath` in one page at `toPath`: `[[wikilinks]]`
  * in the body, `related`, `supersedes`, `superseded_by` and typed relations.
  * References by page id (dst_...) need no change, because a move keeps the id.
+ *
+ * `pageRefs` names the properties that hold a page. Other properties are text, and text that
+ * happens to spell the old path is left alone.
  */
 export function rewritePageReferences(
   frontmatter: PageFrontmatter,
@@ -22,6 +25,7 @@ export function rewritePageReferences(
   fromPath: string,
   toPath: string,
   titles?: { from: string; to: string },
+  pageRefs: readonly string[] = [],
 ): ReferenceRewrite {
   let count = 0;
   const swap = (target: string): string => {
@@ -37,11 +41,16 @@ export function rewritePageReferences(
   const relations = frontmatter.relations.map((edge) =>
     edge.to.startsWith('dst_') ? edge : { rel: edge.rel, to: swap(edge.to) },
   );
+  const properties = { ...frontmatter.properties };
+  for (const name of pageRefs) {
+    const value = properties[name];
+    if (typeof value === 'string' && !value.startsWith('dst_')) properties[name] = swap(value);
+  }
   const links = rewriteWikilinks(body, fromPath, toPath, titles);
   count += links.count;
 
   return {
-    frontmatter: { ...frontmatter, related, supersedes, superseded_by, relations },
+    frontmatter: { ...frontmatter, related, supersedes, superseded_by, relations, properties },
     body: links.markdown,
     count,
   };

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { DistralError, NotFoundError, ValidationError } from '@distral/shared';
 import type { PublicDocsService } from '@distral/core';
 import { internalError } from '../internal-error.js';
+import { assetHeaders } from './asset-headers.js';
 
 /** Public pages are the one part of a server that search engines may list. */
 function publicly(res: Response, cacheControl = 'public, max-age=60'): Response {
@@ -136,14 +137,7 @@ export function createPublicDocsRoutes(deps: {
     try {
       const asset = await publicDocs.readPublicAsset(pathAfter(c, '/public/api/'));
       return publicly(
-        new Response(new Uint8Array(asset.buffer), {
-          headers: {
-            'content-type': asset.mime_type,
-            'content-length': String(asset.size_bytes),
-            'x-content-type-options': 'nosniff',
-            'content-security-policy': "default-src 'none'; sandbox",
-          },
-        }),
+        new Response(new Uint8Array(asset.buffer), { headers: assetHeaders(asset) }),
       );
     } catch (err) {
       return failure(c, err);

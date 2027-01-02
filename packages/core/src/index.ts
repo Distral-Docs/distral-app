@@ -20,6 +20,8 @@ export * from './ontology.js';
 export * from './snapshots.js';
 export * from './openapi-renderer.js';
 export * from './public-docs.js';
+export * from './ontology-query.js';
+export * from './doc-hygiene.js';
 export * from './diagram-validator.js';
 export * from './exporter.js';
 export * from './brainstorm-capture.js';
