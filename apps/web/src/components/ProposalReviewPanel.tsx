@@ -203,6 +203,12 @@ export function ProposalReviewPanel({
         </div>
       </div>
 
+      {review?.publishes && (
+        <p role="note" className="text-xs text-[var(--status-amber)]">
+          Approving this changes a public page, which anyone on the internet can read. Only an admin can approve it.
+        </p>
+      )}
+
       {review && review.threads.length > 0 && (
         <ol aria-label="Discussion" className="space-y-2.5">
           {review.threads.map((t) => (

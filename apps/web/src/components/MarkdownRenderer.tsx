@@ -12,6 +12,8 @@ import { useModeCopy } from './DeveloperMode';
 import { isFenceClose, matchFenceOpen } from '../ui/markdown-blocks';
 import { findBlock, useExtensionBlocks } from '../ui/extension-blocks';
 import { ExtensionBlockFrame } from './ExtensionBlockFrame';
+import { OpenApiReferenceBlock } from './OpenApiReferenceBlock';
+import { operationUrl, parseOpenApiFence } from '../ui/dev-docs';
 
 let lastMermaidTheme: ThemeMode | null = null;
 let renderSequence = 0;
@@ -281,6 +283,7 @@ type Segment =
   | { kind: 'markdown'; text: string }
   | { kind: 'code'; language: string; code: string }
   | { kind: 'mermaid'; chart: string }
+  | { kind: 'openapi'; source: string }
   | { kind: 'human_lock'; text: string };
 
 /**
@@ -326,6 +329,7 @@ export function splitSegments(markdown: string): Segment[] {
         const body = lines.slice(i + 1, close).join('\n');
         const lang = open.info.split(/\s+/)[0] ?? '';
         if (lang.toLowerCase() === 'mermaid') segments.push({ kind: 'mermaid', chart: body });
+        else if (lang.toLowerCase() === 'openapi') segments.push({ kind: 'openapi', source: body });
         else segments.push({ kind: 'code', language: lang, code: body });
         i = close + 1;
         continue;
@@ -450,10 +454,13 @@ export function MarkdownRenderer({
   onNotify,
   onToggleTask,
   workspace,
+  isPublic = false,
 }: {
   markdown: string;
   /** Workspace of the page, so extension blocks show only where their extension is allowed. */
   workspace?: string;
+  /** Read on the public docs: API operations come from their public address. */
+  isPublic?: boolean;
   pageTitle?: string;
   /** Page path to title, so `[[path]]` links show titles. */
   pageTitles?: ReadonlyMap<string, string>;
@@ -561,6 +568,11 @@ export function MarkdownRenderer({
       {segments.map((seg, i) => {
         if (seg.kind === 'mermaid') {
           return <MermaidBlock key={i} chart={seg.chart} theme={theme} onNotify={onNotify} />;
+        }
+        if (seg.kind === 'openapi') {
+          const ref = parseOpenApiFence(seg.source);
+          if (ref) return <OpenApiReferenceBlock key={i} endpointUrl={operationUrl(ref, isPublic)} />;
+          return <CodeBlock key={i} language="openapi" code={seg.source} onNotify={onNotify} />;
         }
         if (seg.kind === 'code') {
           const extBlock = seg.language.startsWith('ext:') ? findBlock(extensionBlocks, seg.language, workspace) : null;

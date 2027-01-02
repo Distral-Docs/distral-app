@@ -19,6 +19,7 @@ Start with the [README](../README.md) to install Distral and connect an assistan
 - [Facts, sources and conflicts](reconciliation.md)
 - [Moving and deleting pages](moving-and-deleting-pages.md)
 - [Share links](share-links.md)
+- [Public docs](public-docs.md)
 - [Images and export](assets-and-export.md)
 - [Voice and mobile capture](voice-and-mobile.md)
 

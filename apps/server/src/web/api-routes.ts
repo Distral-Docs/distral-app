@@ -8,10 +8,13 @@ import { z } from 'zod';
 import {
   AuthorizationError,
   AutoSyncModeSchema,
+  DevDocsMetadataSchema,
   DistralError,
   NotFoundError,
   PageStatusSchema,
   PageTypeSchema,
+  PageVisibilitySchema,
+  PageZoneSchema,
   PropertyValueSchema,
   ProposalStatusSchema,
   ScopeSchema,
@@ -20,6 +23,8 @@ import {
   UserRoleSchema,
   ValidationError,
   deriveVerificationStatus,
+  inferWorkspaceFromPath,
+  normalizeSpecFilePath,
   normalizeWikiPath,
   type AuthPrincipal,
   type Scope,
@@ -30,6 +35,7 @@ import {
   extractPageActions,
   importers,
   listExtensionImporters,
+  renderSpecOperation,
   type CommentService,
   type ExtensionEventDispatcher,
   type ExtensionCaller,
@@ -454,6 +460,7 @@ export function createWebApiRoutes(deps: {
       return c.json({
         authenticated: true,
         read_only_demo: true,
+        public_docs: config.publicDocs,
         auth_mode: config.authMode,
         principal: DEMO_WEB_PRINCIPAL,
         llm_assist: {
@@ -469,6 +476,7 @@ export function createWebApiRoutes(deps: {
     return c.json({
       authenticated: Boolean(principal),
       auth_mode: config.authMode,
+      public_docs: config.publicDocs,
       setup_required: setupRequired,
       setup_token_required: localCredentials.isSetupTokenRequired(),
       ...passwordOwner(principal),
@@ -899,10 +907,33 @@ export function createWebApiRoutes(deps: {
     }
   });
 
+  // One operation of an OpenAPI file, for the page that documents it.
+  app.get('/openapi/operation', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const spec = normalizeSpecFilePath(c.req.query('spec_source') ?? '');
+      // A file under docs/<space>/ belongs to that space; docs/specs/ belongs to the default one.
+      knowledge.policy.assertWorkspaceAccess(principal, inferWorkspaceFromPath(`${spec}.md`, 'default'));
+      return c.json(
+        renderSpecOperation(await knowledge.store.readSpecFile(spec), {
+          operation_id: c.req.query('operation_id') || undefined,
+          method: c.req.query('method') || undefined,
+          path: c.req.query('path') || undefined,
+        }),
+      );
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
   app.get('/tree', async (c) => {
     try {
       const workspace = c.req.query('workspace') || undefined;
-      const result = await knowledge.listPages(getPrincipal(c), { workspace });
+      const zone = PageZoneSchema.optional().parse(c.req.query('zone') || undefined);
+      const visibility = PageVisibilitySchema.optional().parse(c.req.query('visibility') || undefined);
+      const api_version = c.req.query('api_version') || undefined;
+      const result = await knowledge.listPages(getPrincipal(c), { workspace, zone, visibility, api_version });
       return c.json(result);
     } catch (err) {
       return handleApiError(c, err);
@@ -918,12 +949,18 @@ export function createWebApiRoutes(deps: {
       const workspace = c.req.query('workspace') || undefined;
       const rawPt = c.req.query('page_type');
       const page_type = rawPt ? PageTypeSchema.parse(rawPt) : undefined;
+      const zone = PageZoneSchema.optional().parse(c.req.query('zone') || undefined);
+      const visibility = PageVisibilitySchema.optional().parse(c.req.query('visibility') || undefined);
+      const api_version = c.req.query('api_version') || undefined;
       const include_raw = c.req.query('include_raw') === 'true';
       const limit = limitParam(c, 15);
       const result = await knowledge.searchKnowledge(getPrincipal(c), {
         query,
         workspace,
         page_type,
+        zone,
+        visibility,
+        api_version,
         include_raw,
         limit,
       });
@@ -988,6 +1025,8 @@ export function createWebApiRoutes(deps: {
           properties: z.record(z.string(), PropertyValueSchema).optional(),
           relations: z.array(TypedRelationSchema).max(200).optional(),
           review_interval_days: z.number().int().min(1).max(3650).optional(),
+          visibility: PageVisibilitySchema.optional(),
+          dev_docs: DevDocsMetadataSchema.optional(),
           change_summary: z.string().optional(),
         })
         .parse(await c.req.json());
@@ -1026,6 +1065,8 @@ export function createWebApiRoutes(deps: {
           properties: z.record(z.string(), PropertyValueSchema).optional(),
           relations: z.array(TypedRelationSchema).max(200).optional(),
           review_interval_days: z.number().int().min(1).max(3650).nullable().optional(),
+          visibility: PageVisibilitySchema.optional(),
+          dev_docs: DevDocsMetadataSchema.nullable().optional(),
           change_summary: z.string().optional(),
         })
         .parse(await c.req.json());
@@ -1468,6 +1509,8 @@ export function createWebApiRoutes(deps: {
           page_type: PageTypeSchema.optional(),
           tags: z.array(z.string()).optional(),
           content_markdown: z.string().optional(),
+          visibility: PageVisibilitySchema.optional(),
+          dev_docs: DevDocsMetadataSchema.optional(),
           expected_revision: z.string().optional(),
           sources: z.array(SourceRefSchema).optional(),
           change_summary: z.string().optional(),
@@ -1538,8 +1581,15 @@ export function createWebApiRoutes(deps: {
         : { recipient, kind: 'person' as const, handle: null, name: names.userName(id) };
     };
     const author = reviews.author(proposal.id);
+    const payload = proposal.payload;
+    const asked = 'visibility' in payload ? payload.visibility : undefined;
     return {
       proposal_id: proposal.id,
+      // Approving it puts words on the public docs: the page asks to be public, or already is.
+      publishes:
+        config.publicDocs &&
+        (asked === 'public' ||
+          (asked === undefined && knowledge.index.listPublicPages().some((p) => p.path === proposal.target_path))),
       author: author
         ? {
             ...describe(author.recipient),

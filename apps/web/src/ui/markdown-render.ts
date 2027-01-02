@@ -103,7 +103,13 @@ export function wikiTargetToPath(target: string): string {
 function pagePathOf(page: string): string {
   const clean = page.trim();
   const withExt = clean.endsWith('.md') ? clean : `${clean}.md`;
-  return withExt.startsWith('wiki/') ? withExt : `wiki/${withExt}`;
+  return /^(wiki|docs)\//.test(withExt) ? withExt : `wiki/${withExt}`;
+}
+
+/** The short form `[[...]]` takes: no `wiki/`, except where what is left would read as a path under `docs/`. */
+export function shortPagePath(pagePath: string): string {
+  const path = pagePath.replace(/\.md$/, '');
+  return path.startsWith('wiki/docs/') ? path : path.replace(/^wiki\//, '');
 }
 
 /**

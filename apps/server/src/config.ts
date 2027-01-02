@@ -88,6 +88,8 @@ const EnvSchema = z.object({
   /** Largest export (ZIP) an import accepts, in MB. */
   IMPORT_MAX_MB: z.coerce.number().int().min(1).max(4096).default(512),
   READ_ONLY_DEMO: z.enum(['true', 'false']).default('false'),
+  /** true: pages an admin made public are served without sign-in at /public. */
+  DISTRAL_PUBLIC_DOCS: z.enum(['true', 'false']).default('false'),
   METRICS_ENABLED: z.enum(['true', 'false']).optional(),
   METRICS_TOKEN: z.string().min(16, 'METRICS_TOKEN must be at least 16 characters').optional(),
   CONNECT_RELAY: z.enum(['allow', 'deny']).default('allow'),
@@ -183,6 +185,8 @@ export interface ServerConfig {
   importMaxBytes: number;
   /** Public read-only live preview: no auth needed for reads, all mutations and OAuth disabled. */
   readOnlyDemo: boolean;
+  /** Serve public pages without sign-in. See docs/public-docs.md. */
+  publicDocs: boolean;
   metrics: {
     /** Serve /metrics. On when METRICS_ENABLED=true or METRICS_TOKEN is set. */
     enabled: boolean;
@@ -396,6 +400,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       .filter(Boolean),
     importMaxBytes: parsed.IMPORT_MAX_MB * 1024 * 1024,
     readOnlyDemo: parsed.READ_ONLY_DEMO === 'true',
+    publicDocs: parsed.DISTRAL_PUBLIC_DOCS === 'true',
     metrics: {
       enabled: parsed.METRICS_ENABLED === 'true' || Boolean(parsed.METRICS_TOKEN),
       token: parsed.METRICS_TOKEN || undefined,

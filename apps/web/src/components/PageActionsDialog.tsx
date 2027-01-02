@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Trash2, X } from 'lucide-react';
 import { api, ApiError, type PageReadResponse } from '../api';
+import { shortPagePath } from '../ui/markdown-render';
 import { useNativeDialog } from '../ui/platform';
 
 export type PageAction = 'move' | 'delete';
@@ -12,7 +13,7 @@ function errorText(err: unknown, fallback: string): string {
 
 /** Splits wiki/eng/auth/tokens.md into folder "eng/auth" and name "tokens". */
 export function splitPagePath(pagePath: string): { folder: string; name: string } {
-  const rel = pagePath.replace(/^wiki\//, '').replace(/\.md$/, '');
+  const rel = shortPagePath(pagePath);
   const cut = rel.lastIndexOf('/');
   return cut === -1 ? { folder: '', name: rel } : { folder: rel.slice(0, cut), name: rel.slice(cut + 1) };
 }
@@ -20,7 +21,8 @@ export function splitPagePath(pagePath: string): { folder: string; name: string 
 export function joinPagePath(folder: string, name: string): string {
   const cleanFolder = folder.trim().replace(/^\/+|\/+$/g, '').replace(/^wiki\//, '');
   const cleanName = name.trim().replace(/\.md$/, '').replace(/^\/+|\/+$/g, '');
-  return `wiki/${cleanFolder ? `${cleanFolder}/` : ''}${cleanName}.md`;
+  const zone = /^docs(\/|$)/.test(cleanFolder) && !/^\/?wiki\//.test(folder.trim()) ? '' : 'wiki/';
+  return `${zone}${cleanFolder ? `${cleanFolder}/` : ''}${cleanName}.md`;
 }
 
 /** Rename / move and delete for the open page. */

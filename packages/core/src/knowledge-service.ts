@@ -35,10 +35,13 @@ import {
   type AuthPrincipal,
   type AuthorizationBasis,
   type AutoSyncMode,
+  type DevDocsMetadata,
   type FreshnessEvaluation,
   type PageFrontmatter,
   type PageStatus,
   type PageType,
+  type PageVisibility,
+  type PageZone,
   type PropertyValue,
   type SourceRef,
   type TypedRelation,
@@ -85,7 +88,8 @@ function isDocsSpecsPath(rawPath: string): boolean {
   return (
     cleaned === 'docs/specs' ||
     cleaned.startsWith('docs/specs/') ||
-    cleaned.includes('/docs/specs/')
+    cleaned.includes('/docs/specs/') ||
+    /^docs\/[^/]+\/specs(\/|$)/.test(cleaned)
   );
 }
 
@@ -144,6 +148,9 @@ export interface SearchKnowledgeInput {
   workspace?: string;
   tags?: string[];
   page_type?: PageType;
+  zone?: PageZone;
+  visibility?: PageVisibility;
+  api_version?: string;
   include_raw?: boolean;
 }
 
@@ -159,6 +166,9 @@ export interface ReadPageInput {
 export interface ListPagesInput {
   root_path?: string;
   workspace?: string;
+  zone?: PageZone;
+  visibility?: PageVisibility;
+  api_version?: string;
   max_depth?: number;
 }
 
@@ -194,6 +204,9 @@ export interface CreatePageInput {
   /** Typed relations to other pages, checked against _schema/ontology.yaml. */
   relations?: TypedRelation[];
   review_interval_days?: number;
+  /** `public` publishes the page. Only an admin may. */
+  visibility?: PageVisibility;
+  dev_docs?: DevDocsMetadata;
   actor: string;
   client: string;
   authorization_basis: AuthorizationBasis;
@@ -219,6 +232,10 @@ export interface UpdatePageInput {
   /** Replaces the page's typed relations when given. */
   relations?: TypedRelation[];
   review_interval_days?: number | null;
+  /** `public` publishes the page. Only an admin may, or change a page that is public. */
+  visibility?: PageVisibility;
+  /** Replaces the page's developer-docs fields; null removes them. */
+  dev_docs?: DevDocsMetadata | null;
   superseded_decisions?: SupersededDecision[];
   actor: string;
   client: string;
@@ -243,6 +260,19 @@ export interface VerifyPageInput {
   client: string;
   authorization_basis: AuthorizationBasis;
   note?: string;
+}
+
+/**
+ * A public page is on the open internet, so only an admin puts one there or changes what it says.
+ * Everyone else, and every AI client connected without the admin scope, proposes the change; it is
+ * published when an admin approves it. Anyone who may edit a page may take it offline.
+ */
+function assertMayPublish(principal: AuthPrincipal, next: PageFrontmatter): void {
+  if (next.visibility !== 'public' || principal.scopes.includes('admin')) return;
+  throw new AuthorizationError(
+    'PUBLISH_NEEDS_ADMIN',
+    'This page is public, so only an admin can change it. Propose the change, and it is published when an admin approves it.',
+  );
 }
 
 export const MAX_ASSET_BYTES = 3 * 1024 * 1024;
@@ -481,6 +511,9 @@ export class KnowledgeService {
       workspace: input.workspace,
       tags: input.tags,
       pageType: input.page_type,
+      zone: input.zone,
+      visibility: input.visibility,
+      apiVersion: input.api_version,
       includeRaw: input.include_raw,
       defaultReviewIntervalDays: policy.default_review_interval_days,
     });
@@ -527,6 +560,12 @@ export class KnowledgeService {
       throw new ValidationError('Either page_path or page_id is required');
     }
 
+    targetPath = normalizeWikiPath(targetPath);
+    // `docs/x` used to be short for `wiki/docs/x`, so a wiki with a Docs space still holds such links.
+    if (targetPath.startsWith('docs/') && !(await this.store.pageExists(targetPath))) {
+      const inWiki = `wiki/${targetPath}`;
+      if (await this.store.pageExists(inWiki)) targetPath = inWiki;
+    }
     const page = await this.store.readPageFile(targetPath);
     const workspace =
       page.frontmatter.workspace || inferWorkspaceFromPath(page.pagePath, 'default');
@@ -577,12 +616,21 @@ export class KnowledgeService {
 
     const rootPrefix = input.root_path
       ? trimChar(input.root_path.replace(/\\/g, '/'), '/')
-      : 'wiki';
-    if (rootPrefix !== 'wiki' && !rootPrefix.startsWith('wiki/')) {
-      throw new ValidationError(`root_path "${input.root_path}" must be under wiki/`);
+      : (input.zone ?? 'wiki');
+    if (!/^(wiki|docs)(\/|$)/.test(rootPrefix)) {
+      throw new ValidationError(`root_path "${input.root_path}" must be under wiki/ or docs/`);
     }
 
-    const indexed = this.index.listIndexedPages(principal.workspaces).filter((p) => {
+    const filtered =
+      input.visibility || input.api_version
+        ? this.index.listIndexedPagesWithFrontmatter(principal.workspaces).filter((p) => {
+            const fm = JSON.parse(p.frontmatter_json) as Partial<PageFrontmatter>;
+            if (input.visibility && (fm.visibility ?? 'private') !== input.visibility) return false;
+            return !input.api_version || fm.dev_docs?.version === input.api_version;
+          })
+        : this.index.listIndexedPages(principal.workspaces);
+    const indexed = filtered.filter((p) => {
+      if (input.zone && !p.path.startsWith(`${input.zone}/`)) return false;
       if (input.workspace && p.workspace !== input.workspace) return false;
       return p.path === rootPrefix || p.path.startsWith(`${rootPrefix}/`);
     });
@@ -995,12 +1043,16 @@ export class KnowledgeService {
         ...(input.review_interval_days !== undefined
           ? { review_interval_days: input.review_interval_days }
           : {}),
+        ...(input.visibility === 'public' ? { visibility: input.visibility } : {}),
+        ...(input.dev_docs ? { dev_docs: input.dev_docs } : {}),
         last_modified_by: {
           actor: input.actor,
           client: input.client,
           ...(taskRef ? { task_ref: taskRef } : {}),
         },
       };
+
+      assertMayPublish(principal, frontmatter);
 
       const ontologyWarnings = await this.checkOntology(principal, frontmatter, input.content_markdown, normalizedPath);
       const raw = serializeCanonicalMarkdown(frontmatter, input.content_markdown);
@@ -1214,12 +1266,16 @@ export class KnowledgeService {
           input.review_interval_days === null
             ? undefined
             : (input.review_interval_days ?? current.frontmatter.review_interval_days),
+        visibility: input.visibility ?? current.frontmatter.visibility,
+        dev_docs: input.dev_docs === null ? undefined : (input.dev_docs ?? current.frontmatter.dev_docs),
         last_modified_by: {
           actor: input.actor,
           client: input.client,
           ...(taskRef ? { task_ref: taskRef } : {}),
         },
       };
+
+      assertMayPublish(principal, nextFrontmatter);
 
       const ontologyWarnings = await this.checkOntology(principal, nextFrontmatter, input.content_markdown, normalizedPath);
       const raw = serializeCanonicalMarkdown(nextFrontmatter, input.content_markdown);
@@ -1623,7 +1679,7 @@ export class KnowledgeService {
 
       // Every other page that points at the old path follows the move.
       if (toPath !== fromPath || titles) {
-        for (const otherPath of await this.store.listWikiFiles('wiki')) {
+        for (const otherPath of await this.store.listPageFiles()) {
           if (otherPath === fromPath) continue;
           let other;
           try {
@@ -1933,6 +1989,7 @@ export class KnowledgeService {
         updated_at: new Date().toISOString(),
         last_modified_by: { actor: input.actor, client: input.client },
       };
+      assertMayPublish(principal, restored);
       const summary = `Restore ${targetPath} from the trash`;
       const committed = await this.store.commitFilesAtomic(
         [
@@ -2157,7 +2214,8 @@ export class KnowledgeService {
     const parts = file.split('/');
     if (parts[0] === 'assets') return parts.length >= 3 ? parts[1]! : null;
     if (parts[0] === 'wiki' && parts.length >= 3) return parts[1]!;
-    if (parts[0] !== 'wiki' && parts[0] !== 'raw' && parts[0] !== 'trash') return null;
+    if (parts[0] === 'docs' && !file.endsWith('.md')) return inferWorkspaceFromPath(`${file}.md`, 'default');
+    if (parts[0] !== 'wiki' && parts[0] !== 'docs' && parts[0] !== 'raw' && parts[0] !== 'trash') return null;
     // Top-level pages, captures and trashed pages name their workspace inside the file. A file the
     // commit deleted is read from the commit before it.
     const text = await this.store
@@ -2167,7 +2225,7 @@ export class KnowledgeService {
     if (text === null) return null;
     if (parts[0] === 'raw') return rawCaptureWorkspace(text);
     const named = text.match(/^---\r?\n[\s\S]*?^workspace:\s*["']?([^"'\r\n]+?)["']?\s*$/m)?.[1];
-    return named ?? (parts[0] === 'wiki' ? 'default' : null);
+    return named ?? (parts[0] === 'wiki' || parts[0] === 'docs' ? 'default' : null);
   }
 
   private canSeeAuditRecord(principal: AuthPrincipal, record: AuditRecord, visibleFiles: string[]): boolean {

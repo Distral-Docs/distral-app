@@ -11,7 +11,7 @@ import {
   type ReviewStore,
   type WatchStore,
 } from '@distral/core';
-import type { AuthPrincipal } from '@distral/shared';
+import { isPagePath, type AuthPrincipal } from '@distral/shared';
 import { ADMIN_CLIENT_PREFIX, type AuthStore } from './auth/store.js';
 import { isPatActive } from './auth/tokens.js';
 import { userWorkspaces } from './auth/users.js';
@@ -268,7 +268,7 @@ export function wirePageWatching(deps: {
     // The page itself comes first (for a move, its new path; watches have already moved there).
     const pages = record.pagePaths.slice(0, 1);
     for (const page of pages) {
-      if (!page.startsWith('wiki/') || !page.endsWith('.md')) continue;
+      if (!isPagePath(page)) continue;
       if (record.operation === 'create' || record.operation === 'update') {
         if (byWebUi) watches.autoWatch(actor, page, record.workspace, record.operation === 'create' ? 'created' : 'edited');
       }

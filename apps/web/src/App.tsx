@@ -44,6 +44,7 @@ import type { UnsavedEdits } from './ui/editor-logic';
 import { workspaceOfPath } from './ui/extension-blocks';
 import { LoginScreen } from './components/LoginScreen';
 import { extractHeadings, MarkdownRenderer } from './components/MarkdownRenderer';
+import { OpenApiReferenceBlock } from './components/OpenApiReferenceBlock';
 import { LivePageStatus } from './live/LivePageStatus';
 import { SearchModal } from './components/SearchModal';
 import { Sidebar } from './components/Sidebar';
@@ -95,7 +96,10 @@ import {
 } from './components/StatePanels';
 import { AppShellSkeleton, ConfirmDialog, DocumentSkeleton } from './components/UiStates';
 import { Toast, type Notice, type NoticeAction, type Notify } from './components/Toast';
-import { extractSpaces, SAMPLE_STARTER_PAGES } from './ui/page-templates';
+import { DOCS_ROOT, extractSpaces, SAMPLE_STARTER_PAGES } from './ui/page-templates';
+import { publicDocsUrl } from './ui/public-docs-route';
+import { operationOfPage, operationUrl } from './ui/dev-docs';
+import { shortPagePath } from './ui/markdown-render';
 import { joinPageFolders } from './ui/page-tree';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { ShareDialog } from './components/ShareDialog';
@@ -333,15 +337,21 @@ export function App() {
   /** Reloads the page tree, proposals and activity log. Returns the tree, or null on failure. */
   const refreshLists = useCallback(async (): Promise<PageTreeNode[] | null> => {
     try {
-      const [treeRes, propRes, actRes, freshRes, conflictRes] = await Promise.all([
+      const [treeRes, docsRes, propRes, actRes, freshRes, conflictRes] = await Promise.all([
         api.tree(),
+        api.tree('docs'),
         api.proposals(),
         api.activity(40),
         api.freshness().catch(() => null),
         api.listReconciliationConflicts({ limit: 200 }).catch(() => null),
       ]);
-      treeRef.current = treeRes.pages;
-      setTree(treeRes.pages);
+      // Developer docs follow the spaces, under a heading of their own, once there are any.
+      const pages: PageTreeNode[] =
+        docsRes.pages.length > 0
+          ? [...treeRes.pages, { name: 'developer-docs', path: DOCS_ROOT, type: 'dir', children: docsRes.pages }]
+          : treeRes.pages;
+      treeRef.current = pages;
+      setTree(pages);
       setProposals(propRes.proposals);
       setActivity(actRes.entries);
       setFreshnessReport(freshRes);
@@ -354,7 +364,7 @@ export function App() {
       }
       setListsError(null);
       setListsLoaded(true);
-      return treeRes.pages;
+      return pages;
     } catch (err) {
       const kind = classifyError(err);
       if (kind === 'unauthorized') {
@@ -736,7 +746,7 @@ export function App() {
         await refreshLists();
         if (activePath === pagePath && currentLocation() === routeHref({ kind: 'page', path: pagePath })) navigate({ kind: 'page', path: res.page_path }, { replace: true, force: true });
         const n = res.updated_references.length;
-        notify(`Moved to ${formatSpaceName(dirPath.replace(/^wiki\//, ''))}${n ? `, and updated ${n} linking page${n === 1 ? '' : 's'}` : ''}`);
+        notify(`Moved to ${formatSpaceName(dirPath === DOCS_ROOT ? 'developer-docs' : dirPath.replace(/^wiki\//, ''))}${n ? `, and updated ${n} linking page${n === 1 ? '' : 's'}` : ''}`);
       } catch (err) {
         notify(err instanceof ApiError ? err.message : 'The page was not moved', 'error');
       }
@@ -1018,7 +1028,7 @@ export function App() {
             ? undefined
             : (dirPath) => {
                 const cleanDir = dirPath.endsWith('/') ? dirPath : `${dirPath}/`;
-                navigate({ kind: 'new', prefix: cleanDir });
+                navigate({ kind: 'new', prefix: cleanDir === `${DOCS_ROOT}/` ? `${DOCS_ROOT}/default/` : cleanDir });
               }
         }
         onExportSpace={(workspace) => {
@@ -1095,6 +1105,7 @@ export function App() {
               initialContent={editorMode === 'create' ? createInitialContent : undefined}
               spaces={spaces}
               pages={flatPages}
+              publishing={!auth.public_docs ? 'off' : auth.principal?.scopes.includes('admin') ? 'allowed' : 'ask_admin'}
               onOpenMobileNav={() => setMobileNavOpen(true)}
               onDirtyChange={handleDirtyChange}
               onSaved={async (savedPath) => {
@@ -1550,7 +1561,7 @@ export function App() {
                     }}
                     onSearch={() => setSearchOpen(true)}
                     onCreateHere={
-                      canWrite && pageProblem.kind === 'not_found' && pageProblem.target.startsWith('wiki/')
+                      canWrite && pageProblem.kind === 'not_found' && /^(wiki|docs)\//.test(pageProblem.target)
                         ? () => navigate({ kind: 'new', prefix: pageProblem.target })
                         : undefined
                     }
@@ -1594,6 +1605,17 @@ export function App() {
                                 <span className="sr-only">. {freshness.detail}</span>
                               </span>
                             </Status>
+                          )}
+
+                          {auth.public_docs && page.frontmatter.visibility === 'public' && page.frontmatter.status === 'active' && (
+                            <a
+                              href={publicDocsUrl(page.page_path)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="underline underline-offset-2 hover:text-[var(--ink-primary)]"
+                            >
+                              Public page
+                            </a>
                           )}
 
                           {page.frontmatter.last_modified_by && (
@@ -1674,7 +1696,7 @@ export function App() {
                             onClick={() => {
                               setCreateTemplateId(undefined);
                               setCreateInitialContent(
-                                `See also [[${page.page_path.replace(/^wiki\//, '').replace(/\.md$/, '')}|${page.frontmatter.title}]].\n\n`,
+                                `See also [[${shortPagePath(page.page_path)}|${page.frontmatter.title}]].\n\n`,
                               );
                               navigate({ kind: 'new', prefix: `wiki/${page.frontmatter.workspace}/` });
                             }}
@@ -1713,6 +1735,9 @@ export function App() {
                         requestAnimationFrame(() => setFocusThread({ path: page.page_path, threadId }));
                       }}
                     >
+                      {operationOfPage(page.frontmatter) && (
+                        <OpenApiReferenceBlock endpointUrl={operationUrl(operationOfPage(page.frontmatter)!, false)} />
+                      )}
                       <MarkdownRenderer
                         markdown={page.content_markdown}
                         workspace={workspaceOfPath(page.page_path)}

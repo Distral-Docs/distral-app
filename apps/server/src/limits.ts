@@ -33,6 +33,7 @@ function tooLarge(maxSize: number) {
 export function applyBodyLimits(app: Hono<any>): void {
   for (const [prefix, maxSize] of [
     ['/mcp', BODY_LIMITS.mcp],
+    ['/public', BODY_LIMITS.oauth],
     ['/api', BODY_LIMITS.api],
     ['/oauth', BODY_LIMITS.oauth],
     ['/webhooks', BODY_LIMITS.webhooks],
