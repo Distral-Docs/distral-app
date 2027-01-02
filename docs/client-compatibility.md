@@ -179,13 +179,12 @@ npm run pat:create -- \
   --label "claude-code" \
   --subject "agent@local" \
   --scopes "knowledge:read,knowledge:write" \
-  --workspaces "*" \
   --task-policy "coding-agent-docs"
 ```
 
 Pass the returned token as `Authorization: Bearer dst_pat_...` to `/mcp`, or create tokens in the web app under **MCP & API Keys**.
 
-Only an admin can list, create or revoke tokens, and a new token never gets scopes or workspaces its creator does not hold. The local admin's password sign-in carries the `admin` scope. In `AUTH_MODE=oidc`, mint an admin token for yourself on the server and sign in to the web UI with it:
+Only an admin can list, create or revoke tokens, and a new token never gets scopes or workspaces its creator does not hold. On Community a token reaches every space. Limiting one to some spaces (`--workspaces "eng,ops"`, or **Workspaces** in the web app) is part of Cloud and Enterprise. The local admin's password sign-in carries the `admin` scope. In `AUTH_MODE=oidc`, mint an admin token for yourself on the server and sign in to the web UI with it:
 
 ```bash
 npm run pat:create -- --label "ops-admin" --subject "you@example.com" \

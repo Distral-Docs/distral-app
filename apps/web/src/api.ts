@@ -1256,7 +1256,8 @@ export const api = {
     label: string;
     subject?: string;
     scopes: string[];
-    workspaces: string[];
+    /** Left out: as far as the person making it can reach. */
+    workspaces?: string[];
     task_policy_id?: string;
   }) =>
     apiFetch<{ id: string; token: string; prefix: string }>('/api/admin/tokens', {

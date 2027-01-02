@@ -62,6 +62,8 @@ maintainers rather than in a public issue.
   the local admin's password session and tokens minted on the server with
   `npm run pat:create` can hold it; OAuth clients are never granted it.
 - A new token's scopes and workspaces must be a subset of its creator's.
+  Picking workspaces for one needs the same license as picking them for a
+  member. A token that already has a limit keeps it on Community.
 - Every web session has a record in `auth.db`. Logging out ends it on the
   server, so a copied cookie stops working. `POST /api/auth/logout-all` ends
   every session of the signed-in person. Changing `LOCAL_ADMIN_PASSWORD` ends
