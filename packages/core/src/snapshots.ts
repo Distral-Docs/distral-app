@@ -241,7 +241,8 @@ export class SnapshotPages {
   }
 
   private async load(commitSha: string): Promise<Map<string, StoredPage>> {
-    const files = (await listFilesAtCommit(this.store.repoDir, commitSha, 'wiki')).filter((f) => f.endsWith('.md'));
+    const found = await Promise.all(['wiki', 'docs'].map((zone) => listFilesAtCommit(this.store.repoDir, commitSha, zone)));
+    const files = found.flat().filter((f) => f.endsWith('.md'));
     const blobs = await readBlobsAtCommit(this.store.repoDir, commitSha, files);
     const pages = new Map<string, StoredPage>();
     for (const [pagePath, blob] of blobs) {

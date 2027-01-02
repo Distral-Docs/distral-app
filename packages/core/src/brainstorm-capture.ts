@@ -112,7 +112,8 @@ function isDocsSpecsPath(rawPath: string): boolean {
   return (
     cleaned === 'docs/specs' ||
     cleaned.startsWith('docs/specs/') ||
-    cleaned.includes('/docs/specs/')
+    cleaned.includes('/docs/specs/') ||
+    /^docs\/[^/]+\/specs(\/|$)/.test(cleaned)
   );
 }
 
@@ -312,8 +313,8 @@ export async function captureBrainstorm(
     );
   }
 
-  // Guard /docs/specs/ from direct brainstorm mutations.
-  if (input.page_path && principal.actorType !== 'human' && isDocsSpecsPath(input.page_path)) {
+  // Guard /docs/specs/ from direct brainstorm mutations; explicit propose mode stages a proposal.
+  if (input.page_path && input.mode !== 'propose' && principal.actorType !== 'human' && isDocsSpecsPath(input.page_path)) {
     throw new PolicyError(
       'POLICY_VIOLATION',
       'Brainstorm capture cannot mutate /docs/specs/ directly. Route API notes to /wiki/ or submit a change proposal.',

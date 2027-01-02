@@ -1,13 +1,13 @@
 import { Hono, type Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
-import { DistralError, type AuthPrincipal } from '@distral/shared';
+import { DistralError, isPagePath, type AuthPrincipal } from '@distral/shared';
 import type { KnowledgeService } from '@distral/core';
 import type { PageChangeEvent, PageEventBus } from './events.js';
 import { PresenceHub, PresenceLimitError, colorFor, userKey, type PresenceState } from './presence.js';
 import { LiveDocError, type LiveDocRegistry } from './doc-room.js';
 import { markdownOf, snapshotFromPage } from './doc-model.js';
-import { ConflictError, PageStatusSchema, PageTypeSchema, PropertyValueSchema, TypedRelationSchema } from '@distral/shared';
+import { ConflictError, DevDocsMetadataSchema, PageStatusSchema, PageTypeSchema, PageVisibilitySchema, PropertyValueSchema, TypedRelationSchema } from '@distral/shared';
 
 /** SSE comment cadence; well under the idle timeouts of common proxies and Cloud's router. */
 export const LIVE_KEEPALIVE_MS = 25_000;
@@ -61,7 +61,7 @@ export function describeChange(
     operation: event.operation,
     revision: event.revision,
     at: event.at,
-    page_paths: event.changed_files.filter((f) => f.startsWith('wiki/') && f.endsWith('.md')),
+    page_paths: event.changed_files.filter(isPagePath),
     by: {
       name: displayName(who) ?? shortName(event.actor),
       user_key: key,
@@ -267,6 +267,8 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
         relations: z.array(TypedRelationSchema).max(200).optional(),
         code_paths: z.array(z.string().min(1).max(260)).max(100).optional(),
         review_interval_days: z.number().int().min(1).max(3650).nullable().optional(),
+        visibility: PageVisibilitySchema.optional(),
+        dev_docs: DevDocsMetadataSchema.nullable().optional(),
       })
       .safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ code: 'VALIDATION_ERROR', message: 'Invalid request' }, 400);
@@ -310,6 +312,8 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
         ...(parsed.data.relations ? { relations: parsed.data.relations } : {}),
         ...(parsed.data.code_paths !== undefined ? { code_paths: parsed.data.code_paths } : {}),
         ...(parsed.data.review_interval_days !== undefined ? { review_interval_days: parsed.data.review_interval_days } : {}),
+        ...(parsed.data.visibility !== undefined ? { visibility: parsed.data.visibility } : {}),
+        ...(parsed.data.dev_docs !== undefined ? { dev_docs: parsed.data.dev_docs } : {}),
         actor: principal.subject,
         client: 'distral-web-ui',
         authorization_basis: { mode: 'user_directed', user_intent_summary: summary },

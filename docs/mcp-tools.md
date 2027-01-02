@@ -6,7 +6,7 @@ The 34 tools a connected assistant or coding agent gets at `/mcp`, and the scope
 | --- | --- | --- |
 | `search_knowledge` | `knowledge:read` | Hybrid BM25/vector search filtered by workspace, tags, and `page_type`. Puts misspelled words right and says so in `corrected_query` |
 | `read_page` | `knowledge:read` | Read page frontmatter, Markdown body, `revision`, `content_hash`, and backlinks |
-| `list_pages` | `knowledge:read` | List workspace-filtered page hierarchy under `wiki/` |
+| `list_pages` | `knowledge:read` | List workspace-filtered page hierarchy under `wiki/` or `docs/` |
 | `get_revision` | `knowledge:read` | Inspect commit diff, Git trailers, and audit log or list page revisions |
 | `get_schema` | `knowledge:read` | Page types, typed properties, relation types, workspaces and tags this wiki accepts |
 | `suggest_route` | `knowledge:read` | Deterministic zero-LLM topic/page routing suggestion |

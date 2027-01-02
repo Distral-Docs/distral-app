@@ -12,6 +12,7 @@ import {
   ClaimStateSchema,
   ConflictKindSchema,
   ConflictStateSchema,
+  DevDocsMetadataSchema,
   DistralError,
   EntityTypeSchema,
   NotFoundError,
@@ -21,6 +22,8 @@ import {
   ObservationSourceKindSchema,
   PageStatusSchema,
   PageTypeSchema,
+  PageVisibilitySchema,
+  PageZoneSchema,
   ProposalStatusSchema,
   PropertyValueSchema,
   RelationshipObjectKindSchema,
@@ -317,6 +320,9 @@ export function createDistralMcpServer(deps: {
         tags: z.array(z.string().min(1)).optional().describe('Optional required tags'),
         page_type: PageTypeSchema.optional().describe('Optional page type filter'),
         snapshot_id: z.string().min(1).max(80).optional().describe('Search a snapshot of the wiki instead of the current pages'),
+        zone: PageZoneSchema.optional().describe('Only pages under wiki/ or docs/'),
+        visibility: PageVisibilitySchema.optional().describe('Only private or only public pages'),
+        api_version: z.string().min(1).optional().describe('Only developer docs of this API version'),
         include_raw: z
           .boolean()
           .optional()
@@ -572,10 +578,13 @@ export function createDistralMcpServer(deps: {
     {
       title: 'List Pages Tree',
       description:
-        'List the hierarchical page tree under wiki/ filtered to workspaces authorized for the caller.',
+        'List the hierarchical page tree under wiki/ or docs/ filtered to workspaces authorized for the caller.',
       inputSchema: {
-        root_path: z.string().optional().describe('Subtree root under wiki/ (default wiki)'),
+        root_path: z.string().optional().describe('Subtree root under wiki/ or docs/ (default wiki)'),
         workspace: z.string().optional().describe('Optional workspace slug filter'),
+        zone: PageZoneSchema.optional().describe('Only pages under wiki/ or docs/'),
+        visibility: PageVisibilitySchema.optional().describe('Only private or only public pages'),
+        api_version: z.string().min(1).optional().describe('Only developer docs of this API version'),
         max_depth: z.number().int().min(1).max(10).optional().describe('Tree depth (default 5)'),
         snapshot_id: z.string().min(1).max(80).optional().describe('List the pages of a snapshot instead of the current ones'),
       },
@@ -702,6 +711,10 @@ export function createDistralMcpServer(deps: {
           .max(3650)
           .optional()
           .describe('How many days a verification of this page stays valid (default: workspace policy)'),
+        visibility: PageVisibilitySchema.optional().describe(
+          'public publishes the page on the internet and needs an owner or admin; propose it when you are neither',
+        ),
+        dev_docs: DevDocsMetadataSchema.optional().describe('What this page documents: an operation of an OpenAPI file under docs/, and its section and version'),
         actor: z.string().min(1).describe('Actor identifier (user or agent name)'),
         client: z.string().min(1).describe('Client identifier (e.g. antigravity, claude-code, claude-ios)'),
         authorization_basis: AuthorizationBasisSchema.describe(
@@ -763,6 +776,10 @@ export function createDistralMcpServer(deps: {
           .nullable()
           .optional()
           .describe('Days a verification stays valid; null returns to the workspace default'),
+        visibility: PageVisibilitySchema.optional().describe(
+          'public publishes the page on the internet and needs an owner or admin; propose it when you are neither',
+        ),
+        dev_docs: DevDocsMetadataSchema.nullable().optional().describe('What this page documents: an operation of an OpenAPI file under docs/, and its section and version'),
         actor: z.string().min(1),
         client: z.string().min(1),
         authorization_basis: AuthorizationBasisSchema,
@@ -900,6 +917,8 @@ export function createDistralMcpServer(deps: {
         page_type: PageTypeSchema.optional(),
         tags: z.array(z.string().min(1)).optional(),
         content_markdown: z.string().min(1).optional(),
+        visibility: PageVisibilitySchema.optional(),
+        dev_docs: DevDocsMetadataSchema.optional(),
         expected_revision: z
           .string()
           .min(7)
@@ -1896,7 +1915,7 @@ export function createDistralMcpServer(deps: {
           include_open_questions: args.include_open_questions,
         });
         const workspace =
-          res.page_path.startsWith('wiki/') && res.page_path.split('/')[1]
+          /^(wiki|docs)\//.test(res.page_path) && res.page_path.split('/')[1]
             ? res.page_path.split('/')[1]!
             : principal.workspaces.includes('*')
               ? 'all'

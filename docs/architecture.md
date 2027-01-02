@@ -7,6 +7,7 @@ What runs where, and which document covers each part. New here? Start with the [
 - **Canonical Storage (`@distral/core`):**
   - `_schema/workspace-policy.yaml`, `_schema/taxonomy.yaml`, `_schema/page-schema.json`: versioned schemas and mutation/task policies.
   - `wiki/<workspace>/*.md`: human-readable Markdown pages with typed YAML frontmatter, source references, relationships, `<!-- human:lock -->` blocks, and `superseded_decisions`.
+  - `docs/<workspace>/*.md` and `docs/specs/`: developer docs and OpenAPI files, with the same rules ([public docs](public-docs.md)).
   - `raw/`: **optional and disabled by default** (`allow_raw_capture: false`). Conversations are inputs, not the canonical store.
   - Atomic Git commits with structured `Distral-*` trailers and optimistic concurrency (`expected_revision` / `expected_content_hash`).
 - **Typed Ontology (`_schema/ontology.yaml`):**

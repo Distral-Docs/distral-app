@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import {
   AuthorizationBasisSchema,
+  DevDocsMetadataSchema,
   PageIdSchema,
   PageStatusSchema,
   PageTypeSchema,
+  PageVisibilitySchema,
   SourceRefSchema,
   SupersededDecisionSchema,
 } from './schemas.js';
@@ -38,6 +40,8 @@ export const ChangeOperationSchema = z.discriminatedUnion('operation', [
     content_markdown: z.string().min(1),
     sources: z.array(SourceRefSchema).default([]),
     related: z.array(z.string().min(1)).default([]),
+    visibility: PageVisibilitySchema.optional(),
+    dev_docs: DevDocsMetadataSchema.optional(),
     actor: z.string().min(1),
     client: z.string().min(1),
     authorization_basis: AuthorizationBasisSchema,
@@ -56,6 +60,8 @@ export const ChangeOperationSchema = z.discriminatedUnion('operation', [
     sources: z.array(SourceRefSchema).default([]),
     append_sources: z.boolean().default(true),
     related: z.array(z.string().min(1)).optional(),
+    visibility: PageVisibilitySchema.optional(),
+    dev_docs: DevDocsMetadataSchema.optional(),
     superseded_decisions: z.array(SupersededDecisionSchema).default([]),
     actor: z.string().min(1),
     client: z.string().min(1),

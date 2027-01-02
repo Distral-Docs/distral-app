@@ -124,6 +124,27 @@ describe('snapshots', () => {
     expect(tree).not.toContain('pay.md');
   });
 
+  it('holds developer docs too, under the same rules', async () => {
+    const inst = await start(await tempDir('distral-snap-'));
+    await write(inst, 'docs/eng/start.md', 'Start', 'The first start guide.');
+    await write(inst, 'docs/hr/pay.md', 'Pay', 'The first pay guide.');
+    await write(inst, 'wiki/eng/plan.md', 'Plan', 'The first plan.');
+    await createSnapshot(inst.knowledge.store, { id: 'v1', actor: 'admin' });
+    const reader = token(inst, 'reader', ['knowledge:read'], ['eng']);
+
+    const page = await call(inst, reader, '/api/page?path=docs/eng/start.md&snapshot_id=v1');
+    expect(((await page.json()) as { content_markdown: string }).content_markdown).toContain('The first start guide.');
+    expect((await call(inst, reader, '/api/page?path=docs/hr/pay.md&snapshot_id=v1')).status).toBe(403);
+    const tree = (await (await call(inst, reader, '/api/tree?snapshot_id=v1')).json()) as { docs: unknown };
+    expect(JSON.stringify(tree.docs)).toContain('docs/eng/start.md');
+    expect(JSON.stringify(tree)).not.toContain('pay.md');
+    const found = async (query: string) =>
+      ((await (await call(inst, reader, `/api/search?q=first&snapshot_id=v1${query}`)).json()) as { hits: Array<{ page_path: string }> }).hits.map((h) => h.page_path).sort();
+    expect(await found('')).toEqual(['docs/eng/start.md', 'wiki/eng/plan.md']);
+    expect(await found('&zone=docs')).toEqual(['docs/eng/start.md']);
+    expect(await found('&visibility=public')).toEqual([]);
+  });
+
   it('hides a page from old snapshots once it moves out of reach', async () => {
     const { inst } = await wikiWithSnapshot();
     const reader = token(inst, 'reader', ['knowledge:read'], ['eng']);

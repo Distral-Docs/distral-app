@@ -8,7 +8,9 @@ import {
   NotFoundError,
   RemoteSyncConflictError,
   ValidationError,
+  isPagePath,
   normalizeAssetPath,
+  normalizeSpecFilePath,
   normalizeWikiPath,
   parseCanonicalMarkdown,
   serializeCanonicalMarkdown,
@@ -525,7 +527,7 @@ export class GitKnowledgeStore {
     if (samePath) return samePath;
     // Exit code 1 (nothing found) rejects, which means the same here as an empty answer.
     const found = await this.git
-      .raw(['grep', '-l', '-z', '-F', '-e', page.pageId, commitSha, '--', 'wiki/'])
+      .raw(['grep', '-l', '-z', '-F', '-e', page.pageId, commitSha, '--', 'wiki/', 'docs/'])
       .catch(() => '');
     for (const match of found.split('\0')) {
       const relPath = match.slice(match.indexOf(':') + 1);
@@ -544,7 +546,7 @@ export class GitKnowledgeStore {
    */
   async listFileRevisions(): Promise<Map<string, string>> {
     const revisions = new Map<string, string>();
-    const log = await this.git.raw(['log', '--no-renames', '--format=%x1e%H', '--name-only', '--', 'wiki', 'raw']);
+    const log = await this.git.raw(['log', '--no-renames', '--format=%x1e%H', '--name-only', '--', 'wiki', 'docs', 'raw']);
     for (const entry of log.split('\x1e')) {
       const [sha, ...files] = entry.split('\n').filter(Boolean);
       for (const file of files) if (!revisions.has(file)) revisions.set(file, sha!);
@@ -594,8 +596,8 @@ export class GitKnowledgeStore {
 
   async listWikiFiles(rootPath = 'wiki'): Promise<string[]> {
     const normalizedRoot = trimChar(rootPath.replace(/\\/g, '/'), '/') || 'wiki';
-    if (normalizedRoot !== 'wiki' && !normalizedRoot.startsWith('wiki/')) {
-      throw new ValidationError(`Root path "${rootPath}" must be inside wiki/`);
+    if (!/^(wiki|docs)(\/|$)/.test(normalizedRoot)) {
+      throw new ValidationError(`Root path "${rootPath}" must be inside wiki/ or docs/`);
     }
     const absRoot = this.resolveSafePath(normalizedRoot);
     if (!(await this.pathExists(absRoot))) {
@@ -604,6 +606,16 @@ export class GitKnowledgeStore {
     const files: string[] = [];
     await this.walkMarkdownFiles(absRoot, normalizedRoot, files);
     return files.sort();
+  }
+
+  /** Every page, under `wiki/` and `docs/`. */
+  async listPageFiles(): Promise<string[]> {
+    return [...(await this.listWikiFiles('docs')), ...(await this.listWikiFiles('wiki'))];
+  }
+
+  /** Reads an OpenAPI or AsyncAPI file kept under `docs/`. */
+  async readSpecFile(specPath: string): Promise<string> {
+    return this.readRawRepoFile(normalizeSpecFilePath(specPath));
   }
 
   async listRawFiles(): Promise<string[]> {
@@ -907,7 +919,7 @@ export class GitKnowledgeStore {
       }
     };
     const others = commit.changedFiles.filter(
-      (f) => f !== relPath && f.endsWith('.md') && (f.startsWith('wiki/') || f.startsWith(`${TRASH_ROOT}/`)),
+      (f) => f !== relPath && (isPagePath(f) || (f.endsWith('.md') && f.startsWith(`${TRASH_ROOT}/`))),
     );
     if (others.length === 0) return null;
     const id = await idIn(commit.commitSha, relPath);
@@ -1108,7 +1120,7 @@ export class GitKnowledgeStore {
       parts.length < 4 ||
       parts[0] !== TRASH_ROOT ||
       !/^[A-Za-z0-9-]{6,64}$/.test(parts[1] ?? '') ||
-      parts[2] !== 'wiki'
+      (parts[2] !== 'wiki' && parts[2] !== 'docs')
     ) {
       throw new ValidationError(`Invalid trash path "${trashPath}"`);
     }
