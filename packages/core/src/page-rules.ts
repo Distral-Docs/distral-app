@@ -165,25 +165,30 @@ export class ReaderRules {
       (!r.match.path_prefixes || r.match.path_prefixes.some((p) => mayHold(p, workspace)));
     if (this.deny.some((r) => (need === 'write' || r.access === 'read') && mayTouch(r))) return false;
     if (this.doc.default_effect === 'allow') return true;
-    return this.allow.some(
+    const covering = this.allow.filter(
       (r) =>
         (need === 'read' || r.access === 'write') &&
-        mayTouch(r) &&
-        !looksInside(r) &&
-        (!r.match.path_prefixes || r.match.path_prefixes.some((p) => holdsAll(p, workspace))),
+        (!r.match.workspaces || r.match.workspaces.includes('*') || r.match.workspaces.includes(workspace)) &&
+        !looksInside(r),
     );
+    if (covering.some((r) => !r.match.path_prefixes)) return true;
+    const prefixes = covering.flatMap((r) => r.match.path_prefixes ?? []).map(segments);
+    const coversWiki = prefixes.some((s) => s.length === 1 && s[0] === 'wiki');
+    const coversDocs = prefixes.some((s) => s.length === 1 && s[0] === 'docs');
+    return coversWiki && coversDocs;
   }
 }
 
 const segments = (prefix: string) => fold(prefix).split('/').filter(Boolean);
+const DOCS_RESERVED = new Set(['specs', 'guides', 'api-reference']);
 
-/** Whether a path prefix can lead into a workspace. Pages right under wiki/ can be in any. */
+/**
+ * Whether a path prefix can lead into a workspace. Top-level pages and the shared folders under
+ * `docs/` (`docs/specs`, `docs/guides`, `docs/api-reference`) can hold pages of any workspace.
+ */
 function mayHold(prefix: string, workspace: string): boolean {
-  const [, folder] = segments(prefix);
-  return !folder || folder.endsWith('.md') || folder === fold(workspace);
-}
-
-function holdsAll(prefix: string, workspace: string): boolean {
-  const [root, folder, ...rest] = segments(prefix);
-  return root === 'wiki' && (!folder || (folder === fold(workspace) && rest.length === 0));
+  const [root, folder] = segments(prefix);
+  if (!folder || folder.endsWith('.md')) return true;
+  if (root === 'docs' && DOCS_RESERVED.has(folder)) return true;
+  return folder === fold(workspace);
 }

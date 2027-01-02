@@ -950,7 +950,13 @@ export function createWebApiRoutes(deps: {
       knowledge.policy.assertScope(principal, 'knowledge:read');
       const spec = normalizeSpecFilePath(c.req.query('spec_source') ?? '');
       // A file under docs/<space>/ belongs to that space; docs/specs/ belongs to the default one.
-      knowledge.policy.assertWorkspaceAccess(principal, inferWorkspaceFromPath(`${spec}.md`, 'default'));
+      const defaultWs = (await knowledge.policy.loadWorkspacePolicy()).default_workspace;
+      const workspace = inferWorkspaceFromPath(`${spec}.md`, defaultWs);
+      knowledge.policy.assertPageRead(principal, {
+        path: spec,
+        workspace,
+        frontmatter: { status: 'active', tags: [], properties: {} },
+      });
       return c.json(
         renderSpecOperation(await knowledge.store.readSpecFile(spec), {
           operation_id: c.req.query('operation_id') || undefined,
