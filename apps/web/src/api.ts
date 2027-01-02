@@ -1054,11 +1054,8 @@ export const api = {
       body: JSON.stringify(body),
     }),
   logout: () => apiFetch<{ ok: boolean; logout_url?: string }>('/api/auth/logout', { method: 'POST' }),
-  /** The pages under wiki/, or with `docs` the developer docs under docs/. */
-  tree: (zone: 'wiki' | 'docs' = 'wiki') =>
-    apiFetch<{ root_path: string; pages: PageTreeNode[]; total_pages: number }>(
-      zone === 'docs' ? '/api/tree?zone=docs' : '/api/tree',
-    ),
+  /** The pages under wiki/, and under docs/ as `docs`. */
+  tree: () => apiFetch<{ root_path: string; pages: PageTreeNode[]; docs?: PageTreeNode[]; total_pages: number }>('/api/tree'),
   search: (q: string, opts?: { workspace?: string; include_raw?: boolean }) => {
     const params = new URLSearchParams({ q });
     if (opts?.workspace) params.set('workspace', opts.workspace);

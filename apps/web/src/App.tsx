@@ -337,9 +337,8 @@ export function App() {
   /** Reloads the page tree, proposals and activity log. Returns the tree, or null on failure. */
   const refreshLists = useCallback(async (): Promise<PageTreeNode[] | null> => {
     try {
-      const [treeRes, docsRes, propRes, actRes, freshRes, conflictRes] = await Promise.all([
+      const [treeRes, propRes, actRes, freshRes, conflictRes] = await Promise.all([
         api.tree(),
-        api.tree('docs'),
         api.proposals(),
         api.activity(40),
         api.freshness().catch(() => null),
@@ -347,8 +346,8 @@ export function App() {
       ]);
       // Developer docs follow the spaces, under a heading of their own, once there are any.
       const pages: PageTreeNode[] =
-        docsRes.pages.length > 0
-          ? [...treeRes.pages, { name: 'developer-docs', path: DOCS_ROOT, type: 'dir', children: docsRes.pages }]
+        treeRes.docs && treeRes.docs.length > 0
+          ? [...treeRes.pages, { name: 'developer-docs', path: DOCS_ROOT, type: 'dir', children: treeRes.docs }]
           : treeRes.pages;
       treeRef.current = pages;
       setTree(pages);

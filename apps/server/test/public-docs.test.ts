@@ -281,8 +281,9 @@ describe('public docs', () => {
     expect(moved.status).toBe(200);
     const notes = (await (await open(app, `/api/page?path=${linked.body.page_path}`, h)).json()) as { content_markdown: string };
     expect(notes.content_markdown).toContain('docs/eng/reference');
-    const tree = JSON.stringify(await (await open(app, '/api/tree?zone=docs', h)).json());
-    expect(tree).toContain('docs/eng/reference.md');
-    expect(tree).not.toContain('wiki/');
+    const tree = (await (await open(app, '/api/tree', h)).json()) as { pages: unknown; docs: unknown };
+    expect(JSON.stringify(tree.docs)).toContain('docs/eng/reference.md');
+    expect(JSON.stringify(tree.pages)).not.toContain('docs/eng/reference.md');
+    expect(await (await open(app, '/api/tree?zone=docs', h)).json()).toMatchObject({ pages: tree.docs });
   });
 });

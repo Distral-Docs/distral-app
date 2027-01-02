@@ -933,8 +933,12 @@ export function createWebApiRoutes(deps: {
       const zone = PageZoneSchema.optional().parse(c.req.query('zone') || undefined);
       const visibility = PageVisibilitySchema.optional().parse(c.req.query('visibility') || undefined);
       const api_version = c.req.query('api_version') || undefined;
-      const result = await knowledge.listPages(getPrincipal(c), { workspace, zone, visibility, api_version });
-      return c.json(result);
+      const filters = { workspace, visibility, api_version };
+      const result = await knowledge.listPages(getPrincipal(c), { ...filters, zone });
+      if (zone) return c.json(result);
+      // The app shows the developer docs beside the wiki, so they come along.
+      const docs = await knowledge.listPages(getPrincipal(c), { ...filters, zone: 'docs' });
+      return c.json({ ...result, docs: docs.pages });
     } catch (err) {
       return handleApiError(c, err);
     }
