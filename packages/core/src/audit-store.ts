@@ -163,6 +163,34 @@ export interface AuditRecord extends AuditEntryInput {
   receiptHash?: string;
 }
 
+function toAuditRecord(r: Record<string, unknown>): AuditRecord {
+  return {
+    id: String(r.id),
+    timestamp: String(r.timestamp),
+    actor: String(r.actor),
+    client: String(r.client),
+    subject: String(r.subject),
+    operation: String(r.operation),
+    workspace: String(r.workspace),
+    pageIds: JSON.parse(String(r.page_ids_json)) as string[],
+    pagePaths: JSON.parse(String(r.page_paths_json)) as string[],
+    sources: JSON.parse(String(r.source_refs_json)) as SourceRef[],
+    commitSha: r.commit_sha ? String(r.commit_sha) : undefined,
+    outcome: r.outcome as AuditRecord['outcome'],
+    errorCode: r.error_code ? String(r.error_code) : undefined,
+    summary: String(r.summary),
+    ...(r.seq !== null && r.seq !== undefined ? { seq: Number(r.seq) } : {}),
+    ...(r.prev_hash ? { prevHash: String(r.prev_hash) } : {}),
+    ...(r.receipt_hash ? { receiptHash: String(r.receipt_hash) } : {}),
+    ...(r.query_hash ? { queryHash: String(r.query_hash) } : {}),
+    ...(r.snapshot_sha ? { snapshotSha: String(r.snapshot_sha) } : {}),
+    ...(r.returned_pages_json
+      ? { returnedPages: safeParseJson<AuditReturnedPage[]>(r.returned_pages_json, []) }
+      : {}),
+    ...(r.policy_id ? { policyId: String(r.policy_id) } : {}),
+  };
+}
+
 export class AuditStore {
   private readonly db: DatabaseSync;
   private readonly listeners: Array<(record: AuditRecord) => void> = [];
@@ -419,30 +447,20 @@ export class AuditStore {
       .prepare(`SELECT * FROM audit_log ${whereSql} ORDER BY seq DESC, timestamp DESC LIMIT ? OFFSET ?`)
       .all(...params, limit, Math.max(options?.offset ?? 0, 0)) as Array<Record<string, unknown>>;
 
-    return rows.map((r) => ({
-      id: String(r.id),
-      timestamp: String(r.timestamp),
-      actor: String(r.actor),
-      client: String(r.client),
-      subject: String(r.subject),
-      operation: String(r.operation),
-      workspace: String(r.workspace),
-      pageIds: JSON.parse(String(r.page_ids_json)) as string[],
-      pagePaths: JSON.parse(String(r.page_paths_json)) as string[],
-      sources: JSON.parse(String(r.source_refs_json)) as SourceRef[],
-      commitSha: r.commit_sha ? String(r.commit_sha) : undefined,
-      outcome: r.outcome as AuditRecord['outcome'],
-      errorCode: r.error_code ? String(r.error_code) : undefined,
-      summary: String(r.summary),
-      ...(r.seq !== null && r.seq !== undefined ? { seq: Number(r.seq) } : {}),
-      ...(r.prev_hash ? { prevHash: String(r.prev_hash) } : {}),
-      ...(r.receipt_hash ? { receiptHash: String(r.receipt_hash) } : {}),
-      ...(r.query_hash ? { queryHash: String(r.query_hash) } : {}),
-      ...(r.snapshot_sha ? { snapshotSha: String(r.snapshot_sha) } : {}),
-      ...(r.returned_pages_json
-        ? { returnedPages: safeParseJson<AuditReturnedPage[]>(r.returned_pages_json, []) }
-        : {}),
-      ...(r.policy_id ? { policyId: String(r.policy_id) } : {}),
-    }));
+    return rows.map(toAuditRecord);
+  }
+
+  /**
+   * Records in the order they were written, for exports: those after `afterSeq`, oldest first. Ask
+   * again with the last record's `seq` until fewer than `limit` come back.
+   */
+  listAfter(afterSeq: number, options: { limit: number; workspaces?: string[] }): AuditRecord[] {
+    const { limit, workspaces } = options;
+    if (workspaces?.length === 0) return [];
+    const where = workspaces ? ` AND workspace IN (${workspaces.map(() => '?').join(', ')})` : '';
+    const rows = this.db
+      .prepare(`SELECT * FROM audit_log WHERE seq > ?${where} ORDER BY seq ASC LIMIT ?`)
+      .all(afterSeq, ...(workspaces ?? []), limit) as Array<Record<string, unknown>>;
+    return rows.map(toAuditRecord);
   }
 }

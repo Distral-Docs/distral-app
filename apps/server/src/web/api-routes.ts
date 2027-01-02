@@ -85,6 +85,7 @@ import type { MemberAccounts } from '../auth/member-accounts.js';
 import type { ConnectRelayPolicy } from '../auth/connect-relay.js';
 import { assetHeaders } from './asset-headers.js';
 import { clientIp, createFailedSignInCounter, type WindowCounter } from '../auth/rate-limit.js';
+import { assertMayLimitToken } from '../features.js';
 import { createPat, dropIfClientDeleted, dropIfExtensionOff, hashToken, isPatActive, safeEqualStrings, verifyAccessToken, verifyPat } from '../auth/tokens.js';
 import { applyUserAccess, assertCanManage, ensureLocalAdminUser, ROLE_RANK, ROLE_SCOPES, signInOptions, SignInRefusedError, UserAdminError, userForSignIn } from '../auth/users.js';
 import { isAllowedRedirectUri, redirectWithSignInError, type OidcIdentity } from '../auth/routes.js';
@@ -2181,6 +2182,7 @@ export function createWebApiRoutes(deps: {
           });
         }
       }
+      assertMayLimitToken(deps.features ?? COMMUNITY_FEATURES, body.workspaces);
 
       const created = createPat(authStore, {
         label: body.label,

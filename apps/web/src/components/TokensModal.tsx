@@ -61,6 +61,8 @@ export function TokensModal({
   const [tokens, setTokens] = useState<PatMetadata[]>([]);
   const [label, setLabel] = useState('claude-code');
   const [workspaces, setWorkspaces] = useState('*');
+  /** Whether a token can be limited to some spaces. Not on Community, where everyone reaches them all. */
+  const [choosesSpaces, setChoosesSpaces] = useState(false);
   const [writeScope, setWriteScope] = useState(true);
   const [operationalScope, setOperationalScope] = useState(false);
   const [taskPolicy, setTaskPolicy] = useState('coding-agent-docs');
@@ -98,8 +100,9 @@ export function TokensModal({
   async function refresh() {
     setTokensLoading(true);
     try {
-      const res = await api.listTokens();
+      const [res, chooses] = await Promise.all([api.listTokens(), api.choosesRoles()]);
       setTokens(res.tokens);
+      setChoosesSpaces(chooses);
       setTokenError(null);
     } catch (err) {
       setTokens([]);
@@ -181,7 +184,7 @@ export function TokensModal({
       created = await api.createToken({
         label: label.trim(),
         scopes,
-        workspaces: ws.length > 0 ? ws : ['*'],
+        ...(choosesSpaces ? { workspaces: ws.length > 0 ? ws : ['*'] } : {}),
         task_policy_id: taskPolicy.trim() || undefined,
       });
     } catch (err) {
@@ -931,7 +934,7 @@ export function TokensModal({
                 onSubmit={handleCreate}
                 className="space-y-3 rounded-lg border border-[var(--border-subtle)] p-4 bg-[var(--bg-subtle)]/40"
               >
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className={`grid grid-cols-1 gap-3 ${choosesSpaces ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
                   <div>
                     <label className="block text-2xs font-medium text-[var(--ink-secondary)] mb-1">
                       Label
@@ -944,18 +947,20 @@ export function TokensModal({
                       className="w-full px-2.5 py-1.5 bg-[var(--bg-card)] border border-[var(--border-default)] rounded-sm focus:border-[var(--accent)] focus:outline-none"
                     />
                   </div>
-                  <div>
-                    <label className="block text-2xs font-medium text-[var(--ink-secondary)] mb-1">
-                      Workspaces
-                    </label>
-                    <input
-                      type="text"
-                      value={workspaces}
-                      onChange={(e) => setWorkspaces(e.target.value)}
-                      placeholder="* or default"
-                      className="w-full px-2.5 py-1.5 bg-[var(--bg-card)] border border-[var(--border-default)] rounded-sm font-mono focus:border-[var(--accent)] focus:outline-none"
-                    />
-                  </div>
+                  {choosesSpaces && (
+                    <div>
+                      <label className="block text-2xs font-medium text-[var(--ink-secondary)] mb-1">
+                        Workspaces
+                      </label>
+                      <input
+                        type="text"
+                        value={workspaces}
+                        onChange={(e) => setWorkspaces(e.target.value)}
+                        placeholder="* or default"
+                        className="w-full px-2.5 py-1.5 bg-[var(--bg-card)] border border-[var(--border-default)] rounded-sm font-mono focus:border-[var(--accent)] focus:outline-none"
+                      />
+                    </div>
+                  )}
                   <div>
                     <label className="block text-2xs font-medium text-[var(--ink-secondary)] mb-1">
                       Task Policy
@@ -1052,7 +1057,8 @@ export function TokensModal({
                           )}
                         </div>
                         <div className="text-2xs text-[var(--ink-muted)] font-mono truncate">
-                          {tok.scopes.join(', ')} · workspaces: {tok.workspaces.join(',')}
+                          {tok.scopes.join(', ')}
+                          {(choosesSpaces || !tok.workspaces.includes('*')) && ` · workspaces: ${tok.workspaces.join(',')}`}
                         </div>
                       </div>
                       {!tok.revoked_at && (
