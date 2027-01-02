@@ -42,6 +42,11 @@ jobs:
           for i in $(seq 60); do curl -fs http://127.0.0.1:3333/health > /dev/null && break; sleep 1; done
           cp ../tools/shoot.mjs ./shoot.mjs
           node shoot.mjs || { tail -50 "$RUNNER_TEMP/server.log"; exit 1; }
+      - name: Print the pictures
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/shots"
+          for f in *.png; do echo "PNG-START $f"; base64 -w 4000 "$f"; echo "PNG-END"; done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
