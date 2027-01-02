@@ -60,9 +60,9 @@ const PAST: Record<string, string> = {
 
 /** What happened in plain words: "Created Boarding steps" for a change nobody left a note on, else the note. */
 export function plainSummary(summary: string): string {
-  const renamed = /^(?:Move wiki\/\S+ to wiki\/\S+ and rename|Rename wiki\/\S+) to "(.+)"$/.exec(summary);
+  const renamed = /^(?:Move (?:wiki|docs)\/\S+ to (?:wiki|docs)\/\S+ and rename|Rename (?:wiki|docs)\/\S+) to "(.+)"$/.exec(summary);
   if (renamed) return `Renamed a page to ${renamed[1]}`;
-  const m = /^(Create|Update|Move|Delete|Restore) (wiki\/\S+\.md)(?: to (wiki\/\S+\.md))?(?: \((.+)\)| from the trash)?$/.exec(summary);
+  const m = /^(Create|Update|Move|Delete|Restore) ((?:wiki|docs)\/\S+\.md)(?: to ((?:wiki|docs)\/\S+\.md))?(?: \((.+)\)| from the trash)?$/.exec(summary);
   if (!m) return summary;
   const title = m[1] === 'Create' && m[4] ? m[4] : formatSpaceName(formatPageSlug(m[3] ?? m[2]!));
   return `${PAST[m[1]!]} ${title}`;

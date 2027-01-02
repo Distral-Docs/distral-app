@@ -16,6 +16,7 @@ export const ATOMIC_TOOLSETS = {
     'update_page',
     'link_pages',
     'get_schema',
+    'query_ontology',
     'suggest_route',
     'find_affected_pages',
     'reconcile_conflict',
@@ -71,6 +72,7 @@ export const TOOLSET_PRESETS = {
     'list_pages',
     'get_revision',
     'get_schema',
+    'query_ontology',
     'find_affected_pages',
     'query_knowledge',
     'explain_claim',
@@ -118,6 +120,19 @@ export const FULL_TOOLSET_FILTER: ParsedToolsetFilter = {
   allowedBuiltins: ALL_BUILTIN_TOOL_NAMES,
   includeExtensions: true,
 };
+
+/** What a credential pinned to a snapshot may use: everything else reads or changes the current wiki. */
+export const SNAPSHOT_PINNED_TOOLS: ReadonlySet<string> = new Set(['search_knowledge', 'read_page', 'list_pages']);
+
+/** Cuts a filter down to the tools that can read a snapshot, and leaves extensions out. */
+export function pinnedToolsetFilter(filter: ParsedToolsetFilter): ParsedToolsetFilter {
+  return {
+    raw: 'snapshot',
+    isFull: false,
+    allowedBuiltins: new Set([...SNAPSHOT_PINNED_TOOLS].filter((name) => filter.allowedBuiltins.has(name))),
+    includeExtensions: false,
+  };
+}
 
 export function parseToolsetSpec(
   raw: string | null | undefined,

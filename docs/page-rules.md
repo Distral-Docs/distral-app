@@ -57,14 +57,18 @@ rules:
 
 Search, spelling suggestions, lists, the graph, backlinks, history and old
 versions, activity, the trash, exports, its images, comments, proposals, share
-links, live editing, notifications and their emails, page suggestions, and every
-MCP tool. Its history is hidden even from when it was at another address. A
+links, live editing, notifications and their emails, page suggestions, property
+queries, [snapshots](snapshots.md), and every MCP tool. Its history is hidden even from when it was at another address. A
 share link made before the rule keeps working unless the rule fits everyone, so
 revoke it.
 
 Two kinds of content belong to a space and not to a page: raw captures, and
 [facts](reconciliation.md). Somebody a rule hides any part of a space from
 can't open either there. Importing into that space is closed to them too.
+
+A [public page](public-docs.md) is taken off the internet as soon as a rule hides
+it from anybody. Downloading a whole snapshot needs an admin no rule hides
+anything from.
 
 Rules don't cover [webhooks](webhooks.md) and [extension](extensions/README.md)
 events, which an admin turns on per space, or anyone who can read the Git

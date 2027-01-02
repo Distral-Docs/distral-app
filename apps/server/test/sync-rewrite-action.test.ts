@@ -295,3 +295,31 @@ describe('sync-docs action, mode rewrite', () => {
     expect(saved).toContain('They are kept for a month.');
   });
 });
+
+describe('propose-untracked', () => {
+  it('suggests a page for a new source file no page tracks, once, and only when asked', async () => {
+    const { env, cwd, event, get } = await fixture();
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
+    const before = git('rev-parse', 'HEAD');
+    fs.mkdirSync(path.join(cwd, 'tools'));
+    for (const name of ['report_builder.py', 'report_builder.test.ts', 'notes.md']) fs.writeFileSync(path.join(cwd, 'tools', name), 'x = 1\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'Add reports (#13)');
+    const after = git('rev-parse', 'HEAD');
+    const GITHUB_EVENT_PATH = event({ before, after, head_commit: { message: 'Add reports (#13)' } });
+    const run = (extra: object = {}) => runSync({ ...env, INPUT_MODE: 'propose', INPUT_COMMIT_SHA: after, GITHUB_EVENT_PATH, ...extra }, { cwd });
+    const pages = async () => ((await get('/api/proposals')).proposals as any[]).filter((p) => p.operation === 'create');
+
+    await run();
+    expect(await pages()).toEqual([]);
+
+    const res = await run({ INPUT_PROPOSE_UNTRACKED: 'true' });
+    expect(res.actions.filter((a: any) => a.action === 'proposed_page')).toHaveLength(1);
+    const [made] = await pages();
+    expect(made).toMatchObject({ target_path: 'wiki/default/report-builder.md', payload: { code_paths: ['acme/queue:tools/report_builder.py'] } });
+
+    await run({ INPUT_PROPOSE_UNTRACKED: 'true' });
+    expect(await pages()).toHaveLength(1);
+  });
+});

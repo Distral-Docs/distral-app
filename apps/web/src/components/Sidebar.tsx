@@ -29,6 +29,7 @@ import type { PageTreeNode } from '../api';
 import { formatPageSlug, formatSpaceName, shortcutLabel, useNativeDialog, type ThemeMode } from '../ui/platform';
 import { isCloudWorkspace, modeCopy } from '../ui/mode-copy';
 import { joinPageFolders, type SidebarNode } from '../ui/page-tree';
+import { DOCS_ROOT } from '../ui/page-templates';
 import { BrandWordmark } from './BrandMark';
 import { usePersonNames } from '../ui/person-names';
 
@@ -138,7 +139,7 @@ function SpaceBranch({
                   <RowArrow closed={isClosed} />
                   <span className="truncate">{name}</span>
                 </button>
-                {depth === 0 && onExportSpace && (
+                {depth === 0 && onExportSpace && node.path !== DOCS_ROOT && (
                   <button
                     type="button"
                     onClick={() => onExportSpace(node.name)}

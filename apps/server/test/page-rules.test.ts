@@ -141,6 +141,8 @@ async function wikiWithHiddenPage(app: DistralAppInstance) {
     expected_revision: moved.revision,
   });
   expect([comment.status, proposal.status, deleted.status, move.status]).toEqual([201, 201, 200, 200]);
+  // A copy of the wiki from when the page was there, and a link to it from a page everyone can open.
+  expect((await call(app, owner, 'POST', '/api/snapshots', { id: 'v1' })).status).toBe(201);
   return { owner, asset, open, hidden, moved, deleted: deleted.body, move: move.body, comment: comment.body.comment ?? comment.body, proposal: proposal.body };
 }
 
@@ -178,6 +180,12 @@ describe('a page hidden by a rule', () => {
       `/api/activity?path=${q(w.hidden.page_path)}`,
       '/api/trash',
       '/api/freshness',
+      '/api/freshness?include_problems=true',
+      '/api/tree?snapshot_id=v1',
+      '/api/search?q=zebraquartz&snapshot_id=v1',
+      `/api/page?path=${q(w.hidden.page_path)}&snapshot_id=v1`,
+      `/api/page?id=${w.hidden.page_id}&snapshot_id=v1`,
+      '/api/snapshots/v1/export',
       `/api/export/page?path=${q(w.hidden.page_path)}`,
       '/api/export/bundle?format=markdown',
       '/api/export/bundle?format=zip&workspace=eng',
@@ -204,6 +212,14 @@ describe('a page hidden by a rule', () => {
       ['get_revision', { commit_sha: w.hidden.revision }],
       ['get_revision', { page_path: w.hidden.page_path }],
       ['list_freshness', {}],
+      ['list_freshness', { include_problems: true }],
+      ['query_ontology', {}],
+      ['query_ontology', { tags: ['zebraquartz-tag'], group_by: 'page_type' }],
+      ['query_ontology', { mode: 'traverse', from_page: w.hidden.page_path }],
+      ['query_ontology', { mode: 'traverse', from_page: w.open.page_path, max_hops: 5 }],
+      ['list_pages', { snapshot_id: 'v1' }],
+      ['search_knowledge', { query: 'zebraquartz', snapshot_id: 'v1' }],
+      ['read_page', { page_path: w.hidden.page_path, snapshot_id: 'v1' }],
       ['list_trash', {}],
       ['list_proposals', {}],
       ['list_comments', { page_path: w.hidden.page_path }],
@@ -326,6 +342,18 @@ describe('kinds of rules', () => {
     expect((await call(app, ed, 'GET', '/api/search?q=beta')).body.hits).toHaveLength(1);
     const change = { page_path: open.page_path, expected_revision: open.revision, title: 'B', content_markdown: '# B\n', tags: ['private'] };
     expect((await call(app, ed, 'PUT', '/api/page', change)).status).toBe(403);
+  });
+
+  it('keeps the whole wiki from being downloaded by an admin it hides a page from', async () => {
+    const app = await boot();
+    const owner = as(app, 'olga', 'owner');
+    await createPage(app, owner, 'wiki/eng/pay/b.md', '# B\n');
+    expect((await call(app, owner, 'POST', '/api/snapshots', { id: 'v1' })).status).toBe(201);
+    await setRules(app, HIDE_PAY.replace('[viewer, editor]', '[admin]'));
+    const admin = as(app, 'ada', 'admin');
+    expect((await call(app, admin, 'GET', '/api/snapshots/v1/export')).status).toBe(403);
+    expect((await call(app, admin, 'GET', '/api/page?path=wiki/eng/pay/b.md&snapshot_id=v1')).status).toBe(403);
+    expect((await call(app, owner, 'GET', '/api/snapshots/v1/export')).status).toBe(200);
   });
 
   it('can close everything but what it names', async () => {

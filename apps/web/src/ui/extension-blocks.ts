@@ -48,9 +48,9 @@ export function parseFrameMessage(data: unknown): BlockFrameMessage | null {
   return null;
 }
 
-/** The workspace of a page path, `wiki/<workspace>/...`. */
+/** The workspace of a page path, `wiki/<workspace>/...` or `docs/<workspace>/...`. */
 export function workspaceOfPath(path: string | undefined): string | undefined {
-  const m = /^wiki\/([^/]+)\//.exec(path ?? '');
+  const m = /^(?:wiki|docs)\/([^/]+)\//.exec(path ?? '');
   return m?.[1];
 }
 

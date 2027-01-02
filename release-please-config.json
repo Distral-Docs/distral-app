@@ -93,6 +93,21 @@
         },
         {
           "type": "json",
+          "path": "ee/packages/audit/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "ee/packages/scim/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "ee/packages/server/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
           "path": "package-lock.json",
           "jsonpath": "$.packages['packages/shared'].version"
         },
@@ -120,6 +135,21 @@
           "type": "json",
           "path": "package-lock.json",
           "jsonpath": "$.packages['ee/packages/licensing'].version"
+        },
+        {
+          "type": "json",
+          "path": "package-lock.json",
+          "jsonpath": "$.packages['ee/packages/audit'].version"
+        },
+        {
+          "type": "json",
+          "path": "package-lock.json",
+          "jsonpath": "$.packages['ee/packages/scim'].version"
+        },
+        {
+          "type": "json",
+          "path": "package-lock.json",
+          "jsonpath": "$.packages['ee/packages/server'].version"
         },
         {
           "type": "json",
@@ -170,6 +200,16 @@
           "type": "json",
           "path": "server.json",
           "jsonpath": "$.version"
+        },
+        {
+          "type": "yaml",
+          "path": "deploy/helm/distral/Chart.yaml",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "yaml",
+          "path": "deploy/helm/distral/Chart.yaml",
+          "jsonpath": "$.appVersion"
         },
         {
           "type": "generic",

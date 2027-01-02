@@ -175,10 +175,13 @@ export function slugifySpace(raw: string): string {
 }
 
 /** Lists unique top-level spaces from the tree (always including 'default' if empty). */
+/** Where developer docs live, beside `wiki/`. The sidebar shows them under one heading. */
+export const DOCS_ROOT = 'docs';
+
 export function extractSpaces(tree: readonly PageTreeNode[]): string[] {
   const seen = new Set<string>();
   for (const node of tree) {
-    if (node.type === 'dir' && node.name.trim()) {
+    if (node.type === 'dir' && node.name.trim() && node.path !== DOCS_ROOT) {
       seen.add(node.name.trim());
     }
   }
@@ -186,29 +189,42 @@ export function extractSpaces(tree: readonly PageTreeNode[]): string[] {
   return [...seen].sort((a, b) => a.localeCompare(b));
 }
 
-/** Extracts the space slug from a wiki/<space>/... path. */
+/** Extracts the space slug from a wiki/<space>/... or docs/<space>/... path. */
 export function spaceOfPath(pagePath: string): string {
   const clean = pagePath.trim().replace(/^\/+/, '');
   const parts = clean.split('/');
-  if (parts[0] === 'wiki' && parts.length >= 2 && parts[1] && !parts[1].endsWith('.md')) {
+  if ((parts[0] === 'wiki' || parts[0] === DOCS_ROOT) && parts.length >= 2 && parts[1] && !parts[1].endsWith('.md')) {
     return parts[1];
   }
   return 'default';
 }
 
-/** Replaces the top-level space segment of a wiki/ path while preserving subdirectories/filename. */
+/** Replaces the space segment of a wiki/ or docs/ path while preserving subdirectories/filename. */
 export function replaceSpaceInPath(pagePath: string, nextSpace: string): string {
   const slug = slugifySpace(nextSpace);
   const clean = pagePath.trim().replace(/^\/+/, '');
-  if (!clean.startsWith('wiki/')) {
+  const root = clean.startsWith(`${DOCS_ROOT}/`) ? DOCS_ROOT : 'wiki';
+  if (!clean.startsWith(`${root}/`)) {
     return `wiki/${slug}/`;
   }
-  const rest = clean.slice('wiki/'.length);
-  if (!rest) return `wiki/${slug}/`;
+  const rest = clean.slice(root.length + 1);
+  if (!rest) return `${root}/${slug}/`;
   const slashIdx = rest.indexOf('/');
   if (slashIdx === -1) {
-    return rest.endsWith('.md') ? `wiki/${slug}/${rest}` : `wiki/${slug}/`;
+    return rest.endsWith('.md') ? `${root}/${slug}/${rest}` : `${root}/${slug}/`;
   }
   const tail = rest.slice(slashIdx + 1);
-  return `wiki/${slug}/${tail}`;
+  return `${root}/${slug}/${tail}`;
+}
+
+/**
+ * The body of a page made from an extension's template. The editor shows the title above the
+ * page, so a heading that is only the title is left out.
+ */
+export function fillTemplate(markdown: string, today: Date = new Date()): string {
+  const date = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+  return markdown
+    .replace(/^#[ \t]+\{\{title\}\}[ \t]*(?:\r?\n)*/, '')
+    .replaceAll('{{date}}', date)
+    .replaceAll('{{title}}', 'this page');
 }

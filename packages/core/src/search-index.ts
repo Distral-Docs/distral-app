@@ -17,6 +17,8 @@ import {
   splitWikiTarget,
   type PageFrontmatter,
   type PageType,
+  type PageVisibility,
+  type PageZone,
   type VerificationStatus,
 } from '@distral/shared';
 import { rawCaptureWorkspace, type GitKnowledgeStore } from './git-store.js';
@@ -113,6 +115,13 @@ export interface SearchQuery {
   workspace?: string;
   tags?: string[];
   pageType?: PageType;
+  /** Only pages under `wiki/` or `docs/`. */
+  zone?: PageZone;
+  visibility?: PageVisibility;
+  /** Only pages whose `dev_docs.version` is this. */
+  apiVersion?: string;
+  /** Leaves out drafts and pages that are superseded or archived. */
+  activeOnly?: boolean;
   includeRaw?: boolean;
   /** Leaves out pages before the results are cut to size, so hidden ones never use up a place. */
   readable?: (row: { path: string; workspace: string; is_raw: boolean; frontmatter_json: string }) => boolean;
@@ -211,6 +220,8 @@ export interface SearchIndex {
     updated_at: string;
     revision: string;
   }>;
+  /** Active pages marked `visibility: public`. */
+  listPublicPages(): Array<{ path: string; workspace: string; revision: string; frontmatter_json: string }>;
   listActivePagesWithCodePaths(
     allowedWorkspaces: string[],
     workspace?: string,
@@ -533,7 +544,7 @@ export class SqliteSearchIndex implements SearchIndex {
       this.db.exec('DELETE FROM links; DELETE FROM chunks; DELETE FROM pages;');
     });
 
-    const wikiFiles = await store.listWikiFiles('wiki');
+    const wikiFiles = await store.listPageFiles();
     const rawFiles = await store.listRawFiles();
     const revisions = await store.listFileRevisions();
     for (const wikiFile of wikiFiles) await this.indexPageFile(store, wikiFile, revisions.get(wikiFile));
@@ -547,7 +558,7 @@ export class SqliteSearchIndex implements SearchIndex {
       content_hash: string;
     }>;
     const known = new Map(rows.map((r) => [r.path, r.content_hash]));
-    const wikiFiles = await store.listWikiFiles('wiki');
+    const wikiFiles = await store.listPageFiles();
     let indexed = 0;
     for (const file of [...wikiFiles, ...(await store.listRawFiles())]) {
       const before = known.get(file);
@@ -615,6 +626,19 @@ export class SqliteSearchIndex implements SearchIndex {
     if (query.pageType) {
       whereClauses.push('p.page_type = ?');
       filterParams.push(query.pageType);
+    }
+    if (query.activeOnly) whereClauses.push("p.status = 'active'");
+    if (query.zone) {
+      whereClauses.push("p.path LIKE ? || '/%'");
+      filterParams.push(query.zone);
+    }
+    if (query.visibility) {
+      whereClauses.push("COALESCE(json_extract(p.frontmatter_json, '$.visibility'), 'private') = ?");
+      filterParams.push(query.visibility);
+    }
+    if (query.apiVersion) {
+      whereClauses.push("json_extract(p.frontmatter_json, '$.dev_docs.version') = ?");
+      filterParams.push(query.apiVersion);
     }
 
     const filterSql = whereClauses.length > 0 ? whereClauses.join(' AND ') : '1=1';
@@ -967,8 +991,10 @@ export class SqliteSearchIndex implements SearchIndex {
 
   getBacklinks(pagePath: string, pageId?: string): LinkRecord[] {
     const normalized = normalizeWikiPath(pagePath);
-    const stem = normalized.replace(/^wiki\//, '').replace(/\.md$/, '');
-    const candidates = [normalized, `wiki/${stem}`, stem, `${stem}.md`];
+    // Only a wiki page can be linked without its top folder: `[[eng/auth]]` is wiki/eng/auth.md.
+    const full = normalized.replace(/\.md$/, '');
+    const short = normalized.startsWith('wiki/') ? [full.slice('wiki/'.length), normalized.slice('wiki/'.length)] : [];
+    const candidates = [normalized, full, ...short];
     if (pageId) candidates.push(pageId);
     const placeholders = candidates.map(() => '?').join(',');
     const rows = this.db
@@ -1096,6 +1122,16 @@ export class SqliteSearchIndex implements SearchIndex {
       updated_at: string;
       revision: string;
     }>;
+  }
+
+  listPublicPages(): Array<{ path: string; workspace: string; revision: string; frontmatter_json: string }> {
+    return this.db
+      .prepare(
+        `SELECT path, workspace, revision, frontmatter_json FROM pages
+         WHERE is_raw = 0 AND status = 'active' AND json_extract(frontmatter_json, '$.visibility') = 'public'
+         ORDER BY path`,
+      )
+      .all() as unknown as Array<{ path: string; workspace: string; revision: string; frontmatter_json: string }>;
   }
 
   listIndexedPagesWithFrontmatter(allowedWorkspaces: string[]): Array<{

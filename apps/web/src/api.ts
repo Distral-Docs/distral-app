@@ -7,6 +7,8 @@ export interface AuthMeResponse {
   /** True on public read-only preview deployments (demo.distral.app). */
   read_only_demo?: boolean;
   auth_mode: 'local' | 'oidc';
+  /** True when the server shows public pages without sign-in, at /public. */
+  public_docs?: boolean;
   /** True on a fresh self-hosted install before the admin account has been created. */
   setup_required?: boolean;
   /** True when /setup requires the one-time token printed in server logs (non-localhost BASE_URL). */
@@ -84,6 +86,22 @@ export interface SupersededDecision {
   source?: string;
 }
 
+export type PageVisibility = 'private' | 'public';
+
+/** One operation of an OpenAPI file under docs/. */
+export interface OpenApiRef {
+  spec_source: string;
+  operation_id?: string;
+  method?: string;
+  path?: string;
+}
+
+export interface DevDocsMetadata extends Partial<OpenApiRef> {
+  section?: string;
+  version?: string;
+  llms_include?: boolean;
+}
+
 export interface PageFrontmatter {
   id: string;
   title: string;
@@ -106,6 +124,8 @@ export interface PageFrontmatter {
   verified_at?: string;
   verified_by?: string;
   review_interval_days?: number;
+  visibility?: PageVisibility;
+  dev_docs?: DevDocsMetadata;
   last_modified_by?: {
     actor: string;
     client: string;
@@ -205,6 +225,13 @@ export interface ChangeProposal {
   unified_diff: string;
   conflicts: ConflictHunk[];
   derived_mermaid_diagram: string | null;
+  /** What approving does, beyond the text in the diff. */
+  payload?: {
+    operation: string;
+    code_paths?: string[];
+    properties?: Record<string, PropertyValue>;
+    relations?: Array<{ rel: string; to: string }>;
+  };
   provider_metadata: {
     mode: 'deterministic' | 'llm_assisted';
     provider?: string;
@@ -294,6 +321,8 @@ export interface ReviewParticipant {
 
 export interface ProposalReview {
   proposal_id: string;
+  /** Approving it changes what anyone on the internet can read. Only an admin may. */
+  publishes?: boolean;
   author: (ReviewParticipant & { on_behalf_of: string | null }) | null;
   reviewers: Array<ReviewParticipant & { requested_at: string }>;
   threads: CommentThread[];
@@ -466,6 +495,50 @@ export interface SchemaResponse {
   tags: string[];
   ontology: Ontology | null;
   ontology_summary: string | null;
+  /** Page templates from extensions that are switched on. */
+  extension_templates?: ExtensionPageTemplate[];
+}
+
+export interface ExtensionPageTemplate {
+  id: string;
+  extension_id: string;
+  title: string;
+  description?: string;
+  page_type: string;
+  workspaces: string[];
+  markdown: string;
+}
+
+export interface OntologyQueryRequest {
+  workspace?: string;
+  page_type?: string;
+  status?: string;
+  verification_status?: string;
+  where?: Array<{ property: string; op: 'contains' | 'exists' | 'eq'; value?: PropertyValue }>;
+  group_by?: string;
+  sort_by?: string;
+  sort_dir?: 'asc' | 'desc';
+  limit?: number;
+  offset?: number;
+}
+
+export interface OntologyQueryRow {
+  page_path: string;
+  page_id: string;
+  title: string;
+  workspace: string;
+  page_type: string;
+  status: string;
+  tags: string[];
+  properties: Record<string, PropertyValue>;
+  verification_status: string;
+  updated_at: string;
+}
+
+export interface OntologyQueryResponse {
+  total: number;
+  items: OntologyQueryRow[];
+  groups?: Array<{ value: string; count: number }>;
 }
 
 export interface OntologyIssue {
@@ -1032,10 +1105,8 @@ export const api = {
       body: JSON.stringify(body),
     }),
   logout: () => apiFetch<{ ok: boolean; logout_url?: string }>('/api/auth/logout', { method: 'POST' }),
-  tree: (workspace?: string) =>
-    apiFetch<{ root_path: string; pages: PageTreeNode[]; total_pages: number }>(
-      workspace ? `/api/tree?workspace=${encodeURIComponent(workspace)}` : '/api/tree',
-    ),
+  /** The pages under wiki/, and under docs/ as `docs`. */
+  tree: () => apiFetch<{ root_path: string; pages: PageTreeNode[]; docs?: PageTreeNode[]; total_pages: number }>('/api/tree'),
   search: (q: string, opts?: { workspace?: string; include_raw?: boolean }) => {
     const params = new URLSearchParams({ q });
     if (opts?.workspace) params.set('workspace', opts.workspace);
@@ -1069,6 +1140,8 @@ export const api = {
     properties?: Record<string, PropertyValue>;
     relations?: Array<{ rel: string; to: string }>;
     review_interval_days?: number;
+    visibility?: PageVisibility;
+    dev_docs?: DevDocsMetadata;
   }) =>
     apiFetch<{ page_id: string; page_path: string; revision: string }>('/api/page', {
       method: 'POST',
@@ -1087,6 +1160,8 @@ export const api = {
     properties?: Record<string, PropertyValue>;
     relations?: Array<{ rel: string; to: string }>;
     review_interval_days?: number | null;
+    visibility?: PageVisibility;
+    dev_docs?: DevDocsMetadata | null;
   }) =>
     apiFetch<{ page_id: string; page_path: string; revision: string }>('/api/page', {
       method: 'PUT',
@@ -1166,6 +1241,8 @@ export const api = {
   },
   schema: () => apiFetch<SchemaResponse>('/api/schema'),
   graph: () => apiFetch<GraphResponse>('/api/graph'),
+  queryOntology: (query: OntologyQueryRequest) =>
+    apiFetch<OntologyQueryResponse>('/api/ontology/query', { method: 'POST', body: JSON.stringify(query) }),
   validatePage: (body: {
     page_path?: string;
     page_type: string;
@@ -1232,7 +1309,8 @@ export const api = {
     label: string;
     subject?: string;
     scopes: string[];
-    workspaces: string[];
+    /** Left out: as far as the person making it can reach. */
+    workspaces?: string[];
     task_policy_id?: string;
   }) =>
     apiFetch<{ id: string; token: string; prefix: string }>('/api/admin/tokens', {

@@ -142,6 +142,17 @@ export class PolicyEngine {
       (!rules || rules.access(this.withFacts(rules, page)) !== 'none');
   }
 
+  /**
+   * Whether no rule hides a page from anybody, for what is served without sign-in. A rule that names
+   * people can't be checked against somebody unknown, so it counts as if it named them.
+   */
+  openToAnyone(): (page: PageRef) => boolean {
+    const written = this.pageRules();
+    if (!written) return () => true;
+    const rules = new ReaderRules(withoutTellingPeopleApart(written), { subject: '', clientId: '', workspaces: ['*'] });
+    return (page) => rules.access(this.withFacts(rules, page)) !== 'none';
+  }
+
   canReadPage(reader: RuleReader, page: PageRef): boolean {
     return this.readableBy(reader)(page);
   }
@@ -289,6 +300,13 @@ export class PolicyEngine {
     workspace: string,
     options: { proposal?: boolean; page?: CheckedPage } = {},
   ): void {
+    if (principal.pinnedSnapshotId) {
+      throw new AuthorizationError(
+        'SNAPSHOT_PIN_REQUIRED',
+        'This credential is pinned to a snapshot, so it can only read.',
+        { pinned_snapshot_id: principal.pinnedSnapshotId },
+      );
+    }
     this.assertWorkspaceAccess(principal, workspace, options.page);
     if (principal.proposeOnly && !options.proposal) {
       throw new AuthorizationError(

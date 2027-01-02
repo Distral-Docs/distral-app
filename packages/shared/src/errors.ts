@@ -60,7 +60,13 @@ export class ValidationError extends DistralError {
 
 export class AuthorizationError extends DistralError {
   constructor(
-    code: 'INSUFFICIENT_SCOPE' | 'WORKSPACE_FORBIDDEN' | 'UNAUTHORIZED' | 'PROPOSALS_ONLY',
+    code:
+      | 'INSUFFICIENT_SCOPE'
+      | 'WORKSPACE_FORBIDDEN'
+      | 'UNAUTHORIZED'
+      | 'PROPOSALS_ONLY'
+      | 'SNAPSHOT_PIN_REQUIRED'
+      | 'PUBLISH_NEEDS_ADMIN',
     message: string,
     details?: Record<string, unknown>,
   ) {

@@ -2,6 +2,7 @@ import { ScopeSchema, type Scope } from '@distral/shared';
 import { AuthStore } from './auth/store.js';
 import { createPat } from './auth/tokens.js';
 import { loadServerConfig } from './config.js';
+import { assertMayLimitToken, featuresFor } from './features.js';
 
 function parseArgs(argv: string[]): Record<string, string> {
   const out: Record<string, string> = {};
@@ -25,7 +26,7 @@ function main(): void {
   const args = parseArgs(process.argv.slice(2));
   const label = args.label ?? 'cli-agent';
   const subject = args.subject ?? 'agent@local';
-  const scopesRaw = (args.scopes ?? 'knowledge:read,knowledge:write').split(',').map((s) => s.trim());
+  const scopesRaw = (args.scopes ?? (args.snapshot ? 'knowledge:read' : 'knowledge:read,knowledge:write')).split(',').map((s) => s.trim());
   const scopes: Scope[] = scopesRaw.map((s) => ScopeSchema.parse(s));
   const workspaces = (args.workspaces ?? '*').split(',').map((w) => w.trim()).filter(Boolean);
   const taskPolicyId = args['task-policy'];
@@ -33,6 +34,7 @@ function main(): void {
   const expiresInDays = args['expires-days'] ? Number.parseInt(args['expires-days'], 10) : undefined;
 
   const config = loadServerConfig(process.env);
+  assertMayLimitToken(featuresFor(config), workspaces);
   const store = new AuthStore(config.authDbPath);
   store.init();
 
@@ -45,6 +47,7 @@ function main(): void {
       taskPolicyId,
       actorType,
       expiresInDays,
+      ...(args.snapshot ? { pinnedSnapshotId: args.snapshot } : {}),
     });
     console.log(
       JSON.stringify(
@@ -54,6 +57,7 @@ function main(): void {
           subject,
           scopes,
           workspaces,
+          ...(args.snapshot ? { pinned_snapshot_id: args.snapshot } : {}),
           ...(taskPolicyId ? { task_policy_id: taskPolicyId } : {}),
           token: created.token,
         },

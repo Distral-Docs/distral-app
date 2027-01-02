@@ -1,4 +1,6 @@
+import type { DevDocsMetadata, PageVisibility } from '../api';
 import { storageKey } from './base-path';
+import { devDocsFields, type DevDocsFields } from './dev-docs';
 /**
  * Pure helpers behind the page editor: path checks, wikilink autocomplete,
  * word counts and the on-device draft that survives a closed tab.
@@ -19,7 +21,7 @@ export function checkPagePath(input: string): PathCheck {
     return { ok: false, error: 'Add a file name after the last slash.' };
   }
   if (normalized.startsWith('/')) normalized = normalized.slice(1);
-  if (!normalized.startsWith('wiki/')) normalized = `wiki/${normalized}`;
+  if (!/^(wiki|docs)\//.test(normalized)) normalized = `wiki/${normalized}`;
   if (!normalized.endsWith('.md')) normalized = `${normalized}.md`;
   const segments = normalized.split('/');
   if (segments.some((seg) => seg === '' || seg === '.' || seg === '..')) {
@@ -162,6 +164,8 @@ export interface DraftFields {
   reviewIntervalDays?: string;
   /** Newline- or comma-separated `code_paths` globs linking code changes to this page. */
   codePathsText?: string;
+  visibility?: PageVisibility;
+  devDocs?: DevDocsFields;
 }
 
 export interface StoredDraft {
@@ -245,6 +249,8 @@ export function loadDraft(
       ...(typeof f.codePathsText === 'string' && f.codePathsText
         ? { codePathsText: f.codePathsText }
         : {}),
+      ...(f.visibility === 'public' || f.visibility === 'private' ? { visibility: f.visibility } : {}),
+      ...(f.devDocs && typeof f.devDocs === 'object' ? { devDocs: devDocsFields(f.devDocs as DevDocsMetadata) } : {}),
     };
     return {
       version: 1,
@@ -277,7 +283,9 @@ export function sameFields(a: DraftFields, b: DraftFields): boolean {
     JSON.stringify(a.properties) === JSON.stringify(b.properties) &&
     JSON.stringify(a.relations) === JSON.stringify(b.relations) &&
     (a.reviewIntervalDays ?? '') === (b.reviewIntervalDays ?? '') &&
-    (a.codePathsText ?? '') === (b.codePathsText ?? '')
+    (a.codePathsText ?? '') === (b.codePathsText ?? '') &&
+    (a.visibility ?? 'private') === (b.visibility ?? 'private') &&
+    JSON.stringify(a.devDocs ?? devDocsFields(undefined)) === JSON.stringify(b.devDocs ?? devDocsFields(undefined))
   );
 }
 

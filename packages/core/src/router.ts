@@ -9,6 +9,8 @@ export interface RouteSuggestInput {
   summary?: string;
   tags?: string[];
   workspace?: string;
+  /** Where a new page would go: the team's wiki (the default) or the developer docs. */
+  zone?: 'wiki' | 'docs';
   limit?: number;
 }
 
@@ -105,6 +107,7 @@ export class TopicRouter {
             limit: 12,
             allowedWorkspaces: principal.workspaces,
             workspace: input.workspace,
+            zone: input.zone,
             includeRaw: false,
             readable: this.policy.indexFilter(principal),
           })
@@ -195,7 +198,7 @@ export class TopicRouter {
       recommended_action = 'review_overlap';
     }
 
-    const suggested_new_path = `wiki/${workspace}/${slugifyPathSegment(input.topic)}.md`;
+    const suggested_new_path = `${input.zone ?? 'wiki'}/${workspace}/${slugifyPathSegment(input.topic)}.md`;
 
     return {
       recommended_action,

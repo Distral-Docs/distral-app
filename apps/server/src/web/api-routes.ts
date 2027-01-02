@@ -8,10 +8,14 @@ import { z } from 'zod';
 import {
   AuthorizationError,
   AutoSyncModeSchema,
+  DevDocsMetadataSchema,
+  CodePathPatternSchema,
   DistralError,
   NotFoundError,
   PageStatusSchema,
   PageTypeSchema,
+  PageVisibilitySchema,
+  PageZoneSchema,
   PropertyValueSchema,
   ProposalStatusSchema,
   ScopeSchema,
@@ -20,6 +24,8 @@ import {
   UserRoleSchema,
   ValidationError,
   deriveVerificationStatus,
+  inferWorkspaceFromPath,
+  normalizeSpecFilePath,
   normalizeWikiPath,
   type AuthPrincipal,
   type Scope,
@@ -27,9 +33,15 @@ import {
 import {
   analyzeImportDocuments,
   captureBrainstorm,
+  createSnapshot,
+  exportSnapshotTarball,
   extractPageActions,
   importers,
+  OntologyQuerySchema,
   listExtensionImporters,
+  listSnapshots,
+  resolveSnapshot,
+  renderSpecOperation,
   type CommentService,
   type ExtensionEventDispatcher,
   type ExtensionCaller,
@@ -71,7 +83,9 @@ import { ADMIN_CLIENT_PREFIX, type AuthStore } from '../auth/store.js';
 import type { LocalCredentials } from '../auth/local-credentials.js';
 import type { MemberAccounts } from '../auth/member-accounts.js';
 import type { ConnectRelayPolicy } from '../auth/connect-relay.js';
+import { assetHeaders } from './asset-headers.js';
 import { clientIp, createFailedSignInCounter, type WindowCounter } from '../auth/rate-limit.js';
+import { assertMayLimitToken } from '../features.js';
 import { createPat, dropIfClientDeleted, dropIfExtensionOff, hashToken, isPatActive, safeEqualStrings, verifyAccessToken, verifyPat } from '../auth/tokens.js';
 import { applyUserAccess, assertCanManage, ensureLocalAdminUser, ROLE_RANK, ROLE_SCOPES, signInOptions, SignInRefusedError, UserAdminError, userForSignIn } from '../auth/users.js';
 import { isAllowedRedirectUri, redirectWithSignInError, type OidcIdentity } from '../auth/routes.js';
@@ -312,6 +326,10 @@ const SIGN_IN_ERRORS = {
 
 const PUBLIC_AUTH_PATHS = new Set(['/api/auth/me', '/api/auth/setup', '/api/auth/login', '/api/auth/logout', '/api/sync/github-event', '/api/sync/change-event']);
 
+/** The requests that answer from a snapshot. Every other route shows or changes the current wiki. */
+const SNAPSHOT_READ_PATHS = new Set(['/api/page', '/api/search', '/api/tree', '/api/snapshots']);
+const isSnapshotRead = (method: string, path: string): boolean => method === 'GET' && SNAPSHOT_READ_PATHS.has(path);
+
 function limitParam(c: Context, fallback: number): number {
   const limit = Number.parseInt(c.req.query('limit') ?? '', 10);
   return Number.isNaN(limit) ? fallback : limit;
@@ -455,6 +473,7 @@ export function createWebApiRoutes(deps: {
       return c.json({
         authenticated: true,
         read_only_demo: true,
+        public_docs: config.publicDocs,
         auth_mode: config.authMode,
         principal: DEMO_WEB_PRINCIPAL,
         llm_assist: {
@@ -470,6 +489,7 @@ export function createWebApiRoutes(deps: {
     return c.json({
       authenticated: Boolean(principal),
       auth_mode: config.authMode,
+      public_docs: config.publicDocs,
       setup_required: setupRequired,
       setup_token_required: localCredentials.isSetupTokenRequired(),
       ...passwordOwner(principal),
@@ -599,6 +619,12 @@ export function createWebApiRoutes(deps: {
       if (!patPrincipal || !patRecord) {
         failedSignIns.add(ip);
         return c.json({ code: 'UNAUTHORIZED', message: 'Invalid or expired PAT' }, 401);
+      }
+      if (patPrincipal.pinnedSnapshotId) {
+        return c.json(
+          { code: 'SNAPSHOT_PIN_REQUIRED', message: 'A token pinned to a snapshot works for the API and MCP, not for signing in here.' },
+          403,
+        );
       }
       const patEffective = applyUserAccess(patPrincipal, authStore);
       if (!patEffective) {
@@ -762,6 +788,15 @@ export function createWebApiRoutes(deps: {
     if (!principal) {
       return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
     }
+    if (principal.pinnedSnapshotId && !isSnapshotRead(c.req.method, c.req.path.slice(config.basePath.length))) {
+      return c.json(
+        {
+          code: 'SNAPSHOT_PIN_REQUIRED',
+          message: `This token only reads pages from snapshot "${principal.pinnedSnapshotId}".`,
+        },
+        403,
+      );
+    }
     c.set('webPrincipal' as never, principal as never);
     await next();
   });
@@ -874,6 +909,14 @@ export function createWebApiRoutes(deps: {
     }
   });
 
+  app.post('/ontology/query', async (c) => {
+    try {
+      return c.json(await knowledge.queryOntology(getPrincipal(c), OntologyQuerySchema.parse(await c.req.json())));
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
   app.get('/graph', async (c) => {
     try {
       return c.json(await knowledge.getGraph(getPrincipal(c)));
@@ -900,11 +943,39 @@ export function createWebApiRoutes(deps: {
     }
   });
 
+  // One operation of an OpenAPI file, for the page that documents it.
+  app.get('/openapi/operation', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const spec = normalizeSpecFilePath(c.req.query('spec_source') ?? '');
+      // A file under docs/<space>/ belongs to that space; docs/specs/ belongs to the default one.
+      knowledge.policy.assertWorkspaceAccess(principal, inferWorkspaceFromPath(`${spec}.md`, 'default'));
+      return c.json(
+        renderSpecOperation(await knowledge.store.readSpecFile(spec), {
+          operation_id: c.req.query('operation_id') || undefined,
+          method: c.req.query('method') || undefined,
+          path: c.req.query('path') || undefined,
+        }),
+      );
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
   app.get('/tree', async (c) => {
     try {
       const workspace = c.req.query('workspace') || undefined;
-      const result = await knowledge.listPages(getPrincipal(c), { workspace });
-      return c.json(result);
+      const snapshot_id = c.req.query('snapshot_id') || undefined;
+      const zone = PageZoneSchema.optional().parse(c.req.query('zone') || undefined);
+      const visibility = PageVisibilitySchema.optional().parse(c.req.query('visibility') || undefined);
+      const api_version = c.req.query('api_version') || undefined;
+      const filters = { workspace, visibility, api_version, snapshot_id };
+      const result = await knowledge.listPages(getPrincipal(c), { ...filters, zone });
+      if (zone) return c.json(result);
+      // The app shows the developer docs beside the wiki, so they come along.
+      const docs = await knowledge.listPages(getPrincipal(c), { ...filters, zone: 'docs' });
+      return c.json({ ...result, docs: docs.pages });
     } catch (err) {
       return handleApiError(c, err);
     }
@@ -919,16 +990,25 @@ export function createWebApiRoutes(deps: {
       const workspace = c.req.query('workspace') || undefined;
       const rawPt = c.req.query('page_type');
       const page_type = rawPt ? PageTypeSchema.parse(rawPt) : undefined;
+      const zone = PageZoneSchema.optional().parse(c.req.query('zone') || undefined);
+      const visibility = PageVisibilitySchema.optional().parse(c.req.query('visibility') || undefined);
+      const api_version = c.req.query('api_version') || undefined;
       const include_raw = c.req.query('include_raw') === 'true';
       const limit = limitParam(c, 15);
       const result = await knowledge.searchKnowledge(getPrincipal(c), {
         query,
         workspace,
         page_type,
+        zone,
+        visibility,
+        api_version,
         include_raw,
         limit,
+        snapshot_id: c.req.query('snapshot_id') || undefined,
       });
-      const pendingCounts = proposals.getPendingProposalCountsByPath(result.hits.map((h) => h.page_path));
+      const pendingCounts = proposals.getPendingProposalCountsByPath(
+        result.snapshot_id ? [] : result.hits.map((h) => h.page_path),
+      );
       const hits = result.hits.map((hit) => {
         const pendingCount = pendingCounts.get(hit.page_path) ?? 0;
         return {
@@ -941,6 +1021,7 @@ export function createWebApiRoutes(deps: {
         hits,
         total: result.total,
         ...(result.corrected_query ? { corrected_query: result.corrected_query } : {}),
+        ...(result.snapshot_id ? { snapshot_id: result.snapshot_id } : {}),
       });
     } catch (err) {
       return handleApiError(c, err);
@@ -957,8 +1038,11 @@ export function createWebApiRoutes(deps: {
         include_backlinks: true,
         include_recent_revisions: true,
         recent_revisions_limit: PAGE_HISTORY_LIMIT,
+        snapshot_id: c.req.query('snapshot_id') || undefined,
       });
-      const pendingCount = proposals.getPendingProposalCountsByPath([result.page_path]).get(result.page_path) ?? 0;
+      const pendingCount = result.snapshot_id
+        ? 0
+        : (proposals.getPendingProposalCountsByPath([result.page_path]).get(result.page_path) ?? 0);
       return c.json({
         ...result,
         // The list may stop short of the page's first version, so the reader can say so.
@@ -989,6 +1073,8 @@ export function createWebApiRoutes(deps: {
           properties: z.record(z.string(), PropertyValueSchema).optional(),
           relations: z.array(TypedRelationSchema).max(200).optional(),
           review_interval_days: z.number().int().min(1).max(3650).optional(),
+          visibility: PageVisibilitySchema.optional(),
+          dev_docs: DevDocsMetadataSchema.optional(),
           change_summary: z.string().optional(),
         })
         .parse(await c.req.json());
@@ -1027,6 +1113,8 @@ export function createWebApiRoutes(deps: {
           properties: z.record(z.string(), PropertyValueSchema).optional(),
           relations: z.array(TypedRelationSchema).max(200).optional(),
           review_interval_days: z.number().int().min(1).max(3650).nullable().optional(),
+          visibility: PageVisibilitySchema.optional(),
+          dev_docs: DevDocsMetadataSchema.nullable().optional(),
           change_summary: z.string().optional(),
         })
         .parse(await c.req.json());
@@ -1114,7 +1202,10 @@ export function createWebApiRoutes(deps: {
   app.get('/freshness', async (c) => {
     try {
       const workspace = c.req.query('workspace') || undefined;
-      return c.json(await knowledge.listFreshness(getPrincipal(c), { workspace }));
+      const principal = getPrincipal(c);
+      const freshness = await knowledge.listFreshness(principal, { workspace });
+      if (c.req.query('include_problems') !== 'true') return c.json(freshness);
+      return c.json({ ...freshness, problems: knowledge.findDocProblems(principal, { workspace }) });
     } catch (err) {
       return handleApiError(c, err);
     }
@@ -1129,7 +1220,7 @@ export function createWebApiRoutes(deps: {
 
       if (!(fileEntry instanceof File)) {
         return c.json(
-          { code: 'VALIDATION_ERROR', message: 'Multipart field "file" (image) is required' },
+          { code: 'VALIDATION_ERROR', message: 'Multipart field "file" is required' },
           400,
         );
       }
@@ -1148,7 +1239,7 @@ export function createWebApiRoutes(deps: {
         client: clientLabel(getPrincipal(c)),
         authorization_basis: {
           mode: 'user_directed',
-          user_intent_summary: `Uploaded image asset ${fileEntry.name || 'image'} via Web UI`,
+          user_intent_summary: `Uploaded ${fileEntry.name || 'an image'} via Web UI`,
         },
       });
       return c.json(res, 201);
@@ -1165,10 +1256,7 @@ export function createWebApiRoutes(deps: {
       return new Response(new Uint8Array(res.buffer), {
         status: 200,
         headers: {
-          'content-type': res.mime_type,
-          'content-length': String(res.size_bytes),
-          'x-content-type-options': 'nosniff',
-          'content-security-policy': "default-src 'none'; sandbox",
+          ...assetHeaders(res),
           'cache-control': 'private, max-age=86400',
           etag: `"${res.content_hash}"`,
         },
@@ -1470,6 +1558,11 @@ export function createWebApiRoutes(deps: {
           page_type: PageTypeSchema.optional(),
           tags: z.array(z.string()).optional(),
           content_markdown: z.string().optional(),
+          visibility: PageVisibilitySchema.optional(),
+          dev_docs: DevDocsMetadataSchema.optional(),
+          code_paths: z.array(CodePathPatternSchema).optional(),
+          properties: z.record(z.string(), PropertyValueSchema).optional(),
+          relations: z.array(TypedRelationSchema).max(200).optional(),
           expected_revision: z.string().optional(),
           sources: z.array(SourceRefSchema).optional(),
           change_summary: z.string().optional(),
@@ -1540,8 +1633,15 @@ export function createWebApiRoutes(deps: {
         : { recipient, kind: 'person' as const, handle: null, name: names.userName(id) };
     };
     const author = reviews.author(proposal.id);
+    const payload = proposal.payload;
+    const asked = 'visibility' in payload ? payload.visibility : undefined;
     return {
       proposal_id: proposal.id,
+      // Approving it puts words on the public docs: the page asks to be public, or already is.
+      publishes:
+        config.publicDocs &&
+        (asked === 'public' ||
+          (asked === undefined && knowledge.index.listPublicPages().some((p) => p.path === proposal.target_path))),
       author: author
         ? {
             ...describe(author.recipient),
@@ -1952,6 +2052,79 @@ export function createWebApiRoutes(deps: {
     }
   });
 
+  // Snapshots: fixed copies of the wiki. Anyone who can read may list them; each page read from one is
+  // checked like any other. Making one, or taking the whole repository away, is an admin's to do.
+  const assertWholeWikiAdmin = (principal: AuthPrincipal) => {
+    knowledge.policy.assertScope(principal, 'admin');
+    if (!knowledge.policy.opensEverything(principal)) {
+      throw new AuthorizationError('WORKSPACE_FORBIDDEN', 'A snapshot holds every page, and some are not open to this credential');
+    }
+  };
+
+  app.get('/snapshots', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      knowledge.policy.assertScope(principal, 'knowledge:read');
+      const snapshots = await listSnapshots(knowledge.store);
+      const pinned = principal.pinnedSnapshotId;
+      return c.json({ snapshots: pinned ? snapshots.filter((s) => s.id === pinned) : snapshots });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.post('/snapshots', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      assertWholeWikiAdmin(principal);
+      const body = z
+        .object({
+          id: z.string().min(1).max(80),
+          label: z.string().min(1).max(200).optional(),
+          description: z.string().max(1000).optional(),
+          commit_sha: z.string().min(7).max(64).optional(),
+        })
+        .parse(await c.req.json());
+      return c.json(await createSnapshot(knowledge.store, { ...body, actor: principal.subject }), 201);
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
+  app.get('/snapshots/:id/export', async (c) => {
+    try {
+      const principal = getPrincipal(c);
+      assertWholeWikiAdmin(principal);
+      const snap = await resolveSnapshot(knowledge.store, c.req.param('id'));
+      const exported = await exportSnapshotTarball(knowledge.store, snap);
+      knowledge.audit.record({
+        actor: principal.subject,
+        client: clientLabel(principal),
+        subject: principal.subject,
+        operation: 'snapshot_export',
+        workspace: '*',
+        pageIds: [],
+        pagePaths: [],
+        sources: [],
+        outcome: 'read',
+        summary: `Exported snapshot ${snap.id} (${exported.file_count} files)`,
+      });
+      return new Response(new Uint8Array(exported.buffer), {
+        status: 200,
+        headers: {
+          'content-type': 'application/gzip',
+          'content-disposition': `attachment; filename="${exported.filename}"`,
+          'x-distral-snapshot-commit': snap.commit_sha,
+          'x-distral-snapshot-sha256': exported.sha256,
+          'x-content-type-options': 'nosniff',
+          'cache-control': 'no-store',
+        },
+      });
+    } catch (err) {
+      return handleApiError(c, err);
+    }
+  });
+
   app.post('/admin/tokens', async (c) => {
     try {
       const principal = getPrincipal(c);
@@ -1960,12 +2133,21 @@ export function createWebApiRoutes(deps: {
         .object({
           label: z.string().min(1).max(80),
           subject: z.string().min(1).default(principal.subject),
-          scopes: z.array(ScopeSchema).min(1).default(['knowledge:read', 'knowledge:write']),
+          scopes: z.array(ScopeSchema).min(1).optional(),
           workspaces: z.array(z.string().min(1)).min(1).optional(),
           task_policy_id: z.string().min(1).optional(),
           expires_in_days: z.number().int().min(1).max(365).optional(),
+          /** Makes a read-only token that sees one snapshot and nothing newer. */
+          pinned_snapshot_id: z.string().min(1).max(80).optional(),
         })
+        .transform((b) => ({
+          ...b,
+          scopes: b.scopes ?? (b.pinned_snapshot_id ? ['knowledge:read' as const] : ['knowledge:read' as const, 'knowledge:write' as const]),
+        }))
         .parse(await c.req.json());
+      const pinned = body.pinned_snapshot_id
+        ? await resolveSnapshot(knowledge.store, body.pinned_snapshot_id)
+        : null;
 
       // A new token can never hold more than the caller does.
       // `evidence:operational` is an admin's to give out: it exists only on tokens made here.
@@ -2002,6 +2184,7 @@ export function createWebApiRoutes(deps: {
           });
         }
       }
+      assertMayLimitToken(deps.features ?? COMMUNITY_FEATURES, body.workspaces);
 
       const created = createPat(authStore, {
         label: body.label,
@@ -2009,6 +2192,7 @@ export function createWebApiRoutes(deps: {
         scopes: body.scopes as Scope[],
         workspaces,
         taskPolicyId: body.task_policy_id,
+        ...(pinned ? { pinnedSnapshotId: pinned.id } : {}),
         expiresInDays: body.expires_in_days,
         actorType: 'agent',
       });

@@ -8,7 +8,7 @@ const read = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
 const root = read('package.json').version;
 const manifest = read('.release-please-manifest.json')['.'];
 const lock = read('package-lock.json');
-const workspaces = ['packages/shared', 'packages/core', 'apps/server', 'apps/web', 'apps/gateway', 'ee/packages/licensing'];
+const workspaces = ['packages/shared', 'packages/core', 'apps/server', 'apps/web', 'apps/gateway', 'ee/packages/licensing', 'ee/packages/audit', 'ee/packages/scim', 'ee/packages/server'];
 
 const found = [
   ['.release-please-manifest.json', manifest],
@@ -33,6 +33,11 @@ const found = [
   ['plugins/meta-ai/plugin.json', read('plugins/meta-ai/plugin.json').version],
   // The MCP Registry entry is published from this file on each release.
   ['server.json', read('server.json').version],
+  // The Helm chart runs the image of its own version.
+  ...['version', 'appVersion'].map((key) => [
+    `deploy/helm/distral/Chart.yaml (${key})`,
+    fs.readFileSync('deploy/helm/distral/Chart.yaml', 'utf8').match(new RegExp(`^${key}: "?([^"\\s]+)`, 'm'))?.[1],
+  ]),
 ];
 const wrong = found.filter(([, v]) => v !== root);
 if (wrong.length) {

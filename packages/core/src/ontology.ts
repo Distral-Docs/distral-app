@@ -1,4 +1,6 @@
-import { matchAtxHeadingText, type Ontology, type PageFrontmatter, type PageType, type PropertyDefinition, type PropertyValue } from '@distral/shared';
+import { matchAtxHeadingText, type Ontology, type OntologyType, type PageFrontmatter, type PageType, type PropertyDefinition, type PropertyValue } from '@distral/shared';
+
+import type { ActiveExtension } from './extension-registry.js';
 
 /**
  * Checks a page against _schema/ontology.yaml before it is written.
@@ -215,4 +217,51 @@ export function describeOntology(ontology: Ontology): string {
     lines.push(`${rel}: ${def.from.join('|')} -> ${def.to.join('|')}${def.max ? ` (max ${def.max})` : ''}`);
   }
   return lines.join('\n');
+}
+
+/**
+ * The ontology with what the extensions switched on for a space add to it. They only add: a
+ * property or relation the workspace already has stays as it is, and nothing becomes required.
+ * A wiki with no ontology of its own gets warnings, not refusals, because its pages were written
+ * without one.
+ */
+export function mergeOntologyContributions(base: Ontology | null, extensions: readonly ActiveExtension[]): Ontology | null {
+  const contributions = extensions.flatMap((ext) => ext.manifest.contributes.ontology ?? []);
+  if (!contributions.length) return base;
+  const types: Ontology['types'] = { ...base?.types };
+  const relations: Ontology['relations'] = { ...base?.relations };
+  for (const added of contributions) {
+    for (const [name, type] of Object.entries(added.types) as Array<[PageType, OntologyType]>) {
+      const known = types[name];
+      types[name] = known
+        ? { ...known, properties: { ...type.properties, ...known.properties } }
+        : { ...type, additional_properties: true, required_properties: [], required_sections: [] };
+    }
+    for (const [name, relation] of Object.entries(added.relations)) relations[name] ??= relation;
+  }
+  return { version: base?.version ?? 1, enforcement: base?.enforcement ?? 'warn', types, relations };
+}
+
+/** A page template an extension adds, as the editor and assistants get it. */
+export interface ExtensionPageTemplate {
+  id: string;
+  extension_id: string;
+  title: string;
+  description?: string;
+  page_type: PageType;
+  /** Spaces the extension is switched on for; `*` is every space. */
+  workspaces: string[];
+  /** The page body. `{{title}}` and `{{date}}` are filled in when a page is made from it. */
+  markdown: string;
+}
+
+export function extensionTemplates(extensions: readonly ActiveExtension[]): ExtensionPageTemplate[] {
+  return extensions.flatMap((ext) =>
+    ext.manifest.contributes.templates.map(({ name, ...template }) => ({
+      id: `${ext.id}/${name}`,
+      extension_id: ext.id,
+      workspaces: ext.workspaces,
+      ...template,
+    })),
+  );
 }

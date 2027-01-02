@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import { DistralError } from '@distral/shared';
 import type { PageShareService } from '@distral/core';
 import { internalError } from '../internal-error.js';
+import { assetHeaders } from './asset-headers.js';
 
 /**
  * The public side of read-only share links, at /s/<token>:
@@ -70,10 +71,7 @@ export function createShareRoutes(deps: {
         new Response(new Uint8Array(asset.buffer), {
           status: 200,
           headers: {
-            'content-type': asset.mime_type,
-            'content-length': String(asset.size_bytes),
-            'x-content-type-options': 'nosniff',
-            'content-security-policy': "default-src 'none'; sandbox",
+            ...assetHeaders(asset),
           },
         }),
       );

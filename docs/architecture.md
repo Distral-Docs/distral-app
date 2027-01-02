@@ -7,6 +7,7 @@ What runs where, and which document covers each part. New here? Start with the [
 - **Canonical Storage (`@distral/core`):**
   - `_schema/workspace-policy.yaml`, `_schema/taxonomy.yaml`, `_schema/page-schema.json`: versioned schemas and mutation/task policies.
   - `wiki/<workspace>/*.md`: human-readable Markdown pages with typed YAML frontmatter, source references, relationships, `<!-- human:lock -->` blocks, and `superseded_decisions`.
+  - `docs/<workspace>/*.md` and `docs/specs/`: developer docs and OpenAPI files, with the same rules ([public docs](public-docs.md)).
   - `raw/`: **optional and disabled by default** (`allow_raw_capture: false`). Conversations are inputs, not the canonical store.
   - Atomic Git commits with structured `Distral-*` trailers and optimistic concurrency (`expected_revision` / `expected_content_hash`).
 - **Typed Ontology (`_schema/ontology.yaml`):**
@@ -25,7 +26,7 @@ What runs where, and which document covers each part. New here? Start with the [
 - **Extensions (preview):** admins add, turn on and grant extensions under **Extensions** in the account menu; the `distral.extension/v1` contract covers templates, ontology additions, MCP tools and prompts, importers, event handlers and sandboxed editor blocks. Extensions run outside the server with only the permissions an admin grants. See [extensions](extensions/README.md).
 - **Images & export:** uploaded images wait outside Git until a page that uses them is saved, then go into the same commit as the page; unused uploads are deleted after 7 days. Pages export as one Markdown file, a Markdown bundle, or a ZIP with the images inside. See [assets-and-export.md](assets-and-export.md).
 - **Authenticated MCP & Web/PWA Reader (`@distral/server` + `@distral/web`):**
-  - Streamable HTTP `/mcp` ([34 tools](mcp-tools.md) + the `document-implementation` and `capture-voice-brainstorm` prompts; read calls return hash-chained `audit_receipt` metadata).
+  - Streamable HTTP `/mcp` ([35 tools](mcp-tools.md) + the `document-implementation` and `capture-voice-brainstorm` prompts; read calls return hash-chained `audit_receipt` metadata).
   - Embedded OAuth 2.1 AS (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, Dynamic Client Registration at `/oauth/register`, Client ID Metadata Documents, PKCE `S256`, RFC 8707 audience-bound JWTs, rotating refresh tokens, a consent page that names the app and where it redirects), upstream OIDC bridge (`AUTH_MODE=oidc`, with a required allowlist of emails or domains), local login mode, and scoped PATs (`dst_pat_...`).
   - Modern Swiss Wiki Web & installable PWA reader with collapsible spaces, `⌘K` search, Mermaid diagram rendering, Transit-Line revision diffs, direct human commits, provenance/backlinks drawer, and Proposals Review Inbox.
 - **Editions:** the Apache-2.0 code never depends on [`ee/`](../ee/README.md), and the Community Docker image doesn't contain it. Paid features stay off unless the server is given a licensed feature set; `GET /api/features` and `/health` show the edition.
