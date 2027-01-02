@@ -206,6 +206,20 @@ export interface DistralAppOptions {
   webhookPost?: typeof safePost;
   /** How imports reach Notion and Confluence (tests answer for them). */
   importFetch?: importers.FetchLike;
+  /** Adds routes of a build that brings its own features. Called once, before the web app's catch-all. */
+  extend?: (context: ExtendContext) => void;
+}
+
+export interface ExtendContext {
+  /** Routes here need no sign-in: whoever adds one checks its own credential. */
+  app: Hono;
+  /** Routes here run as the signed-in person or token, which `principalOf` gives. */
+  api: Hono;
+  principalOf: (c: Context) => AuthPrincipal;
+  config: ServerConfig;
+  features: FeatureSet;
+  authStore: AuthStore;
+  auditStore: AuditStore;
 }
 
 export async function createDistralApp(
@@ -623,43 +637,50 @@ export async function createDistralApp(
     }),
   );
 
-  app.route(
-    '/api',
-    createWebApiRoutes({
-      config,
-      authStore,
-      localCredentials,
-      memberAccounts,
-      knowledge,
-      proposals,
-      comments,
-      notifications,
-      watches,
-      reviews,
-      emails,
-      emailNotifier,
-      webhooks,
-      webhookDispatcher,
-      assist,
-      failedSignIns,
-      features,
-      relayPolicy,
-      oidcBridge,
-      githubSync,
-      shares,
-      imports,
-      reconciliation,
-      ingestion,
-      reconciliationPipeline,
-      knowledgeExplainer,
-      reconciliationGovernance,
-      knowledgeProjector,
-      extensions,
-      extensionEvents,
-      extensionCaller,
-      live: { presence, events: pageEvents, docs: liveDocs, ...(options.liveKeepaliveMs ? { keepaliveMs: options.liveKeepaliveMs } : {}) },
-    }),
-  );
+  const api = createWebApiRoutes({
+    config,
+    authStore,
+    localCredentials,
+    memberAccounts,
+    knowledge,
+    proposals,
+    comments,
+    notifications,
+    watches,
+    reviews,
+    emails,
+    emailNotifier,
+    webhooks,
+    webhookDispatcher,
+    assist,
+    failedSignIns,
+    features,
+    relayPolicy,
+    oidcBridge,
+    githubSync,
+    shares,
+    imports,
+    reconciliation,
+    ingestion,
+    reconciliationPipeline,
+    knowledgeExplainer,
+    reconciliationGovernance,
+    knowledgeProjector,
+    extensions,
+    extensionEvents,
+    extensionCaller,
+    live: { presence, events: pageEvents, docs: liveDocs, ...(options.liveKeepaliveMs ? { keepaliveMs: options.liveKeepaliveMs } : {}) },
+  });
+  options.extend?.({
+    app,
+    api,
+    principalOf: (c) => c.get('webPrincipal' as never) as unknown as AuthPrincipal,
+    config,
+    features,
+    authStore,
+    auditStore,
+  });
+  app.route('/api', api);
 
   // Static Web/PWA reader assets (when apps/web is built)
   const webDistDir = resolveWebDistDir(config.webDistDir);

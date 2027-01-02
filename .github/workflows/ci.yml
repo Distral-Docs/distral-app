@@ -113,6 +113,11 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Not part of `build`, because the Community image leaves ee/ out. These packages typecheck against
+      # each other's built declarations.
+      - name: Build the ee/ packages
+        run: npm run build:ee
+
       - name: Typecheck
         run: npm run typecheck
 
