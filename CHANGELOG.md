@@ -5,6 +5,23 @@ All notable changes to Distral Docs are recorded here. Entries are written by
 [Conventional Commits](https://www.conventionalcommits.org/) on `main`; see
 [docs/releasing.md](docs/releasing.md).
 
+## [0.33.0](https://github.com/Distral-Docs/distral-app/compare/v0.32.0...v0.33.0) (2027-01-02)
+
+
+### Features
+
+* access tokens on Community reach every space ([#308](https://github.com/Distral-Docs/distral-app/issues/308)) ([5a1a21d](https://github.com/Distral-Docs/distral-app/commit/5a1a21def4108ee9065f25aacf2809d470aadf2bea842a45a2e26a811cb0a932))
+* Confluence XML import, attached documents and property queries ([#307](https://github.com/Distral-Docs/distral-app/issues/307)) ([3cea619](https://github.com/Distral-Docs/distral-app/commit/3cea619db98635d0d85a416f02ade6aefd81a6797568aacd1552d3f4cd870fc5))
+* **ee:** SCIM users and audit log export ([#305](https://github.com/Distral-Docs/distral-app/issues/305)) ([568cb3d](https://github.com/Distral-Docs/distral-app/commit/568cb3df4b407b47f5c49a4d605b337ccd68ff97156740263908a674f4e0c7ef))
+* page access rules and provider groups ([#306](https://github.com/Distral-Docs/distral-app/issues/306)) ([8f3a296](https://github.com/Distral-Docs/distral-app/commit/8f3a296e8a3a55f183118916421fad107f1a88e8dfa719eab7d7cd88dfa2c22a))
+* public docs, off by default, with OpenAPI reference ([#304](https://github.com/Distral-Docs/distral-app/issues/304)) ([3fa3a7f](https://github.com/Distral-Docs/distral-app/commit/3fa3a7f990205a267cc3dbe62543b339f5821ce2ac330e5a85fa0f48b0277996))
+* snapshots, one-command backup and restore, and a Helm chart ([#303](https://github.com/Distral-Docs/distral-app/issues/303)) ([d684a47](https://github.com/Distral-Docs/distral-app/commit/d684a479d62ede757ad04a2e788794bd71ca32e46d8d34cdf3203cf009205a47))
+
+
+### Bug fixes
+
+* close docs-zone page-rule leaks and export all SDK example manifests ([#310](https://github.com/Distral-Docs/distral-app/issues/310)) ([9985d01](https://github.com/Distral-Docs/distral-app/commit/9985d01d622b3234f98a70ecf6e1ee27ccd575b477f578585b1e9f1d603c2bd2))
+
 ## [0.32.0](https://github.com/Distral-Docs/distral-app/compare/v0.31.0...v0.32.0) (2026-12-30)
 
 
