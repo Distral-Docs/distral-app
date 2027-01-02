@@ -32,9 +32,9 @@ const env = (dataDir: string, extra: Record<string, string>) => ({
   ...extra,
 });
 
-async function boot(extra: Record<string, string>, features: FeatureSet = ENTERPRISE) {
-  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'distral-groups-'));
-  cleanups.push(() => fs.rm(dataDir, { recursive: true, force: true }));
+async function boot(extra: Record<string, string>, features: FeatureSet = ENTERPRISE, onDataOf?: string) {
+  const dataDir = onDataOf ?? (await fs.mkdtemp(path.join(os.tmpdir(), 'distral-groups-')));
+  if (!onDataOf) cleanups.push(() => fs.rm(dataDir, { recursive: true, force: true }));
   let identity: Identity = { subject: 'owner', email: 'owner@example.org' };
   const app = await createDistralApp(loadServerConfig(env(dataDir, extra)), {
     oidcBridge: {
@@ -44,7 +44,8 @@ async function boot(extra: Record<string, string>, features: FeatureSet = ENTERP
     } as unknown as OidcBridge,
     features,
   });
-  cleanups.push(() => app.close());
+  const close = () => app.close();
+  cleanups.push(close);
   const signIn = async (subject: string, groups?: string[], email = `${subject}@example.org`) => {
     identity = { subject, email, ...(groups ? { groups } : {}) };
     const start = await app.app.request('/oauth/web/start?return_to=%2F');
@@ -54,7 +55,12 @@ async function boot(extra: Record<string, string>, features: FeatureSet = ENTERP
     return { signedIn, user: app.authStore.users.findBySubject(subject)! };
   };
   await signIn('owner', []); // the first person in owns the server
-  return { app, signIn };
+  /** Stops the server early, for a test that starts another one on its data. */
+  const stop = async () => {
+    cleanups.splice(cleanups.indexOf(close), 1);
+    await close();
+  };
+  return { app, signIn, dataDir, stop };
 }
 
 async function canOpen(app: DistralAppInstance, token: string, pagePath: string): Promise<number> {
@@ -127,6 +133,35 @@ describe('Community', () => {
     const { signedIn, user } = await signIn('mia', ['Guests', 'Engineering']);
     expect(signedIn).toBe(true);
     expect(user).toMatchObject({ role: 'editor', grants: [] });
+  });
+
+  it('opens nothing that groups had closed when a licensed server goes on without its license', async () => {
+    const maps = { OIDC_GROUP_ROLE_MAP: ROLES, OIDC_GROUP_WORKSPACE_MAP: SPACES };
+    const licensed = await boot(maps);
+    const owner = createPat(licensed.app.authStore, { label: 'o', subject: 'owner', scopes: ['knowledge:read', 'knowledge:write'], workspaces: ['*'] });
+    for (const space of ['eng', 'finance']) {
+      const res = await licensed.app.app.request('/api/page', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${owner.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ page_path: `wiki/${space}/plan.md`, title: 'Plan', content_markdown: '# Plan\n' }),
+      });
+      expect(res.status).toBe(201);
+    }
+    await licensed.signIn('gus', ['Guests', 'Engineering']);
+    await licensed.signIn('mia', ['Engineering']);
+    await licensed.signIn('mia', []); // out of every group, so nothing is open to them
+    const before = ['gus', 'mia'].map((s) => licensed.app.authStore.users.findBySubject(s)!);
+    await licensed.stop();
+
+    const { app, signIn } = await boot(maps, COMMUNITY_FEATURES, licensed.dataDir);
+    for (const [i, subject] of ['gus', 'mia'].entries()) {
+      // Signing in again, with other groups, changes nothing either.
+      await signIn(subject, ['Docs admins', 'Engineering']);
+      expect(app.authStore.users.findBySubject(subject)).toMatchObject({ role: before[i]!.role, grants: before[i]!.grants });
+      const { token } = createPat(app.authStore, { label: 'cli', subject, scopes: ['knowledge:read'], workspaces: ['*'] });
+      expect(await canOpen(app, token, 'wiki/finance/plan.md')).toBe(403);
+      expect(await canOpen(app, token, 'wiki/eng/plan.md')).toBe(subject === 'gus' ? 200 : 403);
+    }
   });
 });
 

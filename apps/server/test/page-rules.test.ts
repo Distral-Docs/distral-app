@@ -381,6 +381,17 @@ describe('a rules file that cannot be used', () => {
       expect(res.status).toBe(403);
       expect(res.body.message).toContain('need a Distral Enterprise license');
     }
+    // A page that was open to some people only is open to nobody, not even to those people.
+    await setRules(app, `version: 1
+default_effect: deny
+rules:
+  - { id: admins, effect: allow, access: write, match: { roles: [owner, admin] } }
+  - { id: one-person, effect: allow, access: write, match: { subjects: [ed] } }
+  - { id: handbook, effect: allow, match: { path_prefixes: [wiki/handbook] } }
+`);
+    for (const who of [owner, as(app, 'ed', 'editor')]) {
+      expect((await call(app, who, 'GET', '/api/page?path=wiki/eng/a.md')).status).toBe(403);
+    }
     expect(app.knowledge.policy.pageRulesProblem()).toContain('.distral/policies.yaml');
   });
 });
