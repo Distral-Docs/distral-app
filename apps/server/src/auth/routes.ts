@@ -9,7 +9,7 @@ import type { LocalCredentials } from './local-credentials.js';
 import type { MemberAccounts } from './member-accounts.js';
 import type { OidcBridge } from './oidc.js';
 
-export type OidcIdentity = { subject: string; email?: string; emailVerified?: boolean; name?: string; role?: UserRole };
+export type OidcIdentity = { subject: string; email?: string; emailVerified?: boolean; name?: string; role?: UserRole; groups?: string[] };
 
 /** Marks a pending upstream sign-in as a person signing in to the web app, not a chatbot connecting. */
 export const WEB_SIGN_IN_CLIENT_ID = 'distral-web-ui';

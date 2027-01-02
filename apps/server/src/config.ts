@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import type { WorkspaceGrant } from './auth/user-store.js';
+import type { GroupMaps } from './auth/users.js';
 import {
   LlmAssistProviderNameSchema,
   ScopeSchema,
@@ -64,6 +66,15 @@ const EnvSchema = z.object({
     .string()
     .regex(/^[A-Za-z_][A-Za-z0-9_.:\/-]{0,127}$/, 'OIDC_ROLE_CLAIM must be a claim name')
     .optional(),
+  /** Claim holding the person's groups. Read only when one of the two maps below is set. */
+  OIDC_GROUPS_CLAIM: z
+    .string()
+    .regex(/^[A-Za-z_][A-Za-z0-9_.:\/-]{0,127}$/, 'OIDC_GROUPS_CLAIM must be a claim name')
+    .default('groups'),
+  /** JSON: group name to role, e.g. {"Docs admins":"admin"}. */
+  OIDC_GROUP_ROLE_MAP: z.string().optional(),
+  /** JSON: group name to spaces, e.g. {"Engineering":["eng:write","handbook"]}. */
+  OIDC_GROUP_WORKSPACE_MAP: z.string().optional(),
   DISTRAL_BOOTSTRAP_PAT: z.string().min(16).optional(),
   DISTRAL_DEFAULT_ROLE: UserRoleSchema.exclude(['owner']).default('editor'),
   DISTRAL_OWNER_EMAILS: z.string().optional(),
@@ -157,6 +168,10 @@ export interface ServerConfig {
     allowAnyUser: boolean;
     /** ID token claim whose value (owner, admin, editor, viewer) sets the person's role at each sign-in. */
     roleClaim?: string;
+    /** Claim holding the person's groups; set when there is a map to use them with. */
+    groupsClaim?: string;
+    /** What each group gives (OIDC_GROUP_ROLE_MAP, OIDC_GROUP_WORKSPACE_MAP). */
+    groupMaps?: GroupMaps;
   };
   bootstrapPat?: string;
   /** Role given to people the first time they sign in, unless an invite says otherwise. */
@@ -261,6 +276,46 @@ function loadOrCreateSecret(filePath: string, bytes = 32): { value: string; gene
   }
 }
 
+function jsonMap<T>(name: string, value: string | undefined, entry: z.ZodType<T>, example: string): Map<string, T> | undefined {
+  if (!value) return undefined;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(value);
+  } catch {
+    throw new Error(`${name} must be JSON, e.g. ${example}`);
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`${name} must be a JSON object, e.g. ${example}`);
+  const map = new Map<string, T>();
+  for (const [group, given] of Object.entries(raw)) {
+    const parsed = entry.safeParse(given);
+    if (!group.trim() || !parsed.success) {
+      throw new Error(`${name}: "${group}" ${parsed.success ? 'is not a group name' : parsed.error.issues[0]!.message}. Example: ${example}`);
+    }
+    map.set(group.trim(), parsed.data);
+  }
+  if (map.size === 0) throw new Error(`${name} is empty. Leave it out to not use groups.`);
+  return map;
+}
+
+/** Group maps, checked at start: a typo would otherwise give somebody the wrong access without a word. */
+function groupMapsFrom(roleMap: string | undefined, workspaceMap: string | undefined): GroupMaps | undefined {
+  const roles = jsonMap('OIDC_GROUP_ROLE_MAP', roleMap, UserRoleSchema, '{"Docs admins":"admin","Staff":"viewer"}');
+  const workspace = z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9_-]{0,63}(:(read|write))?$/, 'needs spaces like "eng" (read only) or "eng:write"')
+    .transform((s): WorkspaceGrant => {
+      const [name, access] = s.split(':');
+      return { workspace: name!, access: access === 'write' ? 'write' : 'read' };
+    });
+  const workspaces = jsonMap(
+    'OIDC_GROUP_WORKSPACE_MAP',
+    workspaceMap,
+    z.array(workspace).min(1, 'needs at least one space'),
+    '{"Engineering":["eng:write","handbook"]}',
+  );
+  return roles || workspaces ? { ...(roles ? { roles } : {}), ...(workspaces ? { workspaces } : {}) } : undefined;
+}
+
 export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const cleanEnv: Record<string, string | undefined> = {};
   for (const [k, v] of Object.entries(env)) {
@@ -294,6 +349,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
           'identity provider can open your wiki. Set OIDC_ALLOW_ANY_USER=true only if your provider already limits who can sign in.',
       );
     }
+    const groupMaps = groupMapsFrom(parsed.OIDC_GROUP_ROLE_MAP, parsed.OIDC_GROUP_WORKSPACE_MAP);
     oidc = {
       issuerUrl: parsed.OIDC_ISSUER_URL.replace(/\/+$/, ''),
       clientId: parsed.OIDC_CLIENT_ID,
@@ -304,6 +360,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       allowedDomains,
       allowAnyUser,
       ...(parsed.OIDC_ROLE_CLAIM ? { roleClaim: parsed.OIDC_ROLE_CLAIM } : {}),
+      ...(groupMaps ? { groupMaps, groupsClaim: parsed.OIDC_GROUPS_CLAIM } : {}),
     };
   }
 

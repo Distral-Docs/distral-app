@@ -81,6 +81,40 @@ export interface SignInIdentity {
    * roles follow the provider's instead of drifting from them.
    */
   role?: UserRole;
+  /** The person's groups at the identity provider (OIDC_GROUPS_CLAIM). */
+  groups?: readonly string[];
+}
+
+/** What being in a group at the identity provider gives someone here. */
+export interface GroupMaps {
+  roles?: ReadonlyMap<string, UserRole>;
+  workspaces?: ReadonlyMap<string, readonly WorkspaceGrant[]>;
+}
+
+/**
+ * A grant for somebody who may open nothing. An empty list of grants means every workspace, so
+ * taking the last one away would open the whole wiki. No workspace can have this name.
+ */
+export const NO_WORKSPACE: WorkspaceGrant = { workspace: '(none)', access: 'read' };
+
+/** The most powerful role any of the groups gives. */
+function roleFromGroups(groups: readonly string[], roles: ReadonlyMap<string, UserRole>): UserRole | undefined {
+  return groups
+    .map((g) => roles.get(g))
+    .filter((r) => r !== undefined)
+    .sort((a, b) => ROLE_RANK[b] - ROLE_RANK[a])[0];
+}
+
+/** Every workspace the groups give, with write access where any of them gives it. */
+function grantsFromGroups(
+  groups: readonly string[],
+  workspaces: ReadonlyMap<string, readonly WorkspaceGrant[]>,
+): WorkspaceGrant[] {
+  const access = new Map<string, WorkspaceGrant['access']>();
+  for (const grant of groups.flatMap((g) => workspaces.get(g) ?? [])) {
+    if (access.get(grant.workspace) !== 'write') access.set(grant.workspace, grant.access);
+  }
+  return [...access].map(([workspace, a]) => ({ workspace, access: a }));
 }
 
 export class SignInRefusedError extends Error {
@@ -98,15 +132,19 @@ export interface SignInOptions {
    * invited or named here (OIDC_ALLOWED_EMAILS) get in, as members, and the provider's roles are ignored.
    */
   community?: { namedEmails: string[] };
+  /** Set when groups decide roles or workspaces. They are applied at every sign-in, so leaving a group takes effect too. */
+  groups?: GroupMaps;
 }
 
 /** Sign-in options for this server: Community unless choosing roles is on. */
 export function signInOptions(
-  config: { defaultRole: UserRole; ownerEmails: string[]; oidc?: { allowedEmails: string[] } },
+  config: { defaultRole: UserRole; ownerEmails: string[]; oidc?: { allowedEmails: string[]; groupMaps?: GroupMaps } },
   features: FeatureSet,
 ): SignInOptions {
   const { defaultRole, ownerEmails } = config;
-  if (features.isEnabled('member_roles')) return { defaultRole, ownerEmails };
+  if (features.isEnabled('member_roles')) {
+    return { defaultRole, ownerEmails, ...(config.oidc?.groupMaps ? { groups: config.oidc.groupMaps } : {}) };
+  }
   return { defaultRole, ownerEmails, community: { namedEmails: config.oidc?.allowedEmails ?? [] } };
 }
 
@@ -114,7 +152,9 @@ export function signInOptions(
  * Finds or creates the user for someone who just signed in. Accepts a pending
  * invite for their email. The first person ever to sign in, and anyone listed
  * in `ownerEmails`, becomes an owner; everyone else gets `defaultRole`. A role from the identity
- * provider (`identity.role`) overrides all of that, for new and existing users alike.
+ * provider (`identity.role`) overrides all of that, for new and existing users alike. So does a
+ * group map: someone whose groups give no role gets `defaultRole`, and someone whose groups give no
+ * workspace can open none.
  * Throws SignInRefusedError for a deactivated user.
  */
 export function userForSignIn(
@@ -126,6 +166,8 @@ export function userForSignIn(
     throw new SignInRefusedError('Verify your email address with your sign-in provider before signing in to Distral.');
   }
   const providerRole = options.community ? undefined : identity.role;
+  const maps = options.community ? undefined : options.groups;
+  const groupRole = maps?.roles && (roleFromGroups(identity.groups ?? [], maps.roles) ?? options.defaultRole);
   const email = identity.email?.toLowerCase() ?? (identity.subject.includes('@') ? identity.subject.toLowerCase() : undefined);
   let user = store.users.findBySubject(identity.subject);
   if (!user && email) {
@@ -152,7 +194,7 @@ export function userForSignIn(
       subject: identity.subject,
       email: email ?? null,
       display_name: identity.displayName ?? null,
-      role: providerRole ?? (isOwner ? 'owner' : options.community ? 'editor' : options.defaultRole),
+      role: providerRole ?? (isOwner ? 'owner' : options.community ? 'editor' : (groupRole ?? options.defaultRole)),
       status: 'active',
     });
   }
@@ -161,6 +203,21 @@ export function userForSignIn(
   }
   if (providerRole && providerRole !== user.role) {
     user = store.users.update(user.id, { role: providerRole });
+  }
+  if (!providerRole && groupRole && groupRole !== user.role) {
+    // Groups never leave a server without an owner, or take it from someone named in DISTRAL_OWNER_EMAILS.
+    const keepsOwner =
+      user.role === 'owner' &&
+      (store.users.countActiveOwners() <= 1 || (email !== undefined && options.ownerEmails.includes(email)));
+    if (!keepsOwner) user = store.users.update(user.id, { role: groupRole });
+  }
+  if (maps?.workspaces) {
+    const grants = grantsFromGroups(identity.groups ?? [], maps.workspaces);
+    store.users.setGrants(user.id, grants.length > 0 ? grants : [NO_WORKSPACE]);
+    user = store.users.findById(user.id)!;
+    if (grants.length === 0 && ROLE_RANK[user.role] < ROLE_RANK.admin) {
+      throw new SignInRefusedError('None of your groups can open a space on this Distral server. Ask an admin to add you to one that can.');
+    }
   }
   if (options.community && user.role !== 'owner' && email && options.ownerEmails.includes(email) && !hasNamedOwner(store, options.ownerEmails)) {
     user = store.users.update(user.id, { role: 'owner' });

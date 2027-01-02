@@ -274,7 +274,10 @@ export async function createDistralApp(
     audit: auditStore,
     assetStagingDir: path.join(config.dataDir, 'asset-staging'),
     publicBaseUrl: config.baseUrl,
+    pageRules: features.isEnabled('advanced_permissions'),
   });
+  const rulesProblem = knowledge.policy.pageRulesProblem();
+  if (rulesProblem) logger.error('page rules are not working as written', { reason: rulesProblem });
   await knowledge.init();
 
   // Live documents load pages as the server itself: who may open one is checked per request.
@@ -286,6 +289,7 @@ export async function createDistralApp(
     authType: 'pat',
     actorType: 'agent',
   };
+  knowledge.policy.trustOwnReader(liveReader);
   const liveDocs = new LiveDocRegistry(path.join(config.dataDir, 'live', 'docs'), {
     load: async (pageId) => {
       try {
@@ -438,9 +442,9 @@ export async function createDistralApp(
   authStore.init();
   const localCredentials = new LocalCredentials({ config, authStore });
   const memberAccounts = new MemberAccounts({ config, store: authStore, builtIn: localCredentials });
-  wireCommentNotifications({ comments, notifications, authStore, watches, reviews });
-  wirePageWatching({ audit: auditStore, watches, notifications, authStore });
-  wireProposalReviews({ proposals, reviews, watches, notifications, authStore });
+  wireCommentNotifications({ comments, notifications, authStore, policy: knowledge.policy, watches, reviews });
+  wirePageWatching({ audit: auditStore, watches, notifications, authStore, policy: knowledge.policy });
+  wireProposalReviews({ proposals, reviews, watches, notifications, authStore, policy: knowledge.policy });
   const emailNotifier = new EmailNotifier({
     notifications,
     emails,
@@ -448,8 +452,9 @@ export async function createDistralApp(
     transport: options.emailTransport ?? createEmailTransport(config.email),
     baseUrl: config.baseUrl,
     secret: config.jwtSecret,
+    policy: knowledge.policy,
     digestHourUtc: config.email.digestHourUtc,
-    // Access was checked by workspace already; this only names the page in the email.
+    // Access to the page was checked already; this only names the page in the email.
     pageTitle: async (path) => (await knowledge.store.readPageFile(path)).frontmatter.title || null,
   });
   if (!config.readOnlyDemo) emailNotifier.start();
@@ -523,6 +528,7 @@ export async function createDistralApp(
         scopes: config.oidc.scopes,
         callbackUrl: `${config.baseUrl}/oauth/callback`,
         ...(config.oidc.roleClaim ? { roleClaim: config.oidc.roleClaim } : {}),
+        ...(config.oidc.groupsClaim ? { groupsClaim: config.oidc.groupsClaim } : {}),
       })
     : undefined);
 

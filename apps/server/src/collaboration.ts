@@ -7,8 +7,10 @@ import {
   type CommentService,
   type NotificationStore,
   type PageComment,
+  type PolicyEngine,
   type ProposalService,
   type ReviewStore,
+  type RuleReader,
   type WatchStore,
 } from '@distral/core';
 import { isPagePath, type AuthPrincipal } from '@distral/shared';
@@ -31,8 +33,8 @@ export interface MentionTarget {
   name: string;
   /** Notification recipient key (user:… or client:…). */
   recipient: string;
-  /** Workspaces this target can read; `*` means all. */
-  workspaces: string[];
+  /** Who this is to the access checks: the spaces they can read, and what page rules go by. */
+  reader: RuleReader;
 }
 
 /** Handle characters: letters, digits, dot, underscore, hyphen, plus an optional @domain. */
@@ -72,18 +74,24 @@ export function mentionDirectory(authStore: AuthStore): MentionTarget[] {
       handle,
       name: u.display_name ?? u.email ?? u.subject!,
       recipient: userRecipient(u.subject!),
-      workspaces: userWorkspaces(u).read,
+      reader: {
+        subject: u.subject!,
+        clientId: 'distral-web-ui',
+        actorType: 'human',
+        role: u.role,
+        workspaces: userWorkspaces(u).read,
+      },
     });
   }
 
   const taken = new Set(targets.map((t) => t.handle));
-  const addAgent = (name: string, clientId: string, workspaces: string[]) => {
+  const addAgent = (name: string, clientId: string, reader: Omit<RuleReader, 'clientId' | 'actorType'>) => {
     let handle = slugHandle(name) || slugHandle(clientId);
     if (!handle) return;
     if (taken.has(handle)) handle = `${handle}-agent`;
     if (taken.has(handle)) return;
     taken.add(handle);
-    targets.push({ kind: 'agent', handle, name, recipient: clientRecipient(clientId), workspaces });
+    targets.push({ kind: 'agent', handle, name, recipient: clientRecipient(clientId), reader: { ...reader, clientId, actorType: 'agent' } });
   };
   for (const pat of authStore.listPats()) {
     if (pat.actor_type !== 'agent' || !isPatActive(pat)) continue;
@@ -92,16 +100,12 @@ export function mentionDirectory(authStore: AuthStore): MentionTarget[] {
     if (owner && owner.status !== 'active') continue;
     const ownerRead = owner ? userWorkspaces(owner).read : ['*'];
     const read = pat.workspaces.includes('*') ? ownerRead : ownerRead.includes('*') ? pat.workspaces : pat.workspaces.filter((w) => ownerRead.includes(w));
-    addAgent(pat.label, pat.client_id, read);
+    addAgent(pat.label, pat.client_id, { subject: pat.subject, workspaces: read, ...(owner ? { role: owner.role } : {}) });
   }
   for (const app of authStore.listClients(ADMIN_CLIENT_PREFIX)) {
-    addAgent(app.client_name, app.client_id, ['*']);
+    addAgent(app.client_name, app.client_id, { subject: app.client_id, workspaces: ['*'] });
   }
   return targets;
-}
-
-function canRead(workspaces: string[], workspace: string): boolean {
-  return workspaces.includes('*') || workspaces.includes(workspace);
 }
 
 /** The recipient key for whoever made a request. */
@@ -123,8 +127,8 @@ export function authorRecipient(comment: Pick<PageComment, 'author' | 'author_ty
  * - resolving or merging a thread notifies whoever started it.
  * Nobody is told about their own action, and nobody is told about a page they can't read.
  */
-/** A check, for one workspace, of whether a recipient may read it right now. */
-function readableIn(authStore: AuthStore, workspace: string): (recipient: string) => boolean {
+/** A check, for one page, of whether a recipient may read it right now. */
+function readableIn(authStore: AuthStore, policy: PolicyEngine, workspace: string, pagePath: string): (recipient: string) => boolean {
   const directory = mentionDirectory(authStore);
   const byRecipient = new Map(directory.map((t) => [t.recipient, t]));
   return (recipient: string) => {
@@ -132,7 +136,7 @@ function readableIn(authStore: AuthStore, workspace: string): (recipient: string
     // Thread participants who are agents of a chatbot sign-in aren't in the directory; their
     // own token decides what they can read when they list notifications.
     if (!target) return recipient.startsWith('client:');
-    return canRead(target.workspaces, workspace);
+    return policy.opensPath(target.reader, workspace, pagePath);
   };
 }
 
@@ -140,13 +144,13 @@ export function wireCommentNotifications(deps: {
   comments: CommentService;
   notifications: NotificationStore;
   authStore: AuthStore;
+  policy: PolicyEngine;
   /** When given, people who comment start watching the page, and its watchers hear of new threads. */
   watches?: WatchStore;
   /** When given, a thread on a proposed change tells its author and reviewers. */
   reviews?: ReviewStore;
 }): void {
-  const { comments, notifications, authStore, watches, reviews } = deps;
-  const readable = (workspace: string) => readableIn(authStore, workspace);
+  const { comments, notifications, authStore, policy, watches, reviews } = deps;
 
   const send = (
     event: Exclude<CommentEvent, { type: 'deleted' }>,
@@ -155,7 +159,7 @@ export function wireCommentNotifications(deps: {
     excerpt: string,
   ) => {
     const actor = recipientFor(event.principal);
-    const allowed = readable(event.thread.workspace);
+    const allowed = readableIn(authStore, policy, event.thread.workspace, event.thread.page_path);
     const to = [...new Set(recipients)].filter((r) => r !== actor && allowed(r));
     notifications.add(to, {
       kind,
@@ -256,15 +260,15 @@ export function wirePageWatching(deps: {
   watches: WatchStore;
   notifications: NotificationStore;
   authStore: AuthStore;
+  policy: PolicyEngine;
 }): void {
-  const { audit, watches, notifications, authStore } = deps;
+  const { audit, watches, notifications, authStore, policy } = deps;
   audit.onRecord((record: AuditRecord) => {
     if (record.outcome !== 'committed') return;
     const verb = WATCHED_OPERATIONS[record.operation];
     if (!verb) return;
     const byWebUi = record.client === 'distral-web-ui';
     const actor = userRecipient(record.subject);
-    const allowed = readableIn(authStore, record.workspace);
     // The page itself comes first (for a move, its new path; watches have already moved there).
     const pages = record.pagePaths.slice(0, 1);
     for (const page of pages) {
@@ -273,6 +277,7 @@ export function wirePageWatching(deps: {
         if (byWebUi) watches.autoWatch(actor, page, record.workspace, record.operation === 'create' ? 'created' : 'edited');
       }
       if (record.operation === 'create') continue;
+      const allowed = readableIn(authStore, policy, record.workspace, page);
       for (const recipient of watches.watchers(page)) {
         if (recipient === actor || !allowed(recipient)) continue;
         notifications.addOrRefresh(recipient, {
@@ -304,12 +309,11 @@ export function recipientsForHandles(authStore: AuthStore, handles: string[]): {
   return { found, unknown };
 }
 
-/** Owners and admins who can read a workspace: who hears of a proposal nobody else would. */
-function workspaceAdmins(authStore: AuthStore, workspace: string): string[] {
+/** Owners and admins: who hears of a proposal nobody else would, if they can read its page. */
+function admins(authStore: AuthStore): string[] {
   return authStore.users
     .list()
     .filter((u) => u.status === 'active' && u.subject && (u.role === 'owner' || u.role === 'admin'))
-    .filter((u) => canRead(userWorkspaces(u).read, workspace))
     .map((u) => userRecipient(u.subject!));
 }
 
@@ -325,12 +329,13 @@ export function wireProposalReviews(deps: {
   watches: WatchStore;
   notifications: NotificationStore;
   authStore: AuthStore;
+  policy: PolicyEngine;
 }): void {
-  const { proposals, reviews, watches, notifications, authStore } = deps;
+  const { proposals, reviews, watches, notifications, authStore, policy } = deps;
   proposals.onEvent((event) => {
     const { proposal, principal } = event;
     const actor = recipientFor(principal);
-    const allowed = readableIn(authStore, proposal.workspace);
+    const allowed = readableIn(authStore, policy, proposal.workspace, proposal.target_path);
     const base = {
       actor: principal.subject,
       actor_type: principal.actorType === 'agent' ? ('agent' as const) : ('human' as const),
@@ -357,7 +362,7 @@ export function wireProposalReviews(deps: {
         return;
       }
       const watchers = to(watches.watchers(proposal.target_path));
-      const fallback = watchers.length > 0 ? watchers : to(workspaceAdmins(authStore, proposal.workspace));
+      const fallback = watchers.length > 0 ? watchers : to(admins(authStore));
       notifications.add(fallback, { ...base, kind: 'proposal_created', excerpt });
       return;
     }
@@ -377,14 +382,16 @@ export function requestReviewers(deps: {
   reviews: ReviewStore;
   notifications: NotificationStore;
   authStore: AuthStore;
+  policy: PolicyEngine;
   principal: AuthPrincipal;
   proposal: { id: string; workspace: string; target_path: string; proposed_title: string };
   handles: string[];
 }): { added: MentionTarget[]; unknown: string[]; cannot_read: string[] } {
-  const { reviews, notifications, authStore, principal, proposal } = deps;
+  const { reviews, notifications, authStore, policy, principal, proposal } = deps;
   const { found, unknown } = recipientsForHandles(authStore, deps.handles);
-  const readable = found.filter((t) => canRead(t.workspaces, proposal.workspace));
-  const cannotRead = found.filter((t) => !canRead(t.workspaces, proposal.workspace)).map((t) => t.handle);
+  const canRead = (t: MentionTarget) => policy.opensPath(t.reader, proposal.workspace, proposal.target_path);
+  const readable = found.filter(canRead);
+  const cannotRead = found.filter((t) => !canRead(t)).map((t) => t.handle);
   const actor = recipientFor(principal);
   const newly = new Set(reviews.request(proposal.id, readable.map((t) => t.recipient), actor));
   const added = readable.filter((t) => newly.has(t.recipient));

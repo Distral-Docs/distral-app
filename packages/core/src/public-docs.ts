@@ -120,10 +120,12 @@ export class PublicDocsService {
 
   private rows(workspace?: string): Array<{ path: string; revision: string; fm: PageFrontmatter }> {
     const out = [];
+    const open = this.knowledge.policy.openToAnyone();
     for (const row of this.knowledge.index.listPublicPages()) {
       if (workspace && row.workspace !== workspace) continue;
       const parsed = PageFrontmatterSchema.safeParse(JSON.parse(row.frontmatter_json));
-      if (parsed.success && this.isPublic(parsed.data)) out.push({ path: row.path, revision: row.revision, fm: parsed.data });
+      if (!parsed.success || !this.isPublic(parsed.data)) continue;
+      if (open({ path: row.path, workspace: row.workspace, frontmatter: parsed.data })) out.push({ path: row.path, revision: row.revision, fm: parsed.data });
     }
     return out;
   }
@@ -220,6 +222,8 @@ export class PublicDocsService {
     }
     const fm = stored.frontmatter;
     if (!this.isPublic(fm) || (workspace && fm.workspace !== workspace)) throw new NotFoundError(NOT_FOUND);
+    const open = this.knowledge.policy.openToAnyone();
+    if (!open({ path: stored.pagePath, workspace: fm.workspace, frontmatter: fm })) throw new NotFoundError(NOT_FOUND);
 
     const ref = operationOf(fm);
     const operation = ref
@@ -236,6 +240,7 @@ export class PublicDocsService {
   }
 
   async searchPublic(query: string, workspace?: string, limit = 15) {
+    const open = new Set(this.rows(workspace).map((r) => r.path));
     const hits = await this.knowledge.index.search({
       query,
       limit,
@@ -244,6 +249,7 @@ export class PublicDocsService {
       visibility: 'public',
       activeOnly: true,
       includeRaw: false,
+      readable: (row) => open.has(row.path),
     });
     return hits.map((hit) => ({
       page_path: hit.page_path,

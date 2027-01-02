@@ -93,7 +93,7 @@ import {
   validateMermaidDiagrams,
   type DiagramIssue,
 } from './diagram-validator.js';
-import { PolicyEngine } from './policy.js';
+import { PolicyEngine, pageFactsFromJson } from './policy.js';
 
 function isDocsSpecsPath(rawPath: string): boolean {
   // Collapse "." and "//" the way the path normaliser does, so they can't hide the folder.
@@ -450,12 +450,15 @@ export class KnowledgeService {
     /** Where uploaded images wait until a page save commits them. Defaults to a folder beside the repo. */
     assetStagingDir?: string;
     publicBaseUrl?: string;
+    /** Whether this server may use page rules (the `advanced_permissions` feature). */
+    pageRules?: boolean;
   }) {
     this.store = deps.store;
     this.snapshotPages = new SnapshotPages(deps.store);
     this.index = deps.index;
     this.audit = deps.audit;
-    this.policy = new PolicyEngine(deps.store);
+    this.policy = new PolicyEngine(deps.store, { pageRules: deps.pageRules });
+    this.policy.setPageFacts((pagePath) => pageFactsFromJson(this.index.frontmatterOf(pagePath)));
     this.staging = new AssetStaging(
       deps.assetStagingDir ?? path.join(path.dirname(deps.store.repoDir), 'asset-staging'),
     );
@@ -489,7 +492,7 @@ export class KnowledgeService {
       }
       const staged = await this.staging.read(assetPath);
       if (!staged) continue;
-      this.policy.assertWorkspaceAccess(principal, inferWorkspaceFromAssetPath(assetPath));
+      this.policy.assertWorkspaceAccess(principal, inferWorkspaceFromAssetPath(assetPath), 'each page');
       writes.push({ relPath: assetPath, content: staged });
     }
     return writes;
@@ -551,10 +554,10 @@ export class KnowledgeService {
    * the copies in older snapshots.
    */
   private canReadSnapshotPage(principal: AuthPrincipal, page: StoredPage): boolean {
-    if (principal.workspaces.includes('*')) return true;
-    const then = page.frontmatter.workspace || inferWorkspaceFromPath(page.pagePath, 'default');
-    const now = this.index.findPageById(page.frontmatter.id)?.workspace;
-    return principal.workspaces.includes(then) && (now === undefined || principal.workspaces.includes(now));
+    const workspace = page.frontmatter.workspace || inferWorkspaceFromPath(page.pagePath, 'default');
+    const readable = this.policy.readableBy(principal);
+    const now = this.index.findPageById(page.frontmatter.id);
+    return readable({ path: page.pagePath, workspace, frontmatter: page.frontmatter }) && (!now || readable(now));
   }
 
   private async searchSnapshot(
@@ -610,14 +613,17 @@ export class KnowledgeService {
   ): Promise<{ hits: SearchHit[]; total: number; corrected_query?: string; snapshot_id?: string }> {
     this.policy.assertScope(principal, 'knowledge:read');
     if (input.workspace) {
-      this.policy.assertWorkspaceAccess(principal, input.workspace);
+      this.policy.assertWorkspaceAccess(principal, input.workspace, 'each page');
     }
 
     const policy = await this.policy.loadWorkspacePolicy();
     const snapshot = await this.requestedSnapshot(principal, input.snapshot_id);
     if (snapshot) return this.searchSnapshot(principal, input, snapshot, policy.default_review_interval_days);
 
-    const corrected = this.index.correctQuery(input.query, principal.workspaces, input.workspace);
+    const corrected =
+      input.workspace && !this.policy.opensWholeWorkspace(principal, input.workspace)
+        ? null // a suggestion could give away a word from a hidden page
+        : this.index.correctQuery(input.query, this.wholeWorkspaces(principal), input.workspace);
     const hits = await this.index.search({
       query: corrected ?? input.query,
       limit: input.limit,
@@ -629,6 +635,7 @@ export class KnowledgeService {
       visibility: input.visibility,
       apiVersion: input.api_version,
       includeRaw: input.include_raw,
+      readable: this.policy.indexFilter(principal),
       defaultReviewIntervalDays: policy.default_review_interval_days,
     });
 
@@ -688,20 +695,22 @@ export class KnowledgeService {
     const page = await this.store.readPageFile(targetPath);
     const workspace =
       page.frontmatter.workspace || inferWorkspaceFromPath(page.pagePath, 'default');
-    this.policy.assertWorkspaceAccess(principal, workspace);
+    this.policy.assertPageRead(principal, { path: page.pagePath, workspace, frontmatter: page.frontmatter });
 
+    const readable = this.policy.readableBy(principal);
     const includeBacklinks = input.include_backlinks !== false;
     const backlinks = includeBacklinks
-      ? this.index.getBacklinks(page.pagePath, page.frontmatter.id).filter((bl) => {
-          if (principal.workspaces.includes('*')) return true;
-          const ws = inferWorkspaceFromPath(bl.source_path, 'default');
-          return principal.workspaces.includes(ws);
-        })
+      ? this.index
+          .getBacklinks(page.pagePath, page.frontmatter.id)
+          .filter((bl) => readable({ path: bl.source_path, workspace: inferWorkspaceFromPath(bl.source_path, 'default') }))
       : [];
 
     const outgoing_links = this.index.getOutgoingLinks(page.pagePath);
     const recent_revisions = input.include_recent_revisions
-      ? await this.store.listRevisions({ pagePath: page.pagePath, limit: input.recent_revisions_limit ?? 10 })
+      ? await this.visibleRevisions(
+          principal,
+          await this.store.listRevisions({ pagePath: page.pagePath, limit: input.recent_revisions_limit ?? 10 }),
+        )
       : undefined;
     const policy = await this.policy.loadWorkspacePolicy();
     const freshness = evaluatePageFreshness(page.frontmatter, policy.default_review_interval_days);
@@ -767,7 +776,7 @@ export class KnowledgeService {
   ): Promise<{ root_path: string; pages: PageTreeNode[]; total_pages: number; snapshot_id?: string }> {
     this.policy.assertScope(principal, 'knowledge:read');
     if (input.workspace) {
-      this.policy.assertWorkspaceAccess(principal, input.workspace);
+      this.policy.assertWorkspaceAccess(principal, input.workspace, 'each page');
     }
 
     const rootPrefix = input.root_path
@@ -792,7 +801,7 @@ export class KnowledgeService {
             revision: page.revision,
             frontmatter_json: JSON.stringify(page.frontmatter),
           }))
-      : this.index.listIndexedPagesWithFrontmatter(principal.workspaces);
+      : this.visiblePagesWithFrontmatter(principal);
     const indexed = available.filter((p) => {
       if (input.visibility || input.api_version) {
         const fm = JSON.parse(p.frontmatter_json) as Partial<PageFrontmatter>;
@@ -875,9 +884,8 @@ export class KnowledgeService {
       principal.workspaces.includes('*') || principal.workspaces.includes(slug);
     // A workspace is the folder under wiki/. List the declared ones and any folder
     // already holding pages, so agents see where pages really live.
-    const counts = new Map(
-      this.index.listWorkspaceCounts(principal.workspaces).map((r) => [r.workspace, r.page_count]),
-    );
+    const counts = new Map<string, number>();
+    for (const page of this.visiblePages(principal)) counts.set(page.workspace, (counts.get(page.workspace) ?? 0) + 1);
     const declared = taxonomy.workspaces.filter((w) => canSee(w.slug));
     const declaredSlugs = new Set(declared.map((w) => w.slug));
     const workspaces: Array<{
@@ -936,10 +944,10 @@ export class KnowledgeService {
   /** Pages by type, status, tags and typed properties, or by following relations from one page. */
   async queryOntology(principal: AuthPrincipal, input: OntologyQueryInput): Promise<OntologyQueryResult> {
     this.policy.assertScope(principal, 'knowledge:read');
-    if (input.workspace) this.policy.assertWorkspaceAccess(principal, input.workspace);
+    if (input.workspace) this.policy.assertWorkspaceAccess(principal, input.workspace, 'each page');
     const policy = await this.policy.loadWorkspacePolicy();
     return runOntologyQuery({
-      pages: this.index.listIndexedPagesWithFrontmatter(principal.workspaces),
+      pages: this.visiblePagesWithFrontmatter(principal),
       input,
       reviewIntervalDays: policy.default_review_interval_days,
     });
@@ -948,9 +956,9 @@ export class KnowledgeService {
   /** Pages with nearly the same title and links that lead nowhere, among the pages the caller can read. */
   findDocProblems(principal: AuthPrincipal, input: { workspace?: string } = {}): DocProblems {
     this.policy.assertScope(principal, 'knowledge:read');
-    if (input.workspace) this.policy.assertWorkspaceAccess(principal, input.workspace);
+    if (input.workspace) this.policy.assertWorkspaceAccess(principal, input.workspace, 'each page');
     return findDocProblems({
-      pages: this.index.listIndexedPagesWithFrontmatter(principal.workspaces),
+      pages: this.visiblePagesWithFrontmatter(principal),
       linksFrom: (path) => this.index.getOutgoingLinks(path),
       workspace: input.workspace,
     });
@@ -961,7 +969,7 @@ export class KnowledgeService {
     return (ref: string) => {
       const found = this.index.findPage(ref);
       if (!found) return null;
-      if (!principal.workspaces.includes('*') && !principal.workspaces.includes(found.workspace)) return null;
+      if (!this.policy.canReadPage(principal, found)) return null;
       return { path: found.path, page_type: found.page_type as PageType };
     };
   }
@@ -1038,7 +1046,7 @@ export class KnowledgeService {
     unresolved: Array<{ source: string; target: string; kind: string }>;
   }> {
     this.policy.assertScope(principal, 'knowledge:read');
-    const visible = this.index.listIndexedPages(principal.workspaces);
+    const visible = this.visiblePages(principal);
     const byPath = new Map(visible.map((n) => [n.path, n]));
     const byId = new Map(visible.map((n) => [n.page_id, n.path]));
     const resolve = (target: string): string | null | 'hidden' => {
@@ -1051,7 +1059,7 @@ export class KnowledgeService {
         return null;
       }
       if (byPath.has(normalized)) return normalized;
-      // Exists but outside the caller's workspaces: say nothing about it.
+      // Exists but the caller can't open it: say nothing about it.
       if (this.index.findPage(target)) return 'hidden';
       const { page, heading } = splitWikiTarget(target);
       return heading && page ? resolve(page.trimEnd()) : null;
@@ -1208,13 +1216,19 @@ export class KnowledgeService {
     const policy = await this.policy.loadWorkspacePolicy();
     const workspace = workspaceForNewPage(normalizedPath, input.workspace, policy.default_workspace);
 
-    this.policy.assertWorkspaceAccess(principal, workspace);
+    const page = {
+      path: normalizedPath,
+      workspace,
+      frontmatter: { status: input.status ?? 'active', tags: input.tags ?? [], properties: input.properties ?? {} },
+    };
+    this.policy.assertPageRead(principal, page);
     this.policy.assertMutationAuthorization(
       principal,
       policy,
       'create',
       workspace,
       input.authorization_basis,
+      { page },
     );
 
     const pageType = input.page_type ?? 'note';
@@ -1250,8 +1264,10 @@ export class KnowledgeService {
       if (input.page_id && (await this.pageIdTaken(input.page_id))) {
         const holder = this.index.findPageById(input.page_id);
         throw new ValidationError(
-          holder
+          holder && this.policy.canReadPage(principal, holder)
             ? `Page ID "${input.page_id}" already exists at ${holder.path}`
+            : holder
+              ? `Page ID "${input.page_id}" is taken`
             : `Page ID "${input.page_id}" belongs to a page in the trash`,
         );
       }
@@ -1378,13 +1394,15 @@ export class KnowledgeService {
         current.frontmatter.workspace ||
         inferWorkspaceFromPath(normalizedPath, policy.default_workspace);
 
-      this.policy.assertWorkspaceAccess(principal, workspace);
+      const page = { path: normalizedPath, workspace, frontmatter: current.frontmatter };
+      this.policy.assertPageRead(principal, page);
       this.policy.assertMutationAuthorization(
         principal,
         policy,
         'update',
         workspace,
         input.authorization_basis,
+        { page },
       );
 
       if (
@@ -1510,8 +1528,10 @@ export class KnowledgeService {
         },
       };
 
-      assertMayPublish(principal, nextFrontmatter);
+      // Changing a page's status, tags or properties can put it under another rule, which has to allow this too.
+      this.policy.assertWorkspaceWrite(principal, workspace, { page: { ...page, frontmatter: nextFrontmatter } });
 
+      assertMayPublish(principal, nextFrontmatter);
       const ontologyWarnings = await this.checkOntology(principal, nextFrontmatter, input.content_markdown, normalizedPath);
       const raw = serializeCanonicalMarkdown(nextFrontmatter, input.content_markdown);
       const summary = input.change_summary || `Update ${normalizedPath}`;
@@ -1614,8 +1634,10 @@ export class KnowledgeService {
         targetPage.frontmatter.workspace ||
         inferWorkspaceFromPath(targetPath, policy.default_workspace);
 
-      this.policy.assertWorkspaceAccess(principal, sourceWs);
-      this.policy.assertWorkspaceAccess(principal, targetWs);
+      const source = { path: sourcePath, workspace: sourceWs, frontmatter: sourcePage.frontmatter };
+      const target = { path: targetPath, workspace: targetWs, frontmatter: targetPage.frontmatter };
+      this.policy.assertPageRead(principal, source);
+      this.policy.assertPageRead(principal, target);
 
       const policyOp = input.action === 'supersede' ? 'supersede' : 'link';
       this.policy.assertMutationAuthorization(
@@ -1624,6 +1646,7 @@ export class KnowledgeService {
         policyOp,
         sourceWs,
         input.authorization_basis,
+        { page: source },
       );
       if (input.action === 'supersede') {
         // Superseding also rewrites the target page, so reading it is not enough.
@@ -1633,6 +1656,7 @@ export class KnowledgeService {
           policyOp,
           targetWs,
           input.authorization_basis,
+          { page: target },
         );
       }
 
@@ -1884,9 +1908,13 @@ export class KnowledgeService {
         current.frontmatter.workspace || inferWorkspaceFromPath(fromPath, policy.default_workspace);
       const toWs =
         toPath === fromPath ? fromWs : inferWorkspaceFromPath(toPath, policy.default_workspace);
-      this.policy.assertMutationAuthorization(principal, policy, 'move', fromWs, input.authorization_basis);
-      if (toWs !== fromWs) {
-        this.policy.assertMutationAuthorization(principal, policy, 'move', toWs, input.authorization_basis);
+      this.policy.assertMutationAuthorization(principal, policy, 'move', fromWs, input.authorization_basis, {
+        page: { path: fromPath, workspace: fromWs, frontmatter: current.frontmatter },
+      });
+      if (toPath !== fromPath) {
+        this.policy.assertMutationAuthorization(principal, policy, 'move', toWs, input.authorization_basis, {
+          page: { path: toPath, workspace: toWs, frontmatter: current.frontmatter },
+        });
       }
       if (toPath !== fromPath && (await this.store.pageExists(toPath))) {
         throw await this.pathTakenError(toPath, `A page already exists at "${toPath}". Pick another path.`);
@@ -1935,7 +1963,9 @@ export class KnowledgeService {
           const otherWs =
             other.frontmatter.workspace || inferWorkspaceFromPath(otherPath, policy.default_workspace);
           try {
-            this.policy.assertWorkspaceWrite(principal, otherWs);
+            this.policy.assertWorkspaceWrite(principal, otherWs, {
+              page: { path: otherPath, workspace: otherWs, frontmatter: other.frontmatter },
+            });
           } catch {
             blockedPages += 1;
             continue;
@@ -1961,7 +1991,7 @@ export class KnowledgeService {
       if (blockedPages > 0) {
         throw new AuthorizationError(
           'WORKSPACE_FORBIDDEN',
-          `${blockedPages} page(s) in workspaces you can't edit link to this page, so moving it would break their links. Ask an admin to move it.`,
+          `${blockedPages} page(s) you can't edit link to this page, so moving it would break their links. Ask an admin to move it.`,
           { blocked_pages: blockedPages },
         );
       }
@@ -2069,7 +2099,9 @@ export class KnowledgeService {
       this.assertExpected(current, input);
       const workspace =
         current.frontmatter.workspace || inferWorkspaceFromPath(pagePath, policy.default_workspace);
-      this.policy.assertMutationAuthorization(principal, policy, 'delete', workspace, input.authorization_basis);
+      this.policy.assertMutationAuthorization(principal, policy, 'delete', workspace, input.authorization_basis, {
+        page: { path: pagePath, workspace, frontmatter: current.frontmatter },
+      });
       if (policy.enforce_human_locks && principal.actorType !== 'human' && extractHumanLocks(current.body).length > 0) {
         throw new HumanLockViolationError(
           `"${pagePath}" has <!-- human:lock --> sections. Ask a person to delete it.`,
@@ -2110,8 +2142,8 @@ export class KnowledgeService {
             .filter((p) => p !== pagePath),
         ),
       ].filter((p) => {
-        const ws = this.index.findPage(p)?.workspace;
-        return ws ? this.canRead(principal, ws) : false;
+        const found = this.index.findPage(p);
+        return found ? this.policy.canReadPage(principal, found) : false;
       });
       this.index.removePage(pagePath);
 
@@ -2140,6 +2172,24 @@ export class KnowledgeService {
     });
   }
 
+  /** The same pages with their frontmatter, for reads that filter on it. */
+  private visiblePagesWithFrontmatter(principal: AuthPrincipal): ReturnType<SearchIndex['listIndexedPagesWithFrontmatter']> {
+    const readable = this.policy.indexFilter(principal);
+    const rows = this.index.listIndexedPagesWithFrontmatter(principal.workspaces);
+    return readable ? rows.filter((row) => readable({ ...row, is_raw: false })) : rows;
+  }
+
+  /** Pages this reader can open, by space and by page rules. Ask this, not the index, for anything shown to someone. */
+  visiblePages(principal: AuthPrincipal): ReturnType<SearchIndex['listIndexedPages']> {
+    const pages = this.index.listIndexedPages(principal.workspaces);
+    return this.policy.opensEverything(principal) ? pages : pages.filter(this.policy.readableBy(principal));
+  }
+
+  /** The reader's spaces that hold nothing hidden from them. */
+  wholeWorkspaces(principal: AuthPrincipal): string[] {
+    return this.policy.wholeWorkspaces(principal, () => this.index.listWorkspaceCounts(['*']).map((w) => w.workspace));
+  }
+
   private async pathTakenError(pagePath: string, message: string): Promise<ConflictError> {
     const occupant = await this.store.readPageFile(pagePath);
     return new ConflictError(message, {
@@ -2163,6 +2213,7 @@ export class KnowledgeService {
   ): Promise<{ items: TrashItem[] }> {
     this.policy.assertScope(principal, 'knowledge:read');
     const items: TrashItem[] = [];
+    const readable = this.policy.readableBy(principal);
     for (const trashPath of await this.store.listTrashFiles()) {
       let page;
       try {
@@ -2173,7 +2224,8 @@ export class KnowledgeService {
       const fm = page.frontmatter;
       const originalPath = trashPath.split('/').slice(2).join('/');
       const workspace = fm.workspace || inferWorkspaceFromPath(originalPath);
-      if (!this.canRead(principal, workspace)) continue;
+      // Judged by where the page was and what it said, since it isn't in the index any more.
+      if (!readable({ path: fm.deleted_from ?? originalPath, workspace, frontmatter: fm })) continue;
       if (input.workspace && input.workspace !== workspace) continue;
       items.push({
         trash_path: trashPath,
@@ -2205,8 +2257,10 @@ export class KnowledgeService {
       assertDocsSpecsAllowed(principal, targetPath);
       const fromWs = trashed.frontmatter.workspace || inferWorkspaceFromPath(originalPath, policy.default_workspace);
       const toWs = inferWorkspaceFromPath(targetPath, policy.default_workspace);
-      this.policy.assertWorkspaceAccess(principal, fromWs);
-      this.policy.assertMutationAuthorization(principal, policy, 'create', toWs, input.authorization_basis);
+      this.policy.assertPageRead(principal, { path: originalPath, workspace: fromWs, frontmatter: trashed.frontmatter });
+      this.policy.assertMutationAuthorization(principal, policy, 'create', toWs, input.authorization_basis, {
+        page: { path: targetPath, workspace: toWs, frontmatter: trashed.frontmatter },
+      });
 
       if (await this.store.pageExists(targetPath)) {
         throw await this.pathTakenError(
@@ -2298,9 +2352,13 @@ export class KnowledgeService {
     });
     // The page may have lived in another workspace then; both have to be readable.
     for (const page of [current, version]) {
-      this.policy.assertWorkspaceAccess(principal, page.frontmatter.workspace || inferWorkspaceFromPath(page.pagePath, 'default'));
+      this.policy.assertPageRead(principal, {
+        path: page.pagePath,
+        workspace: page.frontmatter.workspace || inferWorkspaceFromPath(page.pagePath, 'default'),
+        frontmatter: page.frontmatter,
+      });
     }
-    const followMoves = await this.linkMovesSince(input.revision, [version.body]);
+    const followMoves = await this.linkMovesSince(input.revision, [version.body], this.policy.readableBy(principal));
     return {
       page_path: current.pagePath,
       revision: input.revision,
@@ -2348,7 +2406,11 @@ export class KnowledgeService {
   }
 
   /** Points links at where the pages they meant at `revision` are now. */
-  async linkMovesSince(revision: string, texts: string[]): Promise<(markdown: string) => string> {
+  async linkMovesSince(
+    revision: string,
+    texts: string[],
+    follow: (page: { path: string; workspace: string }) => boolean = () => true,
+  ): Promise<(markdown: string) => string> {
     const paths = new Set<string>();
     for (const target of texts.flatMap((text) => extractWikilinks(text))) {
       try {
@@ -2362,7 +2424,7 @@ export class KnowledgeService {
       try {
         const then = parseCanonicalMarkdown(await this.store.readFileAtRevision(revision, from));
         const now = this.index.findPageById(then.frontmatter.id);
-        if (now && now.path !== from) moves.push({ from, to: now.path });
+        if (now && now.path !== from && follow(now)) moves.push({ from, to: now.path });
       } catch {
         // The link led nowhere at that revision.
       }
@@ -2397,7 +2459,7 @@ export class KnowledgeService {
     if (input.page_path) {
       const page = await this.store.readPageFile(input.page_path);
       const ws = page.frontmatter.workspace || inferWorkspaceFromPath(page.pagePath, 'default');
-      this.policy.assertWorkspaceAccess(principal, ws);
+      this.policy.assertPageRead(principal, { path: page.pagePath, workspace: ws, frontmatter: page.frontmatter });
       const revisions = await this.store.listRevisions({
         pagePath: page.pagePath,
         limit: input.limit,
@@ -2410,7 +2472,7 @@ export class KnowledgeService {
   }
 
   private async visibleRevisions(principal: AuthPrincipal, revisions: RevisionSummary[]): Promise<RevisionSummary[]> {
-    if (principal.workspaces.includes('*')) return revisions;
+    if (this.policy.opensEverything(principal)) return revisions;
     const out: RevisionSummary[] = [];
     for (const rev of revisions) {
       const visible = await this.filterRevisionFiles(principal, rev.commitSha, rev.changedFiles);
@@ -2424,7 +2486,7 @@ export class KnowledgeService {
    * the commit has nothing for them, so a commit id reveals neither its files nor its message.
    */
   private async visibleRevisionFiles(principal: AuthPrincipal, commitSha: string): Promise<string[] | null> {
-    if (principal.workspaces.includes('*')) return null;
+    if (this.policy.opensEverything(principal)) return null;
     const visible = await this.filterRevisionFiles(
       principal,
       commitSha,
@@ -2433,7 +2495,7 @@ export class KnowledgeService {
     if (visible.length === 0) {
       throw new DistralError(
         'WORKSPACE_FORBIDDEN',
-        'Principal does not have workspace access to this revision.',
+        'Principal does not have access to this revision.',
         403,
       );
     }
@@ -2448,9 +2510,46 @@ export class KnowledgeService {
     const visible: string[] = [];
     for (const file of files) {
       const ws = await this.workspaceOfRevisionFile(commitSha, file);
-      if (ws !== null && principal.workspaces.includes(ws)) visible.push(file);
+      if (ws !== null && (await this.canSeeRevisionFile(principal, commitSha, file, ws))) visible.push(file);
     }
     return visible;
+  }
+
+  /**
+   * Whether a file of a commit is open to this reader. A page counts as it was in that commit and
+   * as it is now, so hiding a page, or moving it somewhere hidden, hides its history too.
+   */
+  private async canSeeRevisionFile(
+    principal: AuthPrincipal,
+    commitSha: string,
+    file: string,
+    workspace: string,
+  ): Promise<boolean> {
+    if (!this.canRead(principal, workspace)) return false;
+    if (this.policy.hidesNothing(principal)) return true;
+    if (file.startsWith('raw/')) return this.policy.opensWholeWorkspace(principal, workspace);
+    if (file.startsWith('assets/')) return this.canReadAssetOf(principal, file, workspace);
+    const text = await this.store
+      .readFileAtRevision(commitSha, file)
+      .catch(() => this.store.readFileAtRevision(`${commitSha}^`, file))
+      .catch(() => null);
+    const pagePath = file.startsWith('trash/') ? file.split('/').slice(2).join('/') : file;
+    let then: PageFrontmatter | undefined;
+    try {
+      then = text === null ? undefined : parseCanonicalMarkdown(text).frontmatter;
+    } catch {
+      // Not a page this server can read, so only its path is known.
+    }
+    if (!this.policy.canReadPage(principal, { path: pagePath, workspace, frontmatter: then })) return false;
+    const now = then && this.index.findPageById(then.id);
+    return !now || this.policy.canReadPage(principal, now);
+  }
+
+  /** Images are open with their space, or, where a rule hides part of it, with any page that shows them. */
+  private canReadAssetOf(principal: AuthPrincipal, assetPath: string, workspace: string): boolean {
+    if (this.policy.opensWholeWorkspace(principal, workspace)) return true;
+    const readable = this.policy.readableBy(principal);
+    return this.index.pagesContaining(assetPath).some(readable);
   }
 
   /** The workspace a file belonged to in a commit, or null for files that belong to none. */
@@ -2472,9 +2571,25 @@ export class KnowledgeService {
     return named ?? (parts[0] === 'wiki' || parts[0] === 'docs' ? 'default' : null);
   }
 
+  /** Which audit records a reader may see, by page; undefined when their spaces alone decide. */
+  auditFilter(principal: AuthPrincipal): ((record: AuditRecord) => boolean) | undefined {
+    if (this.policy.hidesNothing(principal)) return undefined;
+    return (record) => {
+      if (this.policy.opensWholeWorkspace(principal, record.workspace)) return true;
+      if (record.pagePaths.length === 0) return false;
+      // Where each page is now counts as well as where it was, so a page moved somewhere hidden takes its history along.
+      const now = record.pageIds.map((id) => this.index.findPageById(id)).filter((p) => p !== null);
+      const then = record.pagePaths.map((path) => this.index.findPage(path) ?? { path, workspace: record.workspace });
+      return (
+        record.pagePaths.every((p) => /^(wiki|docs)\//.test(p)) &&
+        [...now, ...then].every(this.policy.readableBy(principal))
+      );
+    };
+  }
+
   private canSeeAuditRecord(principal: AuthPrincipal, record: AuditRecord, visibleFiles: string[]): boolean {
     return (
-      principal.workspaces.includes(record.workspace) &&
+      this.canRead(principal, record.workspace) &&
       record.pagePaths.every((p) => visibleFiles.includes(p))
     );
   }
@@ -2483,11 +2598,11 @@ export class KnowledgeService {
   async listRawCaptures(principal: AuthPrincipal): Promise<string[]> {
     this.policy.assertScope(principal, 'knowledge:read');
     const files = await this.store.listRawFiles();
-    if (principal.workspaces.includes('*')) return files;
+    if (this.policy.opensEverything(principal)) return files;
     const visible: string[] = [];
     for (const file of files) {
       const ws = rawCaptureWorkspace(await this.store.readRawRepoFile(file));
-      if (principal.workspaces.includes(ws)) visible.push(file);
+      if (this.policy.opensWholeWorkspace(principal, ws)) visible.push(file);
     }
     return visible;
   }
@@ -2637,13 +2752,15 @@ export class KnowledgeService {
         current.frontmatter.workspace ||
         inferWorkspaceFromPath(normalizedPath, policy.default_workspace);
 
-      this.policy.assertWorkspaceAccess(principal, workspace);
+      const page = { path: normalizedPath, workspace, frontmatter: current.frontmatter };
+      this.policy.assertPageRead(principal, page);
       this.policy.assertMutationAuthorization(
         principal,
         policy,
         'update',
         workspace,
         input.authorization_basis,
+        { page },
       );
 
       if (
@@ -2771,11 +2888,13 @@ export class KnowledgeService {
   }> {
     this.policy.assertScope(principal, 'knowledge:read');
     if (options?.workspace) {
-      this.policy.assertWorkspaceAccess(principal, options.workspace);
+      this.policy.assertWorkspaceAccess(principal, options.workspace, 'each page');
     }
 
     const policy = await this.policy.loadWorkspacePolicy();
+    const readable = this.policy.indexFilter(principal);
     const rows = this.index.listIndexedPagesWithFrontmatter(principal.workspaces).filter((r) => {
+      if (readable && !readable({ ...r, is_raw: false })) return false;
       if (options?.workspace && r.workspace !== options.workspace) return false;
       return true;
     });
@@ -2880,13 +2999,15 @@ export class KnowledgeService {
       throw new ValidationError(`Invalid workspace slug "${workspace}"`);
     }
 
-    this.policy.assertWorkspaceAccess(principal, workspace);
+    // The image shows on nobody's page until one that uses it is saved, and saving checks that page.
+    this.policy.assertWorkspaceAccess(principal, workspace, 'each page');
     this.policy.assertMutationAuthorization(
       principal,
       policy,
       'create',
       workspace,
       input.authorization_basis,
+      { page: 'each page' },
     );
 
     if (input.data.length === 0) {
@@ -2954,11 +3075,14 @@ export class KnowledgeService {
     this.policy.assertScope(principal, 'knowledge:read');
     const normalized = normalizeAssetPath(assetPath);
     const workspace = inferWorkspaceFromAssetPath(normalized);
-    this.policy.assertWorkspaceAccess(principal, workspace);
+    this.policy.assertWorkspaceAccess(principal, workspace, 'each page');
 
     let file: { assetPath: string; buffer: Buffer; size: number; contentHash: string };
     try {
       file = await this.store.readAssetFile(normalized);
+      if (!this.canReadAssetOf(principal, normalized, workspace)) {
+        throw new AuthorizationError('WORKSPACE_FORBIDDEN', "This wiki's page rules don't let you open this image.");
+      }
     } catch (err) {
       if (!(err instanceof NotFoundError)) throw err;
       const staged = await this.staging.read(normalized);
@@ -2992,7 +3116,7 @@ export class KnowledgeService {
     const normalized = normalizeWikiPath(pagePath);
     const stored = await this.store.readPageFile(normalized);
     const workspace = stored.frontmatter.workspace || inferWorkspaceFromPath(normalized, 'default');
-    this.policy.assertWorkspaceAccess(principal, workspace);
+    this.policy.assertPageRead(principal, { path: stored.pagePath, workspace, frontmatter: stored.frontmatter });
 
     const baseName = `${slugify(stored.frontmatter.title) || 'page'}.md`;
     // A downloaded file has no session or server beside it, so `/api/assets/...` would be a dead
@@ -3024,10 +3148,10 @@ export class KnowledgeService {
   }> {
     this.policy.assertScope(principal, 'knowledge:read');
     if (options?.workspace) {
-      this.policy.assertWorkspaceAccess(principal, options.workspace);
+      this.policy.assertWorkspaceAccess(principal, options.workspace, 'each page');
     }
 
-    const indexed = this.index.listIndexedPages(principal.workspaces).filter((p) => {
+    const indexed = this.visiblePages(principal).filter((p) => {
       if (options?.workspace && p.workspace !== options.workspace) return false;
       return true;
     });
@@ -3121,7 +3245,7 @@ export class KnowledgeService {
     let assetCount = 0;
     for (const assetPath of [...referencedAssets].sort()) {
       const ws = inferWorkspaceFromAssetPath(assetPath);
-      if (!principal.workspaces.includes('*') && !principal.workspaces.includes(ws)) {
+      if (!this.canRead(principal, ws) || !this.canReadAssetOf(principal, assetPath, ws)) {
         continue;
       }
       try {
@@ -3198,15 +3322,14 @@ export class KnowledgeService {
   ): Promise<{ auto_sync_mode: AutoSyncMode; mapped_pages: number; total_pages: number }> {
     this.policy.assertScope(principal, 'knowledge:read');
     if (workspace) {
-      this.policy.assertWorkspaceAccess(principal, workspace);
+      this.policy.assertWorkspaceAccess(principal, workspace, 'each page');
     }
     const auto_sync_mode = await this.getAutoSyncMode();
-    const mapped_pages = this.index.listActivePagesWithCodePaths(
-      principal.workspaces,
-      workspace,
-    ).length;
-    const total_pages = this.index
-      .listIndexedPages(principal.workspaces)
+    const readable = this.policy.readableBy(principal);
+    const mapped_pages = this.index
+      .listActivePagesWithCodePaths(principal.workspaces, workspace)
+      .filter(readable).length;
+    const total_pages = this.visiblePages(principal)
       .filter(
         (p) =>
           p.status !== 'superseded' &&
@@ -3252,16 +3375,15 @@ export class KnowledgeService {
   }> {
     this.policy.assertScope(principal, 'knowledge:read');
     if (input.workspace) {
-      this.policy.assertWorkspaceAccess(principal, input.workspace);
+      this.policy.assertWorkspaceAccess(principal, input.workspace, 'each page');
     }
     const policy = await this.policy.loadWorkspacePolicy();
     const limit = Math.min(25, Math.max(1, input.limit ?? 8));
     const files = [...new Set(input.files.map((f) => f.trim()).filter(Boolean))];
 
-    const codePathPages = this.index.listActivePagesWithCodePaths(
-      principal.workspaces,
-      input.workspace,
-    );
+    const codePathPages = this.index
+      .listActivePagesWithCodePaths(principal.workspaces, input.workspace)
+      .filter(this.policy.readableBy(principal));
 
     const exactMatches: Array<{
       page_path: string;
@@ -3327,8 +3449,7 @@ export class KnowledgeService {
     // Pass 1.5: 1-hop typed ontology relation blast radius (incoming `rel:*` links).
     if (input.include_ontology_relations !== false && exactMatches.length > 0 && affected.length < limit) {
       const activeByPath = new Map(
-        this.index
-          .listIndexedPages(principal.workspaces)
+        this.visiblePages(principal)
           .filter((p) => p.status === 'active' && (!input.workspace || p.workspace === input.workspace))
           .map((p) => [p.path, p]),
       );
@@ -3372,6 +3493,7 @@ export class KnowledgeService {
           allowedWorkspaces: principal.workspaces,
           workspace: input.workspace,
           includeRaw: false,
+          readable: this.policy.indexFilter(principal),
           defaultReviewIntervalDays: policy.default_review_interval_days,
         });
         for (const hit of hits) {

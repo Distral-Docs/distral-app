@@ -410,6 +410,8 @@ export class AuditStore {
     limit?: number;
     /** How many of the newest matching records to pass over, to page back in time. */
     offset?: number;
+    /** Keeps only records this says yes to, before `limit` and `offset` count them. */
+    only?: (record: AuditRecord) => boolean;
   }): AuditRecord[] {
     const limit = Math.min(Math.max(options?.limit ?? 25, 1), 100);
     const clauses: string[] = [];
@@ -443,11 +445,22 @@ export class AuditStore {
     }
 
     const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-    const rows = this.db
-      .prepare(`SELECT * FROM audit_log ${whereSql} ORDER BY seq DESC, timestamp DESC LIMIT ? OFFSET ?`)
-      .all(...params, limit, Math.max(options?.offset ?? 0, 0)) as Array<Record<string, unknown>>;
-
-    return rows.map(toAuditRecord);
+    const offset = Math.max(options?.offset ?? 0, 0);
+    const sql = `SELECT * FROM audit_log ${whereSql} ORDER BY seq DESC, timestamp DESC`;
+    if (options?.only) {
+      const found: AuditRecord[] = [];
+      let passed = 0;
+      for (const row of this.db.prepare(sql).iterate(...params) as unknown as Iterable<Record<string, unknown>>) {
+        const record = toAuditRecord(row);
+        if (!options.only(record)) continue;
+        if (passed++ < offset) continue;
+        found.push(record);
+        if (found.length === limit) break;
+      }
+      return found;
+    }
+    const rows = this.db.prepare(`${sql} LIMIT ? OFFSET ?`).all(...params, limit, offset) as Array<Record<string, unknown>>;
+    return rows.map((r) => toAuditRecord(r));
   }
 
   /**

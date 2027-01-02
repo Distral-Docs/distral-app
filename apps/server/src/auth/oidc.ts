@@ -14,6 +14,17 @@ export function roleFromClaim(claims: Record<string, unknown>, claimName: string
   return parsed.success ? parsed.data : undefined;
 }
 
+/**
+ * Reads the person's groups from a claim: a list of names, or one name on its own. A name is never
+ * split, since directory names can hold spaces and commas ("CN=Docs Team,OU=Groups"). A missing
+ * claim is no groups.
+ */
+export function groupsFromClaim(claims: Record<string, unknown>, claimName: string): string[] {
+  const raw = Object.hasOwn(claims, claimName) ? claims[claimName] : undefined;
+  const names = (Array.isArray(raw) ? raw : [raw]).filter((v): v is string => typeof v === 'string');
+  return [...new Set(names.map((v) => v.trim()).filter(Boolean))];
+}
+
 export interface OidcDiscoveryDoc {
   issuer: string;
   authorization_endpoint: string;
@@ -48,6 +59,8 @@ export interface OidcBridgeConfig {
   callbackUrl: string;
   /** Claim that carries the person's Distral role (OIDC_ROLE_CLAIM), e.g. `distral_role`. */
   roleClaim?: string;
+  /** Claim that carries the person's groups (OIDC_GROUPS_CLAIM). Only read when a group map is set. */
+  groupsClaim?: string;
 }
 
 export class OidcBridge {
@@ -112,7 +125,7 @@ export class OidcBridge {
     code: string;
     codeVerifier: string;
     expectedNonce: string;
-  }): Promise<{ subject: string; email?: string; emailVerified?: boolean; name?: string; role?: UserRole }> {
+  }): Promise<{ subject: string; email?: string; emailVerified?: boolean; name?: string; role?: UserRole; groups?: string[] }> {
     const doc = await this.getDiscovery();
     const body = new URLSearchParams({
       grant_type: 'authorization_code',
@@ -161,6 +174,7 @@ export class OidcBridge {
         name: typeof payload.name === 'string' ? payload.name : undefined,
         // Only from the verified ID token: its signature and audience are checked above.
         role: roleFromClaim(payload, this.cfg.roleClaim),
+        ...(this.cfg.groupsClaim ? { groups: groupsFromClaim(payload, this.cfg.groupsClaim) } : {}),
       };
     }
 
@@ -185,6 +199,7 @@ export class OidcBridge {
         name: typeof ui.name === 'string' ? ui.name : undefined,
         // userinfo came over TLS from the provider's own endpoint with its access token.
         role: roleFromClaim(ui, this.cfg.roleClaim),
+        ...(this.cfg.groupsClaim ? { groups: groupsFromClaim(ui, this.cfg.groupsClaim) } : {}),
       };
     }
 

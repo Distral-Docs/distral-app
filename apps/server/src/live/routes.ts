@@ -96,14 +96,14 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
   const workspaces = new Map<string, string>();
 
   // Live edits are people's. Agents write through MCP, where human locks are enforced.
-  const canEditIn = (principal: AuthPrincipal, workspace: string) =>
+  const canEditIn = (principal: AuthPrincipal, pageId: string, workspace: string) =>
     principal.scopes.includes('knowledge:write') &&
     principal.actorType !== 'agent' &&
-    canWriteWorkspace(deps, principal, workspace);
+    canWritePage(deps, principal, pageId, workspace);
 
   /** Whether this request may change the live text: its connection may, and the person still may. */
-  const mayWrite = (principal: AuthPrincipal, connId: string, room: { canWrite(connId: string): boolean }) =>
-    room.canWrite(connId) && canEditIn(principal, workspaces.get(connId) ?? '');
+  const mayWrite = (principal: AuthPrincipal, pageId: string, connId: string, room: { canWrite(connId: string): boolean }) =>
+    room.canWrite(connId) && canEditIn(principal, pageId, workspaces.get(connId) ?? '');
 
   const errorResponse = (c: Context, err: unknown) => {
     if (err instanceof DistralError) return c.json(err.toJSON(), err.httpStatus as 400);
@@ -124,7 +124,7 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
     } catch (err) {
       return errorResponse(c, err);
     }
-    const canEditLive = canEditIn(principal, workspace);
+    const canEditLive = canEditIn(principal, pageId, workspace);
     if (state === 'editing' && !canEditLive) state = 'viewing';
     const wantsDoc = c.req.query('doc') === '1' && Boolean(deps.docs);
 
@@ -172,7 +172,7 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
         const now = await deps.currentPrincipal(c);
         if (!now || now.subject !== principal.subject) return false;
         const page = await deps.knowledge.readPage(now, { page_id: pageId });
-        return page.frontmatter.workspace === workspace && canEditIn(now, workspace) === canEditLive;
+        return page.frontmatter.workspace === workspace && canEditIn(now, pageId, workspace) === canEditLive;
       };
       const keepalive = setInterval(() => {
         if (closed) return;
@@ -241,7 +241,7 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
     const room = deps.docs?.get(pageId);
     if (!room) return c.json({ code: 'NOT_FOUND', message: 'This page is not open for live editing.' }, 404);
     try {
-      return c.json({ messages: room.receive(parsed.data.conn_id, parsed.data.messages, mayWrite(principal, parsed.data.conn_id, room)) });
+      return c.json({ messages: room.receive(parsed.data.conn_id, parsed.data.messages, mayWrite(principal, pageId, parsed.data.conn_id, room)) });
     } catch (err) {
       if (err instanceof LiveDocError) {
         const status = err.code === 'READ_ONLY' ? 403 : err.code === 'TOO_LARGE' ? 413 : err.code === 'NOT_JOINED' ? 404 : 400;
@@ -277,7 +277,7 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
     }
     const room = deps.docs?.get(pageId);
     if (!room) return c.json({ code: 'NOT_FOUND', message: 'This page is not open for live editing.' }, 404);
-    if (!mayWrite(principal, parsed.data.conn_id, room)) {
+    if (!mayWrite(principal, pageId, parsed.data.conn_id, room)) {
       return c.json({ code: 'READ_ONLY', message: 'You can read this page but not edit it.' }, 403);
     }
     const snapshot = room.snapshot();
@@ -353,7 +353,7 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
     }
     const room = deps.docs?.get(pageId);
     if (!room) return c.body(null, 204);
-    if (!mayWrite(principal, parsed.data.conn_id, room)) {
+    if (!mayWrite(principal, pageId, parsed.data.conn_id, room)) {
       return c.json({ code: 'READ_ONLY', message: 'You can read this page but not edit it.' }, 403);
     }
     try {
@@ -369,9 +369,11 @@ export function createLiveRoutes(deps: LiveDeps): Hono {
   return app;
 }
 
-function canWriteWorkspace(deps: LiveDeps, principal: AuthPrincipal, workspace: string): boolean {
+function canWritePage(deps: LiveDeps, principal: AuthPrincipal, pageId: string, workspace: string): boolean {
+  const page = deps.knowledge.index.findPageById(pageId);
+  if (!page) return false;
   try {
-    deps.knowledge.policy.assertWorkspaceWrite(principal, workspace);
+    deps.knowledge.policy.assertWorkspaceWrite(principal, workspace, { page });
     return true;
   } catch {
     return false;

@@ -317,7 +317,7 @@ export class CommentService {
     this.knowledge.policy.assertScope(principal, 'knowledge:read');
     const normalizedPath = normalizeWikiPath(input.page_path);
     const ws = inferWorkspaceFromPath(normalizedPath, 'default');
-    this.knowledge.policy.assertWorkspaceAccess(principal, ws);
+    this.knowledge.policy.assertPageRead(principal, { path: normalizedPath, workspace: ws });
 
     const rows = this.db
       .prepare(`SELECT * FROM page_comments WHERE page_path = ? ORDER BY created_at DESC, rowid DESC`)
@@ -343,7 +343,7 @@ export class CommentService {
     this.knowledge.policy.assertScope(principal, 'knowledge:read');
     const found = this.mustFind(commentId);
     const root = found.parent_id ? this.mustFind(found.parent_id) : found;
-    this.knowledge.policy.assertWorkspaceAccess(principal, root.workspace);
+    this.knowledge.policy.assertPageRead(principal, { path: root.page_path, workspace: root.workspace });
     return { ...root, replies: this.repliesOf(root.id) };
   }
 
@@ -364,7 +364,7 @@ export class CommentService {
     if (input.parent_id) {
       const target = this.mustFind(input.parent_id);
       const thread = target.parent_id ? this.mustFind(target.parent_id) : target;
-      this.knowledge.policy.assertWorkspaceWrite(principal, thread.workspace);
+      this.assertMayComment(principal, thread);
       if (input.page_path && normalizeWikiPath(input.page_path) !== thread.page_path) {
         throw new ValidationError('That thread is on another page.');
       }
@@ -405,10 +405,9 @@ export class CommentService {
       } catch (err) {
         // A proposal to create a page has no page yet; its thread lives at the proposed path.
         if (!(err instanceof NotFoundError) || !input.proposal_id || !input.workspace) throw err;
-        this.knowledge.policy.assertWorkspaceAccess(principal, input.workspace);
         page = { page_path: normalizeWikiPath(input.page_path), frontmatter: { workspace: input.workspace } };
       }
-      this.knowledge.policy.assertWorkspaceWrite(principal, page.frontmatter.workspace);
+      this.assertMayComment(principal, { page_path: page.page_path, workspace: page.frontmatter.workspace });
       comment = {
         id: `cmt_${randomUUID().slice(0, 12)}`,
         parent_id: null,
@@ -462,6 +461,12 @@ export class CommentService {
     return comment;
   }
 
+  /** Commenting needs write access to the space, and that the page is open to them; a page rule against changing it is no bar. */
+  private assertMayComment(principal: AuthPrincipal, on: { page_path: string; workspace: string }): void {
+    this.knowledge.policy.assertPageRead(principal, { path: on.page_path, workspace: on.workspace });
+    this.knowledge.policy.assertWorkspaceWrite(principal, on.workspace, { page: 'each page' });
+  }
+
   /**
    * People own what they and their agents wrote. An agent owns only what it wrote itself, not the
    * comments of the person whose token it uses.
@@ -476,7 +481,7 @@ export class CommentService {
   editComment(principal: AuthPrincipal, input: EditCommentInput): PageComment {
     this.knowledge.policy.assertScope(principal, 'knowledge:write');
     const existing = this.mustFind(input.comment_id);
-    this.knowledge.policy.assertWorkspaceWrite(principal, existing.workspace);
+    this.assertMayComment(principal, existing);
     if (!this.wroteComment(principal, existing)) {
       throw new AuthorizationError('INSUFFICIENT_SCOPE', 'Only the person who wrote a comment can edit it.');
     }
@@ -506,7 +511,7 @@ export class CommentService {
   ): Promise<{ comment: PageComment; committed_revision?: string }> {
     this.knowledge.policy.assertScope(principal, 'knowledge:write');
     const existing = this.mustFind(input.comment_id);
-    this.knowledge.policy.assertWorkspaceWrite(principal, existing.workspace);
+    this.assertMayComment(principal, existing);
     if (existing.parent_id) {
       throw new ValidationError('Resolve, reopen or merge the thread, not one of its replies.');
     }
@@ -586,7 +591,7 @@ export class CommentService {
     this.knowledge.policy.assertScope(principal, 'knowledge:write');
     const existing = this.find(commentId);
     if (!existing) return false;
-    this.knowledge.policy.assertWorkspaceWrite(principal, existing.workspace);
+    this.assertMayComment(principal, existing);
     if (!this.wroteComment(principal, existing) && !principal.scopes.includes('admin')) {
       throw new AuthorizationError(
         'INSUFFICIENT_SCOPE',

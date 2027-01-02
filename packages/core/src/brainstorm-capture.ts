@@ -326,13 +326,14 @@ export async function captureBrainstorm(
   const workspace = input.page_path
     ? workspaceForNewPage(input.page_path, input.workspace, wsPolicy.default_workspace)
     : (input.workspace ?? wsPolicy.default_workspace);
-  deps.knowledge.policy.assertWorkspaceWrite(principal, workspace);
+  // The page or proposal this turns into is checked when it is written.
   deps.knowledge.policy.assertMutationAuthorization(
     principal,
     wsPolicy,
     'create',
     workspace,
     input.authorization_basis,
+    { page: 'each page' },
   );
 
   const actor = input.actor ?? principal.subject;
