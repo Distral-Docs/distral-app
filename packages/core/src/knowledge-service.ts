@@ -459,6 +459,7 @@ export class KnowledgeService {
     this.audit = deps.audit;
     this.policy = new PolicyEngine(deps.store, { pageRules: deps.pageRules });
     this.policy.setPageFacts((pagePath) => pageFactsFromJson(this.index.frontmatterOf(pagePath)));
+    this.policy.setWorkspacePages((ws) => this.index.listIndexedPages([ws]));
     this.staging = new AssetStaging(
       deps.assetStagingDir ?? path.join(path.dirname(deps.store.repoDir), 'asset-staging'),
     );

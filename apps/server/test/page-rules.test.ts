@@ -423,3 +423,212 @@ rules:
     expect(app.knowledge.policy.pageRulesProblem()).toContain('.distral/policies.yaml');
   });
 });
+
+describe('docs zone, frontmatter workspace mismatches, and OpenAPI access', () => {
+  it('closes workspace-wide leaks when a rule denies a reserved docs/ folder', async () => {
+    const app = await boot();
+    const owner = as(app, 'olga', 'owner');
+    const uploaded = await app.app.request('/api/assets', {
+      method: 'POST',
+      headers: { authorization: owner.authorization! },
+      body: (() => {
+        const form = new FormData();
+        form.append('file', new File([PNG], 'xylospec.png', { type: 'image/png' }));
+        form.append('workspace', 'default');
+        return form;
+      })(),
+    });
+    const asset = (await uploaded.json()) as { asset_path: string; url: string };
+    await createPage(app, owner, 'wiki/default/welcome.md', '# Welcome\n\nPublic team overview.\n');
+    const secret = await createPage(
+      app,
+      owner,
+      'docs/specs/secret-spec.md',
+      `# Xylophonemarker\n\nHidden spec details.\n\n![diagram](${asset.url})\n`,
+    );
+    await setRules(
+      app,
+      `version: 1
+rules:
+  - id: hide-specs
+    effect: deny
+    match: { roles: [viewer, editor], path_prefixes: [docs/specs] }
+`,
+    );
+
+    const ed = as(app, 'ed', 'editor');
+    expect((await call(app, ed, 'GET', `/api/page?path=${encodeURIComponent(secret.page_path)}`)).status).toBe(403);
+    expect((await call(app, ed, 'GET', `/api/${asset.asset_path}`)).status).toBe(403);
+    const activity = await call(app, ed, 'GET', '/api/activity?workspace=default');
+    expect(activity.text).not.toContain('secret-spec');
+    expect(activity.text).not.toContain('docs/specs');
+    const search = await call(app, ed, 'GET', '/api/search?q=xylophonemarket&workspace=default');
+    expect(search.body.hits).toEqual([]);
+    expect(search.body.corrected_query).toBeUndefined();
+    expect((await call(app, owner, 'GET', `/api/${asset.asset_path}`)).bytes.equals(PNG)).toBe(true);
+    expect((await call(app, owner, 'GET', '/api/activity?workspace=default')).text).toContain('secret-spec');
+    expect((await call(app, ed, 'GET', '/api/page?path=wiki/default/welcome.md')).status).toBe(200);
+  });
+
+  it('does not treat wiki/<workspace> allow rules under default_effect: deny as opening docs/', async () => {
+    const app = await boot();
+    const owner = as(app, 'olga', 'owner');
+    const uploaded = await app.app.request('/api/assets', {
+      method: 'POST',
+      headers: { authorization: owner.authorization! },
+      body: (() => {
+        const form = new FormData();
+        form.append('file', new File([PNG], 'quokka.png', { type: 'image/png' }));
+        form.append('workspace', 'eng');
+        return form;
+      })(),
+    });
+    const asset = (await uploaded.json()) as { asset_path: string; url: string };
+    await createPage(app, owner, 'wiki/eng/plan.md', '# Plan\n\nOpen engineering plan.\n');
+    await createPage(app, owner, 'docs/eng/secret.md', `# Quokkamarker\n\nHidden docs.\n\n![d](${asset.url})\n`);
+    await setRules(
+      app,
+      `version: 1
+default_effect: deny
+rules:
+  - id: admins
+    effect: allow
+    access: write
+    match: { roles: [owner, admin] }
+  - id: eng-wiki-only
+    effect: allow
+    match: { roles: [viewer, editor], path_prefixes: [wiki/eng] }
+`,
+    );
+
+    const ed = as(app, 'ed', 'editor');
+    expect((await call(app, ed, 'GET', '/api/page?path=wiki/eng/plan.md')).status).toBe(200);
+    expect((await call(app, ed, 'GET', '/api/page?path=docs/eng/secret.md')).status).toBe(403);
+    expect((await call(app, ed, 'GET', `/api/${asset.asset_path}`)).status).toBe(403);
+    const activity = await call(app, ed, 'GET', '/api/activity?workspace=eng');
+    expect(activity.text).not.toContain('docs/eng/secret.md');
+    const search = await call(app, ed, 'GET', '/api/search?q=quokkamarket&workspace=eng');
+    expect(search.body.hits).toEqual([]);
+    expect(search.body.corrected_query).toBeUndefined();
+    expect((await call(app, owner, 'GET', '/api/activity?workspace=eng')).text).toContain('docs/eng/secret.md');
+  });
+
+  it('catches a Git page whose frontmatter workspace differs from its denied folder', async () => {
+    const app = await boot();
+    const owner = as(app, 'olga', 'owner');
+    await createPage(app, owner, 'wiki/eng/open.md', '# Open\n\nOpen eng page.\n');
+    const misplacedPath = path.join(app.knowledge.store.repoDir, 'wiki/other/misplaced.md');
+    await fs.mkdir(path.dirname(misplacedPath), { recursive: true });
+    const now = new Date().toISOString();
+    await fs.writeFile(
+      misplacedPath,
+      [
+        '---',
+        'id: dst_misplaced_eng',
+        'title: Narwhalmisplaced',
+        'workspace: eng',
+        'page_type: note',
+        'status: active',
+        'tags: []',
+        `created_at: ${now}`,
+        `updated_at: ${now}`,
+        'sources: []',
+        'related: []',
+        'supersedes: []',
+        'superseded_by: null',
+        'superseded_decisions: []',
+        '---',
+        '',
+        '# Narwhalmisplaced',
+        '',
+        'Lives under wiki/other/ but claims workspace eng.',
+        '',
+      ].join('\n'),
+    );
+    await app.searchIndex.rebuildFromStore(app.knowledge.store);
+    app.knowledge.audit.record({
+      actor: 'olga',
+      client: 'distral-web-ui',
+      subject: 'olga',
+      operation: 'update',
+      workspace: 'eng',
+      pageIds: ['dst_misplaced_eng'],
+      pagePaths: ['wiki/other/misplaced.md'],
+      sources: [],
+      outcome: 'committed',
+      summary: 'narwhalmisplaced update',
+    });
+    await setRules(
+      app,
+      `version: 1
+rules:
+  - id: hide-other
+    effect: deny
+    match: { roles: [viewer, editor], path_prefixes: [wiki/other] }
+`,
+    );
+
+    const ed = as(app, 'ed', 'editor');
+    const edActivity = await call(app, ed, 'GET', '/api/activity?workspace=eng');
+    expect(edActivity.text).not.toContain('narwhalmisplaced');
+    expect(edActivity.text).not.toContain('wiki/other/misplaced.md');
+    const ownerActivity = await call(app, owner, 'GET', '/api/activity?workspace=eng');
+    expect(ownerActivity.text).toContain('narwhalmisplaced');
+  });
+
+  it('checks GET /api/openapi/operation per spec path rather than whole workspace', async () => {
+    const app = await boot();
+    const specDir = path.join(app.knowledge.store.repoDir, 'docs/eng');
+    await fs.mkdir(path.join(specDir, 'internal'), { recursive: true });
+    await fs.writeFile(
+      path.join(specDir, 'orders.yaml'),
+      [
+        'openapi: 3.0.3',
+        'info: { title: Orders API, version: "1.0.0" }',
+        'paths:',
+        '  /orders:',
+        '    get:',
+        '      operationId: listOrders',
+        '      summary: List orders',
+        '      responses:',
+        '        "200": { description: OK }',
+      ].join('\n'),
+    );
+    await fs.writeFile(
+      path.join(specDir, 'internal/orders.yaml'),
+      [
+        'openapi: 3.0.3',
+        'info: { title: Internal Orders API, version: "1.0.0" }',
+        'paths:',
+        '  /internal/orders:',
+        '    get:',
+        '      operationId: listInternalOrders',
+        '      summary: List internal orders',
+        '      responses:',
+        '        "200": { description: OK }',
+      ].join('\n'),
+    );
+    await setRules(
+      app,
+      `version: 1
+rules:
+  - id: hide-pay
+    effect: deny
+    match: { roles: [editor], path_prefixes: [wiki/eng/pay] }
+  - id: hide-private-tag
+    effect: deny
+    match: { roles: [editor], tags: [private] }
+  - id: hide-internal-specs
+    effect: deny
+    match: { roles: [editor], path_prefixes: [docs/eng/internal] }
+`,
+    );
+
+    const ed = as(app, 'ed', 'editor');
+    const okRes = await call(app, ed, 'GET', '/api/openapi/operation?spec_source=docs/eng/orders.yaml&operation_id=listOrders');
+    expect(okRes.status, okRes.text).toBe(200);
+    expect(okRes.body.operation_id).toBe('listOrders');
+    const deniedRes = await call(app, ed, 'GET', '/api/openapi/operation?spec_source=docs/eng/internal/orders.yaml&operation_id=listInternalOrders');
+    expect(deniedRes.status, deniedRes.text).toBe(403);
+  });
+});

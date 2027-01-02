@@ -57,6 +57,7 @@ export class PolicyEngine {
   private readonly store: GitKnowledgeStore;
   private readonly pageRulesLicensed: boolean;
   private pageFacts: (pagePath: string) => PageRef['frontmatter'] | undefined = () => undefined;
+  private workspacePages: (workspace: string) => ReadonlyArray<{ path: string; workspace: string }> = () => [];
   private loaded: LoadedRules | null = null;
   /** The server's own readers, such as live documents, which check each person themselves. */
   private readonly ownReaders = new WeakSet<object>();
@@ -69,6 +70,11 @@ export class PolicyEngine {
   /** How to look up a page's status, tags and properties when a caller only has its path. */
   setPageFacts(lookup: (pagePath: string) => PageRef['frontmatter'] | undefined): void {
     this.pageFacts = lookup;
+  }
+
+  /** How to list indexed pages belonging to a workspace (catches frontmatter workspace mismatches). */
+  setWorkspacePages(lookup: (workspace: string) => ReadonlyArray<{ path: string; workspace: string }>): void {
+    this.workspacePages = lookup;
   }
 
   trustOwnReader(principal: AuthPrincipal): void {
@@ -189,7 +195,9 @@ export class PolicyEngine {
   /** Whether no page of a space is, or could be, hidden from this reader. */
   opensWholeWorkspace(reader: RuleReader, workspace: string): boolean {
     if (!reader.workspaces.includes('*') && !reader.workspaces.includes(workspace)) return false;
-    return this.rulesFor(reader)?.opensWhole(workspace) ?? true;
+    const rules = this.rulesFor(reader);
+    if (!rules) return true;
+    return rules.opensWhole(workspace) && this.workspacePages(workspace).every((p) => this.canReadPage(reader, p));
   }
 
   /**
@@ -200,7 +208,7 @@ export class PolicyEngine {
     const rules = this.rulesFor(reader);
     if (!rules || rules.opensEverything) return reader.workspaces;
     const spaces = reader.workspaces.includes('*') ? [...new Set(known())] : reader.workspaces;
-    return spaces.filter((ws) => rules.opensWhole(ws));
+    return spaces.filter((ws) => this.opensWholeWorkspace(reader, ws));
   }
 
   async loadWorkspacePolicy(): Promise<WorkspacePolicy> {
@@ -321,7 +329,13 @@ export class PolicyEngine {
       if (page === 'each page' || options.proposal) return;
       const rules = this.rulesFor(principal);
       if (!rules) return;
-      if (page ? rules.access(this.withFacts(rules, { ...page, workspace })) === 'write' : rules.opensWhole(workspace, 'write')) return;
+      if (
+        page
+          ? rules.access(this.withFacts(rules, { ...page, workspace })) === 'write'
+          : rules.opensWhole(workspace, 'write') &&
+            this.workspacePages(workspace).every((p) => rules.access(this.withFacts(rules, { ...p, workspace })) === 'write')
+      )
+        return;
       throw new AuthorizationError(
         'WORKSPACE_FORBIDDEN',
         page

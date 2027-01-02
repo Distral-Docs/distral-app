@@ -239,7 +239,7 @@ export function wireCommentNotifications(deps: {
 }
 
 /** The line a change is recorded under when nobody wrote one. It only repeats the page's address. */
-const GENERATED_SUMMARY = /^(Create|Update|Move|Delete|Restore|Rename) wiki\/\S/;
+const GENERATED_SUMMARY = /^(Create|Update|Move|Delete|Restore|Rename) (wiki|docs)\/\S/;
 
 /** Page operations in the audit log that watchers hear about, with how to say them. */
 const WATCHED_OPERATIONS: Record<string, string> = {
